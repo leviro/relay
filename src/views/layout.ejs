@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+
+  <!-- TailwindCSS + DaisyUI via CDN -->
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Alpine.js -->
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+  <!-- Custom styles -->
+  <style>
+    [x-cloak] { display: none !important; }
+    .toast-container { position: fixed; bottom: 1rem; right: 1rem; z-index: 1000; }
+  </style>
+</head>
+<body class="min-h-screen bg-base-200">
+  <%- body %>
+
+  <!-- Toast notifications -->
+  <div class="toast-container" x-data="toastManager()" x-cloak>
+    <template x-for="toast in toasts" :key="toast.id">
+      <div class="alert shadow-lg mb-2" :class="toast.type">
+        <span x-text="toast.message"></span>
+        <button class="btn btn-sm btn-ghost" @click="removeToast(toast.id)">X</button>
+      </div>
+    </template>
+  </div>
+
+  <script>
+    // Toast manager
+    function toastManager() {
+      return {
+        toasts: [],
+        addToast(message, type = 'alert-info') {
+          const id = Date.now();
+          this.toasts.push({ id, message, type });
+          setTimeout(() => this.removeToast(id), 5000);
+        },
+        removeToast(id) {
+          this.toasts = this.toasts.filter(t => t.id !== id);
+        }
+      };
+    }
+
+    // Global toast function
+    window.showToast = function(message, type = 'info') {
+      const types = {
+        success: 'alert-success',
+        error: 'alert-error',
+        warning: 'alert-warning',
+        info: 'alert-info'
+      };
+      const event = new CustomEvent('toast', { detail: { message, type: types[type] || types.info } });
+      document.dispatchEvent(event);
+    };
+
+    document.addEventListener('toast', (e) => {
+      Alpine.store('toast')?.add(e.detail.message, e.detail.type);
+    });
+  </script>
+</body>
+</html>

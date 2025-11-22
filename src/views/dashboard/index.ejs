@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen bg-base-200">
+  <%- include('../partials/navbar') %>
+
+  <div class="container mx-auto px-4 py-8">
+    <!-- Connection Status -->
+    <div class="alert mb-6" :class="statusClass" x-data="connectionStatus(<%= JSON.stringify(connectionState) %>)">
+      <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <div>
+        <h3 class="font-bold" x-text="statusTitle"></h3>
+        <div class="text-xs" x-text="statusMessage"></div>
+      </div>
+      <a href="/session" class="btn btn-sm">Manage Session</a>
+    </div>
+
+    <!-- Stats Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+      <div class="stat bg-base-100 rounded-box shadow">
+        <div class="stat-figure text-primary">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="stat-title">Pending</div>
+        <div class="stat-value text-primary"><%= stats.pending || 0 %></div>
+        <div class="stat-desc">Messages in queue</div>
+      </div>
+
+      <div class="stat bg-base-100 rounded-box shadow">
+        <div class="stat-figure text-warning">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <div class="stat-title">Scheduled</div>
+        <div class="stat-value text-warning"><%= stats.scheduled || 0 %></div>
+        <div class="stat-desc">Upcoming messages</div>
+      </div>
+
+      <div class="stat bg-base-100 rounded-box shadow">
+        <div class="stat-figure text-success">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="stat-title">Completed</div>
+        <div class="stat-value text-success"><%= stats.completed || 0 %></div>
+        <div class="stat-desc">Messages sent</div>
+      </div>
+
+      <div class="stat bg-base-100 rounded-box shadow">
+        <div class="stat-figure text-error">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="stat-title">Failed</div>
+        <div class="stat-value text-error"><%= stats.failed || 0 %></div>
+        <div class="stat-desc">Failed deliveries</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Quick Actions -->
+      <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+          <h2 class="card-title">Quick Actions</h2>
+          <div class="grid grid-cols-2 gap-4 mt-4">
+            <a href="/compose" class="btn btn-primary btn-lg">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              Compose
+            </a>
+            <a href="/queue" class="btn btn-secondary btn-lg">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              </svg>
+              View Queue
+            </a>
+            <a href="/session" class="btn btn-accent btn-lg">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+              Session
+            </a>
+            <a href="/api-keys" class="btn btn-info btn-lg">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+              </svg>
+              API Keys
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upcoming Scheduled -->
+      <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+          <h2 class="card-title">Upcoming Scheduled Messages</h2>
+          <% if (upcoming && upcoming.length > 0) { %>
+            <div class="overflow-x-auto">
+              <table class="table table-sm">
+                <thead>
+                  <tr>
+                    <th>To</th>
+                    <th>Type</th>
+                    <th>Scheduled</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% upcoming.forEach(job => { %>
+                    <tr>
+                      <td class="max-w-[150px] truncate"><%= job.jid %></td>
+                      <td><span class="badge badge-sm"><%= job.type %></span></td>
+                      <td><%= new Date(job.schedule_at).toLocaleString() %></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } else { %>
+            <div class="text-center py-8 text-base-content/60">
+              <p>No scheduled messages</p>
+              <a href="/compose" class="btn btn-primary btn-sm mt-4">Schedule a message</a>
+            </div>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function connectionStatus(initialState) {
+      return {
+        state: initialState,
+        get statusClass() {
+          const status = this.state.status;
+          if (status === 'connected') return 'alert-success';
+          if (status === 'connecting') return 'alert-warning';
+          if (status === 'qr') return 'alert-info';
+          return 'alert-error';
+        },
+        get statusTitle() {
+          const status = this.state.status;
+          if (status === 'connected') return 'Connected';
+          if (status === 'connecting') return 'Connecting...';
+          if (status === 'qr') return 'Scan QR Code';
+          return 'Disconnected';
+        },
+        get statusMessage() {
+          const status = this.state.status;
+          if (status === 'connected') {
+            return `Connected as ${this.state.phoneNumber || 'Unknown'} (${this.state.name || 'Unknown'})`;
+          }
+          if (status === 'connecting') return 'Establishing connection...';
+          if (status === 'qr') return 'Please scan the QR code in the Session page';
+          return 'WhatsApp session is not active';
+        }
+      };
+    }
+  </script>
+</body>
+</html>

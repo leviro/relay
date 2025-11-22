@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen bg-base-200">
+  <%- include('../partials/navbar') %>
+
+  <div class="container mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold mb-8">System Logs</h1>
+
+    <!-- Filters -->
+    <div class="flex gap-2 mb-6">
+      <a href="/logs" class="btn btn-sm <%= currentLevel === 'all' ? 'btn-primary' : 'btn-ghost' %>">All</a>
+      <a href="/logs?level=info" class="btn btn-sm <%= currentLevel === 'info' ? 'btn-primary' : 'btn-ghost' %>">Info</a>
+      <a href="/logs?level=warning" class="btn btn-sm <%= currentLevel === 'warning' ? 'btn-primary' : 'btn-ghost' %>">Warning</a>
+      <a href="/logs?level=error" class="btn btn-sm <%= currentLevel === 'error' ? 'btn-primary' : 'btn-ghost' %>">Error</a>
+    </div>
+
+    <!-- Logs Table -->
+    <div class="card bg-base-100 shadow-xl">
+      <div class="card-body">
+        <% if (logs && logs.length > 0) { %>
+          <div class="overflow-x-auto">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Level</th>
+                  <th>Event</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% logs.forEach(log => { %>
+                  <tr>
+                    <td class="text-xs"><%= new Date(log.created_at).toLocaleString() %></td>
+                    <td>
+                      <span class="badge badge-sm
+                        <%= log.level === 'error' ? 'badge-error' : '' %>
+                        <%= log.level === 'warning' ? 'badge-warning' : '' %>
+                        <%= log.level === 'info' ? 'badge-info' : '' %>
+                      "><%= log.level %></span>
+                    </td>
+                    <td><%= log.event_type %></td>
+                    <td class="max-w-md">
+                      <% if (log.metadata) { %>
+                        <code class="text-xs"><%= log.metadata.substring(0, 100) %><%= log.metadata.length > 100 ? '...' : '' %></code>
+                      <% } else if (log.message) { %>
+                        <%= log.message.substring(0, 100) %><%= log.message.length > 100 ? '...' : '' %>
+                      <% } %>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Pagination -->
+          <div class="flex justify-center mt-6">
+            <div class="join">
+              <% if (currentPage > 1) { %>
+                <a href="/logs?page=<%= currentPage - 1 %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>" class="join-item btn">Previous</a>
+              <% } %>
+              <button class="join-item btn btn-disabled">Page <%= currentPage %></button>
+              <% if (logs.length === 50) { %>
+                <a href="/logs?page=<%= currentPage + 1 %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>" class="join-item btn">Next</a>
+              <% } %>
+            </div>
+          </div>
+        <% } else { %>
+          <div class="text-center py-12 text-base-content/60">
+            <p class="text-xl">No logs found</p>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen bg-base-200">
+  <%- include('../partials/navbar') %>
+
+  <div class="container mx-auto px-4 py-8" x-data="apiKeyManager()">
+    <div class="flex justify-between items-center mb-8">
+      <h1 class="text-3xl font-bold">API Keys</h1>
+      <button class="btn btn-primary" onclick="createModal.showModal()">Create New Key</button>
+    </div>
+
+    <!-- API Documentation -->
+    <div class="card bg-base-100 shadow-xl mb-8">
+      <div class="card-body">
+        <h2 class="card-title">API Usage</h2>
+        <div class="mockup-code mt-4">
+          <pre><code>POST /api/v1/send
+Headers:
+  x-api-key: your-api-key
+
+Body:
+{
+  "jid": "1234567890",
+  "type": "text",
+  "text": "Hello World!",
+  "schedule_at": "2024-01-01T12:00:00Z" // optional
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Keys Table -->
+    <div class="card bg-base-100 shadow-xl">
+      <div class="card-body">
+        <h2 class="card-title">Your API Keys</h2>
+        <% if (keys && keys.length > 0) { %>
+          <div class="overflow-x-auto mt-4">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Permissions</th>
+                  <th>Status</th>
+                  <th>Last Used</th>
+                  <th>Created</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% keys.forEach(key => { %>
+                  <tr>
+                    <td><%= key.name %></td>
+                    <td>
+                      <% key.permissions.forEach(perm => { %>
+                        <span class="badge badge-outline badge-sm mr-1"><%= perm %></span>
+                      <% }) %>
+                    </td>
+                    <td>
+                      <span class="badge <%= key.is_active ? 'badge-success' : 'badge-error' %>">
+                        <%= key.is_active ? 'Active' : 'Revoked' %>
+                      </span>
+                    </td>
+                    <td><%= key.last_used ? new Date(key.last_used).toLocaleString() : 'Never' %></td>
+                    <td><%= new Date(key.created_at).toLocaleDateString() %></td>
+                    <td>
+                      <% if (key.is_active) { %>
+                        <button class="btn btn-warning btn-xs" @click="revokeKey(<%= key.id %>)">Revoke</button>
+                      <% } %>
+                      <button class="btn btn-error btn-xs" @click="deleteKey(<%= key.id %>)">Delete</button>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } else { %>
+          <div class="text-center py-12 text-base-content/60">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+            </svg>
+            <p class="text-xl mt-4">No API keys</p>
+            <button class="btn btn-primary mt-4" onclick="createModal.showModal()">Create your first key</button>
+          </div>
+        <% } %>
+      </div>
+    </div>
+
+    <!-- Create Modal -->
+    <dialog id="createModal" class="modal">
+      <div class="modal-box">
+        <h3 class="font-bold text-lg">Create API Key</h3>
+        <div class="form-control mt-4">
+          <label class="label">
+            <span class="label-text">Key Name</span>
+          </label>
+          <input type="text" class="input input-bordered" x-model="newKeyName" placeholder="e.g., Production App" />
+        </div>
+        <div class="form-control mt-4">
+          <label class="label">
+            <span class="label-text">Permissions</span>
+          </label>
+          <label class="label cursor-pointer justify-start gap-4">
+            <input type="checkbox" class="checkbox" value="send" x-model="newKeyPermissions" />
+            <span>Send Messages</span>
+          </label>
+        </div>
+        <div class="modal-action">
+          <button class="btn" onclick="createModal.close()">Cancel</button>
+          <button class="btn btn-primary" @click="createKey">Create</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Key Created Modal -->
+    <dialog id="keyCreatedModal" class="modal">
+      <div class="modal-box">
+        <h3 class="font-bold text-lg text-success">API Key Created!</h3>
+        <div class="alert alert-warning mt-4">
+          <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+          <span>Save this key now! It won't be shown again.</span>
+        </div>
+        <div class="form-control mt-4">
+          <div class="input-group">
+            <input type="text" class="input input-bordered w-full font-mono text-sm" x-model="createdKey" readonly />
+            <button class="btn btn-square" @click="copyKey">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="modal-action">
+          <button class="btn btn-primary" onclick="keyCreatedModal.close(); window.location.reload()">Done</button>
+        </div>
+      </div>
+    </dialog>
+  </div>
+
+  <script>
+    function apiKeyManager() {
+      return {
+        newKeyName: '',
+        newKeyPermissions: ['send'],
+        createdKey: '',
+
+        async createKey() {
+          if (!this.newKeyName) {
+            alert('Please enter a name for the key');
+            return;
+          }
+
+          try {
+            const response = await fetch('/api-keys', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                name: this.newKeyName,
+                permissions: this.newKeyPermissions
+              })
+            });
+
+            const data = await response.json();
+            if (data.success) {
+              this.createdKey = data.data.apiKey;
+              document.getElementById('createModal').close();
+              document.getElementById('keyCreatedModal').showModal();
+            } else {
+              alert(data.error);
+            }
+          } catch (error) {
+            alert('Failed to create API key');
+          }
+        },
+
+        async revokeKey(keyId) {
+          if (!confirm('Are you sure you want to revoke this key?')) return;
+
+          try {
+            const response = await fetch(`/api-keys/${keyId}/revoke`, { method: 'POST' });
+            const data = await response.json();
+            if (data.success) {
+              window.location.reload();
+            } else {
+              alert(data.error);
+            }
+          } catch (error) {
+            alert('Failed to revoke key');
+          }
+        },
+
+        async deleteKey(keyId) {
+          if (!confirm('Are you sure you want to permanently delete this key?')) return;
+
+          try {
+            const response = await fetch(`/api-keys/${keyId}`, { method: 'DELETE' });
+            const data = await response.json();
+            if (data.success) {
+              window.location.reload();
+            } else {
+              alert(data.error);
+            }
+          } catch (error) {
+            alert('Failed to delete key');
+          }
+        },
+
+        copyKey() {
+          navigator.clipboard.writeText(this.createdKey);
+          alert('API key copied to clipboard!');
+        }
+      };
+    }
+  </script>
+</body>
+</html>

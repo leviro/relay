@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen bg-base-200">
+  <%- include('../partials/navbar') %>
+
+  <div class="container mx-auto px-4 py-8" x-data="composeForm()">
+    <h1 class="text-3xl font-bold mb-8">Compose Message</h1>
+
+    <% if (connectionState.status !== 'connected') { %>
+      <div class="alert alert-warning mb-6">
+        <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        </svg>
+        <span>WhatsApp is not connected. Messages will be queued and sent when connected.</span>
+        <a href="/session" class="btn btn-sm">Connect Now</a>
+      </div>
+    <% } %>
+
+    <div class="card bg-base-100 shadow-xl">
+      <div class="card-body">
+        <form @submit.prevent="submit">
+          <!-- Target Selection -->
+          <div class="form-control">
+            <label class="label">
+              <span class="label-text font-semibold">Send To</span>
+            </label>
+            <div class="flex gap-4 mb-4">
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="targetType" value="contact" class="radio radio-primary" x-model="targetType" />
+                <span class="label-text">Contact</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="targetType" value="group" class="radio radio-primary" x-model="targetType" />
+                <span class="label-text">Group</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="targetType" value="custom" class="radio radio-primary" x-model="targetType" />
+                <span class="label-text">Custom Number</span>
+              </label>
+            </div>
+
+            <!-- Contact Select -->
+            <template x-if="targetType === 'contact'">
+              <select class="select select-bordered w-full" x-model="target">
+                <option value="">Select a contact</option>
+                <% contacts.forEach(contact => { %>
+                  <option value="<%= contact.jid %>"><%= contact.name || contact.phone_number || contact.jid %></option>
+                <% }) %>
+              </select>
+            </template>
+
+            <!-- Group Select -->
+            <template x-if="targetType === 'group'">
+              <select class="select select-bordered w-full" x-model="target">
+                <option value="">Select a group</option>
+                <% groups.forEach(group => { %>
+                  <option value="<%= group.jid %>"><%= group.name || group.subject || group.jid %></option>
+                <% }) %>
+              </select>
+            </template>
+
+            <!-- Custom Number -->
+            <template x-if="targetType === 'custom'">
+              <input
+                type="text"
+                class="input input-bordered w-full"
+                placeholder="Enter phone number (e.g., 1234567890)"
+                x-model="customNumber"
+              />
+            </template>
+          </div>
+
+          <!-- Message Type -->
+          <div class="form-control mt-6">
+            <label class="label">
+              <span class="label-text font-semibold">Message Type</span>
+            </label>
+            <div class="flex gap-4">
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="messageType" value="text" class="radio radio-secondary" x-model="messageType" />
+                <span class="label-text">Text</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="messageType" value="image" class="radio radio-secondary" x-model="messageType" />
+                <span class="label-text">Image</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="messageType" value="video" class="radio radio-secondary" x-model="messageType" />
+                <span class="label-text">Video</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="radio" name="messageType" value="audio" class="radio radio-secondary" x-model="messageType" />
+                <span class="label-text">Audio</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Text Content -->
+          <template x-if="messageType === 'text'">
+            <div class="form-control mt-6">
+              <label class="label">
+                <span class="label-text font-semibold">Message</span>
+              </label>
+              <textarea
+                class="textarea textarea-bordered h-32"
+                placeholder="Type your message here..."
+                x-model="text"
+              ></textarea>
+            </div>
+          </template>
+
+          <!-- Media Upload -->
+          <template x-if="messageType !== 'text'">
+            <div class="form-control mt-6">
+              <label class="label">
+                <span class="label-text font-semibold">Media File</span>
+              </label>
+              <input
+                type="file"
+                class="file-input file-input-bordered w-full"
+                :accept="acceptTypes"
+                @change="handleFileChange"
+              />
+              <template x-if="mediaPreview && (messageType === 'image' || messageType === 'video')">
+                <div class="mt-4">
+                  <template x-if="messageType === 'image'">
+                    <img :src="mediaPreview" class="max-w-xs rounded-lg" />
+                  </template>
+                  <template x-if="messageType === 'video'">
+                    <video :src="mediaPreview" class="max-w-xs rounded-lg" controls></video>
+                  </template>
+                </div>
+              </template>
+            </div>
+
+            <!-- Caption -->
+            <template x-if="messageType === 'image' || messageType === 'video'">
+              <div class="form-control mt-4">
+                <label class="label">
+                  <span class="label-text font-semibold">Caption (optional)</span>
+                </label>
+                <textarea
+                  class="textarea textarea-bordered h-24"
+                  placeholder="Add a caption..."
+                  x-model="caption"
+                ></textarea>
+              </div>
+            </template>
+          </template>
+
+          <!-- Schedule -->
+          <div class="form-control mt-6">
+            <label class="label cursor-pointer justify-start gap-4">
+              <input type="checkbox" class="checkbox" x-model="isScheduled" />
+              <span class="label-text font-semibold">Schedule for later</span>
+            </label>
+            <template x-if="isScheduled">
+              <input
+                type="datetime-local"
+                class="input input-bordered w-full mt-2"
+                x-model="scheduleAt"
+                :min="minDateTime"
+              />
+            </template>
+          </div>
+
+          <!-- Submit -->
+          <div class="form-control mt-8">
+            <button
+              type="submit"
+              class="btn btn-primary btn-lg"
+              :disabled="loading || !isValid"
+            >
+              <span x-show="!loading" x-text="isScheduled ? 'Schedule Message' : 'Send Now'"></span>
+              <span x-show="loading" class="loading loading-spinner"></span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Result Message -->
+        <template x-if="result">
+          <div class="alert mt-6" :class="result.success ? 'alert-success' : 'alert-error'">
+            <span x-text="result.message"></span>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function composeForm() {
+      return {
+        targetType: 'contact',
+        target: '',
+        customNumber: '',
+        messageType: 'text',
+        text: '',
+        media: null,
+        mediaPreview: null,
+        caption: '',
+        isScheduled: false,
+        scheduleAt: '',
+        loading: false,
+        result: null,
+
+        get acceptTypes() {
+          const types = {
+            image: 'image/jpeg,image/png,image/gif',
+            video: 'video/mp4,video/webm',
+            audio: 'audio/mpeg,audio/ogg,audio/wav'
+          };
+          return types[this.messageType] || '';
+        },
+
+        get minDateTime() {
+          return new Date().toISOString().slice(0, 16);
+        },
+
+        get isValid() {
+          const hasTarget = this.targetType === 'custom' ? this.customNumber : this.target;
+          if (!hasTarget) return false;
+
+          if (this.messageType === 'text' && !this.text) return false;
+          if (this.messageType !== 'text' && !this.media) return false;
+
+          if (this.isScheduled && !this.scheduleAt) return false;
+
+          return true;
+        },
+
+        handleFileChange(event) {
+          const file = event.target.files[0];
+          if (file) {
+            this.media = file;
+            if (this.messageType === 'image' || this.messageType === 'video') {
+              this.mediaPreview = URL.createObjectURL(file);
+            }
+          }
+        },
+
+        async submit() {
+          this.loading = true;
+          this.result = null;
+
+          const formData = new FormData();
+          formData.append('targetType', this.targetType);
+          formData.append('target', this.target);
+          formData.append('customNumber', this.customNumber);
+          formData.append('messageType', this.messageType);
+          formData.append('text', this.text);
+          formData.append('caption', this.caption);
+
+          if (this.media) {
+            formData.append('media', this.media);
+          }
+
+          if (this.isScheduled && this.scheduleAt) {
+            formData.append('scheduleAt', new Date(this.scheduleAt).toISOString());
+          }
+
+          try {
+            const response = await fetch('/compose', {
+              method: 'POST',
+              body: formData,
+            });
+
+            const data = await response.json();
+            this.result = {
+              success: data.success,
+              message: data.success ? data.message : data.error
+            };
+
+            if (data.success) {
+              // Reset form
+              this.target = '';
+              this.customNumber = '';
+              this.text = '';
+              this.media = null;
+              this.mediaPreview = null;
+              this.caption = '';
+              this.isScheduled = false;
+              this.scheduleAt = '';
+            }
+          } catch (error) {
+            this.result = {
+              success: false,
+              message: 'An error occurred'
+            };
+          } finally {
+            this.loading = false;
+          }
+        }
+      };
+    }
+  </script>
+</body>
+</html>
