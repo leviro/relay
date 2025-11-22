@@ -4,28 +4,29 @@
  * Login, logout, and session management
  */
 
-import { Router } from 'express';
-import { authenticateAdmin, changePassword, ensureAdminExists } from '../services/auth.js';
-import { requireAuth, bruteForceProtection, rateLimit } from '../middleware/auth.js';
-import { validateBody, schemas } from '../middleware/validation.js';
-import { createLogger } from '../lib/logger.js';
+import { Router } from "express";
+import { authenticateAdmin, changePassword } from "../services/auth.js";
+import {
+  requireAuth,
+  bruteForceProtection,
+  rateLimit,
+} from "../middleware/auth.js";
+import { validateBody, schemas } from "../middleware/validation.js";
+import { createLogger } from "../lib/logger.js";
 
 const router = Router();
-const logger = createLogger('auth-routes');
-
-// Ensure admin exists on startup
-ensureAdminExists().catch(err => logger.error('Failed to ensure admin exists:', err));
+const logger = createLogger("auth-routes");
 
 /**
  * GET /auth/login - Login page
  */
-router.get('/login', (req, res) => {
+router.get("/login", (req, res) => {
   // If already logged in, redirect to dashboard
   if (req.cookies?.auth_token) {
-    return res.redirect('/');
+    return res.redirect("/");
   }
-  res.render('auth/login', {
-    title: 'Login - WhatsApp Scheduler',
+  res.render("auth/login", {
+    title: "Login - WhatsApp Scheduler",
     error: null,
   });
 });
@@ -33,8 +34,13 @@ router.get('/login', (req, res) => {
 /**
  * POST /auth/login - Process login
  */
-router.post('/login',
-  rateLimit({ windowMs: 15 * 60 * 1000, maxRequests: 10, message: 'Too many login attempts' }),
+router.post(
+  "/login",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 10,
+    message: "Too many login attempts",
+  }),
   bruteForceProtection,
   validateBody(schemas.login),
   async (req, res) => {
@@ -46,15 +52,15 @@ router.post('/login',
       if (!result) {
         return res.status(401).json({
           success: false,
-          error: 'Invalid username or password',
+          error: "Invalid username or password",
         });
       }
 
       // Set HTTP-only cookie
-      res.cookie('auth_token', result.token, {
+      res.cookie("auth_token", result.token, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
         maxAge: 24 * 60 * 60 * 1000, // 24 hours
       });
 
@@ -62,15 +68,14 @@ router.post('/login',
 
       res.json({
         success: true,
-        message: 'Login successful',
+        message: "Login successful",
         user: result.user,
       });
-
     } catch (error) {
-      logger.error('Login error:', error);
+      logger.error("Login error:", error);
       res.status(500).json({
         success: false,
-        error: 'An error occurred during login',
+        error: "An error occurred during login",
       });
     }
   }
@@ -79,26 +84,26 @@ router.post('/login',
 /**
  * POST /auth/logout - Logout
  */
-router.post('/logout', (req, res) => {
-  res.clearCookie('auth_token');
+router.post("/logout", (req, res) => {
+  res.clearCookie("auth_token");
   res.json({
     success: true,
-    message: 'Logged out successfully',
+    message: "Logged out successfully",
   });
 });
 
 /**
  * GET /auth/logout - Logout (GET for convenience)
  */
-router.get('/logout', (req, res) => {
-  res.clearCookie('auth_token');
-  res.redirect('/auth/login');
+router.get("/logout", (req, res) => {
+  res.clearCookie("auth_token");
+  res.redirect("/auth/login");
 });
 
 /**
  * GET /auth/me - Get current user info
  */
-router.get('/me', requireAuth, (req, res) => {
+router.get("/me", requireAuth, (req, res) => {
   res.json({
     success: true,
     user: req.user,
@@ -108,7 +113,8 @@ router.get('/me', requireAuth, (req, res) => {
 /**
  * POST /auth/change-password - Change password
  */
-router.post('/change-password',
+router.post(
+  "/change-password",
   requireAuth,
   validateBody(schemas.changePassword),
   async (req, res) => {
@@ -118,15 +124,14 @@ router.post('/change-password',
       await changePassword(req.user.userId, currentPassword, newPassword);
 
       // Clear the cookie to force re-login
-      res.clearCookie('auth_token');
+      res.clearCookie("auth_token");
 
       res.json({
         success: true,
-        message: 'Password changed successfully. Please log in again.',
+        message: "Password changed successfully. Please log in again.",
       });
-
     } catch (error) {
-      logger.error('Change password error:', error);
+      logger.error("Change password error:", error);
       res.status(400).json({
         success: false,
         error: error.message,

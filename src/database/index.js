@@ -4,13 +4,13 @@
  * SQLite database initialization and management
  */
 
-import Database from 'better-sqlite3';
-import fs from 'fs';
-import path from 'path';
-import { config } from '../lib/config.js';
-import { createLogger } from '../lib/logger.js';
+import Database from "better-sqlite3";
+import fs from "fs";
+import path from "path";
+import { config } from "../lib/config.js";
+import { createLogger } from "../lib/logger.js";
 
-const logger = createLogger('database');
+const logger = createLogger("database");
 
 let db = null;
 
@@ -19,7 +19,7 @@ let db = null;
  */
 export function getDb() {
   if (!db) {
-    throw new Error('Database not initialized. Call initDatabase() first.');
+    throw new Error("Database not initialized. Call initDatabase() first.");
   }
   return db;
 }
@@ -40,13 +40,13 @@ export async function initDatabase() {
   });
 
   // Enable WAL mode for better performance
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
 
   // Run migrations
   await runMigrations();
 
-  logger.info('Database initialized successfully');
+  logger.info("Database initialized successfully");
   return db;
 }
 
@@ -66,7 +66,7 @@ async function runMigrations() {
   // Define migrations
   const migrations = [
     {
-      name: '001_create_admin_users',
+      name: "001_create_admin_users",
       sql: `
         CREATE TABLE IF NOT EXISTS admin_users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,10 +77,10 @@ async function runMigrations() {
           last_login DATETIME
         );
         CREATE INDEX IF NOT EXISTS idx_admin_users_username ON admin_users(username);
-      `
+      `,
     },
     {
-      name: '002_create_sessions',
+      name: "002_create_sessions",
       sql: `
         CREATE TABLE IF NOT EXISTS wa_sessions (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,10 +93,10 @@ async function runMigrations() {
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS idx_wa_sessions_status ON wa_sessions(status);
-      `
+      `,
     },
     {
-      name: '003_create_contacts',
+      name: "003_create_contacts",
       sql: `
         CREATE TABLE IF NOT EXISTS contacts (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,10 +114,10 @@ async function runMigrations() {
         CREATE INDEX IF NOT EXISTS idx_contacts_jid ON contacts(jid);
         CREATE INDEX IF NOT EXISTS idx_contacts_type ON contacts(type);
         CREATE INDEX IF NOT EXISTS idx_contacts_lid ON contacts(lid);
-      `
+      `,
     },
     {
-      name: '004_create_groups',
+      name: "004_create_groups",
       sql: `
         CREATE TABLE IF NOT EXISTS groups (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,10 +133,10 @@ async function runMigrations() {
           last_updated DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS idx_groups_jid ON groups(jid);
-      `
+      `,
     },
     {
-      name: '005_create_channels',
+      name: "005_create_channels",
       sql: `
         CREATE TABLE IF NOT EXISTS channels (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,10 +149,10 @@ async function runMigrations() {
           last_updated DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS idx_channels_jid ON channels(jid);
-      `
+      `,
     },
     {
-      name: '006_create_message_queue',
+      name: "006_create_message_queue",
       sql: `
         CREATE TABLE IF NOT EXISTS message_queue (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -175,10 +175,10 @@ async function runMigrations() {
         CREATE INDEX IF NOT EXISTS idx_message_queue_status ON message_queue(status);
         CREATE INDEX IF NOT EXISTS idx_message_queue_schedule_at ON message_queue(schedule_at);
         CREATE INDEX IF NOT EXISTS idx_message_queue_job_id ON message_queue(job_id);
-      `
+      `,
     },
     {
-      name: '007_create_logs',
+      name: "007_create_logs",
       sql: `
         CREATE TABLE IF NOT EXISTS logs (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -191,10 +191,10 @@ async function runMigrations() {
         CREATE INDEX IF NOT EXISTS idx_logs_event_type ON logs(event_type);
         CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);
         CREATE INDEX IF NOT EXISTS idx_logs_created_at ON logs(created_at);
-      `
+      `,
     },
     {
-      name: '008_create_api_keys',
+      name: "008_create_api_keys",
       sql: `
         CREATE TABLE IF NOT EXISTS api_keys (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,18 +208,32 @@ async function runMigrations() {
         );
         CREATE INDEX IF NOT EXISTS idx_api_keys_key_hash ON api_keys(key_hash);
         CREATE INDEX IF NOT EXISTS idx_api_keys_is_active ON api_keys(is_active);
-      `
-    }
+      `,
+    },
+    {
+      name: "009_create_baileys_auth",
+      sql: `
+        CREATE TABLE IF NOT EXISTS baileys_auth (
+          key TEXT PRIMARY KEY,
+          value TEXT
+        );
+      `,
+    },
   ];
 
   // Apply pending migrations
-  const appliedMigrations = db.prepare('SELECT name FROM migrations').all().map(m => m.name);
+  const appliedMigrations = db
+    .prepare("SELECT name FROM migrations")
+    .all()
+    .map((m) => m.name);
 
   for (const migration of migrations) {
     if (!appliedMigrations.includes(migration.name)) {
       logger.info(`Running migration: ${migration.name}`);
       db.exec(migration.sql);
-      db.prepare('INSERT INTO migrations (name) VALUES (?)').run(migration.name);
+      db.prepare("INSERT INTO migrations (name) VALUES (?)").run(
+        migration.name
+      );
       logger.info(`Migration completed: ${migration.name}`);
     }
   }
@@ -232,7 +246,7 @@ export function closeDatabase() {
   if (db) {
     db.close();
     db = null;
-    logger.info('Database connection closed');
+    logger.info("Database connection closed");
   }
 }
 

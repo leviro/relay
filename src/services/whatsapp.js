@@ -5,36 +5,36 @@
  */
 
 import makeWASocket, {
-  useMultiFileAuthState,
   fetchLatestBaileysVersion,
   DisconnectReason,
   makeCacheableSignalKeyStore,
   isJidGroup,
   isJidBroadcast,
-} from '@whiskeysockets/baileys';
-import { Boom } from '@hapi/boom';
-import pino from 'pino';
-import fs from 'fs';
-import path from 'path';
-import QRCode from 'qrcode';
+} from "@whiskeysockets/baileys";
+import { Boom } from "@hapi/boom";
+import pino from "pino";
+import fs from "fs";
+import path from "path";
+import QRCode from "qrcode";
 
-import { config } from '../lib/config.js';
-import { createLogger } from '../lib/logger.js';
-import { getDb } from '../database/index.js';
+import { config } from "../lib/config.js";
+import { createLogger } from "../lib/logger.js";
+import { getDb } from "../database/index.js";
+import { useSQLiteAuthState } from "./baileys_auth.js";
 import {
   handleConnectionFailure,
   resetRetryState,
   getRetryState,
-} from './retry.js';
-import { notifyConnectionRestored } from './telegram.js';
+} from "./retry.js";
+import { notifyConnectionRestored } from "./telegram.js";
 
-const logger = createLogger('whatsapp');
+const logger = createLogger("whatsapp");
 
 // Global state
 let sock = null;
 let wss = null;
 let connectionState = {
-  status: 'disconnected',
+  status: "disconnected",
   qr: null,
   phoneNumber: null,
   name: null,
@@ -62,7 +62,7 @@ export function getSocket() {
  * Check if WhatsApp is connected
  */
 export function isConnected() {
-  return connectionState.status === 'connected' && sock;
+  return connectionState.status === "connected" && sock;
 }
 
 /**
@@ -72,8 +72,9 @@ function broadcast(event, data) {
   if (!wss) return;
 
   const message = JSON.stringify({ event, data });
-  wss.clients.forEach(client => {
-    if (client.readyState === 1) { // WebSocket.OPEN
+  wss.clients.forEach((client) => {
+    if (client.readyState === 1) {
+      // WebSocket.OPEN
       client.send(message);
     }
   });
@@ -85,22 +86,28 @@ function broadcast(event, data) {
 function updateSessionInDb(status, phoneNumber = null, name = null) {
   try {
     const db = getDb();
-    const existing = db.prepare('SELECT * FROM wa_sessions WHERE session_id = ?').get('default');
+    const existing = db
+      .prepare("SELECT * FROM wa_sessions WHERE session_id = ?")
+      .get("default");
 
     if (existing) {
-      db.prepare(`
+      db.prepare(
+        `
         UPDATE wa_sessions
         SET status = ?, phone_number = COALESCE(?, phone_number), name = COALESCE(?, name), updated_at = CURRENT_TIMESTAMP
         WHERE session_id = ?
-      `).run(status, phoneNumber, name, 'default');
+      `
+      ).run(status, phoneNumber, name, "default");
     } else {
-      db.prepare(`
+      db.prepare(
+        `
         INSERT INTO wa_sessions (session_id, status, phone_number, name)
         VALUES (?, ?, ?, ?)
-      `).run('default', status, phoneNumber, name);
+      `
+      ).run("default", status, phoneNumber, name);
     }
   } catch (error) {
-    logger.error('Failed to update session in database:', error);
+    logger.error("Failed to update session in database:", error);
   }
 }
 
@@ -108,7 +115,7 @@ function updateSessionInDb(status, phoneNumber = null, name = null) {
  * Delete session files and reset connection
  */
 export async function deleteSession() {
-  logger.info('Deleting session...');
+  logger.info("Deleting session...");
 
   // Close existing connection
   if (sock) {
@@ -121,23 +128,26 @@ export async function deleteSession() {
     sock = null;
   }
 
-  // Delete session folder
-  if (fs.existsSync(config.sessionPath)) {
-    fs.rmSync(config.sessionPath, { recursive: true, force: true });
-    logger.info('Session files deleted');
+  // Delete session from database
+  try {
+    const db = getDb();
+    db.prepare("DELETE FROM baileys_auth").run();
+    logger.info("Session data deleted from database");
+  } catch (error) {
+    logger.error("Failed to delete session data:", error);
   }
 
   // Update state
   connectionState = {
-    status: 'logged_out',
+    status: "logged_out",
     qr: null,
     phoneNumber: null,
     name: null,
     lastConnected: null,
   };
 
-  updateSessionInDb('logged_out');
-  broadcast('session', { status: 'logged_out' });
+  updateSessionInDb("logged_out");
+  broadcast("session", { status: "logged_out" });
 
   return true;
 }
@@ -154,46 +164,43 @@ export async function initWhatsApp(websocketServer) {
  * Start or restart WhatsApp connection
  */
 export async function startConnection() {
-  logger.info('Starting WhatsApp connection...');
-
-  // Ensure session directory exists
-  if (!fs.existsSync(config.sessionPath)) {
-    fs.mkdirSync(config.sessionPath, { recursive: true, mode: 0o700 });
-  }
+  logger.info("Starting WhatsApp connection...");
 
   // Get auth state
-  const { state, saveCreds } = await useMultiFileAuthState(config.sessionPath);
+  const { state, saveCreds } = await useSQLiteAuthState(getDb());
 
   // Get latest Baileys version
   const { version, isLatest } = await fetchLatestBaileysVersion();
-  logger.info(`Using Baileys version: ${version.join('.')}, isLatest: ${isLatest}`);
+  logger.info(
+    `Using Baileys version: ${version.join(".")}, isLatest: ${isLatest}`
+  );
 
   // Create socket with v7 configuration
   sock = makeWASocket({
     version,
     auth: {
       creds: state.creds,
-      keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' })),
+      keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "silent" })),
     },
     printQRInTerminal: false,
-    logger: pino({ level: 'silent' }),
-    browser: ['WhatsApp Scheduler', 'Chrome', '120.0.0'],
+    logger: pino({ level: "silent" }),
+    browser: ["WhatsApp Scheduler", "Chrome", "120.0.0"],
     generateHighQualityLinkPreview: true,
     syncFullHistory: false,
     markOnlineOnConnect: false,
   });
 
   // Handle credentials update
-  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on("creds.update", saveCreds);
 
   // Handle connection updates
-  sock.ev.on('connection.update', async (update) => {
+  sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
 
     // Handle QR code
     if (qr) {
-      logger.info('QR code received');
-      connectionState.status = 'qr';
+      logger.info("QR code received");
+      connectionState.status = "qr";
       connectionState.qr = qr;
 
       // Generate QR code as data URL
@@ -202,31 +209,33 @@ export async function startConnection() {
           width: 300,
           margin: 2,
         });
-        broadcast('qr', { qr: qrDataUrl, raw: qr });
+        broadcast("qr", { qr: qrDataUrl, raw: qr });
       } catch (error) {
-        logger.error('Failed to generate QR code:', error);
-        broadcast('qr', { raw: qr });
+        logger.error("Failed to generate QR code:", error);
+        broadcast("qr", { raw: qr });
       }
 
-      updateSessionInDb('awaiting_qr');
+      updateSessionInDb("awaiting_qr");
     }
 
     // Handle connection state
-    if (connection === 'close') {
-      const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
+    if (connection === "close") {
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
-      logger.info(`Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`);
+      logger.info(
+        `Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`
+      );
 
-      connectionState.status = 'disconnected';
+      connectionState.status = "disconnected";
       connectionState.qr = null;
 
-      broadcast('session', {
-        status: 'disconnected',
+      broadcast("session", {
+        status: "disconnected",
         error: lastDisconnect?.error?.message,
       });
 
-      updateSessionInDb('disconnected');
+      updateSessionInDb("disconnected");
 
       if (shouldReconnect) {
         // Handle retry logic
@@ -239,15 +248,13 @@ export async function startConnection() {
         // Session logged out
         await deleteSession();
       }
-
-    } else if (connection === 'connecting') {
-      logger.info('Connecting to WhatsApp...');
-      connectionState.status = 'connecting';
-      broadcast('session', { status: 'connecting' });
-      updateSessionInDb('connecting');
-
-    } else if (connection === 'open') {
-      logger.info('Connected to WhatsApp!');
+    } else if (connection === "connecting") {
+      logger.info("Connecting to WhatsApp...");
+      connectionState.status = "connecting";
+      broadcast("session", { status: "connecting" });
+      updateSessionInDb("connecting");
+    } else if (connection === "open") {
+      logger.info("Connected to WhatsApp!");
 
       // Reset retry state on successful connection
       resetRetryState();
@@ -255,20 +262,24 @@ export async function startConnection() {
       // Get user info
       const user = sock.user;
       connectionState = {
-        status: 'connected',
+        status: "connected",
         qr: null,
-        phoneNumber: user?.id?.split(':')[0] || user?.id?.split('@')[0],
+        phoneNumber: user?.id?.split(":")[0] || user?.id?.split("@")[0],
         name: user?.name || user?.verifiedName,
         lastConnected: new Date().toISOString(),
       };
 
-      broadcast('session', {
-        status: 'connected',
+      broadcast("session", {
+        status: "connected",
         phoneNumber: connectionState.phoneNumber,
         name: connectionState.name,
       });
 
-      updateSessionInDb('connected', connectionState.phoneNumber, connectionState.name);
+      updateSessionInDb(
+        "connected",
+        connectionState.phoneNumber,
+        connectionState.name
+      );
 
       // Notify via Telegram if retry was in progress
       const retryState = getRetryState();
@@ -282,8 +293,8 @@ export async function startConnection() {
   });
 
   // Handle messages (for logging)
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type === 'notify') {
+  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+    if (type === "notify") {
       for (const msg of messages) {
         if (!msg.key.fromMe) {
           logger.debug(`New message from ${msg.key.remoteJid}`);
@@ -293,28 +304,31 @@ export async function startConnection() {
   });
 
   // Handle contacts update
-  sock.ev.on('contacts.update', (contacts) => {
+  sock.ev.on("contacts.update", (contacts) => {
     updateContacts(contacts);
   });
 
   // Handle groups update
-  sock.ev.on('groups.update', (groups) => {
+  sock.ev.on("groups.update", (groups) => {
     updateGroups(groups);
   });
 
   // Handle group participants update
-  sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
-    logger.info(`Group ${id}: ${action} - ${participants.join(', ')}`);
-    logEvent('group_participants_update', { id, participants, action });
+  sock.ev.on(
+    "group-participants.update",
+    async ({ id, participants, action }) => {
+      logger.info(`Group ${id}: ${action} - ${participants.join(", ")}`);
+      logEvent("group_participants_update", { id, participants, action });
 
-    // Refresh group info
-    try {
-      const groupMetadata = await sock.groupMetadata(id);
-      updateGroups([groupMetadata]);
-    } catch (error) {
-      logger.error('Failed to refresh group metadata:', error);
+      // Refresh group info
+      try {
+        const groupMetadata = await sock.groupMetadata(id);
+        updateGroups([groupMetadata]);
+      } catch (error) {
+        logger.error("Failed to refresh group metadata:", error);
+      }
     }
-  });
+  );
 
   return sock;
 }
@@ -331,9 +345,8 @@ async function syncContactsAndGroups() {
     const groupList = Object.values(groups);
     logger.info(`Synced ${groupList.length} groups`);
     updateGroups(groupList);
-
   } catch (error) {
-    logger.error('Failed to sync contacts/groups:', error);
+    logger.error("Failed to sync contacts/groups:", error);
   }
 }
 
@@ -366,7 +379,7 @@ function updateContacts(contacts) {
         jid,
         contact.lid || null,
         contact.name || contact.verifiedName || null,
-        contact.phoneNumber || jid.split('@')[0],
+        contact.phoneNumber || jid.split("@")[0],
         contact.notify || null,
         contact.status || null,
         contact.imgUrl || null
@@ -402,7 +415,7 @@ function updateGroups(groups) {
 
   for (const group of groups) {
     try {
-      const jid = group.id || group.jid;
+      const jid = group.id;
       if (!jid) continue;
 
       stmt.run(
@@ -427,15 +440,17 @@ function updateGroups(groups) {
 /**
  * Log event to database
  */
-function logEvent(eventType, metadata, level = 'info') {
+function logEvent(eventType, metadata, level = "info") {
   try {
     const db = getDb();
-    db.prepare(`
+    db.prepare(
+      `
       INSERT INTO logs (event_type, level, metadata)
       VALUES (?, ?, ?)
-    `).run(eventType, level, JSON.stringify(metadata));
+    `
+    ).run(eventType, level, JSON.stringify(metadata));
   } catch (error) {
-    logger.error('Failed to log event:', error);
+    logger.error("Failed to log event:", error);
   }
 }
 
@@ -444,7 +459,7 @@ function logEvent(eventType, metadata, level = 'info') {
  */
 export async function sendTextMessage(jid, text) {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   const result = await sock.sendMessage(jid, { text });
@@ -455,9 +470,9 @@ export async function sendTextMessage(jid, text) {
 /**
  * Send an image message
  */
-export async function sendImageMessage(jid, imagePath, caption = '') {
+export async function sendImageMessage(jid, imagePath, caption = "") {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   const image = fs.readFileSync(imagePath);
@@ -472,9 +487,9 @@ export async function sendImageMessage(jid, imagePath, caption = '') {
 /**
  * Send a video message
  */
-export async function sendVideoMessage(jid, videoPath, caption = '') {
+export async function sendVideoMessage(jid, videoPath, caption = "") {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   const video = fs.readFileSync(videoPath);
@@ -491,13 +506,13 @@ export async function sendVideoMessage(jid, videoPath, caption = '') {
  */
 export async function sendAudioMessage(jid, audioPath) {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   const audio = fs.readFileSync(audioPath);
   const result = await sock.sendMessage(jid, {
     audio,
-    mimetype: 'audio/mpeg',
+    mimetype: "audio/mpeg",
   });
   logger.info(`Audio message sent to ${jid}`);
   return result;
@@ -506,21 +521,21 @@ export async function sendAudioMessage(jid, audioPath) {
 /**
  * Send message from URL
  */
-export async function sendMediaFromUrl(jid, type, url, caption = '') {
+export async function sendMediaFromUrl(jid, type, url, caption = "") {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   let message;
   switch (type) {
-    case 'image':
+    case "image":
       message = { image: { url }, caption };
       break;
-    case 'video':
+    case "video":
       message = { video: { url }, caption };
       break;
-    case 'audio':
-      message = { audio: { url }, mimetype: 'audio/mpeg' };
+    case "audio":
+      message = { audio: { url }, mimetype: "audio/mpeg" };
       break;
     default:
       throw new Error(`Unsupported media type: ${type}`);
@@ -537,24 +552,15 @@ export async function sendMediaFromUrl(jid, type, url, caption = '') {
 export function normalizeJid(jid) {
   if (!jid) return null;
 
-  // Remove any existing suffix
-  let normalized = jid.replace(/@s\.whatsapp\.net|@g\.us|@broadcast|@newsletter/g, '');
-
-  // Remove any non-numeric characters for phone numbers (except for group IDs)
-  if (!normalized.includes('-')) {
-    normalized = normalized.replace(/\D/g, '');
+  if (jid.includes("@")) {
+    return jid;
   }
 
-  // Determine suffix based on format
-  if (normalized.includes('-')) {
-    // Group JID format: timestamp-participant@g.us
-    return `${normalized}@g.us`;
-  } else if (normalized.length > 0) {
-    // Individual chat
-    return `${normalized}@s.whatsapp.net`;
+  if (jid.includes("+")) {
+    return jid.replace("+", "");
   }
 
-  return null;
+  return jid + "@s.whatsapp.net";
 }
 
 /**
@@ -562,14 +568,14 @@ export function normalizeJid(jid) {
  */
 export async function isOnWhatsApp(jid) {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   const normalized = normalizeJid(jid);
   if (!normalized) return false;
 
   try {
-    const [result] = await sock.onWhatsApp(normalized.split('@')[0]);
+    const [result] = await sock.onWhatsApp(normalized.split("@")[0]);
     return result?.exists || false;
   } catch (error) {
     logger.error(`Failed to check if ${jid} is on WhatsApp:`, error);
@@ -582,7 +588,7 @@ export async function isOnWhatsApp(jid) {
  */
 export function getContacts() {
   const db = getDb();
-  return db.prepare('SELECT * FROM contacts ORDER BY name ASC').all();
+  return db.prepare("SELECT * FROM contacts ORDER BY name ASC").all();
 }
 
 /**
@@ -590,7 +596,7 @@ export function getContacts() {
  */
 export function getGroups() {
   const db = getDb();
-  return db.prepare('SELECT * FROM groups ORDER BY name ASC').all();
+  return db.prepare("SELECT * FROM groups ORDER BY name ASC").all();
 }
 
 /**
@@ -598,7 +604,7 @@ export function getGroups() {
  */
 export function getChannels() {
   const db = getDb();
-  return db.prepare('SELECT * FROM channels ORDER BY name ASC').all();
+  return db.prepare("SELECT * FROM channels ORDER BY name ASC").all();
 }
 
 /**
@@ -606,7 +612,7 @@ export function getChannels() {
  */
 export async function refreshData() {
   if (!isConnected()) {
-    throw new Error('WhatsApp is not connected');
+    throw new Error("WhatsApp is not connected");
   }
 
   await syncContactsAndGroups();

@@ -12,37 +12,14 @@ uploads/
 
 # Logs
 logs/
-*.log
-npm-debug.log*
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# Build outputs
-dist/
-build/
-
-# Test coverage
-coverage/
 
 # Docusaurus
 docs/.docusaurus/
 docs/build/
 docs/node_modules/
 
-# Temporary files
-*.tmp
-*.temp
-.cache/
+# dist
+src/public/output.css
 
-# Credentials and secrets
-*.pem
-*.key
-credentials.json
+# package-lock.json
+package-lock.json

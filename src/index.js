@@ -14,6 +14,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 
 import { initDatabase } from './database/index.js';
+import { ensureAdminExists } from './services/auth.js';
 import { initWebSocket } from './websocket/index.js';
 import { initWhatsApp } from './services/whatsapp.js';
 import { startScheduler } from './services/scheduler.js';
@@ -38,11 +39,11 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "cdn.jsdelivr.net", "unpkg.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "cdn.jsdelivr.net", "fonts.googleapis.com"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "cdn.jsdelivr.net", "unpkg.com", "cdn.tailwindcss.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "cdn.jsdelivr.net", "fonts.googleapis.com", "cdn.tailwindcss.com"],
       fontSrc: ["'self'", "fonts.gstatic.com", "cdn.jsdelivr.net"],
       imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'", "ws:", "wss:"],
+      connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net"],
     },
   },
 }));
@@ -109,6 +110,10 @@ async function start() {
     // Initialize database
     await initDatabase();
     logger.info('Database initialized');
+
+    // Ensure admin user exists
+    await ensureAdminExists();
+    logger.info('Admin user ensured');
 
     // Initialize WebSocket server
     const wss = initWebSocket(server);

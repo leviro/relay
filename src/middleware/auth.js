@@ -4,11 +4,11 @@
  * JWT and API key authentication for routes
  */
 
-import { verifyToken, validateApiKey } from '../services/auth.js';
-import { createLogger } from '../lib/logger.js';
-import { config } from '../lib/config.js';
+import { verifyToken, validateApiKey } from "../services/auth.js";
+import { createLogger } from "../lib/logger.js";
+import { config } from "../lib/config.js";
 
-const logger = createLogger('auth-middleware');
+const logger = createLogger("auth-middleware");
 
 /**
  * Middleware to require admin authentication (JWT in cookie or header)
@@ -19,32 +19,32 @@ export function requireAuth(req, res, next) {
 
   if (!token) {
     const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
+    if (authHeader?.startsWith("Bearer ")) {
       token = authHeader.substring(7);
     }
   }
 
   if (!token) {
-    if (req.path.startsWith('/api/')) {
+    if (req.path.startsWith("/api/")) {
       return res.status(401).json({
         success: false,
-        error: 'Authentication required',
+        error: "Authentication required",
       });
     }
-    return res.redirect('/auth/login');
+    return res.redirect("/auth/login");
   }
 
   const decoded = verifyToken(token);
 
   if (!decoded) {
-    res.clearCookie('auth_token');
-    if (req.path.startsWith('/api/')) {
+    res.clearCookie("auth_token");
+    if (req.path.startsWith("/api/")) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid or expired token',
+        error: "Invalid or expired token",
       });
     }
-    return res.redirect('/auth/login');
+    return res.redirect("/auth/login");
   }
 
   req.user = decoded;
@@ -55,12 +55,12 @@ export function requireAuth(req, res, next) {
  * Middleware to require API key authentication
  */
 export async function requireApiKey(req, res, next) {
-  const apiKey = req.headers['x-api-key'];
+  const apiKey = req.headers["x-api-key"];
 
   if (!apiKey) {
     return res.status(401).json({
       success: false,
-      error: 'API key required',
+      error: "API key required",
     });
   }
 
@@ -70,7 +70,7 @@ export async function requireApiKey(req, res, next) {
     logger.warn(`Invalid API key attempt from ${req.ip}`);
     return res.status(401).json({
       success: false,
-      error: 'Invalid or expired API key',
+      error: "Invalid or expired API key",
     });
   }
 
@@ -86,12 +86,14 @@ export function requirePermission(permission) {
     if (!req.apiKey) {
       return res.status(401).json({
         success: false,
-        error: 'API key required',
+        error: "API key required",
       });
     }
 
     if (!req.apiKey.permissions.includes(permission)) {
-      logger.warn(`Permission denied for key ${req.apiKey.name}: ${permission}`);
+      logger.warn(
+        `Permission denied for key ${req.apiKey.name}: ${permission}`
+      );
       return res.status(403).json({
         success: false,
         error: `Permission denied: ${permission} required`,
@@ -110,7 +112,7 @@ export function optionalAuth(req, res, next) {
 
   if (!token) {
     const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
+    if (authHeader?.startsWith("Bearer ")) {
       token = authHeader.substring(7);
     }
   }
@@ -130,7 +132,11 @@ export function optionalAuth(req, res, next) {
  */
 const rateLimitStore = new Map();
 
-export function rateLimit({ windowMs = 60000, maxRequests = 100, message = 'Too many requests' } = {}) {
+export function rateLimit({
+  windowMs = 60000,
+  maxRequests = 100,
+  message = "Too many requests",
+} = {}) {
   return (req, res, next) => {
     const key = req.ip;
     const now = Date.now();
@@ -161,9 +167,15 @@ export function rateLimit({ windowMs = 60000, maxRequests = 100, message = 'Too 
     }
 
     // Add rate limit headers
-    res.setHeader('X-RateLimit-Limit', maxRequests);
-    res.setHeader('X-RateLimit-Remaining', Math.max(0, maxRequests - current.count));
-    res.setHeader('X-RateLimit-Reset', Math.ceil((current.startTime + windowMs) / 1000));
+    res.setHeader("X-RateLimit-Limit", maxRequests);
+    res.setHeader(
+      "X-RateLimit-Remaining",
+      Math.max(0, maxRequests - current.count)
+    );
+    res.setHeader(
+      "X-RateLimit-Reset",
+      Math.ceil((current.startTime + windowMs) / 1000)
+    );
 
     next();
   };
@@ -177,7 +189,7 @@ const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
 export function bruteForceProtection(req, res, next) {
-  const key = `${req.ip}:${req.body?.username || ''}`;
+  const key = `${req.ip}:${req.body?.username || ""}`;
   const now = Date.now();
 
   // Clean old entry
@@ -189,18 +201,20 @@ export function bruteForceProtection(req, res, next) {
   const current = loginAttempts.get(key);
 
   if (current && current.count >= MAX_LOGIN_ATTEMPTS) {
-    const remainingTime = Math.ceil((current.startTime + LOGIN_WINDOW_MS - now) / 1000);
+    const remainingTime = Math.ceil(
+      (current.startTime + LOGIN_WINDOW_MS - now) / 1000
+    );
     logger.warn(`Login blocked for ${key} due to too many attempts`);
     return res.status(429).json({
       success: false,
-      error: 'Too many login attempts. Please try again later.',
+      error: "Too many login attempts. Please try again later.",
       retryAfter: remainingTime,
     });
   }
 
   // Store original res.json to track failed attempts
   const originalJson = res.json.bind(res);
-  res.json = function(data) {
+  res.json = function (data) {
     if (res.statusCode >= 400) {
       // Failed login, increment counter
       let attempt = loginAttempts.get(key);
