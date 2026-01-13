@@ -163,31 +163,17 @@
       </template>
     </div>
 
-    <script>
-      function toastManager() {
-        return {
-          toasts: [],
-          add(message, type = "info") {
-            const id = Date.now();
-            this.toasts.push({ id, message, type });
-            setTimeout(() => this.remove(id), 3000);
-          },
-          remove(id) {
-            this.toasts = this.toasts.filter((t) => t.id !== id);
-          },
-          init() {
-            window.addEventListener("toast", (e) => {
-              this.add(e.detail.message, e.detail.type);
-            });
-          },
-        };
-      }
-
-      window.showToast = function (message, type = "info") {
-        window.dispatchEvent(
-          new CustomEvent("toast", { detail: { message, type } })
-        );
-      };
-    </script>
+    <!-- Alpine.js Components -->
+    <script src="/js/toast-manager.js"></script>
+    <script src="/js/page-loader.js"></script>
+    <script src="/js/connection-status.js"></script>
+    <script src="/js/login-form.js"></script>
+    <script src="/js/contacts-manager.js"></script>
+    <script src="/js/templates-manager.js"></script>
+    <script src="/js/queue-manager.js"></script>
+    <script src="/js/compose-form.js"></script>
+    <script src="/js/calendar-app.js"></script>
+    <script src="/js/session-manager.js"></script>
+    <script src="/js/settings-manager.js"></script>
   </body>
 </html>

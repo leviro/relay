@@ -8,6 +8,7 @@ import helmet from "helmet";
 import cors from "cors";
 import morgan from "morgan";
 import expressLayouts from "express-ejs-layouts";
+import csrf from "@dr.pogodin/csurf";
 
 import { initDatabase } from "./database/index.js";
 import { ensureAdminExists } from "./services/auth.js";
@@ -19,7 +20,7 @@ import { logger } from "./lib/logger.js";
 import { config } from "./lib/config.js";
 
 // Security middleware
-import { sanitizeBody, sqlInjectionGuard } from "./middleware/sanitize.js";
+import { sanitizeBody } from "./middleware/sanitize.js";
 
 // Routes
 import authRoutes from "./routes/auth.js";
@@ -43,8 +44,8 @@ app.use(
         defaultSrc: ["'self'"],
         scriptSrc: [
           "'self'",
-          "'unsafe-inline'",
-          "'unsafe-eval'",
+          "'unsafe-eval'", // Required for Alpine.js
+          "https://cdn.jsdelivr.net", // Alpine
           "cdn.jsdelivr.net",
           "unpkg.com",
           "cdn.tailwindcss.com",
@@ -98,7 +99,6 @@ app.use(cookieParser(config.sessionSecret));
 
 // Input sanitization (XSS protection)
 app.use(sanitizeBody());
-app.use(sqlInjectionGuard);
 
 // View engine setup
 app.set("view engine", "ejs");

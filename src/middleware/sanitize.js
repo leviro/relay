@@ -125,54 +125,6 @@ export function sanitizeAll(options = {}) {
   };
 }
 
-/**
- * Validate and sanitize SQL-like patterns to prevent injection
- * Note: This is a secondary defense - always use parameterized queries
- */
-export function containsSqlInjection(str) {
-  if (typeof str !== "string") return false;
-
-  const sqlPatterns = [
-    /(\b(SELECT|INSERT|UPDATE|DELETE|DROP|UNION|ALTER|CREATE|TRUNCATE)\b)/i,
-    /(--|;|\/\*|\*\/)/,
-    /(\bOR\b|\bAND\b).*?=/i,
-    /'.*?'/,
-  ];
-
-  return sqlPatterns.some((pattern) => pattern.test(str));
-}
-
-/**
- * Check request for potential SQL injection attempts
- */
-export function sqlInjectionGuard(req, res, next) {
-  const checkValue = (value) => {
-    if (typeof value === "string" && containsSqlInjection(value)) {
-      return true;
-    }
-    if (Array.isArray(value)) {
-      return value.some(checkValue);
-    }
-    if (value !== null && typeof value === "object") {
-      return Object.values(value).some(checkValue);
-    }
-    return false;
-  };
-
-  const suspicious =
-    checkValue(req.body) || checkValue(req.query) || checkValue(req.params);
-
-  if (suspicious) {
-    logger.warn(`Potential SQL injection attempt from ${req.ip}`, {
-      path: req.path,
-      method: req.method,
-    });
-    // Don't block, just log - parameterized queries are the primary defense
-  }
-
-  next();
-}
-
 export default {
   escapeHtml,
   sanitizeObject,
@@ -180,6 +132,4 @@ export default {
   sanitizeQuery,
   sanitizeParams,
   sanitizeAll,
-  containsSqlInjection,
-  sqlInjectionGuard,
 };

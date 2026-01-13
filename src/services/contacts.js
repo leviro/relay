@@ -7,7 +7,6 @@
 import { getDb } from "../database/index.js";
 import { createLogger } from "../lib/logger.js";
 import { isOnWhatsApp, normalizeJid } from "./whatsapp.js";
-import xlsx from "xlsx";
 import fs from "fs";
 
 const logger = createLogger("contacts-service");
@@ -259,76 +258,63 @@ export function getGroupContactPhones(groupId) {
 // Import Logic
 // ==========================
 
-export function importContactsFromFile(filePath) {
+export async function importContactsFromFile(filePath) {
   const db = getDb();
-  const workbook = xlsx.readFile(filePath);
-  const sheetName = workbook.SheetNames[0];
-  const rows = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
 
-  const result = {
-    inserted: 0,
-    skipped: 0,
-    invalidFormat: 0,
-    errors: [],
-  };
+  // Import the file parser service dynamically
+  const { parseContactsFile, deleteFile } = await import("./fileParser.js");
 
-  const insertStmt = db.prepare(
-    "INSERT INTO local_contacts (name, phone_number, notes) VALUES (?, ?, ?)"
-  );
-  const checkStmt = db.prepare(
-    "SELECT id FROM local_contacts WHERE phone_number = ?"
-  );
-
-  db.transaction(() => {
-    rows.forEach((row, index) => {
-      // Normalize keys to lowercase for flexible matching
-      const cleanRow = {};
-      Object.keys(row).forEach(
-        (k) => (cleanRow[k.toLowerCase().trim()] = row[k])
-      );
-
-      const name = cleanRow["name"] || cleanRow["full name"];
-      let phone =
-        cleanRow["phone"] || cleanRow["mobile"] || cleanRow["phone number"];
-      const notes = cleanRow["notes"] || cleanRow["note"] || "";
-
-      if (!name || !phone) {
-        result.invalidFormat++;
-        result.errors.push({ row: index + 2, reason: "Missing name or phone" });
-        return;
-      }
-
-      // Basic cleanup of phone
-      phone = String(phone).replace(/[^0-9]/g, "");
-
-      if (phone.length < 10) {
-        result.invalidFormat++;
-        result.errors.push({ name, error: "Invalid phone length" });
-        return;
-      }
-
-      const existing = checkStmt.get(phone);
-      if (existing) {
-        result.skipped++;
-      } else {
-        try {
-          insertStmt.run(name, phone, notes);
-          result.inserted++;
-        } catch (e) {
-          result.errors.push({ name, error: e.message });
-        }
-      }
-    });
-  })();
-
-  // Cleanup file
   try {
-    fs.unlinkSync(filePath);
-  } catch (e) {
-    logger.warn("Failed to delete temp upload file:", e);
-  }
+    // Parse and validate file (includes MIME type check)
+    const parseResult = await parseContactsFile(filePath);
 
-  return result;
+    const result = {
+      inserted: 0,
+      skipped: 0,
+      invalidFormat: parseResult.errors.length,
+      errors: parseResult.errors,
+    };
+
+    const insertStmt = db.prepare(
+      "INSERT INTO local_contacts (name, phone_number, notes) VALUES (?, ?, ?)"
+    );
+    const checkStmt = db.prepare(
+      "SELECT id FROM local_contacts WHERE phone_number = ?"
+    );
+
+    db.transaction(() => {
+      parseResult.contacts.forEach((contact) => {
+        const existing = checkStmt.get(contact.phone_number);
+        if (existing) {
+          result.skipped++;
+        } else {
+          try {
+            insertStmt.run(
+              contact.name,
+              contact.phone_number,
+              contact.notes || ""
+            );
+            result.inserted++;
+          } catch (e) {
+            result.errors.push({ name: contact.name, error: e.message });
+          }
+        }
+      });
+    })();
+
+    // Cleanup file
+    deleteFile(filePath);
+
+    return result;
+  } catch (error) {
+    // Cleanup file on error
+    try {
+      fs.unlinkSync(filePath);
+    } catch (e) {
+      logger.warn("Failed to delete temp upload file:", e);
+    }
+    throw error;
+  }
 }
 
 export default {

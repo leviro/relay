@@ -8,6 +8,7 @@ import xlsx from "xlsx";
 import fs from "fs";
 import path from "path";
 import { createLogger } from "../lib/logger.js";
+import { fileTypeFromFile } from "file-type";
 
 const logger = createLogger("file-parser");
 
@@ -15,6 +16,17 @@ const logger = createLogger("file-parser");
  * Supported file extensions
  */
 export const SUPPORTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
+
+/**
+ * Allowed MIME types for uploaded files
+ */
+export const ALLOWED_MIME_TYPES = [
+  "text/csv",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/csv",
+  "text/plain", // Some systems report CSV as text/plain
+];
 
 /**
  * Check if file extension is supported
@@ -27,11 +39,56 @@ export function isSupportedFile(filename) {
 }
 
 /**
+ * Validate file MIME type
+ * @param {string} filePath - Path to the file
+ * @returns {Promise<boolean>} Whether the MIME type is valid
+ */
+export async function validateMimeType(filePath) {
+  try {
+    const fileType = await fileTypeFromFile(filePath);
+
+    // If file-type can't detect it, check if it's a text file (CSV)
+    if (!fileType) {
+      // Read first few bytes to check if it's text
+      const buffer = fs.readFileSync(filePath, { encoding: "utf8", flag: "r" });
+      const sample = buffer.substring(0, 1000);
+
+      // Check if it looks like CSV (contains commas and printable characters)
+      const isTextLike = /^[\x20-\x7E\r\n\t,;"']+$/.test(sample);
+      if (isTextLike && (sample.includes(",") || sample.includes(";"))) {
+        logger.info(`File appears to be CSV/text: ${path.basename(filePath)}`);
+        return true;
+      }
+
+      logger.warn(
+        `Could not determine MIME type for: ${path.basename(filePath)}`
+      );
+      return false;
+    }
+
+    const isAllowed = ALLOWED_MIME_TYPES.includes(fileType.mime);
+
+    if (!isAllowed) {
+      logger.warn(
+        `Invalid MIME type detected: ${fileType.mime} for file ${path.basename(
+          filePath
+        )}`
+      );
+    }
+
+    return isAllowed;
+  } catch (error) {
+    logger.error(`Error validating MIME type for ${filePath}:`, error);
+    return false;
+  }
+}
+
+/**
  * Parse a file and return rows as JSON
  * @param {string} filePath - Path to the file
  * @returns {Object[]} Array of row objects
  */
-export function parseFile(filePath) {
+export async function parseFile(filePath) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`File not found: ${filePath}`);
   }
@@ -40,6 +97,14 @@ export function parseFile(filePath) {
 
   if (!SUPPORTED_EXTENSIONS.includes(ext)) {
     throw new Error(`Unsupported file type: ${ext}`);
+  }
+
+  // Validate MIME type before parsing
+  const isValidMime = await validateMimeType(filePath);
+  if (!isValidMime) {
+    throw new Error(
+      "Invalid file type. File does not match expected format for CSV/Excel files."
+    );
   }
 
   try {
@@ -129,8 +194,8 @@ export function extractContactFromRow(row) {
  * @param {string} filePath - Path to the file
  * @returns {Object} Result with contacts and errors
  */
-export function parseContactsFile(filePath) {
-  const rows = parseFile(filePath);
+export async function parseContactsFile(filePath) {
+  const rows = await parseFile(filePath);
 
   const result = {
     contacts: [],
@@ -184,7 +249,9 @@ export function deleteFile(filePath) {
 
 export default {
   SUPPORTED_EXTENSIONS,
+  ALLOWED_MIME_TYPES,
   isSupportedFile,
+  validateMimeType,
   parseFile,
   normalizeRowKeys,
   extractContactFromRow,

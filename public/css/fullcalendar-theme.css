@@ -1,0 +1,50 @@
+:root {
+  --fc-border-color: oklch(var(--b3));
+  --fc-button-bg-color: oklch(var(--p));
+  --fc-button-border-color: oklch(var(--p));
+  --fc-button-hover-bg-color: oklch(var(--pf));
+  --fc-button-hover-border-color: oklch(var(--pf));
+  --fc-button-active-bg-color: oklch(var(--pa));
+  --fc-button-active-border-color: oklch(var(--pa));
+  --fc-list-event-hover-bg-color: oklch(var(--b2));
+  --fc-today-bg-color: oklch(var(--b2) / 0.5);
+}
+.fc-theme-standard td,
+.fc-theme-standard th {
+  border-color: oklch(var(--b3));
+}
+.fc .fc-toolbar-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.fc-event {
+  cursor: pointer;
+  border: none;
+  padding: 2px 4px;
+  font-size: 0.85rem;
+  border-radius: 4px;
+}
+.bg-primary {
+  background-color: oklch(var(--p)) !important;
+  color: oklch(var(--pc)) !important;
+}
+.bg-secondary {
+  background-color: oklch(var(--s)) !important;
+  color: oklch(var(--sc)) !important;
+}
+.bg-accent {
+  background-color: oklch(var(--a)) !important;
+  color: oklch(var(--ac)) !important;
+}
+.bg-success {
+  background-color: oklch(var(--su)) !important;
+  color: oklch(var(--suc)) !important;
+}
+.bg-error {
+  background-color: oklch(var(--er)) !important;
+  color: oklch(var(--erc)) !important;
+}
+.bg-neutral {
+  background-color: oklch(var(--n)) !important;
+  color: oklch(var(--nc)) !important;
+}

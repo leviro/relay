@@ -129,7 +129,7 @@ export const upload = async (req, res) => {
         .json({ success: false, error: "No file uploaded" });
     }
 
-    const result = contactsService.importContactsFromFile(req.file.path);
+    const result = await contactsService.importContactsFromFile(req.file.path);
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error("Error uploading contacts:", error);
