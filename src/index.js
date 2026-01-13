@@ -1,32 +1,33 @@
-/**
- * WhatsApp Scheduler - Main Entry Point
- *
- * Production-ready WhatsApp scheduling system using Baileys v7
- */
+import "dotenv/config";
+import express from "express";
+import { createServer } from "http";
+import path from "path";
+import { fileURLToPath } from "url";
+import cookieParser from "cookie-parser";
+import helmet from "helmet";
+import cors from "cors";
+import morgan from "morgan";
+import expressLayouts from "express-ejs-layouts";
 
-import 'dotenv/config';
-import express from 'express';
-import { createServer } from 'http';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import cookieParser from 'cookie-parser';
-import helmet from 'helmet';
-import cors from 'cors';
+import { initDatabase } from "./database/index.js";
+import { ensureAdminExists } from "./services/auth.js";
+import { initWebSocket } from "./websocket/index.js";
+import { initWhatsApp } from "./services/whatsapp.js";
+import { startScheduler } from "./services/scheduler.js";
+import { startQueueProcessor } from "./services/queue.js";
+import { logger } from "./lib/logger.js";
+import { config } from "./lib/config.js";
 
-import { initDatabase } from './database/index.js';
-import { ensureAdminExists } from './services/auth.js';
-import { initWebSocket } from './websocket/index.js';
-import { initWhatsApp } from './services/whatsapp.js';
-import { startScheduler } from './services/scheduler.js';
-import { startQueueProcessor } from './services/queue.js';
-import { logger } from './lib/logger.js';
-import { config } from './lib/config.js';
+// Security middleware
+import { sanitizeBody, sqlInjectionGuard } from "./middleware/sanitize.js";
 
 // Routes
-import authRoutes from './routes/auth.js';
-import apiRoutes from './routes/api.js';
-import dashboardRoutes from './routes/dashboard.js';
-import sessionRoutes from './routes/session.js';
+import authRoutes from "./routes/auth.js";
+import dashboardRoutes from "./routes/dashboard.js";
+import sessionRoutes from "./routes/session.js";
+import contactsRoutes from "./routes/contacts.js";
+import templatesRoutes from "./routes/templates.js";
+import calendarRoutes from "./routes/calendar.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,69 +36,122 @@ const app = express();
 const server = createServer(app);
 
 // Security middleware
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "cdn.jsdelivr.net", "unpkg.com", "cdn.tailwindcss.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "cdn.jsdelivr.net", "fonts.googleapis.com", "cdn.tailwindcss.com"],
-      fontSrc: ["'self'", "fonts.gstatic.com", "cdn.jsdelivr.net"],
-      imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net"],
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          "'unsafe-eval'",
+          "cdn.jsdelivr.net",
+          "unpkg.com",
+          "cdn.tailwindcss.com",
+          "cdnjs.cloudflare.com",
+        ],
+        scriptSrcAttr: ["'unsafe-inline'"],
+        styleSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          "cdn.jsdelivr.net",
+          "fonts.googleapis.com",
+          "cdn.tailwindcss.com",
+          "cdnjs.cloudflare.com",
+        ],
+        styleSrcAttr: ["'unsafe-inline'"],
+        fontSrc: [
+          "'self'",
+          "fonts.gstatic.com",
+          "cdn.jsdelivr.net",
+          "data:",
+          "cdnjs.cloudflare.com",
+          "ka-f.fontawesome.com",
+        ],
+        imgSrc: ["'self'", "data:", "blob:"],
+        mediaSrc: ["'self'", "blob:"],
+        connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net"],
+      },
     },
-  },
-}));
+  })
+);
 
-app.use(cors({
-  origin: config.nodeEnv === 'production' ? config.host : true,
-  credentials: true
-}));
+app.use(
+  cors({
+    origin:
+      config.nodeEnv === "production"
+        ? [
+            config.host,
+            "http://localhost:3000",
+            "http://localhost:5000",
+            "http://localhost:5001",
+          ]
+        : true,
+    credentials: true,
+  })
+);
 
 // Body parsing
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 app.use(cookieParser(config.sessionSecret));
 
+// Input sanitization (XSS protection)
+app.use(sanitizeBody());
+app.use(sqlInjectionGuard);
+
 // View engine setup
-app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
+app.set("view engine", "ejs");
+app.set("views", path.join(__dirname, "views"));
+app.set("view cache", false);
+app.use(expressLayouts);
+app.set("layout", "layouts/layout");
+
+app.use(morgan("dev"));
 
 // Static files
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+app.use(express.static(path.join(__dirname, "../public")));
+app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
 // Routes
-app.use('/auth', authRoutes);
-app.use('/api/v1', apiRoutes);
-app.use('/session', sessionRoutes);
-app.use('/', dashboardRoutes);
+app.use("/auth", authRoutes);
+app.use("/session", sessionRoutes);
+app.use("/contacts", contactsRoutes);
+app.use("/templates", templatesRoutes);
+app.use("/calendar", calendarRoutes);
+app.use("/", dashboardRoutes);
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  logger.error('Unhandled error:', err);
+  logger.error(err, "Unhandled error");
 
-  if (req.path.startsWith('/api/')) {
+  if (req.path.startsWith("/api/")) {
     return res.status(err.status || 500).json({
       success: false,
-      error: config.nodeEnv === 'production' ? 'Internal server error' : err.message
+      error:
+        config.nodeEnv === "production" ? "Internal server error" : err.message,
     });
   }
 
-  res.status(err.status || 500).render('error', {
-    message: config.nodeEnv === 'production' ? 'Something went wrong' : err.message,
-    error: config.nodeEnv === 'production' ? {} : err
+  res.status(err.status || 500).render("error", {
+    title: "Error - WhatsApp Scheduler",
+    message:
+      config.nodeEnv === "production" ? "Something went wrong" : err.message,
+    error: config.nodeEnv === "production" ? {} : err,
   });
 });
 
 // 404 handler
 app.use((req, res) => {
-  if (req.path.startsWith('/api/')) {
+  if (req.path.startsWith("/api/")) {
     return res.status(404).json({
       success: false,
-      error: 'Endpoint not found'
+      error: "Endpoint not found",
     });
   }
-  res.status(404).render('404');
+  res
+    .status(404)
+    .render("404", { title: "Page Not Found - WhatsApp Scheduler" });
 });
 
 /**
@@ -105,64 +159,63 @@ app.use((req, res) => {
  */
 async function start() {
   try {
-    logger.info('Starting WhatsApp Scheduler...');
+    logger.info("Starting WhatsApp Scheduler...");
 
     // Initialize database
     await initDatabase();
-    logger.info('Database initialized');
+    logger.info("Database initialized");
 
     // Ensure admin user exists
     await ensureAdminExists();
-    logger.info('Admin user ensured');
+    logger.info("Admin user ensured");
 
     // Initialize WebSocket server
     const wss = initWebSocket(server);
-    logger.info('WebSocket server initialized');
+    logger.info("WebSocket server initialized");
 
     // Initialize WhatsApp connection
     await initWhatsApp(wss);
-    logger.info('WhatsApp service initialized');
+    logger.info("WhatsApp service initialized");
 
     // Start scheduler worker
     startScheduler();
-    logger.info('Scheduler worker started');
+    logger.info("Scheduler worker started");
 
     // Start queue processor
     startQueueProcessor();
-    logger.info('Queue processor started');
+    logger.info("Queue processor started");
 
     // Start HTTP server
     server.listen(config.port, () => {
       logger.info(`Server running on http://${config.host}:${config.port}`);
       logger.info(`Environment: ${config.nodeEnv}`);
     });
-
   } catch (error) {
-    logger.error('Failed to start application:', error);
+    logger.error(error, "Failed to start application");
     process.exit(1);
   }
 }
 
 // Handle graceful shutdown
-process.on('SIGINT', async () => {
-  logger.info('Shutting down gracefully...');
+process.on("SIGINT", async () => {
+  logger.info("Shutting down gracefully...");
   server.close();
   process.exit(0);
 });
 
-process.on('SIGTERM', async () => {
-  logger.info('Shutting down gracefully...');
+process.on("SIGTERM", async () => {
+  logger.info("Shutting down gracefully...");
   server.close();
   process.exit(0);
 });
 
-process.on('uncaughtException', (error) => {
-  logger.error('Uncaught exception:', error);
+process.on("uncaughtException", (error) => {
+  logger.error("Uncaught exception:", error);
   process.exit(1);
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error('Unhandled rejection at:', promise, 'reason:', reason);
+process.on("unhandledRejection", (reason, promise) => {
+  logger.error("Unhandled rejection at:", promise, "reason:", reason);
 });
 
 // Start the application

@@ -219,6 +219,81 @@ async function runMigrations() {
         );
       `,
     },
+    {
+      name: "010_create_message_templates",
+      sql: `
+        CREATE TABLE IF NOT EXISTS message_templates (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          content TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'text',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_templates_type ON message_templates(type);
+      `,
+    },
+    {
+      name: "011_create_local_contacts",
+      sql: `
+        CREATE TABLE IF NOT EXISTS local_contacts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          phone_number TEXT NOT NULL UNIQUE,
+          notes TEXT,
+          validated INTEGER DEFAULT 0,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_local_contacts_phone ON local_contacts(phone_number);
+        CREATE INDEX IF NOT EXISTS idx_local_contacts_validated ON local_contacts(validated);
+      `,
+    },
+    {
+      name: "012_create_local_groups",
+      sql: `
+        CREATE TABLE IF NOT EXISTS local_groups (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS local_group_members (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          group_id INTEGER NOT NULL,
+          contact_id INTEGER NOT NULL,
+          FOREIGN KEY (group_id) REFERENCES local_groups(id) ON DELETE CASCADE,
+          FOREIGN KEY (contact_id) REFERENCES local_contacts(id) ON DELETE CASCADE,
+          UNIQUE(group_id, contact_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_lgm_group ON local_group_members(group_id);
+        CREATE INDEX IF NOT EXISTS idx_lgm_contact ON local_group_members(contact_id);
+      `,
+    },
+    {
+      name: "013_add_queue_columns",
+      sql: `
+        ALTER TABLE message_queue ADD COLUMN recurrence TEXT;
+        ALTER TABLE message_queue ADD COLUMN ptt INTEGER DEFAULT 0;
+      `,
+    },
+    {
+      name: "014_create_channels_list",
+      sql: `
+        CREATE TABLE IF NOT EXISTS channels_list (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          jid TEXT NOT NULL UNIQUE,
+          name TEXT,
+          role TEXT,
+          subscriber_count INTEGER DEFAULT 0,
+          is_verified INTEGER DEFAULT 0,
+          invite_code TEXT,
+          image TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_channels_list_jid ON channels_list(jid);
+        CREATE INDEX IF NOT EXISTS idx_channels_list_role ON channels_list(role);
+      `,
+    },
   ];
 
   // Apply pending migrations

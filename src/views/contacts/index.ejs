@@ -1,0 +1,1026 @@
+<div class="flex flex-col lg:flex-row gap-6" x-data="contactsManager()">
+  <!-- Groups Sidebar -->
+  <div class="w-full lg:w-1/4 space-y-4">
+    <div class="card bg-base-100 shadow-xl animate-fade-in-up">
+      <div class="card-body p-4">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="card-title text-lg gap-2">
+            <i class="fa-solid fa-folder text-primary"></i>
+            Groups
+          </h2>
+          <button
+            class="btn btn-sm btn-circle btn-ghost"
+            @click="openGroupModal()"
+          >
+            <i class="fa-solid fa-plus"></i>
+          </button>
+        </div>
+
+        <ul class="menu bg-base-200 w-full rounded-box">
+          <li>
+            <a
+              @click="selectedGroup = null"
+              :class="{ 'active': selectedGroup === null }"
+              class="gap-2"
+            >
+              <i class="fa-solid fa-users"></i>
+              <span class="flex-1">All Contacts</span>
+              <span class="badge badge-sm"><%= contacts.length %></span>
+            </a>
+          </li>
+          <% groups.forEach(group => { %>
+          <li>
+            <a
+              @click="selectedGroup = <%= group.id %>"
+              :class="{ 'active': selectedGroup === <%= group.id %> }"
+              class="gap-2"
+            >
+              <i class="fa-solid fa-folder-open"></i>
+              <span class="flex-1 truncate"><%= group.name %></span>
+              <span class="badge badge-sm"><%= group.member_count %></span>
+              <div class="dropdown dropdown-end" @click.stop>
+                <div
+                  tabindex="0"
+                  role="button"
+                  class="btn btn-ghost btn-xs btn-circle"
+                >
+                  <i class="fa-solid fa-ellipsis-vertical"></i>
+                </div>
+                <ul
+                  tabindex="0"
+                  class="dropdown-content z-[1] menu p-2 shadow-lg bg-base-100 rounded-box w-44 border border-base-200"
+                >
+                  <li>
+                    <a
+                      @click="manageGroupMembers(<%= group.id %>)"
+                      class="text-info gap-2"
+                    >
+                      <i class="fa-solid fa-users-gear"></i>
+                      Manage Members
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      @click="deleteGroup(<%= group.id %>)"
+                      class="text-error gap-2"
+                    >
+                      <i class="fa-solid fa-trash"></i>
+                      Delete
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </a>
+          </li>
+          <% }) %>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contacts List -->
+  <div class="w-full lg:w-3/4">
+    <div class="card bg-base-100 shadow-xl animate-fade-in-up">
+      <div class="card-body">
+        <div class="flex flex-col justify-between items-center gap-4 mb-6">
+          <div>
+            <h2 class="card-title text-2xl gap-2">
+              <i
+                class="fa-solid"
+                :class="curTab === 'contacts' ? 'fa-address-book text-primary' : 'fa-bullhorn text-secondary'"
+              ></i>
+              <span
+                x-text="curTab === 'contacts' ? 'Contacts' : 'Channels'"
+              ></span>
+            </h2>
+            <p
+              class="text-sm text-base-content/70"
+              x-text="getTimeGreeting()"
+            ></p>
+          </div>
+
+          <!-- Tabs & Actions Wrapper -->
+          <div
+            class="flex flex-col sm:flex-row gap-4 w-full sm:w-auto items-end sm:items-center"
+          >
+            <!-- Tabs -->
+            <div class="tabs tabs-boxed">
+              <a
+                class="tab"
+                :class="curTab === 'contacts' && 'tab-active'"
+                @click="curTab = 'contacts'"
+                >Contacts</a
+              >
+              <a
+                class="tab"
+                :class="curTab === 'channels' && 'tab-active'"
+                @click="curTab = 'channels'; fetchChannels()"
+                >Channels</a
+              >
+            </div>
+            <div
+              class="flex gap-2 w-full sm:w-auto flex-wrap justify-end"
+              x-show="curTab === 'contacts'"
+            >
+              <div class="form-control w-full sm:w-auto relative">
+                <i
+                  class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-base-content/50"
+                ></i>
+                <input
+                  type="text"
+                  x-model="search"
+                  placeholder="Search contacts..."
+                  class="input input-bordered w-full sm:w-64 pl-10"
+                />
+              </div>
+
+              <!-- Import Dropdown -->
+              <div class="dropdown dropdown-end">
+                <div tabindex="0" role="button" class="btn btn-outline gap-2">
+                  <i class="fa-solid fa-file-import"></i>
+                  <span class="hidden sm:inline">Import</span>
+                </div>
+                <ul
+                  tabindex="0"
+                  class="dropdown-content z-[1] menu p-2 shadow-lg bg-base-100 rounded-box w-52 border border-base-200"
+                >
+                  <li>
+                    <label class="gap-2 cursor-pointer">
+                      <i class="fa-solid fa-file-csv text-success"></i>
+                      Upload CSV/Excel
+                      <input
+                        type="file"
+                        accept=".csv,.xlsx,.xls"
+                        class="hidden"
+                        @change="handleFileUpload($event)"
+                      />
+                    </label>
+                  </li>
+                  <li>
+                    <a
+                      href="/templates/contacts-template.csv"
+                      download
+                      class="gap-2"
+                    >
+                      <i class="fa-solid fa-download text-info"></i>
+                      Download Template
+                    </a>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Validate All Button -->
+              <button
+                class="btn btn-outline btn-info gap-2"
+                @click="validateAll()"
+                :disabled="validating"
+              >
+                <i
+                  class="fa-solid fa-check-double"
+                  :class="validating && 'animate-spin'"
+                ></i>
+                <span
+                  class="hidden sm:inline"
+                  x-text="validating ? 'Validating...' : 'Validate All'"
+                ></span>
+              </button>
+
+              <!-- Add Contact Button -->
+              <button class="btn btn-primary gap-2" @click="openContactModal()">
+                <i class="fa-solid fa-plus"></i>
+                <span class="hidden sm:inline">Add Contact</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Contacts Table -->
+          <div
+            class="overflow-x-auto"
+            x-show="curTab === 'contacts'"
+            x-transition:enter="transition ease-out duration-300 transform"
+            x-transition:enter-start="opacity-0 translate-y-2"
+            x-transition:enter-end="opacity-100 translate-y-0"
+          >
+            <table class="table table-zebra w-full">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Phone</th>
+                  <th class="hidden sm:table-cell">Status</th>
+                  <th class="hidden md:table-cell">Notes</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% contacts.forEach(contact => { %>
+                <tr
+                  x-show="filterContact('<%= contact.name %>', '<%= contact.phone_number %>')"
+                  x-transition
+                  class="hover"
+                  data-contact-id="<%= contact.id %>"
+                >
+                  <td class="font-bold flex items-center gap-2">
+                    <div class="avatar placeholder">
+                      <div
+                        class="bg-primary text-primary-content rounded-full w-8"
+                      >
+                        <span class="text-xs"
+                          ><%= contact.name.charAt(0).toUpperCase() %></span
+                        >
+                      </div>
+                    </div>
+                    <%= contact.name %>
+                  </td>
+                  <td class="font-mono text-sm"><%= contact.phone_number %></td>
+                  <td class="hidden sm:table-cell">
+                    <% if (contact.validated === 1) { %>
+                    <span class="badge badge-success gap-1">
+                      <i class="fa-solid fa-check text-xs"></i>
+                      On WhatsApp
+                    </span>
+                    <% } else if (contact.validated === 2) { %>
+                    <span class="badge badge-error gap-1">
+                      <i class="fa-solid fa-xmark text-xs"></i>
+                      Not Found
+                    </span>
+                    <% } else { %>
+                    <span class="badge badge-ghost gap-1">
+                      <i class="fa-solid fa-question text-xs"></i>
+                      Unknown
+                    </span>
+                    <% } %>
+                  </td>
+                  <td class="text-sm truncate max-w-xs hidden md:table-cell">
+                    <%= contact.notes || '-' %>
+                  </td>
+                  <td class="text-right">
+                    <div class="flex gap-1 justify-end">
+                      <!-- Validate button -->
+                      <button
+                        class="btn btn-ghost btn-sm btn-square text-info"
+                        @click="validateSingle(<%= contact.id %>)"
+                        :disabled="validatingId === <%= contact.id %>"
+                        title="Validate on WhatsApp"
+                      >
+                        <i
+                          class="fa-solid fa-circle-check"
+                          :class="validatingId === <%= contact.id %> && 'animate-spin'"
+                        ></i>
+                      </button>
+                      <!-- Edit button -->
+                      <button
+                        class="btn btn-ghost btn-sm btn-square text-warning"
+                        @click="openEditModal(<%= JSON.stringify(contact) %>)"
+                        title="Edit contact"
+                      >
+                        <i class="fa-solid fa-pen"></i>
+                      </button>
+                      <!-- Delete button -->
+                      <button
+                        class="btn btn-ghost btn-sm btn-square text-error"
+                        @click="deleteContact(<%= contact.id %>)"
+                        title="Delete contact"
+                      >
+                        <i class="fa-solid fa-trash"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <% }) %>
+                <tr x-show="contacts.length === 0">
+                  <td colspan="5" class="text-center py-8 opacity-50">
+                    <i
+                      class="fa-solid fa-user-plus text-4xl mb-4 opacity-30 block"
+                    ></i>
+                    No contacts found. Add one to get started!
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Channels List -->
+          <div
+            x-show="curTab === 'channels'"
+            x-transition:enter="transition ease-out duration-300 transform"
+            x-transition:enter-start="opacity-0 translate-y-2"
+            x-transition:enter-end="opacity-100 translate-y-0"
+            style="display: none"
+          >
+            <div
+              x-show="loadingChannels"
+              class="p-8 text-center text-base-content/50"
+            >
+              <span class="loading loading-spinner loading-lg"></span>
+              <p class="mt-2">Loading channels...</p>
+            </div>
+
+            <div x-show="!loadingChannels">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <template x-for="channel in channels" :key="channel.jid">
+                  <div
+                    class="card bg-base-200 hover:bg-base-300 transition-colors cursor-pointer border border-base-content/5"
+                  >
+                    <div class="card-body p-4 flex-row gap-4 items-center">
+                      <div
+                        class="avatar"
+                        :class="channel.image ? '' : 'placeholder'"
+                      >
+                        <div
+                          class="w-12 h-12 rounded-full bg-neutral text-neutral-content"
+                        >
+                          <img
+                            x-show="channel.image"
+                            :src="channel.image ? JSON.parse(channel.image).thumbnail : ''"
+                            alt=""
+                          />
+                          <span
+                            x-show="!channel.image"
+                            class="text-xl"
+                            x-text="channel.name.charAt(0)"
+                          ></span>
+                        </div>
+                      </div>
+                      <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2">
+                          <h3
+                            class="font-bold text-lg truncate"
+                            x-text="channel.name"
+                          ></h3>
+                          <i
+                            x-show="channel.is_verified"
+                            class="fa-solid fa-circle-check text-success text-xs"
+                          ></i>
+                        </div>
+                        <div class="flex gap-2 text-xs opacity-70">
+                          <span
+                            class="badge badge-sm badge-outline"
+                            x-text="channel.role"
+                          ></span>
+                          <span
+                            x-show="channel.subscriber_count"
+                            x-text="new Intl.NumberFormat().format(channel.subscriber_count) + ' subs'"
+                          ></span>
+                        </div>
+                      </div>
+                      <div>
+                        <i class="fa-solid fa-chevron-right opacity-30"></i>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
+              <div
+                x-show="channels.length === 0"
+                class="text-center py-12 opacity-50"
+              >
+                <i
+                  class="fa-solid fa-bullhorn text-4xl mb-4 opacity-30 block"
+                ></i>
+                No owned/admin channels found
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Create Contact Modal -->
+    <template x-teleport="body">
+      <dialog id="contact_modal" class="modal">
+        <div class="modal-box">
+          <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-user-plus text-primary"></i>
+            Add New Contact
+          </h3>
+          <form method="POST" action="/contacts" class="space-y-4">
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-user text-base-content/50"></i>
+                  Name
+                </span>
+              </label>
+              <input
+                type="text"
+                name="name"
+                class="input input-bordered w-full"
+                required
+              />
+            </div>
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-phone text-base-content/50"></i>
+                  Phone Number (with country code)
+                </span>
+              </label>
+              <input
+                type="text"
+                name="phone_number"
+                class="input input-bordered w-full"
+                placeholder="e.g. 201012345678"
+                required
+              />
+            </div>
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-sticky-note text-base-content/50"></i>
+                  Notes
+                </span>
+              </label>
+              <textarea
+                name="notes"
+                class="textarea textarea-bordered h-24"
+              ></textarea>
+            </div>
+            <div class="modal-action">
+              <button
+                type="button"
+                class="btn"
+                onclick="document.getElementById('contact_modal').close()"
+              >
+                Cancel
+              </button>
+              <button type="submit" class="btn btn-primary gap-2">
+                <i class="fa-solid fa-check"></i>
+                Save Contact
+              </button>
+            </div>
+          </form>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </template>
+
+    <!-- Create Group Modal -->
+    <template x-teleport="body">
+      <dialog id="group_modal" class="modal">
+        <div class="modal-box">
+          <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-folder-plus text-primary"></i>
+            Create New Group
+          </h3>
+          <div class="form-control w-full">
+            <label class="label">
+              <span class="label-text flex items-center gap-2">
+                <i class="fa-solid fa-tag text-base-content/50"></i>
+                Group Name
+              </span>
+            </label>
+            <input
+              type="text"
+              x-model="newGroupName"
+              class="input input-bordered w-full"
+            />
+          </div>
+          <div class="modal-action">
+            <button
+              class="btn"
+              onclick="document.getElementById('group_modal').close()"
+            >
+              Cancel
+            </button>
+            <button class="btn btn-primary gap-2" @click="createGroup()">
+              <i class="fa-solid fa-check"></i>
+              Create
+            </button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </template>
+
+    <!-- Manage Members Modal -->
+    <template x-teleport="body">
+      <dialog id="members_modal" class="modal">
+        <div class="modal-box w-11/12 max-w-3xl">
+          <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-users-gear text-primary"></i>
+            Manage Group Members
+          </h3>
+          <div class="flex gap-4 h-96">
+            <!-- Available Contacts -->
+            <div class="flex-1 flex flex-col border rounded-lg p-2">
+              <h4
+                class="font-bold text-sm mb-2 text-center text-base-content/70 flex items-center justify-center gap-2"
+              >
+                <i class="fa-solid fa-users"></i>
+                Available Contacts
+              </h4>
+              <input
+                type="text"
+                x-model="memberSearch"
+                placeholder="Search..."
+                class="input input-sm input-bordered mb-2 w-full"
+              />
+              <div class="overflow-y-auto flex-1 space-y-1">
+                <template
+                  x-for="contact in availableContacts()"
+                  :key="contact.id"
+                >
+                  <div
+                    class="flex justify-between items-center p-2 hover:bg-base-200 rounded cursor-pointer group"
+                    @click="addMember(contact.id)"
+                  >
+                    <span x-text="contact.name" class="text-sm"></span>
+                    <span
+                      class="btn btn-xs btn-ghost btn-circle text-success opacity-0 group-hover:opacity-100"
+                    >
+                      <i class="fa-solid fa-plus"></i>
+                    </span>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- Current Members -->
+            <div
+              class="flex-1 flex flex-col border rounded-lg p-2 bg-base-200/50"
+            >
+              <h4
+                class="font-bold text-sm mb-2 text-center text-base-content/70 flex items-center justify-center gap-2"
+              >
+                <i class="fa-solid fa-user-group"></i>
+                Current Members
+              </h4>
+              <div class="overflow-y-auto flex-1 space-y-1">
+                <template
+                  x-for="member in currentGroupMembers"
+                  :key="member.id"
+                >
+                  <div
+                    class="flex justify-between items-center p-2 bg-base-100 rounded shadow-sm"
+                  >
+                    <span x-text="member.name" class="text-sm"></span>
+                    <button
+                      class="btn btn-xs btn-ghost btn-circle text-error"
+                      @click="removeMember(member.id)"
+                    >
+                      <i class="fa-solid fa-xmark"></i>
+                    </button>
+                  </div>
+                </template>
+                <div
+                  x-show="currentGroupMembers.length === 0"
+                  class="text-center text-xs opacity-50 mt-10"
+                >
+                  <i
+                    class="fa-solid fa-users-slash text-2xl mb-2 opacity-30 block"
+                  ></i>
+                  No members yet
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-action">
+            <button
+              class="btn"
+              onclick="document.getElementById('members_modal').close()"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </template>
+
+    <!-- Edit Contact Modal -->
+    <template x-teleport="body">
+      <dialog id="edit_modal" class="modal">
+        <div class="modal-box">
+          <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-user-pen text-warning"></i>
+            Edit Contact
+          </h3>
+          <form @submit.prevent="updateContact()" class="space-y-4">
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-user text-base-content/50"></i>
+                  Name
+                </span>
+              </label>
+              <input
+                type="text"
+                x-model="editForm.name"
+                class="input input-bordered w-full"
+                required
+              />
+            </div>
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-phone text-base-content/50"></i>
+                  Phone Number (with country code)
+                </span>
+              </label>
+              <input
+                type="text"
+                x-model="editForm.phone_number"
+                class="input input-bordered w-full"
+                placeholder="e.g. 201012345678"
+                required
+              />
+            </div>
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-sticky-note text-base-content/50"></i>
+                  Notes
+                </span>
+              </label>
+              <textarea
+                x-model="editForm.notes"
+                class="textarea textarea-bordered h-24"
+              ></textarea>
+            </div>
+            <div class="modal-action">
+              <button
+                type="button"
+                class="btn"
+                onclick="document.getElementById('edit_modal').close()"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                class="btn btn-warning gap-2"
+                :disabled="updating"
+              >
+                <i
+                  class="fa-solid fa-check"
+                  :class="updating && 'animate-spin'"
+                ></i>
+                <span x-text="updating ? 'Saving...' : 'Save Changes'"></span>
+              </button>
+            </div>
+          </form>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </template>
+
+    <!-- Upload Result Modal -->
+    <template x-teleport="body">
+      <dialog id="upload_result_modal" class="modal">
+        <div class="modal-box">
+          <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-file-import text-success"></i>
+            Import Results
+          </h3>
+          <div class="space-y-3">
+            <div class="stats stats-vertical w-full shadow">
+              <div class="stat">
+                <div class="stat-title">Inserted</div>
+                <div
+                  class="stat-value text-success"
+                  x-text="uploadResult.inserted"
+                ></div>
+              </div>
+              <div class="stat">
+                <div class="stat-title">Skipped (duplicates)</div>
+                <div
+                  class="stat-value text-warning"
+                  x-text="uploadResult.skipped"
+                ></div>
+              </div>
+              <div class="stat">
+                <div class="stat-title">Invalid Format</div>
+                <div
+                  class="stat-value text-error"
+                  x-text="uploadResult.invalidFormat"
+                ></div>
+              </div>
+            </div>
+            <template
+              x-if="uploadResult.errors && uploadResult.errors.length > 0"
+            >
+              <div class="alert alert-warning">
+                <div>
+                  <h4 class="font-bold">Errors:</h4>
+                  <ul class="text-xs mt-1 list-disc list-inside">
+                    <template
+                      x-for="err in uploadResult.errors.slice(0, 5)"
+                      :key="err.name || err.row"
+                    >
+                      <li
+                        x-text="err.name ? err.name + ': ' + err.error : 'Row ' + err.row + ': ' + err.reason"
+                      ></li>
+                    </template>
+                  </ul>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div class="modal-action">
+            <button
+              class="btn btn-primary"
+              onclick="document.getElementById('upload_result_modal').close(); window.location.reload()"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </template>
+  </div>
+
+  <script>
+    const serverContacts = <%- JSON.stringify(contacts) %>;
+
+    function contactsManager() {
+      return {
+        search: '',
+        selectedGroup: null,
+        contacts: serverContacts,
+        channels: [],
+        curTab: 'contacts', // 'contacts' or 'channels'
+        loadingChannels: false,
+        newGroupName: '',
+        memberSearch: '',
+        currentGroupId: null,
+        currentGroupMembers: [],
+
+        // New state for edit/validate/upload
+        validating: false,
+        validatingId: null,
+        updating: false,
+        editForm: { id: null, name: '', phone_number: '', notes: '' },
+        uploadResult: { inserted: 0, skipped: 0, invalidFormat: 0, errors: [] },
+
+        getTimeGreeting() {
+          const hour = new Date().getHours();
+          if (hour < 12) return 'Good morning';
+          if (hour < 18) return 'Good afternoon';
+          return 'Good evening';
+        },
+
+        openContactModal() {
+          document.getElementById('contact_modal').showModal();
+        },
+
+        openGroupModal() {
+          this.newGroupName = '';
+          document.getElementById('group_modal').showModal();
+        },
+
+        async fetchChannels() {
+          if (this.channels.length > 0) return;
+          this.loadingChannels = true;
+          try {
+            const res = await fetch('/contacts/channels');
+            const data = await res.json();
+            if (data.success) {
+              this.channels = data.data.channels;
+            }
+          } catch (e) {
+            showToast('Failed to load channels', 'error');
+          }
+          this.loadingChannels = false;
+        },
+
+        filterContact(name, phone) {
+          if (!this.search) return true;
+          const q = this.search.toLowerCase();
+          return name.toLowerCase().includes(q) || phone.includes(q);
+        },
+
+        // File upload handler
+        async handleFileUpload(event) {
+          const file = event.target.files[0];
+          if (!file) return;
+
+          const formData = new FormData();
+          formData.append('file', file);
+
+          try {
+            showToast('Uploading contacts...', 'info');
+            const res = await fetch('/contacts/upload', {
+              method: 'POST',
+              body: formData
+            });
+            const data = await res.json();
+
+            if (data.success) {
+              this.uploadResult = data.data;
+              document.getElementById('upload_result_modal').showModal();
+            } else {
+              showToast(data.error || 'Upload failed', 'error');
+            }
+          } catch (e) {
+            showToast('Error uploading file', 'error');
+          }
+
+          // Reset file input
+          event.target.value = '';
+        },
+
+        // Validate all contacts
+        async validateAll() {
+          if (this.validating) return;
+          this.validating = true;
+
+          try {
+            showToast('Validating contacts...', 'info');
+            const res = await fetch('/contacts/validate-batch', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({})
+            });
+            const data = await res.json();
+
+            if (data.success) {
+              showToast(`Validated: ${data.data.onWhatsApp} on WhatsApp, ${data.data.notOnWhatsApp} not found`, 'success');
+            } else {
+              showToast(data.error || 'Validation failed', 'error');
+            }
+          } catch (e) {
+            showToast('Validation error', 'error');
+          }
+
+          this.validating = false;
+        },
+
+        // Validate single contact
+        async validateSingle(id) {
+          if (this.validatingId === id) return;
+          this.validatingId = id;
+
+          try {
+            const res = await fetch(`/contacts/${id}/validate`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+            });
+            const data = await res.json();
+
+            if (data.success) {
+              const status = data.data.exists ? 'On WhatsApp' : 'Not found';
+              showToast(`Contact: ${status}`, data.data.exists ? 'success' : 'warning');
+            } else {
+              showToast(data.error || 'Validation failed', 'error');
+            }
+          } catch (e) {
+            showToast('Validation error', 'error');
+          }
+
+          this.validatingId = null;
+        },
+
+        // Open edit modal
+        openEditModal(contact) {
+          this.editForm = {
+            id: contact.id,
+            name: contact.name,
+            phone_number: contact.phone_number,
+            notes: contact.notes || ''
+          };
+          document.getElementById('edit_modal').showModal();
+        },
+
+        // Update contact
+        async updateContact() {
+          if (this.updating) return;
+          this.updating = true;
+
+          try {
+            const res = await fetch(`/contacts/${this.editForm.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                name: this.editForm.name,
+                phone_number: this.editForm.phone_number,
+                notes: this.editForm.notes
+              })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+              showToast('Contact updated', 'success');
+              document.getElementById('edit_modal').close();
+            } else {
+              showToast(data.error || 'Update failed', 'error');
+            }
+          } catch (e) {
+            showToast('Error updating contact', 'error');
+          }
+
+          this.updating = false;
+        },
+
+        async deleteContact(id) {
+          if (!confirm('Are you sure you want to delete this contact?')) return;
+          try {
+            const res = await fetch(`/contacts/${id}`, { method: 'DELETE' });
+            if (res.ok) {
+              showToast('Contact deleted successfully', 'success');
+            } else {
+              showToast('Failed to delete contact', 'error');
+            }
+          } catch (e) {
+            showToast('Error deleting contact', 'error');
+          }
+        },
+
+        async createGroup() {
+          if (!this.newGroupName) return;
+          try {
+            const res = await fetch('/contacts/groups', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: this.newGroupName })
+            });
+            const data = await res.json();
+            if (data.success) {
+              showToast('Group created successfully', 'success');
+              setTimeout(() => window.location.reload(), 1000);
+            } else {
+              showToast(data.error, 'error');
+            }
+          } catch (e) {
+            showToast('Error creating group', 'error');
+          }
+        },
+
+        async deleteGroup(id) {
+          if (!confirm('Delete this group? Contacts will remain safe.')) return;
+          try {
+            const res = await fetch(`/contacts/groups/${id}`, { method: 'DELETE' });
+            if (res.ok) {
+              showToast('Group deleted successfully', 'success');
+              setTimeout(() => window.location.reload(), 1000);
+            }
+          } catch (e) {
+            showToast('Error deleting group', 'error');
+          }
+        },
+
+        async manageGroupMembers(groupId) {
+          this.currentGroupId = groupId;
+          this.currentGroupMembers = [];
+          document.getElementById('members_modal').showModal();
+
+          const res = await fetch(`/contacts/groups/${groupId}/members`);
+          const data = await res.json();
+          if (data.success) {
+            this.currentGroupMembers = data.data.members;
+          }
+        },
+
+        availableContacts() {
+          return this.contacts.filter(c => {
+            const isMember = this.currentGroupMembers.some(m => m.id === c.id);
+            const matchesSearch = !this.memberSearch || c.name.toLowerCase().includes(this.memberSearch.toLowerCase());
+            return !isMember && matchesSearch;
+          });
+        },
+
+        async addMember(contactId) {
+          const contact = this.contacts.find(c => c.id === contactId);
+          this.currentGroupMembers.push(contact);
+
+          try {
+            await fetch(`/contacts/groups/${this.currentGroupId}/members`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contactIds: [contactId] })
+            });
+            showToast('Member added', 'success');
+          } catch (e) {
+            showToast('Failed to add member', 'error');
+            this.currentGroupMembers = this.currentGroupMembers.filter(m => m.id !== contactId);
+          }
+        },
+
+        async removeMember(contactId) {
+          const member = this.currentGroupMembers.find(m => m.id === contactId);
+          this.currentGroupMembers = this.currentGroupMembers.filter(m => m.id !== contactId);
+
+          try {
+            await fetch(`/contacts/groups/${this.currentGroupId}/members/${contactId}`, {
+              method: 'DELETE'
+            });
+            showToast('Member removed', 'info');
+          } catch (e) {
+            showToast('Failed to remove member', 'error');
+            this.currentGroupMembers.push(member);
+          }
+        }
+      };
+    }
+  </script>
+</div>

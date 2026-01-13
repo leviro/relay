@@ -4,10 +4,10 @@
  * Send notifications to admin via Telegram
  */
 
-import { config } from '../lib/config.js';
-import { createLogger } from '../lib/logger.js';
+import { config } from "../lib/config.js";
+import { createLogger } from "../lib/logger.js";
 
-const logger = createLogger('telegram');
+const logger = createLogger("telegram");
 
 /**
  * Send a Telegram notification
@@ -15,22 +15,22 @@ const logger = createLogger('telegram');
  * @param {string} type - Notification type: 'info', 'warning', 'error'
  * @returns {Promise<boolean>} - True if sent successfully
  */
-export async function sendTelegramNotification(message, type = 'info') {
+export async function sendTelegramNotification(message, type = "info") {
   if (!config.telegram.enabled) {
-    logger.debug('Telegram notifications disabled, skipping...');
+    logger.debug("Telegram notifications disabled, skipping...");
     return false;
   }
 
   if (!config.telegram.botToken || !config.telegram.chatId) {
-    logger.warn('Telegram bot token or chat ID not configured');
+    logger.warn("Telegram bot token or chat ID not configured");
     return false;
   }
 
   const emoji = {
-    info: 'ℹ️',
-    warning: '⚠️',
-    error: '🚨',
-    success: '✅',
+    info: "ℹ️",
+    warning: "⚠️",
+    error: "🚨",
+    success: "✅",
   };
 
   const prefix = emoji[type] || emoji.info;
@@ -40,14 +40,14 @@ export async function sendTelegramNotification(message, type = 'info') {
     const url = `https://api.telegram.org/bot${config.telegram.botToken}/sendMessage`;
 
     const response = await fetch(url, {
-      method: 'POST',
+      method: "POST",
       headers: {
-        'Content-Type': 'application/json',
+        "Content-Type": "application/json",
       },
       body: JSON.stringify({
         chat_id: config.telegram.chatId,
         text: fullMessage,
-        parse_mode: 'Markdown',
+        parse_mode: "Markdown",
         disable_web_page_preview: true,
       }),
     });
@@ -55,15 +55,14 @@ export async function sendTelegramNotification(message, type = 'info') {
     const result = await response.json();
 
     if (!result.ok) {
-      logger.error('Telegram API error:', result);
+      logger.error("Telegram API error:", result);
       return false;
     }
 
     logger.info(`Telegram notification sent: ${type}`);
     return true;
-
   } catch (error) {
-    logger.error('Failed to send Telegram notification:', error);
+    logger.error("Failed to send Telegram notification:", error);
     return false;
   }
 }
@@ -73,10 +72,12 @@ export async function sendTelegramNotification(message, type = 'info') {
  */
 export async function notifySessionLoggedOut() {
   return sendTelegramNotification(
-    '🚫 *Session Logged Out*\n\n' +
-    'The WhatsApp session has been disconnected.\n' +
-    'Please reconnect from the admin panel.',
-    'error'
+    `🚫 *Session Logged Out*
+    
+    The WhatsApp session has been disconnected.
+    
+    Please reconnect from the admin panel.`,
+    "error"
   );
 }
 
@@ -87,11 +88,14 @@ export async function notifySessionLoggedOut() {
  */
 export async function notifyConnectionFailure(errorMessage, attempts) {
   return sendTelegramNotification(
-    '❌ *Connection Failed*\n\n' +
-    `Attempts: ${attempts}\n` +
-    `Error: ${errorMessage}\n\n` +
-    'Please check the admin panel.',
-    'error'
+    `❌ *Connection Failed*
+    
+    Attempts: ${attempts}
+    
+    Error: ${errorMessage}
+    
+    Please check the admin panel.`,
+    "error"
   );
 }
 
@@ -100,9 +104,10 @@ export async function notifyConnectionFailure(errorMessage, attempts) {
  */
 export async function notifyConnectionRestored() {
   return sendTelegramNotification(
-    '✅ *Connection Restored*\n\n' +
-    'WhatsApp connection has been restored successfully.',
-    'success'
+    `✅ *Connection Restored*
+    
+    WhatsApp connection has been restored successfully.`,
+    "success"
   );
 }
 
@@ -112,10 +117,12 @@ export async function notifyConnectionRestored() {
  */
 export async function notifyCriticalError(errorMessage) {
   return sendTelegramNotification(
-    '🔴 *Critical Error*\n\n' +
-    `${errorMessage}\n\n` +
-    'Immediate attention required.',
-    'error'
+    `🔴 *Critical Error*
+    
+    ${errorMessage}
+    
+    Immediate attention required.`,
+    "error"
   );
 }
 

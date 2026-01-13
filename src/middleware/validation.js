@@ -4,10 +4,10 @@
  * Input validation using Zod schemas
  */
 
-import { z } from 'zod';
-import { createLogger } from '../lib/logger.js';
+import { z } from "zod";
+import { createLogger } from "../lib/logger.js";
 
-const logger = createLogger('validation');
+const logger = createLogger("validation");
 
 /**
  * Validate request body against a Zod schema
@@ -21,9 +21,9 @@ export function validateBody(schema) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({
           success: false,
-          error: 'Validation failed',
-          details: error.errors.map(err => ({
-            field: err.path.join('.'),
+          error: "Validation failed",
+          details: error.errors.map((err) => ({
+            field: err.path.join("."),
             message: err.message,
           })),
         });
@@ -45,9 +45,9 @@ export function validateQuery(schema) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({
           success: false,
-          error: 'Invalid query parameters',
-          details: error.errors.map(err => ({
-            field: err.path.join('.'),
+          error: "Invalid query parameters",
+          details: error.errors.map((err) => ({
+            field: err.path.join("."),
             message: err.message,
           })),
         });
@@ -69,9 +69,9 @@ export function validateParams(schema) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({
           success: false,
-          error: 'Invalid URL parameters',
-          details: error.errors.map(err => ({
-            field: err.path.join('.'),
+          error: "Invalid URL parameters",
+          details: error.errors.map((err) => ({
+            field: err.path.join("."),
             message: err.message,
           })),
         });
@@ -85,69 +85,70 @@ export function validateParams(schema) {
 export const schemas = {
   // Login schema
   login: z.object({
-    username: z.string().min(1, 'Username is required').max(50),
-    password: z.string().min(1, 'Password is required'),
+    username: z.string().min(1, "Username is required").max(50),
+    password: z.string().min(1, "Password is required"),
   }),
 
   // Send message schema
-  sendMessage: z.object({
-    jid: z.string().min(1, 'JID is required'),
-    type: z.enum(['text', 'image', 'video', 'audio']).default('text'),
-    text: z.string().optional(),
-    media: z.string().optional(),
-    caption: z.string().optional(),
-    schedule_at: z.string().datetime().optional().nullable(),
-  }).refine(data => {
-    if (data.type === 'text' && !data.text) {
-      return false;
-    }
-    if (['image', 'video', 'audio'].includes(data.type) && !data.media) {
-      return false;
-    }
-    return true;
-  }, {
-    message: 'Text is required for text messages, media is required for media messages',
-  }),
-
-  // Create API key schema
-  createApiKey: z.object({
-    name: z.string().min(1, 'Name is required').max(100),
-    permissions: z.array(z.string()).default(['send']),
-    expires_at: z.string().datetime().optional().nullable(),
-  }),
+  sendMessage: z
+    .object({
+      jid: z.string().min(1, "JID is required"),
+      type: z.enum(["text", "image", "video", "audio"]).default("text"),
+      text: z.string().optional(),
+      media: z.string().optional(),
+      caption: z.string().optional(),
+      schedule_at: z.string().datetime().optional().nullable(),
+    })
+    .refine(
+      (data) => {
+        if (data.type === "text" && !data.text) {
+          return false;
+        }
+        if (["image", "video", "audio"].includes(data.type) && !data.media) {
+          return false;
+        }
+        return true;
+      },
+      {
+        message:
+          "Text is required for text messages, media is required for media messages",
+      }
+    ),
 
   // Change password schema
   changePassword: z.object({
-    currentPassword: z.string().min(1, 'Current password is required'),
-    newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+    currentPassword: z.string().min(1, "Current password is required"),
+    newPassword: z
+      .string()
+      .min(8, "New password must be at least 8 characters"),
   }),
 
   // Schedule message schema
   scheduleMessage: z.object({
-    jid: z.string().min(1, 'JID is required'),
-    type: z.enum(['text', 'image', 'video', 'audio']).default('text'),
+    jid: z.string().min(1, "JID is required"),
+    type: z.enum(["text", "image", "video", "audio"]).default("text"),
     text: z.string().optional(),
     mediaPath: z.string().optional(),
     mediaUrl: z.string().url().optional(),
     caption: z.string().optional(),
-    scheduleAt: z.string().datetime('Invalid datetime format'),
+    scheduleAt: z.string().datetime("Invalid datetime format"),
   }),
 
   // Reschedule schema
   reschedule: z.object({
-    scheduleAt: z.string().datetime('Invalid datetime format'),
+    scheduleAt: z.string().datetime("Invalid datetime format"),
   }),
 
   // Pagination query schema
   pagination: z.object({
-    page: z.string().transform(Number).default('1'),
-    limit: z.string().transform(Number).default('20'),
+    page: z.string().transform(Number).default("1"),
+    limit: z.string().transform(Number).default("20"),
     status: z.string().optional(),
   }),
 
   // Job ID param schema
   jobId: z.object({
-    jobId: z.string().uuid('Invalid job ID'),
+    jobId: z.string().uuid("Invalid job ID"),
   }),
 };
 
@@ -155,15 +156,15 @@ export const schemas = {
  * Sanitize HTML to prevent XSS
  */
 export function sanitizeHtml(input) {
-  if (typeof input !== 'string') return input;
+  if (typeof input !== "string") return input;
 
   return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;')
-    .replace(/\//g, '&#x2F;');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#x27;")
+    .replace(/\//g, "&#x2F;");
 }
 
 /**
@@ -171,12 +172,12 @@ export function sanitizeHtml(input) {
  */
 export function sanitizeInputs(req, res, next) {
   const sanitizeObject = (obj) => {
-    if (!obj || typeof obj !== 'object') return obj;
+    if (!obj || typeof obj !== "object") return obj;
 
     for (const key in obj) {
-      if (typeof obj[key] === 'string') {
+      if (typeof obj[key] === "string") {
         obj[key] = sanitizeHtml(obj[key]);
-      } else if (typeof obj[key] === 'object') {
+      } else if (typeof obj[key] === "object") {
         sanitizeObject(obj[key]);
       }
     }
@@ -186,6 +187,14 @@ export function sanitizeInputs(req, res, next) {
   if (req.body) sanitizeObject(req.body);
   if (req.query) sanitizeObject(req.query);
 
+  next();
+}
+
+export function validateJobId(req, res, next) {
+  const jobId = req.params.jobId;
+  if (!jobId) {
+    return res.status(400).json({ error: "Job ID is required" });
+  }
   next();
 }
 

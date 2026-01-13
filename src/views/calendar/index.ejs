@@ -1,0 +1,162 @@
+<div x-data="calendarApp()" x-init="initCalendar()">
+  <!-- Page Header -->
+  <div
+    class="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6"
+  >
+    <div>
+      <h1 class="text-3xl font-bold flex items-center gap-3">
+        <i class="fa-solid fa-calendar-days text-primary"></i>
+        Schedule Calendar
+      </h1>
+      <p class="text-base-content/70 mt-1">Visualize your message schedule.</p>
+    </div>
+    <a href="/compose" class="btn btn-primary gap-2">
+      <i class="fa-solid fa-plus"></i>
+      Schedule New
+    </a>
+  </div>
+
+  <div
+    class="card bg-base-100 shadow-xl border border-base-200 animate-fade-in-up"
+  >
+    <div class="card-body p-4 sm:p-6">
+      <div id="calendar" class="w-full h-[600px] sm:h-[800px]"></div>
+    </div>
+  </div>
+
+  <!-- Event Detail Modal -->
+  <dialog id="event_modal" class="modal">
+    <div class="modal-box">
+      <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+        <i class="fa-solid fa-calendar-check text-primary"></i>
+        <span x-text="selectedEvent?.title"></span>
+      </h3>
+      <div class="py-4 space-y-3">
+        <div class="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+          <i class="fa-solid fa-clock text-info"></i>
+          <div>
+            <div class="text-xs uppercase opacity-50">Time</div>
+            <span
+              x-text="selectedEvent && new Date(selectedEvent.start).toLocaleString()"
+            ></span>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+          <i class="fa-solid fa-signal text-success"></i>
+          <div>
+            <div class="text-xs uppercase opacity-50">Status</div>
+            <span
+              class="badge badge-outline uppercase text-xs"
+              x-text="selectedEvent?.extendedProps?.status"
+            ></span>
+          </div>
+        </div>
+        <div
+          x-show="selectedEvent?.extendedProps?.recurrence"
+          class="flex items-center gap-3 p-3 bg-base-200 rounded-lg"
+        >
+          <i class="fa-solid fa-repeat text-warning"></i>
+          <div>
+            <div class="text-xs uppercase opacity-50">Recurrence</div>
+            <span
+              class="badge badge-ghost uppercase text-xs"
+              x-text="selectedEvent?.extendedProps?.recurrence"
+            ></span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-action">
+        <form method="dialog">
+          <button class="btn gap-2">
+            <i class="fa-solid fa-xmark"></i>
+            Close
+          </button>
+        </form>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button>close</button>
+    </form>
+  </dialog>
+</div>
+
+<!-- FullCalendar CSS -->
+<link
+  href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/main.min.css"
+  rel="stylesheet"
+/>
+
+<!-- FullCalendar JS -->
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
+
+<script>
+  function calendarApp() {
+    return {
+      selectedEvent: null,
+
+      initCalendar() {
+        const calendarEl = document.getElementById("calendar");
+        const calendar = new FullCalendar.Calendar(calendarEl, {
+          initialView: "dayGridMonth",
+          headerToolbar: {
+            left: "prev,next today",
+            center: "title",
+            right: "dayGridMonth,timeGridWeek,timeGridDay",
+          },
+          events: "/calendar/events",
+          themeSystem: "standard",
+          height: "100%",
+          eventClick: (info) => {
+            this.selectedEvent = info.event;
+            document.getElementById("event_modal").showModal();
+          },
+          eventDidMount: function (info) {
+            info.el.title =
+              info.event.title + " (" + info.event.extendedProps.status + ")";
+          },
+        });
+        calendar.render();
+
+        this.applyCustomStyles();
+      },
+
+      applyCustomStyles() {
+        const style = document.createElement("style");
+        style.innerHTML = `
+          :root {
+            --fc-border-color: oklch(var(--b3));
+            --fc-button-bg-color: oklch(var(--p));
+            --fc-button-border-color: oklch(var(--p));
+            --fc-button-hover-bg-color: oklch(var(--pf));
+            --fc-button-hover-border-color: oklch(var(--pf));
+            --fc-button-active-bg-color: oklch(var(--pa));
+            --fc-button-active-border-color: oklch(var(--pa));
+            --fc-list-event-hover-bg-color: oklch(var(--b2));
+            --fc-today-bg-color: oklch(var(--b2) / 0.5);
+          }
+          .fc-theme-standard td, .fc-theme-standard th {
+            border-color: oklch(var(--b3));
+          }
+          .fc .fc-toolbar-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+          }
+          .fc-event {
+            cursor: pointer;
+            border: none;
+            padding: 2px 4px;
+            font-size: 0.85rem;
+            border-radius: 4px;
+          }
+          .bg-primary { background-color: oklch(var(--p)) !important; color: oklch(var(--pc)) !important; }
+          .bg-secondary { background-color: oklch(var(--s)) !important; color: oklch(var(--sc)) !important; }
+          .bg-accent { background-color: oklch(var(--a)) !important; color: oklch(var(--ac)) !important; }
+          .bg-success { background-color: oklch(var(--su)) !important; color: oklch(var(--suc)) !important; }
+          .bg-error { background-color: oklch(var(--er)) !important; color: oklch(var(--erc)) !important; }
+          .bg-neutral { background-color: oklch(var(--n)) !important; color: oklch(var(--nc)) !important; }
+        `;
+        document.head.appendChild(style);
+      },
+    };
+  }
+</script>

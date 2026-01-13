@@ -4,9 +4,9 @@
  * JWT and API key authentication for routes
  */
 
-import { verifyToken, validateApiKey } from "../services/auth.js";
+import rateLimit from "express-rate-limit";
+import { verifyToken } from "../services/auth.js";
 import { createLogger } from "../lib/logger.js";
-import { config } from "../lib/config.js";
 
 const logger = createLogger("auth-middleware");
 
@@ -52,59 +52,6 @@ export function requireAuth(req, res, next) {
 }
 
 /**
- * Middleware to require API key authentication
- */
-export async function requireApiKey(req, res, next) {
-  const apiKey = req.headers["x-api-key"];
-
-  if (!apiKey) {
-    return res.status(401).json({
-      success: false,
-      error: "API key required",
-    });
-  }
-
-  const keyData = await validateApiKey(apiKey);
-
-  if (!keyData) {
-    logger.warn(`Invalid API key attempt from ${req.ip}`);
-    return res.status(401).json({
-      success: false,
-      error: "Invalid or expired API key",
-    });
-  }
-
-  req.apiKey = keyData;
-  next();
-}
-
-/**
- * Middleware to check API key permissions
- */
-export function requirePermission(permission) {
-  return (req, res, next) => {
-    if (!req.apiKey) {
-      return res.status(401).json({
-        success: false,
-        error: "API key required",
-      });
-    }
-
-    if (!req.apiKey.permissions.includes(permission)) {
-      logger.warn(
-        `Permission denied for key ${req.apiKey.name}: ${permission}`
-      );
-      return res.status(403).json({
-        success: false,
-        error: `Permission denied: ${permission} required`,
-      });
-    }
-
-    next();
-  };
-}
-
-/**
  * Middleware for optional authentication (sets req.user if authenticated)
  */
 export function optionalAuth(req, res, next) {
@@ -128,116 +75,63 @@ export function optionalAuth(req, res, next) {
 }
 
 /**
- * Rate limiting by IP with in-memory store
+ * Login rate limiter - 10 attempts per 15 minutes
  */
-const rateLimitStore = new Map();
-
-export function rateLimit({
-  windowMs = 60000,
-  maxRequests = 100,
-  message = "Too many requests",
-} = {}) {
-  return (req, res, next) => {
-    const key = req.ip;
-    const now = Date.now();
-
-    // Clean old entries
-    const entry = rateLimitStore.get(key);
-    if (entry && now - entry.startTime > windowMs) {
-      rateLimitStore.delete(key);
-    }
-
-    // Get or create entry
-    let current = rateLimitStore.get(key);
-    if (!current) {
-      current = { count: 0, startTime: now };
-      rateLimitStore.set(key, current);
-    }
-
-    current.count++;
-
-    // Check limit
-    if (current.count > maxRequests) {
-      logger.warn(`Rate limit exceeded for ${key}`);
-      return res.status(429).json({
-        success: false,
-        error: message,
-        retryAfter: Math.ceil((current.startTime + windowMs - now) / 1000),
-      });
-    }
-
-    // Add rate limit headers
-    res.setHeader("X-RateLimit-Limit", maxRequests);
-    res.setHeader(
-      "X-RateLimit-Remaining",
-      Math.max(0, maxRequests - current.count)
-    );
-    res.setHeader(
-      "X-RateLimit-Reset",
-      Math.ceil((current.startTime + windowMs) / 1000)
-    );
-
-    next();
-  };
-}
+export const loginRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // 10 attempts
+  message: {
+    success: false,
+    error: "Too many login attempts. Please try again later.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    // Use IP + username for more granular limiting
+    return `${req.ip}:${req.body?.username || "unknown"}`;
+  },
+  handler: (req, res, next, options) => {
+    logger.warn(`Login rate limit exceeded for ${req.ip}`);
+    res.status(429).json(options.message);
+  },
+});
 
 /**
- * Brute force protection for login
+ * API rate limiter - 100 requests per minute
  */
-const loginAttempts = new Map();
-const MAX_LOGIN_ATTEMPTS = 5;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+export const apiRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 100, // 100 requests per minute
+  message: {
+    success: false,
+    error: "Too many requests. Please slow down.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res, next, options) => {
+    logger.warn(`API rate limit exceeded for ${req.ip}`);
+    res.status(429).json(options.message);
+  },
+});
 
-export function bruteForceProtection(req, res, next) {
-  const key = `${req.ip}:${req.body?.username || ""}`;
-  const now = Date.now();
-
-  // Clean old entry
-  const entry = loginAttempts.get(key);
-  if (entry && now - entry.startTime > LOGIN_WINDOW_MS) {
-    loginAttempts.delete(key);
-  }
-
-  const current = loginAttempts.get(key);
-
-  if (current && current.count >= MAX_LOGIN_ATTEMPTS) {
-    const remainingTime = Math.ceil(
-      (current.startTime + LOGIN_WINDOW_MS - now) / 1000
-    );
-    logger.warn(`Login blocked for ${key} due to too many attempts`);
-    return res.status(429).json({
-      success: false,
-      error: "Too many login attempts. Please try again later.",
-      retryAfter: remainingTime,
-    });
-  }
-
-  // Store original res.json to track failed attempts
-  const originalJson = res.json.bind(res);
-  res.json = function (data) {
-    if (res.statusCode >= 400) {
-      // Failed login, increment counter
-      let attempt = loginAttempts.get(key);
-      if (!attempt) {
-        attempt = { count: 0, startTime: now };
-        loginAttempts.set(key, attempt);
-      }
-      attempt.count++;
-    } else {
-      // Successful login, clear attempts
-      loginAttempts.delete(key);
-    }
-    return originalJson(data);
-  };
-
-  next();
-}
+/**
+ * Strict rate limiter for sensitive operations - 5 per minute
+ */
+export const strictRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 5, // 5 requests per minute
+  message: {
+    success: false,
+    error: "Too many attempts. Please wait before trying again.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 export default {
   requireAuth,
-  requireApiKey,
-  requirePermission,
   optionalAuth,
-  rateLimit,
-  bruteForceProtection,
+  loginRateLimiter,
+  apiRateLimiter,
+  strictRateLimiter,
 };

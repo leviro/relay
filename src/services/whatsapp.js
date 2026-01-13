@@ -11,7 +11,7 @@ import makeWASocket, {
   isJidGroup,
   isJidBroadcast,
 } from "@whiskeysockets/baileys";
-import { Boom } from "@hapi/boom";
+import { executeWMexQuery } from "@whiskeysockets/baileys/lib/Socket/mex.js";
 import pino from "pino";
 import fs from "fs";
 import path from "path";
@@ -49,6 +49,107 @@ export function getConnectionState() {
     ...connectionState,
     retry: getRetryState(),
   };
+}
+
+/**
+ * Get channels from WhatsApp
+ */
+async function fetchChannelsFromWA(sock) {
+  try {
+    const result = await executeWMexQuery(
+      {},
+      "6388546374527196",
+      "xwa2_newsletter_subscribed",
+      sock.query,
+      sock.generateMessageTag
+    );
+
+    const channels = result.map((channel) => {
+      return {
+        id: channel.id,
+        name: channel.thread_metadata.name.text,
+        description: channel.thread_metadata.description.text,
+        inviteLink: channel.thread_metadata.invite_link,
+        verified: channel.thread_metadata.verification,
+        picture: {
+          preview: channel.thread_metadata.preview.direct_path,
+          picture: channel.thread_metadata.picture?.direct_path,
+        },
+        role: channel.viewer_metadata.role,
+      };
+    });
+
+    return channels;
+  } catch (error) {
+    console.error("Error fetching newsletters:", error);
+    return null;
+  }
+}
+
+/**
+ * Save channels
+ */
+async function saveChannels(channels) {
+  const db = getDb();
+
+  // 2. تجهيز الاستعلام
+  const stmt = db.prepare(`
+    INSERT INTO channels_list (
+      jid, name, role, subscriber_count, is_verified, invite_code, image, created_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(jid) DO UPDATE SET
+      name = excluded.name,
+      role = excluded.role,
+      subscriber_count = COALESCE(excluded.subscriber_count, subscriber_count), 
+      is_verified = excluded.is_verified,
+      invite_code = excluded.invite_code,
+      image = COALESCE(excluded.image, image)
+  `);
+
+  // 3. مرحلة الداتابيس (DB Phase): Transaction متزامنة وسريعة
+  const insertMany = db.transaction((items) => {
+    for (const channel of items) {
+      try {
+        const jid = channel.id || channel.jid;
+        if (!jid) continue;
+
+        const metadata = channel.thread_metadata || {};
+        const viewerMeta = channel.viewer_metadata || {};
+
+        const name = metadata.name?.text || "Unknown Channel";
+        const role = viewerMeta.role || "MEMBER";
+        const subscriberCount = channel.subscriber_count || 0; // Baileys doesn't return count usually
+        const isVerified = metadata.verification === "VERIFIED" ? 1 : 0;
+        const inviteCode = metadata.invite || null;
+
+        // 2. نختار الرابط المباشر فقط للتخزين كنص
+        // channel.profileImg جاي من الدالة اللي تحت
+        const image = channel.profileImg?.realImage || null;
+
+        stmt.run(
+          jid,
+          name,
+          role,
+          subscriberCount,
+          isVerified,
+          inviteCode,
+          image
+        );
+      } catch (error) {
+        // نستخدم console.error عشان لو الـ logger مش معرف جوه الـ transaction scope
+        console.error(`Failed to update channel ${channel.id}:`, error);
+      }
+    }
+  });
+
+  try {
+    // تنفيذ الحفظ
+    insertMany(channels);
+    logger.info(`Successfully updated ${channels.length} channels.`);
+  } catch (err) {
+    logger.error("Transaction failed:", err);
+  }
 }
 
 /**
@@ -180,10 +281,10 @@ export async function startConnection() {
     version,
     auth: {
       creds: state.creds,
-      keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "silent" })),
+      keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "error" })),
     },
     printQRInTerminal: false,
-    logger: pino({ level: "silent" }),
+    logger: pino({ level: "error" }),
     browser: ["WhatsApp Scheduler", "Chrome", "120.0.0"],
     generateHighQualityLinkPreview: true,
     syncFullHistory: false,
@@ -289,6 +390,7 @@ export async function startConnection() {
 
       // Sync contacts and groups
       syncContactsAndGroups();
+      await fetchChannelsFromWA(sock);
     }
   });
 

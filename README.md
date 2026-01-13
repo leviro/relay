@@ -25,7 +25,7 @@ A production-ready WhatsApp scheduling system built with **Baileys v7**, featuri
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/wa-scheduler.git
+git clone https://github.com/Abdodiab2005/wa-scheduler.git
 cd wa-scheduler
 
 # Install dependencies
@@ -57,7 +57,6 @@ NODE_ENV=production
 
 # Security (CHANGE THESE!)
 JWT_SECRET=your-secure-jwt-secret-at-least-32-chars
-API_KEY=your-api-key-for-external-access
 SESSION_SECRET=your-session-secret-at-least-32-chars
 
 # Admin
@@ -80,50 +79,18 @@ Access the admin panel at `http://localhost:3000`:
 2. **Compose Messages** - Send text, images, videos, or audio
 3. **Message Queue** - View and manage queued messages
 4. **Scheduled Messages** - View upcoming scheduled messages
-5. **API Keys** - Create and manage API keys for external access
-
-### REST API
-
-Send messages via the REST API:
-
-```bash
-# Send a text message
-curl -X POST http://localhost:3000/api/v1/send \
-  -H "x-api-key: your-api-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "jid": "1234567890",
-    "type": "text",
-    "text": "Hello from the API!"
-  }'
-
-# Schedule a message
-curl -X POST http://localhost:3000/api/v1/send \
-  -H "x-api-key: your-api-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "jid": "1234567890",
-    "type": "text",
-    "text": "This is a scheduled message",
-    "schedule_at": "2024-12-25T10:00:00Z"
-  }'
-
-# Check job status
-curl http://localhost:3000/api/v1/jobs/job-uuid \
-  -H "x-api-key: your-api-key"
-```
 
 ### API Endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/v1/status` | Get WhatsApp connection status |
-| POST | `/api/v1/send` | Send or schedule a message |
-| GET | `/api/v1/jobs` | List all jobs |
-| GET | `/api/v1/jobs/:id` | Get job details |
-| DELETE | `/api/v1/jobs/:id` | Cancel a job |
-| GET | `/api/v1/queue/stats` | Get queue statistics |
-| POST | `/api/v1/check` | Check if number is on WhatsApp |
+| Method | Endpoint              | Description                    |
+| ------ | --------------------- | ------------------------------ |
+| GET    | `/api/v1/status`      | Get WhatsApp connection status |
+| POST   | `/api/v1/send`        | Send or schedule a message     |
+| GET    | `/api/v1/jobs`        | List all jobs                  |
+| GET    | `/api/v1/jobs/:id`    | Get job details                |
+| DELETE | `/api/v1/jobs/:id`    | Cancel a job                   |
+| GET    | `/api/v1/queue/stats` | Get queue statistics           |
+| POST   | `/api/v1/check`       | Check if number is on WhatsApp |
 
 ## Project Structure
 
@@ -198,16 +165,19 @@ npm run build:css
 ## Troubleshooting
 
 ### QR Code not appearing
+
 - Check if the session folder exists and has proper permissions
 - Ensure port is not blocked by firewall
 - Check browser console for WebSocket errors
 
 ### Messages not sending
+
 - Verify WhatsApp session is connected (green status)
 - Check queue for failed jobs and error messages
 - Ensure JID format is correct (phone number without + or spaces)
 
 ### Connection keeps dropping
+
 - Check internet stability
 - Verify no other WhatsApp Web sessions are active
 - Check logs for specific error messages
