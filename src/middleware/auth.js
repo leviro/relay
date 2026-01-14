@@ -79,7 +79,7 @@ export function optionalAuth(req, res, next) {
  */
 export const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // 10 attempts
+  max: 5, // 5 attempts
   message: {
     success: false,
     error: "Too many login attempts. Please try again later.",

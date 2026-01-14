@@ -100,6 +100,29 @@ app.use(cookieParser(config.sessionSecret));
 // Input sanitization (XSS protection)
 app.use(sanitizeBody());
 
+// CSRF Protection
+const csrfProtection = csrf({
+  cookie: {
+    httpOnly: true,
+    secure: config.nodeEnv === "production",
+    sameSite: "strict",
+  },
+});
+
+// Apply CSRF to all routes except WebSocket
+app.use((req, res, next) => {
+  if (req.path === "/ws") {
+    return next();
+  }
+  csrfProtection(req, res, next);
+});
+
+// Make CSRF token available to all views
+app.use((req, res, next) => {
+  res.locals.csrfToken = req.csrfToken ? req.csrfToken() : null;
+  next();
+});
+
 // View engine setup
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
@@ -160,6 +183,10 @@ app.use((req, res) => {
 async function start() {
   try {
     logger.info("Starting WhatsApp Scheduler...");
+
+    // Clean old log files (older than 30 days)
+    const { cleanOldLogs } = await import("./lib/logger.js");
+    cleanOldLogs(30);
 
     // Initialize database
     await initDatabase();

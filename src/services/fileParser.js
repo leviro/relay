@@ -7,10 +7,17 @@
 import xlsx from "xlsx";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import { createLogger } from "../lib/logger.js";
 import { fileTypeFromFile } from "file-type";
 
 const logger = createLogger("file-parser");
+
+// Get the project root directory
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, "../..");
+const UPLOADS_DIR = path.join(PROJECT_ROOT, "uploads");
 
 /**
  * Supported file extensions
@@ -39,33 +46,87 @@ export function isSupportedFile(filename) {
 }
 
 /**
+ * Validate file path to prevent path traversal attacks
+ * @param {string} filePath - Path to validate
+ * @returns {boolean} Whether the path is safe
+ */
+export function validateFilePath(filePath) {
+  try {
+    const absolutePath = path.resolve(filePath);
+
+    // Check if path is within uploads directory
+    if (!absolutePath.startsWith(UPLOADS_DIR)) {
+      logger.error(
+        `Path traversal attempt detected: ${filePath} resolves to ${absolutePath}`
+      );
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    logger.error(`Error validating file path ${filePath}:`, error);
+    return false;
+  }
+}
+
+/**
  * Validate file MIME type
  * @param {string} filePath - Path to the file
  * @returns {Promise<boolean>} Whether the MIME type is valid
  */
 export async function validateMimeType(filePath) {
   try {
+    const ext = path.extname(filePath).toLowerCase();
     const fileType = await fileTypeFromFile(filePath);
 
-    // If file-type can't detect it, check if it's a text file (CSV)
+    // If file-type can't detect it (common with CSV and old Excel files)
     if (!fileType) {
-      // Read first few bytes to check if it's text
-      const buffer = fs.readFileSync(filePath, { encoding: "utf8", flag: "r" });
-      const sample = buffer.substring(0, 1000);
+      // For CSV files, validate content
+      if (ext === ".csv") {
+        try {
+          const buffer = fs.readFileSync(filePath, {
+            encoding: "utf8",
+            flag: "r",
+          });
+          const sample = buffer.substring(0, 2000);
 
-      // Check if it looks like CSV (contains commas and printable characters)
-      const isTextLike = /^[\x20-\x7E\r\n\t,;"']+$/.test(sample);
-      if (isTextLike && (sample.includes(",") || sample.includes(";"))) {
-        logger.info(`File appears to be CSV/text: ${path.basename(filePath)}`);
-        return true;
+          // Check if it looks like CSV (printable text with delimiters)
+          const isTextLike = /^[\x20-\x7E\r\n\t,;"']+$/.test(sample);
+          if (isTextLike && (sample.includes(",") || sample.includes(";"))) {
+            logger.info(`File validated as CSV: ${path.basename(filePath)}`);
+            return true;
+          }
+        } catch (e) {
+          logger.error(`Error reading CSV file: ${e.message}`);
+          return false;
+        }
+      }
+
+      // For .xls and .xlsx files, try to parse with xlsx library as validation
+      if (ext === ".xls" || ext === ".xlsx") {
+        try {
+          const workbook = xlsx.readFile(filePath, { sheetRows: 1 });
+          if (
+            workbook &&
+            workbook.SheetNames &&
+            workbook.SheetNames.length > 0
+          ) {
+            logger.info(`File validated as Excel: ${path.basename(filePath)}`);
+            return true;
+          }
+        } catch (e) {
+          logger.warn(`File failed Excel validation: ${e.message}`);
+          return false;
+        }
       }
 
       logger.warn(
-        `Could not determine MIME type for: ${path.basename(filePath)}`
+        `Could not validate file type for: ${path.basename(filePath)}`
       );
       return false;
     }
 
+    // If MIME type is detected, check if it's allowed
     const isAllowed = ALLOWED_MIME_TYPES.includes(fileType.mime);
 
     if (!isAllowed) {
@@ -74,9 +135,15 @@ export async function validateMimeType(filePath) {
           filePath
         )}`
       );
+      return false;
     }
 
-    return isAllowed;
+    logger.info(
+      `File MIME type validated: ${fileType.mime} for ${path.basename(
+        filePath
+      )}`
+    );
+    return true;
   } catch (error) {
     logger.error(`Error validating MIME type for ${filePath}:`, error);
     return false;
@@ -91,6 +158,11 @@ export async function validateMimeType(filePath) {
 export async function parseFile(filePath) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`File not found: ${filePath}`);
+  }
+
+  // Validate path to prevent traversal attacks
+  if (!validateFilePath(filePath)) {
+    throw new Error("Invalid file path");
   }
 
   const ext = path.extname(filePath).toLowerCase();
@@ -251,6 +323,7 @@ export default {
   SUPPORTED_EXTENSIONS,
   ALLOWED_MIME_TYPES,
   isSupportedFile,
+  validateFilePath,
   validateMimeType,
   parseFile,
   normalizeRowKeys,

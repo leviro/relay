@@ -108,6 +108,7 @@
         Create New Template
       </h3>
       <form method="POST" action="/templates" class="space-y-4">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
         <div class="form-control">
           <label class="label">
             <span class="label-text flex items-center gap-2">

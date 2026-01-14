@@ -31,9 +31,13 @@ function settingsManager() {
       this.passwordResult = null;
 
       try {
+        const csrfToken = document.getElementById("csrf-token")?.value;
         const response = await fetch("/auth/change-password", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "CSRF-Token": csrfToken,
+          },
           body: JSON.stringify({
             currentPassword: this.currentPassword,
             newPassword: this.newPassword,

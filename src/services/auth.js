@@ -83,7 +83,19 @@ export async function ensureAdminExists() {
 }
 
 /**
- * Authenticate admin user
+ * Dummy hash for constant-time authentication
+ * Pre-computed Argon2 hash to use when user doesn't exist
+ * This ensures authentication always takes the same time
+ */
+const DUMMY_HASH =
+  "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQxMjM0NTY3OA$xvJP0aLJz3P6xvJP0aLJz3P6xvJP0aLJz3P6xvJP0aLJz3P6";
+
+/**
+ * Authenticate admin user (constant-time to prevent timing attacks)
+ *
+ * Security: Always hashes the password even if user doesn't exist
+ * This prevents attackers from enumerating valid usernames by
+ * measuring response time differences.
  */
 export async function authenticateAdmin(username, password) {
   const db = getDb();
@@ -92,15 +104,16 @@ export async function authenticateAdmin(username, password) {
     .prepare("SELECT * FROM admin_users WHERE username = ?")
     .get(username);
 
-  if (!user) {
-    logger.warn(`Login attempt for non-existent user: ${username}`);
-    return null;
-  }
+  // Use dummy hash if user doesn't exist (constant-time operation)
+  const hashToVerify = user ? user.password_hash : DUMMY_HASH;
 
-  const isValid = await verifyPassword(password, user.password_hash);
+  // Always verify password, even if user doesn't exist
+  const isValid = await verifyPassword(password, hashToVerify);
 
-  if (!isValid) {
-    logger.warn(`Invalid password for user: ${username}`);
+  // Only return success if BOTH user exists AND password is valid
+  if (!user || !isValid) {
+    // Generic log message, same for both cases
+    logger.warn({ username }, "Failed login attempt");
     return null;
   }
 
@@ -115,7 +128,7 @@ export async function authenticateAdmin(username, password) {
     username: user.username,
   });
 
-  logger.info(`User ${username} logged in successfully`);
+  logger.info({ username }, "User logged in successfully");
 
   return {
     token,

@@ -13,6 +13,12 @@
     </template>
 
     <form @submit.prevent="login" class="space-y-4">
+      <input
+        type="hidden"
+        name="_csrf"
+        value="<%= csrfToken %>"
+        id="csrf-token"
+      />
       <div class="form-control">
         <label class="label"><span class="label-text">Username</span></label>
         <input

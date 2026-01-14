@@ -141,6 +141,13 @@ function composeForm() {
       this.loading = true;
 
       const formData = new FormData();
+
+      // Add CSRF token
+      const csrfToken = document.getElementById("csrf-token")?.value;
+      if (csrfToken) {
+        formData.append("_csrf", csrfToken);
+      }
+
       formData.append("targetType", this.targetType);
 
       if (this.targetType === "custom")

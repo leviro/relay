@@ -376,7 +376,11 @@ async function processJob(job) {
 }
 
 /**
- * Process pending jobs in the queue
+ * Process pending jobs in the queue (with database-level locking)
+ *
+ * Security: Uses database transactions to atomically select and mark jobs
+ * as processing, preventing race conditions where multiple instances might
+ * process the same job simultaneously.
  */
 async function processPendingJobs() {
   if (isProcessing) {
@@ -387,7 +391,41 @@ async function processPendingJobs() {
   isProcessing = true;
 
   try {
-    const jobs = getPendingJobs();
+    const db = getDb();
+
+    // Use database transaction to atomically select and lock jobs
+    const jobs = db.transaction(() => {
+      // Get pending jobs
+      const pending = db
+        .prepare(
+          `
+        SELECT * FROM message_queue
+        WHERE status IN ('pending', 'scheduled')
+        AND (schedule_at IS NULL OR datetime(schedule_at) <= datetime('now'))
+        AND attempts < max_attempts
+        ORDER BY created_at ASC
+        LIMIT 10
+      `
+        )
+        .all();
+
+      if (pending.length === 0) {
+        return [];
+      }
+
+      // Immediately mark as processing to prevent other instances from picking them up
+      const updateStmt = db.prepare(`
+        UPDATE message_queue 
+        SET status = 'processing', updated_at = CURRENT_TIMESTAMP
+        WHERE job_id = ?
+      `);
+
+      for (const job of pending) {
+        updateStmt.run(job.job_id);
+      }
+
+      return pending;
+    })();
 
     if (jobs.length === 0) {
       logger.debug("No pending jobs to process");
@@ -396,6 +434,7 @@ async function processPendingJobs() {
 
     logger.info(`Processing ${jobs.length} pending jobs...`);
 
+    // Process jobs (already locked in database)
     for (const job of jobs) {
       await processJob(job);
 
@@ -403,7 +442,7 @@ async function processPendingJobs() {
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   } catch (error) {
-    logger.error("Error processing queue:", error);
+    logger.error({ err: error }, "Error processing queue");
   } finally {
     isProcessing = false;
   }

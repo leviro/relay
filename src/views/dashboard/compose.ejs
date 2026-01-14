@@ -39,6 +39,12 @@
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
     <div class="lg:col-span-7 xl:col-span-8 space-y-6">
       <form @submit.prevent="submit" id="mainForm">
+        <input
+          type="hidden"
+          name="_csrf"
+          value="<%= csrfToken %>"
+          id="csrf-token"
+        />
         <!-- Recipient Section -->
         <div
           class="card bg-base-100 shadow-xl border border-base-200 card-hover animate-fade-in-up"

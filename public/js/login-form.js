@@ -14,9 +14,13 @@ function loginForm() {
       this.error = null;
 
       try {
+        const csrfToken = document.getElementById("csrf-token")?.value;
         const res = await fetch("/auth/login", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "CSRF-Token": csrfToken,
+          },
           body: JSON.stringify({
             username: this.username,
             password: this.password,

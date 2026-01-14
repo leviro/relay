@@ -11,7 +11,8 @@ data/
 uploads/
 
 # Logs
-logs/
+logs/*
+!logs/.gitkeep
 
 # Docusaurus
 docs/.docusaurus/

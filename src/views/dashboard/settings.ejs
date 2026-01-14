@@ -17,6 +17,12 @@
           Change Password
         </h2>
         <form @submit.prevent="changePassword" class="mt-4">
+          <input
+            type="hidden"
+            name="_csrf"
+            value="<%= csrfToken %>"
+            id="csrf-token"
+          />
           <div class="form-control">
             <label class="label">
               <span class="label-text flex items-center gap-2">

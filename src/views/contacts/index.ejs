@@ -395,6 +395,7 @@
             Add New Contact
           </h3>
           <form method="POST" action="/contacts" class="space-y-4">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
             <div class="form-control">
               <label class="label">
                 <span class="label-text flex items-center gap-2">

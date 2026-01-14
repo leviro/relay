@@ -10,7 +10,11 @@ import { createLogger } from "../lib/logger.js";
 const logger = createLogger("telegram");
 
 /**
- * Send a Telegram notification
+ * Send a Telegram notification (secure - prevents token exposure in logs)
+ *
+ * Security: Does not store URL with token in variables that might be logged.
+ * Error objects are sanitized to prevent token exposure.
+ *
  * @param {string} message - Message text (supports Markdown)
  * @param {string} type - Notification type: 'info', 'warning', 'error'
  * @returns {Promise<boolean>} - True if sent successfully
@@ -34,35 +38,45 @@ export async function sendTelegramNotification(message, type = "info") {
   };
 
   const prefix = emoji[type] || emoji.info;
-  const fullMessage = `${prefix} *WhatsApp Scheduler*\n\n${message}`;
+  const fullMessage = `${prefix} *WhatsApp Scheduler*\\n\\n${message}`;
 
   try {
-    const url = `https://api.telegram.org/bot${config.telegram.botToken}/sendMessage`;
-
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        chat_id: config.telegram.chatId,
-        text: fullMessage,
-        parse_mode: "Markdown",
-        disable_web_page_preview: true,
-      }),
-    });
+    // Don't store URL in variable that might be logged
+    const response = await fetch(
+      `https://api.telegram.org/bot${config.telegram.botToken}/sendMessage`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          chat_id: config.telegram.chatId,
+          text: fullMessage,
+          parse_mode: "Markdown",
+          disable_web_page_preview: true,
+        }),
+      }
+    );
 
     const result = await response.json();
 
     if (!result.ok) {
-      logger.error("Telegram API error:", result);
+      // Don't log the full result object which might contain sensitive data
+      logger.error(
+        { description: result.description, errorCode: result.error_code },
+        "Telegram API error"
+      );
       return false;
     }
 
-    logger.info(`Telegram notification sent: ${type}`);
+    logger.info({ type }, "Telegram notification sent");
     return true;
   } catch (error) {
-    logger.error("Failed to send Telegram notification:", error);
+    // Don't log error.config or error.request which might contain token
+    logger.error(
+      { message: error.message, name: error.name },
+      "Failed to send Telegram notification"
+    );
     return false;
   }
 }
