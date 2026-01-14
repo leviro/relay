@@ -1,0 +1,154 @@
+<div class="container mx-auto px-4 py-8">
+  <!-- Page Header -->
+  <div
+    class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8"
+  >
+    <div>
+      <h1 class="text-3xl font-bold flex items-center gap-3">
+        <i class="fa-solid fa-clock text-primary"></i>
+        Scheduled Messages
+      </h1>
+      <p class="text-base-content/60 mt-1">
+        View and manage your upcoming messages
+      </p>
+    </div>
+    <a href="/compose" class="btn btn-primary gap-2">
+      <i class="fa-solid fa-plus"></i>
+      Schedule New
+    </a>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+    <!-- Calendar Overview -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-calendar-days text-info"></i>
+          Schedule Overview
+        </h2>
+        <% if (countByDate && countByDate.length > 0) { %>
+        <ul class="menu mt-4 bg-base-200/50 rounded-lg">
+          <% countByDate.forEach(item => { %>
+          <li>
+            <a class="flex justify-between items-center">
+              <span class="flex items-center gap-2">
+                <i class="fa-solid fa-calendar-day text-primary"></i>
+                <%= new Date(item.date).toLocaleDateString('en-US', { weekday:
+                'short', month: 'short', day: 'numeric' }) %>
+              </span>
+              <span class="badge badge-primary"><%= item.count %></span>
+            </a>
+          </li>
+          <% }) %>
+        </ul>
+        <div class="card-actions justify-end mt-4">
+          <a href="/calendar" class="btn btn-ghost btn-sm gap-2">
+            <i class="fa-solid fa-calendar"></i>
+            View Calendar
+          </a>
+        </div>
+        <% } else { %>
+        <div class="text-center py-8 text-base-content/60">
+          <i class="fa-solid fa-calendar-xmark text-4xl opacity-30 mb-4"></i>
+          <p>No scheduled messages</p>
+        </div>
+        <% } %>
+      </div>
+    </div>
+
+    <!-- Scheduled List -->
+    <div class="lg:col-span-2">
+      <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+        <div class="card-body">
+          <h2 class="card-title gap-2">
+            <i class="fa-solid fa-list-ol text-warning"></i>
+            Upcoming Messages
+          </h2>
+          <% if (upcoming && upcoming.length > 0) { %>
+          <div class="space-y-4 mt-4">
+            <% upcoming.forEach((job, index) => { %>
+            <div
+              class="card bg-base-200 hover:bg-base-300 transition-colors animate-fade-in-up"
+              style="animation-delay: <%= index * 0.05 %>s"
+            >
+              <div class="card-body p-4">
+                <div
+                  class="flex flex-col sm:flex-row justify-between items-start gap-4"
+                >
+                  <div class="flex-1">
+                    <p
+                      class="font-semibold font-mono text-sm flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-user text-primary"></i>
+                      <%= job.jid %>
+                    </p>
+                    <p
+                      class="text-sm text-base-content/60 mt-2 flex items-center gap-2"
+                    >
+                      <span class="badge badge-sm badge-outline gap-1">
+                        <% if (job.type === 'text') { %>
+                        <i class="fa-solid fa-message"></i>
+                        <% } else if (job.type === 'image') { %>
+                        <i class="fa-solid fa-image"></i>
+                        <% } else if (job.type === 'video') { %>
+                        <i class="fa-solid fa-video"></i>
+                        <% } else if (job.type === 'audio') { %>
+                        <i class="fa-solid fa-music"></i>
+                        <% } %> <%= job.type %>
+                      </span>
+                      <% if (job.text) { %>
+                      <span class="truncate max-w-xs">
+                        <%= job.text.substring(0, 50) %><%= job.text.length > 50
+                        ? '...' : '' %>
+                      </span>
+                      <% } %>
+                    </p>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <p
+                      class="text-sm font-semibold flex items-center gap-2 justify-end"
+                    >
+                      <i class="fa-solid fa-clock text-warning"></i>
+                      <%= new Date(job.schedule_at).toLocaleString() %>
+                    </p>
+                    <p class="text-xs text-base-content/60 mt-1">
+                      <% const diff = new Date(job.schedule_at) - new Date(); %>
+                      <% if (diff > 0) { %> <% const hours = Math.floor(diff /
+                      3600000); %> <% const mins = Math.floor((diff % 3600000) /
+                      60000); %>
+                      <span class="badge badge-ghost badge-sm">
+                        <i class="fa-solid fa-hourglass-half mr-1"></i>
+                        <% if (hours > 0) { %> in <%= hours %>h <%= mins %>m <%
+                        } else { %> in <%= mins %> minutes <% } %>
+                      </span>
+                      <% } else { %>
+                      <span class="badge badge-info badge-sm gap-1">
+                        <i class="fa-solid fa-spinner fa-spin"></i>
+                        processing soon
+                      </span>
+                      <% } %>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <% }) %>
+          </div>
+          <% } else { %>
+          <div class="text-center py-12 text-base-content/60">
+            <i class="fa-solid fa-calendar-xmark text-6xl opacity-30 mb-4"></i>
+            <p class="text-xl">No scheduled messages</p>
+            <p class="text-sm mt-2 opacity-70">
+              Schedule your first message to get started
+            </p>
+            <a href="/compose" class="btn btn-primary mt-4 gap-2">
+              <i class="fa-solid fa-plus"></i>
+              Schedule a message
+            </a>
+          </div>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

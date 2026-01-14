@@ -1,0 +1,198 @@
+/**
+ * Contacts Controller
+ *
+ * Handles contact management requests
+ */
+
+import contactsService from "../services/contacts.js";
+import whatsappService from "../services/whatsapp.js";
+import { createLogger } from "../lib/logger.js";
+
+const logger = createLogger("contacts-controller");
+
+export const renderContactsPage = async (req, res) => {
+  try {
+    const contacts = contactsService.getContacts({ limit: 1000 }); // Show all for now
+    const groups = contactsService.getGroups();
+
+    res.render("contacts/index", {
+      title: "Contacts Manager",
+      contacts,
+      groups,
+      user: req.user,
+      path: "/contacts", // For active menu highlighting
+    });
+  } catch (error) {
+    logger.error("Error rendering contacts page:", error);
+    res.status(500).render("error", {
+      message: "Failed to load contacts",
+      error: process.env.NODE_ENV === "development" ? error : {},
+    });
+  }
+};
+
+export const create = async (req, res) => {
+  try {
+    const { name, phone_number, notes } = req.body;
+    const contact = contactsService.createContact({
+      name,
+      phone_number,
+      notes,
+    });
+
+    if (req.xhr || req.headers.accept?.includes("json")) {
+      return res.json({ success: true, data: contact });
+    }
+    res.redirect("/contacts");
+  } catch (error) {
+    logger.error("Error creating contact:", error);
+    if (req.xhr || req.headers.accept?.includes("json")) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+    res.status(400).send(error.message);
+  }
+};
+
+export const update = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, phone_number, notes } = req.body;
+
+    const contact = contactsService.updateContact(id, {
+      name,
+      phone_number,
+      notes,
+    });
+
+    res.json({ success: true, data: contact });
+  } catch (error) {
+    logger.error("Error updating contact:", error);
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
+export const remove = async (req, res) => {
+  try {
+    const { id } = req.params;
+    contactsService.deleteContact(id);
+    res.json({ success: true });
+  } catch (error) {
+    logger.error("Error deleting contact:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+// ==========================
+// Validation & Utils
+// ==========================
+
+export const validateSingle = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await contactsService.validateContact(id);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error("Error validating contact:", error);
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
+export const validateBatch = async (req, res) => {
+  try {
+    const result = await contactsService.batchValidateContacts();
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error("Error in batch validation:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const getChannels = async (req, res) => {
+  try {
+    const channels = await whatsappService.getChannels();
+    res.json({ success: true, data: { channels } });
+  } catch (error) {
+    logger.error("Error fetching channels:", error);
+    res.status(500).json({ success: false, error: "Failed to fetch channels" });
+  }
+};
+
+// ==========================
+// File Upload
+// ==========================
+
+export const upload = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res
+        .status(400)
+        .json({ success: false, error: "No file uploaded" });
+    }
+
+    const result = await contactsService.importContactsFromFile(req.file.path);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error("Error uploading contacts:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+// ==========================
+// Groups Management
+// ==========================
+
+export const createGroup = async (req, res) => {
+  try {
+    const { name } = req.body;
+    const group = contactsService.createGroup(name);
+    res.json({ success: true, data: group });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
+export const deleteGroup = async (req, res) => {
+  try {
+    const { id } = req.params;
+    contactsService.deleteGroup(id);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const getGroupMembers = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const members = contactsService.getGroupMembers(id);
+    res.json({ success: true, data: { members } });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const addMembers = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { contactIds } = req.body;
+
+    if (!Array.isArray(contactIds)) {
+      throw new Error("contactIds must be an array");
+    }
+
+    contactsService.addGroupMembers(id, contactIds);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+};
+
+export const removeMember = async (req, res) => {
+  try {
+    const { id, contactId } = req.params;
+    contactsService.removeGroupMember(id, contactId);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};

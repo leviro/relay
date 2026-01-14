@@ -1,0 +1,190 @@
+<div class="container mx-auto px-4 py-8">
+  <!-- Connection Status -->
+  <div
+    class="alert mb-6 animate-fade-in-up"
+    :class="statusClass"
+    x-data="connectionStatus(<%= JSON.stringify(connectionState) %>)"
+  >
+    <i :class="statusIcon" class="text-xl"></i>
+    <div>
+      <h3 class="font-bold" x-text="statusTitle"></h3>
+      <div class="text-xs" x-text="statusMessage"></div>
+    </div>
+    <a href="/session" class="btn btn-sm gap-2">
+      <i class="fa-solid fa-mobile-screen"></i>
+      Manage Session
+    </a>
+  </div>
+
+  <!-- Stats Grid -->
+  <div
+    class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6 mb-8"
+  >
+    <!-- Pending -->
+    <div
+      class="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
+      style="--stat-index: 0"
+    >
+      <div class="stat-figure text-primary">
+        <i class="fa-solid fa-clock-rotate-left text-3xl"></i>
+      </div>
+      <div class="stat-title">Pending</div>
+      <div class="stat-value text-primary"><%= stats.pending || 0 %></div>
+      <div class="stat-desc">Messages in queue</div>
+    </div>
+
+    <!-- Scheduled -->
+    <div
+      class="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
+      style="--stat-index: 1"
+    >
+      <div class="stat-figure text-warning">
+        <i class="fa-solid fa-calendar-check text-3xl"></i>
+      </div>
+      <div class="stat-title">Scheduled</div>
+      <div class="stat-value text-warning"><%= stats.scheduled || 0 %></div>
+      <div class="stat-desc">Upcoming messages</div>
+    </div>
+
+    <!-- Completed -->
+    <div
+      class="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
+      style="--stat-index: 2"
+    >
+      <div class="stat-figure text-success">
+        <i class="fa-solid fa-circle-check text-3xl"></i>
+      </div>
+      <div class="stat-title">Completed</div>
+      <div class="stat-value text-success"><%= stats.completed || 0 %></div>
+      <div class="stat-desc">Messages sent</div>
+    </div>
+
+    <!-- Failed -->
+    <div
+      class="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
+      style="--stat-index: 3"
+    >
+      <div class="stat-figure text-error">
+        <i class="fa-solid fa-circle-xmark text-3xl"></i>
+      </div>
+      <div class="stat-title">Failed</div>
+      <div class="stat-value text-error"><%= stats.failed || 0 %></div>
+      <div class="stat-desc">Failed deliveries</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+    <!-- Quick Actions -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-bolt text-warning"></i>
+          Quick Actions
+        </h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+          <a
+            href="/compose"
+            class="btn btn-primary btn-lg flex-col h-auto py-4 gap-2 hover-lift"
+          >
+            <i class="fa-solid fa-pen-to-square text-2xl"></i>
+            <span>Compose</span>
+          </a>
+          <a
+            href="/queue"
+            class="btn btn-secondary btn-lg flex-col h-auto py-4 gap-2 hover-lift"
+          >
+            <i class="fa-solid fa-list-check text-2xl"></i>
+            <span>View Queue</span>
+          </a>
+          <a
+            href="/session"
+            class="btn btn-accent btn-lg flex-col h-auto py-4 gap-2 hover-lift"
+          >
+            <i class="fa-solid fa-mobile-screen text-2xl"></i>
+            <span>Session</span>
+          </a>
+        </div>
+
+        <!-- Additional Quick Links -->
+        <div class="divider">More</div>
+        <div class="flex flex-wrap gap-2">
+          <a href="/contacts" class="btn btn-outline btn-sm gap-2">
+            <i class="fa-solid fa-address-book"></i>
+            Contacts
+          </a>
+          <a href="/templates" class="btn btn-outline btn-sm gap-2">
+            <i class="fa-solid fa-file-lines"></i>
+            Templates
+          </a>
+          <a href="/calendar" class="btn btn-outline btn-sm gap-2">
+            <i class="fa-solid fa-calendar-days"></i>
+            Calendar
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upcoming Scheduled -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-clock text-info"></i>
+          Upcoming Scheduled Messages
+        </h2>
+        <% if (upcoming && upcoming.length > 0) { %>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>To</th>
+                <th>Type</th>
+                <th>Scheduled</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% upcoming.forEach(job => { %>
+              <tr class="hover">
+                <td class="max-w-[150px] truncate font-mono text-sm">
+                  <%= job.jid %>
+                </td>
+                <td>
+                  <span class="badge badge-sm badge-outline">
+                    <% if (job.type === 'text') { %>
+                    <i class="fa-solid fa-message mr-1"></i>
+                    <% } else if (job.type === 'image') { %>
+                    <i class="fa-solid fa-image mr-1"></i>
+                    <% } else if (job.type === 'video') { %>
+                    <i class="fa-solid fa-video mr-1"></i>
+                    <% } else if (job.type === 'audio') { %>
+                    <i class="fa-solid fa-music mr-1"></i>
+                    <% } %> <%= job.type %>
+                  </span>
+                </td>
+                <td class="text-sm">
+                  <%= new Date(job.schedule_at).toLocaleString() %>
+                </td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <div class="card-actions justify-end mt-4">
+          <a href="/scheduled" class="btn btn-ghost btn-sm gap-2">
+            View All
+            <i class="fa-solid fa-arrow-right"></i>
+          </a>
+        </div>
+        <% } else { %>
+        <div class="text-center py-8 text-base-content/60">
+          <i class="fa-solid fa-calendar-xmark text-4xl mb-4 opacity-30"></i>
+          <p>No scheduled messages</p>
+          <a href="/compose" class="btn btn-primary btn-sm mt-4 gap-2">
+            <i class="fa-solid fa-plus"></i>
+            Schedule a message
+          </a>
+        </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</div>

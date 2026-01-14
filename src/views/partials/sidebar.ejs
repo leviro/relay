@@ -1,0 +1,151 @@
+<aside class="menu bg-base-100 w-64 min-h-full border-r border-base-200">
+  <!-- Logo Section -->
+  <div class="p-4 border-b border-base-200">
+    <a
+      href="/"
+      class="flex items-center gap-3 text-xl font-bold text-primary hover:opacity-80 transition-opacity"
+    >
+      <i class="fa-brands fa-whatsapp text-2xl"></i>
+      <span>WA Scheduler</span>
+    </a>
+  </div>
+
+  <!-- Navigation Menu -->
+  <ul class="menu p-4 gap-1 w-full">
+    <!-- Main Navigation -->
+    <li class="menu-title">
+      <span class="text-xs uppercase tracking-wider opacity-60"
+        >Navigation</span
+      >
+    </li>
+
+    <li>
+      <a
+        href="/"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Dashboard') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-gauge-high icon-md"></i>
+        <span>Dashboard</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/session"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Session') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-mobile-screen icon-md"></i>
+        <span>Session</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/compose"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Compose') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-pen-to-square icon-md"></i>
+        <span>Compose</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/queue"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Queue') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-list-check icon-md"></i>
+        <span>Queue</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/scheduled"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Scheduled') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-clock icon-md"></i>
+        <span>Scheduled</span>
+      </a>
+    </li>
+
+    <!-- Divider -->
+    <div class="divider my-2"></div>
+
+    <!-- Data Management -->
+    <li class="menu-title">
+      <span class="text-xs uppercase tracking-wider opacity-60">Data</span>
+    </li>
+
+    <li>
+      <a
+        href="/contacts"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Contacts') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-address-book icon-md"></i>
+        <span>Contacts</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/templates"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Templates') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-file-lines icon-md"></i>
+        <span>Templates</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/calendar"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Calendar') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-calendar-days icon-md"></i>
+        <span>Calendar</span>
+      </a>
+    </li>
+
+    <!-- Divider -->
+    <div class="divider my-2"></div>
+
+    <!-- System -->
+    <li class="menu-title">
+      <span class="text-xs uppercase tracking-wider opacity-60">System</span>
+    </li>
+
+    <li>
+      <a
+        href="/logs"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Logs') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-scroll icon-md"></i>
+        <span>Logs</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/settings"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Settings') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-gear icon-md"></i>
+        <span>Settings</span>
+      </a>
+    </li>
+  </ul>
+
+  <!-- Footer -->
+  <div
+    class="absolute bottom-0 left-0 right-0 p-4 border-t border-base-200 bg-base-100"
+  >
+    <a
+      href="/auth/logout"
+      class="btn btn-outline btn-error btn-sm w-full gap-2"
+    >
+      <i class="fa-solid fa-right-from-bracket"></i>
+      <span>Logout</span>
+    </a>
+  </div>
+</aside>

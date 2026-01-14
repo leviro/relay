@@ -132,36 +132,6 @@ Send the message through the queue instantly.
 
 ---
 
-# ## 7. Secure API Endpoint (with API Key)
-
-Create a secure API endpoint for automated message sending:
-
-### Endpoint:
-
-```
-POST /api/v1/send
-```
-
-### Payload:
-
-```json
-{
-  "jid": "number or group or channel",
-  "type": "text | image | video | audio",
-  "media": "(optional upload or URL)",
-  "text": "(optional message text)",
-  "schedule_at": "(optional ISO date-time)"
-}
-```
-
-### Requirements:
-
-- API must be locked behind `x-api-key`.
-- Include validation, rate limiting, and proper error handling.
-- Return job ID and scheduling details.
-
----
-
 # ## 8. Admin Authentication System
 
 The control panel must be protected with a **simple but secure login system**:

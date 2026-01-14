@@ -1,0 +1,196 @@
+<div class="container mx-auto px-4 py-8" x-data="settingsManager()">
+  <!-- Page Header -->
+  <div class="mb-8">
+    <h1 class="text-3xl font-bold flex items-center gap-3">
+      <i class="fa-solid fa-gear text-primary"></i>
+      Settings
+    </h1>
+    <p class="text-base-content/60 mt-1">Manage your account and preferences</p>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+    <!-- Change Password -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-key text-warning"></i>
+          Change Password
+        </h2>
+        <form @submit.prevent="changePassword" class="mt-4">
+          <input
+            type="hidden"
+            name="_csrf"
+            value="<%= csrfToken %>"
+            id="csrf-token"
+          />
+          <div class="form-control">
+            <label class="label">
+              <span class="label-text flex items-center gap-2">
+                <i class="fa-solid fa-lock text-base-content/50"></i>
+                Current Password
+              </span>
+            </label>
+            <input
+              type="password"
+              class="input input-bordered"
+              x-model="currentPassword"
+              required
+            />
+          </div>
+          <div class="form-control mt-4">
+            <label class="label">
+              <span class="label-text flex items-center gap-2">
+                <i class="fa-solid fa-lock text-base-content/50"></i>
+                New Password
+              </span>
+            </label>
+            <input
+              type="password"
+              class="input input-bordered"
+              x-model="newPassword"
+              required
+              minlength="8"
+            />
+            <label class="label">
+              <span class="label-text-alt text-base-content/50"
+                >Minimum 8 characters</span
+              >
+            </label>
+          </div>
+          <div class="form-control mt-4">
+            <label class="label">
+              <span class="label-text flex items-center gap-2">
+                <i class="fa-solid fa-lock text-base-content/50"></i>
+                Confirm New Password
+              </span>
+            </label>
+            <input
+              type="password"
+              class="input input-bordered"
+              x-model="confirmPassword"
+              required
+            />
+          </div>
+          <div class="form-control mt-6">
+            <button
+              type="submit"
+              class="btn btn-primary gap-2"
+              :disabled="loading"
+            >
+              <template x-if="!loading">
+                <span class="flex items-center gap-2">
+                  <i class="fa-solid fa-check"></i>
+                  Change Password
+                </span>
+              </template>
+              <span x-show="loading" class="loading loading-spinner"></span>
+            </button>
+          </div>
+        </form>
+
+        <template x-if="passwordResult">
+          <div
+            class="alert mt-4 animate-fade-in-up"
+            :class="passwordResult.success ? 'alert-success' : 'alert-error'"
+          >
+            <i
+              :class="passwordResult.success ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-xmark'"
+            ></i>
+            <span x-text="passwordResult.message"></span>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Account Info -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-user-circle text-info"></i>
+          Account Information
+        </h2>
+        <div class="mt-4 space-y-4">
+          <div class="flex items-center gap-4 p-4 bg-base-200/50 rounded-lg">
+            <div class="avatar placeholder">
+              <div class="bg-primary text-primary-content rounded-full w-12">
+                <span class="text-xl"
+                  ><%= user.username.charAt(0).toUpperCase() %></span
+                >
+              </div>
+            </div>
+            <div>
+              <p class="font-semibold"><%= user.username %></p>
+              <p class="text-sm text-base-content/60">Administrator</p>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="space-y-3">
+            <div class="flex items-center gap-3">
+              <i class="fa-solid fa-user text-primary"></i>
+              <span class="font-semibold">Username:</span>
+              <span><%= user.username %></span>
+            </div>
+            <div class="flex items-center gap-3">
+              <i class="fa-solid fa-shield-halved text-success"></i>
+              <span class="font-semibold">Role:</span>
+              <span class="badge badge-success gap-1">
+                <i class="fa-solid fa-crown"></i>
+                Administrator
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- About -->
+    <div
+      class="card bg-base-100 shadow-xl lg:col-span-2 card-hover animate-fade-in-up"
+    >
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-circle-info text-primary"></i>
+          About WhatsApp Scheduler
+        </h2>
+        <div class="mt-4">
+          <p class="text-base-content/70">
+            WhatsApp Scheduler is a production-ready messaging system built with
+            Baileys v7. It provides a secure admin panel for managing WhatsApp
+            sessions and scheduling messages.
+          </p>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+            <div class="stat bg-base-200/50 rounded-lg p-4">
+              <div class="stat-title text-xs">Version</div>
+              <div class="stat-value text-lg flex items-center gap-2">
+                <i class="fa-solid fa-code-branch text-primary"></i>
+                1.0.0
+              </div>
+            </div>
+            <div class="stat bg-base-200/50 rounded-lg p-4">
+              <div class="stat-title text-xs">Baileys</div>
+              <div class="stat-value text-lg flex items-center gap-2">
+                <i class="fa-brands fa-whatsapp text-success"></i>
+                v7.x
+              </div>
+            </div>
+            <div class="stat bg-base-200/50 rounded-lg p-4">
+              <div class="stat-title text-xs">Framework</div>
+              <div class="stat-value text-lg flex items-center gap-2">
+                <i class="fa-brands fa-node-js text-lime-500"></i>
+                Express
+              </div>
+            </div>
+            <div class="stat bg-base-200/50 rounded-lg p-4">
+              <div class="stat-title text-xs">Database</div>
+              <div class="stat-value text-lg flex items-center gap-2">
+                <i class="fa-solid fa-database text-info"></i>
+                SQLite
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/settings-manager.js"></script>

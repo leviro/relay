@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Data directory (sessions, uploads, database)
+data/
+uploads/
+
+# Logs
+logs/*
+!logs/.gitkeep
+
+# Docusaurus
+docs/.docusaurus/
+docs/build/
+docs/node_modules/
+
+# dist
+src/public/output.css
+
+# package-lock.json
+package-lock.json

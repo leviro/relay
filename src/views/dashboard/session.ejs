@@ -1,0 +1,199 @@
+<div
+  class="container mx-auto px-4 py-8"
+  x-data="sessionManager(<%= JSON.stringify(connectionState) %>)"
+>
+  <!-- Page Header -->
+  <div class="mb-8">
+    <h1 class="text-3xl font-bold flex items-center gap-3">
+      <i class="fa-solid fa-mobile-screen text-primary"></i>
+      Session Management
+    </h1>
+    <p class="text-base-content/60 mt-1">
+      Connect and manage your WhatsApp session
+    </p>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+    <!-- Connection Status Card -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-signal text-info"></i>
+          Connection Status
+        </h2>
+
+        <!-- Status Badge -->
+        <div class="flex items-center gap-4 mt-4">
+          <div class="badge badge-lg gap-2" :class="statusBadgeClass">
+            <i :class="statusIcon"></i>
+            <span x-text="state.status"></span>
+          </div>
+          <template x-if="state.retry && state.retry.isRetrying">
+            <div class="text-sm text-warning flex items-center gap-2">
+              <i class="fa-solid fa-rotate fa-spin"></i>
+              Retry attempt <span x-text="state.retry.attempts"></span>/<span
+                x-text="state.retry.maxAttempts"
+              ></span>
+            </div>
+          </template>
+        </div>
+
+        <!-- Connected Info -->
+        <template x-if="state.status === 'connected'">
+          <div class="mt-6 space-y-3 bg-base-200/50 rounded-lg p-4">
+            <div class="flex items-center gap-3">
+              <i class="fa-solid fa-phone text-primary"></i>
+              <span class="font-semibold">Phone:</span>
+              <span
+                x-text="state.phoneNumber || 'Unknown'"
+                class="font-mono"
+              ></span>
+            </div>
+            <div class="flex items-center gap-3">
+              <i class="fa-solid fa-user text-primary"></i>
+              <span class="font-semibold">Name:</span>
+              <span x-text="state.name || 'Unknown'"></span>
+            </div>
+            <div class="flex items-center gap-3">
+              <i class="fa-solid fa-clock text-primary"></i>
+              <span class="font-semibold">Connected:</span>
+              <span
+                x-text="state.lastConnected ? new Date(state.lastConnected).toLocaleString() : 'Unknown'"
+                class="text-sm"
+              ></span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Actions -->
+        <div class="card-actions justify-end mt-6">
+          <template
+            x-if="state.status === 'disconnected' || state.status === 'logged_out'"
+          >
+            <button
+              class="btn btn-primary gap-2"
+              @click="connect"
+              :disabled="loading"
+            >
+              <template x-if="!loading">
+                <span class="flex items-center gap-2">
+                  <i class="fa-solid fa-plug"></i>
+                  Connect
+                </span>
+              </template>
+              <span x-show="loading" class="loading loading-spinner"></span>
+            </button>
+          </template>
+          <template x-if="state.status === 'connected'">
+            <button
+              class="btn btn-error gap-2"
+              @click="logout"
+              :disabled="loading"
+            >
+              <template x-if="!loading">
+                <span class="flex items-center gap-2">
+                  <i class="fa-solid fa-right-from-bracket"></i>
+                  Logout
+                </span>
+              </template>
+              <span x-show="loading" class="loading loading-spinner"></span>
+            </button>
+          </template>
+          <button
+            class="btn btn-ghost gap-2"
+            @click="refreshData"
+            :disabled="loading || state.status !== 'connected'"
+          >
+            <i class="fa-solid fa-arrows-rotate"></i>
+            Refresh Data
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- QR Code Card -->
+    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div class="card-body items-center text-center">
+        <h2 class="card-title gap-2">
+          <i class="fa-solid fa-qrcode text-info"></i>
+          QR Code
+        </h2>
+
+        <!-- QR Code Display -->
+        <template x-if="state.status === 'qr' && qrCode">
+          <div class="mt-4 animate-scale-up">
+            <img
+              :src="qrCode"
+              alt="WhatsApp QR Code"
+              class="max-w-[280px] mx-auto border-4 border-primary/20 rounded-xl shadow-lg"
+            />
+            <p
+              class="text-sm text-base-content/60 mt-4 flex items-center justify-center gap-2"
+            >
+              <i class="fa-brands fa-whatsapp text-success"></i>
+              Scan this QR code with WhatsApp on your phone
+            </p>
+          </div>
+        </template>
+
+        <!-- Connected State -->
+        <template x-if="state.status === 'connected'">
+          <div class="py-8">
+            <div class="text-success mb-4">
+              <i
+                class="fa-solid fa-circle-check text-7xl animate-bounce-in"
+              ></i>
+            </div>
+            <p class="text-lg font-semibold">Session is active</p>
+            <p class="text-sm text-base-content/60 mt-2">
+              You're connected and ready to send messages
+            </p>
+          </div>
+        </template>
+
+        <!-- Connecting State -->
+        <template x-if="state.status === 'connecting'">
+          <div class="py-8">
+            <span
+              class="loading loading-spinner loading-lg text-primary"
+            ></span>
+            <p class="mt-4 font-medium">Connecting to WhatsApp...</p>
+            <p class="text-sm text-base-content/60 mt-2">
+              Please wait while we establish a connection
+            </p>
+          </div>
+        </template>
+
+        <!-- Disconnected State -->
+        <template
+          x-if="state.status === 'disconnected' || state.status === 'logged_out'"
+        >
+          <div class="py-8 text-base-content/60">
+            <i
+              class="fa-solid fa-plug-circle-xmark text-6xl opacity-30 mb-4"
+            ></i>
+            <p class="font-medium">No active session</p>
+            <p class="text-sm mt-2">Click "Connect" to start a new session</p>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alert Messages -->
+  <template x-if="message">
+    <div
+      class="alert mt-6 animate-fade-in-up"
+      :class="messageType === 'error' ? 'alert-error' : 'alert-success'"
+    >
+      <i
+        :class="messageType === 'error' ? 'fa-solid fa-circle-xmark' : 'fa-solid fa-circle-check'"
+      ></i>
+      <span x-text="message"></span>
+      <button class="btn btn-sm btn-ghost" @click="message = null">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+  </template>
+</div>
+<script src="/js/session-manager.js"></script>

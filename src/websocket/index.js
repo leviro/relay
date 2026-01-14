@@ -1,0 +1,202 @@
+/**
+ * WebSocket Server
+ *
+ * Real-time communication for QR code display and session status
+ */
+
+import { WebSocketServer } from "ws";
+import { parse as parseCookie } from "cookie";
+import { parse as parseUrl } from "url";
+import { createLogger } from "../lib/logger.js";
+import { getConnectionState } from "../services/whatsapp.js";
+import { verifyToken } from "../services/auth.js";
+
+const logger = createLogger("websocket");
+
+let wss = null;
+
+/**
+ * Verify WebSocket authentication
+ * @param {http.IncomingMessage} req - HTTP request
+ * @returns {Object|null} - Decoded user or null if not authenticated
+ */
+function verifyWebSocketAuth(req) {
+  // Try to get token from cookie
+  let token = null;
+
+  if (req.headers.cookie) {
+    const cookies = parseCookie(req.headers.cookie);
+    token = cookies.auth_token;
+  }
+
+  // If no cookie, try query parameter (for clients that can't send cookies)
+  if (!token && req.url) {
+    const { query } = parseUrl(req.url, true);
+    token = query.token;
+  }
+
+  if (!token) {
+    return null;
+  }
+
+  const decoded = verifyToken(token);
+  return decoded;
+}
+
+/**
+ * Initialize WebSocket server
+ * @param {http.Server} server - HTTP server instance
+ * @returns {WebSocketServer} - WebSocket server instance
+ */
+export function initWebSocket(server) {
+  wss = new WebSocketServer({
+    server,
+    path: "/ws",
+    verifyClient: (info, callback) => {
+      // Verify authentication before accepting connection
+      const user = verifyWebSocketAuth(info.req);
+
+      if (!user) {
+        logger.warn(
+          `WebSocket connection rejected: Unauthorized from ${info.req.socket.remoteAddress}`
+        );
+        callback(false, 401, "Unauthorized");
+        return;
+      }
+
+      // Store user info in request for later use
+      info.req.user = user;
+      callback(true);
+    },
+  });
+
+  wss.on("connection", (ws, req) => {
+    const clientIp = req.socket.remoteAddress;
+    const user = req.user;
+
+    logger.info(
+      `WebSocket client connected from ${clientIp} (user: ${user.username})`
+    );
+
+    // Send current state immediately
+    const state = getConnectionState();
+    ws.send(
+      JSON.stringify({
+        event: "init",
+        data: state,
+      })
+    );
+
+    // Handle incoming messages
+    ws.on("message", (data) => {
+      try {
+        const message = JSON.parse(data.toString());
+        handleMessage(ws, message);
+      } catch (error) {
+        logger.error("Invalid WebSocket message:", error);
+        ws.send(
+          JSON.stringify({
+            event: "error",
+            data: { message: "Invalid message format" },
+          })
+        );
+      }
+    });
+
+    // Handle disconnection
+    ws.on("close", () => {
+      logger.info(
+        `WebSocket client disconnected from ${clientIp} (user: ${user.username})`
+      );
+    });
+
+    // Handle errors
+    ws.on("error", (error) => {
+      logger.error("WebSocket error:", error);
+    });
+
+    // Heartbeat to keep connection alive
+    ws.isAlive = true;
+    ws.on("pong", () => {
+      ws.isAlive = true;
+    });
+  });
+
+  // Heartbeat interval to detect dead connections
+  const heartbeatInterval = setInterval(() => {
+    wss.clients.forEach((ws) => {
+      if (ws.isAlive === false) {
+        return ws.terminate();
+      }
+      ws.isAlive = false;
+      ws.ping();
+    });
+  }, 30000);
+
+  wss.on("close", () => {
+    clearInterval(heartbeatInterval);
+  });
+
+  logger.info("WebSocket server initialized on /ws with authentication");
+  return wss;
+}
+
+/**
+ * Handle incoming WebSocket messages
+ */
+function handleMessage(ws, message) {
+  const { event, data } = message;
+
+  switch (event) {
+    case "ping":
+      ws.send(
+        JSON.stringify({ event: "pong", data: { timestamp: Date.now() } })
+      );
+      break;
+
+    case "get_status":
+      const state = getConnectionState();
+      ws.send(JSON.stringify({ event: "status", data: state }));
+      break;
+
+    default:
+      logger.debug(`Unknown WebSocket event: ${event}`);
+  }
+}
+
+/**
+ * Broadcast message to all connected clients
+ */
+export function broadcast(event, data) {
+  if (!wss) return;
+
+  const message = JSON.stringify({ event, data });
+
+  wss.clients.forEach((client) => {
+    if (client.readyState === 1) {
+      // WebSocket.OPEN
+      client.send(message);
+    }
+  });
+}
+
+/**
+ * Get WebSocket server instance
+ */
+export function getWebSocketServer() {
+  return wss;
+}
+
+/**
+ * Get number of connected clients
+ */
+export function getClientCount() {
+  return wss ? wss.clients.size : 0;
+}
+
+export default {
+  initWebSocket,
+  broadcast,
+  getWebSocketServer,
+  getClientCount,
+};

@@ -1,0 +1,910 @@
+<div class="container mx-auto px-4 py-8 max-w-7xl" x-data="composeForm()">
+  <!-- Page Header -->
+  <div
+    class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4"
+  >
+    <div>
+      <h1 class="text-3xl font-bold tracking-tight flex items-center gap-3">
+        <i class="fa-solid fa-pen-to-square text-primary"></i>
+        New Broadcast
+      </h1>
+      <p class="text-base-content/60 mt-1">
+        Compose and schedule your WhatsApp campaigns.
+      </p>
+    </div>
+
+    <% if (connectionState.status !== 'connected') { %>
+    <div
+      role="alert"
+      class="alert alert-warning max-w-md shadow-lg animate-pulse-subtle"
+    >
+      <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+      <div>
+        <h3 class="font-bold">Device Disconnected!</h3>
+        <div class="text-xs">Messages will be queued until reconnection.</div>
+      </div>
+      <a href="/session" class="btn btn-sm btn-ghost gap-2">
+        <i class="fa-solid fa-plug"></i>
+        Connect
+      </a>
+    </div>
+    <% } else { %>
+    <div class="badge badge-success gap-2 p-3 font-semibold text-white">
+      <div class="w-2 h-2 rounded-full bg-white animate-pulse"></div>
+      Online
+    </div>
+    <% } %>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+    <div class="lg:col-span-7 xl:col-span-8 space-y-6">
+      <form @submit.prevent="submit" id="mainForm">
+        <input
+          type="hidden"
+          name="_csrf"
+          value="<%= csrfToken %>"
+          id="csrf-token"
+        />
+        <!-- Recipient Section -->
+        <div
+          class="card bg-base-100 shadow-xl border border-base-200 card-hover animate-fade-in-up"
+        >
+          <div class="card-body">
+            <h2
+              class="card-title text-sm uppercase tracking-wide opacity-70 mb-4 flex items-center gap-2"
+            >
+              <i class="fa-solid fa-users text-primary"></i>
+              1. Select Recipient
+            </h2>
+            <div class="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">
+              <template x-for="type in targetOptions" :key="type.id">
+                <button
+                  type="button"
+                  @click="targetType = type.id; target = ''"
+                  class="btn h-auto py-3 px-2 flex-col gap-2 relative min-h-[5rem] transition-all duration-200"
+                  :class="targetType === type.id ? 'btn-primary' : 'btn-outline border-base-300 hover:bg-base-200 hover:border-base-300 text-base-content'"
+                >
+                  <i :class="type.icon" class="text-xl"></i>
+                  <span x-text="type.label" class="text-xs font-normal"></span>
+                  <div
+                    x-show="targetType === type.id"
+                    class="absolute top-2 right-2 text-primary-content"
+                  >
+                    <i class="fa-solid fa-circle-check"></i>
+                  </div>
+                </button>
+              </template>
+            </div>
+
+            <div
+              class="mt-6 p-4 bg-base-200/50 rounded-lg overflow-hidden"
+              x-data="{ currentTarget: targetType }"
+              x-effect="currentTarget = targetType"
+            >
+              <!-- Animated container with relative positioning -->
+              <div class="relative min-h-[80px]">
+                <!-- Contact -->
+                <div
+                  x-show="targetType === 'contact'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-user text-primary"></i>
+                      WhatsApp Contact
+                    </span>
+                  </label>
+                  <select
+                    class="select select-bordered w-full"
+                    x-model="target"
+                  >
+                    <option value="">Select a contact...</option>
+                    <% contacts.forEach(contact => { %>
+                    <option value="<%= contact.jid %>">
+                      <%= contact.name || contact.phone_number %>
+                    </option>
+                    <% }) %>
+                  </select>
+                </div>
+
+                <!-- Group -->
+                <div
+                  x-show="targetType === 'group'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-users text-primary"></i>
+                      WhatsApp Group
+                    </span>
+                  </label>
+                  <select
+                    class="select select-bordered w-full"
+                    x-model="target"
+                  >
+                    <option value="">Select a group...</option>
+                    <% groups.forEach(group => { %>
+                    <option value="<%= group.jid %>">
+                      <%= group.name || group.subject %>
+                    </option>
+                    <% }) %>
+                  </select>
+                </div>
+
+                <!-- Local Contact -->
+                <div
+                  x-show="targetType === 'local_contact'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-address-book text-primary"></i>
+                      Local Contact
+                    </span>
+                  </label>
+                  <select
+                    class="select select-bordered w-full"
+                    x-model="target"
+                  >
+                    <option value="">Select a contact...</option>
+                    <% localContacts.forEach(contact => { %>
+                    <option value="<%= contact.phone_number %>">
+                      <%= contact.name %> (<%= contact.phone_number %>)
+                    </option>
+                    <% }) %>
+                  </select>
+                  <div class="label">
+                    <a
+                      href="/contacts"
+                      class="label-text-alt link link-primary gap-1"
+                    >
+                      <i class="fa-solid fa-gear"></i>
+                      Manage Contacts
+                    </a>
+                  </div>
+                </div>
+
+                <!-- Contact Group -->
+                <div
+                  x-show="targetType === 'contact_group'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-folder-open text-primary"></i>
+                      Local Group
+                    </span>
+                  </label>
+                  <select
+                    class="select select-bordered w-full"
+                    x-model="target"
+                  >
+                    <option value="">Select a group...</option>
+                    <% contactGroups.forEach(group => { %>
+                    <option value="lg_<%= group.id %>">
+                      <%= group.name %>
+                    </option>
+                    <% }) %>
+                  </select>
+                </div>
+
+                <!-- Custom Number -->
+                <div
+                  x-show="targetType === 'custom'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-phone text-primary"></i>
+                      Phone Number
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    class="input input-bordered w-full font-mono"
+                    placeholder="e.g. 201012345678"
+                    x-model="customNumber"
+                  />
+                  <label class="label">
+                    <span class="label-text-alt opacity-70"
+                      >Include country code without '+'</span
+                    >
+                  </label>
+                </div>
+
+                <!-- Channel -->
+                <div
+                  x-show="targetType === 'channel'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-bullhorn text-primary"></i>
+                      Channel
+                    </span>
+                  </label>
+                  <select
+                    class="select select-bordered w-full"
+                    x-model="target"
+                  >
+                    <option value="">Select a channel...</option>
+                    <% channels.forEach(channel => { %>
+                    <option value="<%= channel.jid %>">
+                      <%= channel.name %>
+                    </option>
+                    <% }) %>
+                  </select>
+                </div>
+
+                <!-- JID -->
+                <div
+                  x-show="targetType === 'jid'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                  class="form-control"
+                >
+                  <label class="label">
+                    <span
+                      class="label-text font-medium flex items-center gap-2"
+                    >
+                      <i class="fa-solid fa-at text-primary"></i>
+                      JID
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    class="input input-bordered w-full font-mono"
+                    placeholder="e.g. 123456@s.whatsapp.net"
+                    x-model="customJid"
+                  />
+                </div>
+
+                <!-- Status -->
+                <div
+                  x-show="targetType === 'status'"
+                  x-transition:enter="transition ease-out duration-200"
+                  x-transition:enter-start="opacity-0"
+                  x-transition:enter-end="opacity-100"
+                  x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                  x-transition:leave-start="opacity-100"
+                  x-transition:leave-end="opacity-0"
+                >
+                  <div class="alert alert-info gap-2">
+                    <i class="fa-solid fa-circle-info"></i>
+                    Selected: My Status
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Message Content Section -->
+        <div
+          class="card bg-base-100 shadow-xl border border-base-200 mt-6 card-hover animate-fade-in-up"
+        >
+          <div class="card-body">
+            <div
+              class="flex flex-col sm:flex-row justify-between items-center mb-4"
+            >
+              <h2
+                class="card-title text-sm uppercase tracking-wide opacity-70 flex items-center gap-2"
+              >
+                <i class="fa-solid fa-message text-primary"></i>
+                2. Message Content
+              </h2>
+
+              <!-- Template Loader -->
+              <div class="dropdown dropdown-end">
+                <div
+                  tabindex="0"
+                  role="button"
+                  class="btn btn-sm btn-ghost gap-2"
+                >
+                  <i class="fa-solid fa-file-lines"></i>
+                  Load Template
+                </div>
+                <ul
+                  tabindex="0"
+                  class="dropdown-content z-[1] menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200"
+                >
+                  <% if(templates.length === 0) { %>
+                  <li><a class="disabled opacity-50">No templates found</a></li>
+                  <% } else { %> <% templates.forEach(template => { %>
+                  <li>
+                    <a
+                      @click="loadTemplate(<%= JSON.stringify(template) %>)"
+                      class="gap-2"
+                    >
+                      <i class="fa-solid fa-file-alt text-primary"></i>
+                      <%= template.title %>
+                    </a>
+                  </li>
+                  <% }) %> <% } %>
+                  <div class="divider my-1"></div>
+                  <li>
+                    <a
+                      href="/templates"
+                      class="text-primary text-xs justify-center gap-1"
+                    >
+                      <i class="fa-solid fa-gear"></i>
+                      Manage Templates
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Message Type Tabs -->
+            <div role="tablist" class="tabs tabs-boxed bg-base-200 p-1 mb-4">
+              <a
+                role="tab"
+                class="tab transition-all duration-300 gap-2"
+                :class="messageType === 'text' ? 'tab-active bg-white shadow-sm text-primary' : ''"
+                @click="setMsgType('text')"
+              >
+                <i class="fa-solid fa-font"></i>
+                Text
+              </a>
+              <a
+                role="tab"
+                class="tab transition-all duration-300 gap-2"
+                :class="['image', 'video', 'audio'].includes(messageType) ? 'tab-active bg-white shadow-sm text-primary' : ''"
+                @click="setMsgType('image')"
+              >
+                <i class="fa-solid fa-photo-film"></i>
+                Media
+              </a>
+            </div>
+
+            <!-- Media Type Sublinks -->
+            <div
+              x-show="['image', 'video', 'audio'].includes(messageType)"
+              x-transition:enter="transition ease-out duration-200"
+              x-transition:enter-start="opacity-0"
+              x-transition:enter-end="opacity-100"
+              x-transition:leave="transition ease-in duration-150"
+              x-transition:leave-start="opacity-100"
+              x-transition:leave-end="opacity-0"
+              class="flex gap-2 mb-4"
+            >
+              <button
+                type="button"
+                class="btn btn-sm gap-2 transition-all duration-200"
+                :class="messageType === 'image' ? 'btn-neutral' : 'btn-ghost'"
+                @click="messageType = 'image'; clearAllMedia()"
+              >
+                <i class="fa-solid fa-image"></i>
+                Image
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm gap-2 transition-all duration-200"
+                :class="messageType === 'video' ? 'btn-neutral' : 'btn-ghost'"
+                @click="messageType = 'video'; clearAllMedia()"
+              >
+                <i class="fa-solid fa-video"></i>
+                Video
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm gap-2 transition-all duration-200"
+                :class="messageType === 'audio' ? 'btn-neutral' : 'btn-ghost'"
+                @click="messageType = 'audio'; clearAllMedia()"
+              >
+                <i class="fa-solid fa-music"></i>
+                Audio
+              </button>
+            </div>
+
+            <!-- Text/Media Content Container with crossfade -->
+            <div class="relative min-h-[200px]">
+              <!-- Text Input -->
+              <div
+                x-show="messageType === 'text'"
+                x-transition:enter="transition ease-out duration-200"
+                x-transition:enter-start="opacity-0"
+                x-transition:enter-end="opacity-100"
+                x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                x-transition:leave-start="opacity-100"
+                x-transition:leave-end="opacity-0"
+              >
+                <textarea
+                  class="textarea textarea-bordered w-full h-48 text-lg leading-relaxed"
+                  placeholder="Type your message here..."
+                  x-model="text"
+                ></textarea>
+                <div class="flex justify-between items-center mt-2 px-1">
+                  <div
+                    class="tooltip"
+                    data-tip="Add bold: *text*, Italic: _text_, Mono: ```text```"
+                  >
+                    <i
+                      class="fa-solid fa-circle-question text-base-content/50 hover:text-primary cursor-help"
+                    ></i>
+                  </div>
+                  <span
+                    class="text-xs opacity-50"
+                    x-text="text.length + ' chars'"
+                  ></span>
+                </div>
+              </div>
+
+              <!-- Media Input -->
+              <div
+                x-show="messageType !== 'text'"
+                x-transition:enter="transition ease-out duration-200"
+                x-transition:enter-start="opacity-0"
+                x-transition:enter-end="opacity-100"
+                x-transition:leave="transition ease-in duration-150 absolute inset-0"
+                x-transition:leave-start="opacity-100"
+                x-transition:leave-end="opacity-0"
+              >
+                <!-- Uploaded Files Display -->
+                <div x-show="mediaFiles.length > 0" class="mb-4 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-medium flex items-center gap-2">
+                      <i class="fa-solid fa-paperclip text-primary"></i>
+                      Attached Files (<span x-text="mediaFiles.length"></span>)
+                    </span>
+                    <button
+                      type="button"
+                      @click="clearAllMedia()"
+                      class="btn btn-ghost btn-xs text-error gap-1"
+                    >
+                      <i class="fa-solid fa-trash"></i>
+                      Clear All
+                    </button>
+                  </div>
+
+                  <!-- Media Grid -->
+                  <div
+                    class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"
+                  >
+                    <template x-for="(file, index) in mediaFiles" :key="index">
+                      <div
+                        class="relative group rounded-lg overflow-hidden bg-base-200 aspect-square"
+                      >
+                        <!-- Image Preview -->
+                        <template x-if="messageType === 'image'">
+                          <img
+                            :src="file.preview"
+                            class="w-full h-full object-cover"
+                          />
+                        </template>
+
+                        <!-- Video Preview -->
+                        <template x-if="messageType === 'video'">
+                          <div
+                            class="w-full h-full flex items-center justify-center bg-black relative"
+                          >
+                            <video
+                              :src="file.preview"
+                              class="w-full h-full object-contain"
+                            ></video>
+                            <div
+                              class="absolute inset-0 flex items-center justify-center bg-black/30"
+                            >
+                              <i
+                                class="fa-solid fa-play text-white text-2xl"
+                              ></i>
+                            </div>
+                          </div>
+                        </template>
+
+                        <!-- Audio Preview -->
+                        <template x-if="messageType === 'audio'">
+                          <div
+                            class="w-full h-full flex flex-col items-center justify-center p-2"
+                          >
+                            <i
+                              class="fa-solid fa-music text-3xl text-primary mb-2"
+                            ></i>
+                            <span
+                              class="text-xs text-center truncate w-full"
+                              x-text="file.file.name"
+                            ></span>
+                          </div>
+                        </template>
+
+                        <!-- Remove Button -->
+                        <button
+                          type="button"
+                          @click="removeMedia(index)"
+                          class="absolute top-1 right-1 btn btn-circle btn-xs btn-error flex items-center justify-center transition-opacity"
+                        >
+                          <i class="fa-solid fa-xmark"></i>
+                        </button>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+
+                <!-- Upload Area -->
+                <div
+                  class="border-2 border-dashed border-base-300 rounded-xl p-6 text-center hover:border-primary hover:bg-base-200/30 transition-all cursor-pointer relative group"
+                >
+                  <input
+                    type="file"
+                    class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                    :accept="acceptTypes"
+                    @change="handleFileChange"
+                    multiple
+                  />
+
+                  <div class="flex flex-col items-center gap-2">
+                    <div
+                      class="w-12 h-12 rounded-full bg-base-200 group-hover:bg-primary/10 group-hover:text-primary flex items-center justify-center transition-colors"
+                    >
+                      <i class="fa-solid fa-cloud-arrow-up text-2xl"></i>
+                    </div>
+                    <p class="font-medium">
+                      <span x-show="mediaFiles.length === 0"
+                        >Click to upload</span
+                      >
+                      <span x-show="mediaFiles.length > 0">Add more</span>
+                      <span x-text="messageType + 's'"></span>
+                    </p>
+                    <p class="text-xs opacity-50">
+                      You can select multiple files
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Caption -->
+                <div
+                  x-show="['image', 'video'].includes(messageType)"
+                  class="mt-4"
+                >
+                  <label class="label">
+                    <span class="label-text flex items-center gap-2">
+                      <i
+                        class="fa-solid fa-closed-captioning text-base-content/50"
+                      ></i>
+                      Caption
+                    </span>
+                  </label>
+                  <textarea
+                    class="textarea textarea-bordered w-full h-20"
+                    placeholder="Add a caption..."
+                    x-model="caption"
+                  ></textarea>
+                </div>
+
+                <!-- Voice Note Toggle -->
+                <div x-show="messageType === 'audio'" class="form-control mt-4">
+                  <label
+                    class="label cursor-pointer justify-start gap-3 p-3 border rounded-lg bg-base-100 w-fit"
+                  >
+                    <input
+                      type="checkbox"
+                      class="toggle toggle-success"
+                      x-model="ptt"
+                    />
+                    <span class="label-text flex items-center gap-2">
+                      <i class="fa-solid fa-microphone"></i>
+                      Send as Voice Note
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <!-- End of relative container -->
+          </div>
+        </div>
+
+        <!-- Schedule Section -->
+        <div
+          class="card bg-base-100 shadow-xl mt-6 card-hover animate-fade-in-up"
+        >
+          <div class="card-body gap-4">
+            <div class="flex items-center justify-between">
+              <label class="label cursor-pointer p-0 gap-2">
+                <input
+                  type="checkbox"
+                  class="toggle toggle-primary toggle-sm"
+                  x-model="isScheduled"
+                  @change="if(isScheduled && !scheduleAt) scheduleAt = getDefaultScheduleTime()"
+                />
+                <span class="font-semibold flex items-center gap-2">
+                  <i class="fa-solid fa-clock"></i>
+                  Schedule Later
+                </span>
+              </label>
+            </div>
+
+            <div
+              x-show="isScheduled"
+              x-transition
+              class="space-y-4 rounded-lg bg-base-200/50 p-4"
+            >
+              <!-- Date Time -->
+              <div class="form-control">
+                <label class="label">
+                  <span
+                    class="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2"
+                  >
+                    <i class="fa-solid fa-calendar-day"></i>
+                    Start Time
+                  </span>
+                </label>
+                <input
+                  type="datetime-local"
+                  class="input input-bordered w-full"
+                  x-model="scheduleAt"
+                  :min="minDateTime"
+                />
+              </div>
+
+              <!-- Recurrence -->
+              <div class="form-control">
+                <label class="label">
+                  <span
+                    class="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2"
+                  >
+                    <i class="fa-solid fa-repeat"></i>
+                    Recurrence
+                  </span>
+                </label>
+                <select
+                  class="select select-bordered w-full"
+                  x-model="recurrence"
+                >
+                  <option value="">One-time only</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+                <label class="label" x-show="recurrence">
+                  <span
+                    class="label-text-alt text-info flex items-center gap-1"
+                  >
+                    <i class="fa-solid fa-circle-info"></i>
+                    Next run will be based on the start time interval.
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="divider my-0"></div>
+
+            <button
+              type="submit"
+              class="btn btn-primary w-full shadow-lg h-12 text-lg gap-2 hover-lift"
+              :disabled="loading || !isValid"
+            >
+              <span x-show="!loading" class="flex items-center gap-2">
+                <span
+                  x-text="isScheduled ? 'Schedule Message' : 'Send Now'"
+                ></span>
+                <i class="fa-solid fa-paper-plane"></i>
+              </span>
+              <span x-show="loading" class="loading loading-spinner"></span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Live Preview -->
+    <div class="lg:col-span-5 xl:col-span-4 sticky top-24 hidden lg:block">
+      <h2
+        class="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ml-1 flex items-center gap-2"
+      >
+        <i class="fa-solid fa-eye text-primary"></i>
+        Live Preview
+      </h2>
+      <div class="mockup-phone rounded-xl! border-primary shadow-2xl">
+        <div class="display h-full w-full">
+          <div
+            class="artboard h-full artboard-demo phone-1 whatsapp-bg justify-start pt-12 px-2 relative overflow-hidden"
+          >
+            <!-- WhatsApp Header Mock -->
+            <div
+              class="absolute top-0 left-0 w-full bg-[#075e54] h-14 flex items-center px-3 gap-2 text-white z-10 shadow-md"
+            >
+              <div
+                class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs"
+              >
+                <i class="fa-solid fa-user"></i>
+              </div>
+              <div class="flex-1">
+                <div class="font-bold text-sm">Recipient</div>
+                <div class="text-[10px] opacity-80">Online</div>
+              </div>
+              <div class="flex gap-2 opacity-60 text-sm">
+                <i class="fa-solid fa-video"></i>
+                <i class="fa-solid fa-phone"></i>
+              </div>
+            </div>
+
+            <div class="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
+              <div class="flex justify-center my-2">
+                <span
+                  class="bg-[#e1f3fb] text-[10px] px-2 py-0.5 rounded shadow-sm text-gray-600"
+                >
+                  Today
+                </span>
+              </div>
+
+              <!-- Preview Messages -->
+              <template x-if="hasContent">
+                <div class="space-y-1">
+                  <!-- Text or Caption Message -->
+                  <template
+                    x-if="messageType === 'text' || (caption && ['image', 'video'].includes(messageType))"
+                  >
+                    <div
+                      class="chat chat-end w-full"
+                      x-show="messageType === 'text' || caption"
+                    >
+                      <div
+                        class="chat-bubble chat-bubble-success bg-[#d9fdd3] text-gray-800 shadow-sm max-w-[85%] break-words text-sm"
+                      >
+                        <div
+                          class="whitespace-pre-wrap"
+                          x-text="messageType === 'text' ? text : caption"
+                        ></div>
+                        <div
+                          class="text-[9px] text-right mt-0.5 opacity-60 flex justify-end gap-1 items-center"
+                        >
+                          <span
+                            x-text="new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})"
+                          ></span>
+                          <i class="fa-solid fa-check-double text-blue-500"></i>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+
+                  <!-- Media Preview -->
+                  <template
+                    x-for="(file, idx) in mediaFiles.slice(0, 4)"
+                    :key="idx"
+                  >
+                    <div class="chat chat-end w-full">
+                      <div
+                        class="chat-bubble chat-bubble-success bg-[#d9fdd3] p-1 shadow-sm max-w-[75%]"
+                      >
+                        <!-- Image -->
+                        <template x-if="messageType === 'image'">
+                          <img
+                            :src="file.preview"
+                            class="rounded max-h-32 w-full object-cover"
+                          />
+                        </template>
+
+                        <!-- Video -->
+                        <template x-if="messageType === 'video'">
+                          <div
+                            class="relative rounded overflow-hidden bg-black"
+                          >
+                            <div
+                              class="w-full h-24 flex items-center justify-center"
+                            >
+                              <i
+                                class="fa-solid fa-play text-white/80 text-xl"
+                              ></i>
+                            </div>
+                          </div>
+                        </template>
+
+                        <!-- Audio -->
+                        <template x-if="messageType === 'audio'">
+                          <div
+                            class="flex items-center gap-2 px-2 py-1 min-w-[150px]"
+                          >
+                            <div
+                              class="w-8 h-8 rounded-full bg-gray-400/20 flex items-center justify-center text-gray-500"
+                            >
+                              <i class="fa-solid fa-play text-xs"></i>
+                            </div>
+                            <div class="flex-1">
+                              <div
+                                class="h-1 bg-gray-300 rounded-full w-full"
+                              ></div>
+                              <span
+                                class="text-[9px] opacity-60"
+                                x-text="ptt ? 'Voice Note' : 'Audio'"
+                              ></span>
+                            </div>
+                          </div>
+                        </template>
+
+                        <div
+                          class="text-[9px] text-right opacity-60 flex justify-end gap-1 items-center px-1"
+                        >
+                          <span
+                            x-text="new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})"
+                          ></span>
+                          <i class="fa-solid fa-check-double text-blue-500"></i>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+
+                  <!-- More indicator -->
+                  <template x-if="mediaFiles.length > 4">
+                    <div class="chat chat-end w-full">
+                      <div
+                        class="chat-bubble bg-base-300 text-base-content/60 text-xs"
+                      >
+                        +<span x-text="mediaFiles.length - 4"></span> more files
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <!-- Empty State -->
+              <template x-if="!hasContent">
+                <div
+                  class="flex-1 flex items-center justify-center text-gray-400 text-sm"
+                >
+                  <div class="text-center opacity-50">
+                    <i class="fa-solid fa-message text-2xl mb-2"></i>
+                    <p>Start typing to preview</p>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/compose-form.js"></script>
