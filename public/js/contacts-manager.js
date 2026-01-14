@@ -3,6 +3,31 @@
  * Manages contacts, groups, channels, and related operations
  */
 
+// Helper function to get CSRF token
+function getCsrfToken() {
+  // Try to get from meta tag first
+  const metaTag = document.querySelector('meta[name="csrf-token"]');
+  if (metaTag) {
+    return metaTag.getAttribute("content");
+  }
+  // Fallback to hidden input
+  const input = document.querySelector('input[name="_csrf"]');
+  return input ? input.value : null;
+}
+
+// Helper function to create headers with CSRF token
+function getHeaders(includeContentType = true) {
+  const headers = {};
+  const token = getCsrfToken();
+  if (token) {
+    headers["X-CSRF-Token"] = token;
+  }
+  if (includeContentType) {
+    headers["Content-Type"] = "application/json";
+  }
+  return headers;
+}
+
 document.addEventListener("alpine:init", () => {
   const serverContacts = JSON.parse(
     document.getElementById("server-contacts").textContent
@@ -74,8 +99,10 @@ document.addEventListener("alpine:init", () => {
 
       try {
         showToast("Uploading contacts...", "info");
+        const formDataHeaders = getHeaders(false);
         const res = await fetch("/contacts/upload", {
           method: "POST",
+          headers: formDataHeaders,
           body: formData,
         });
         const data = await res.json();
@@ -103,7 +130,7 @@ document.addEventListener("alpine:init", () => {
         showToast("Validating contacts...", "info");
         const res = await fetch("/contacts/validate-batch", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getHeaders(),
           body: JSON.stringify({}),
         });
         const data = await res.json();
@@ -131,7 +158,7 @@ document.addEventListener("alpine:init", () => {
       try {
         const res = await fetch(`/contacts/${id}/validate`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getHeaders(),
         });
         const data = await res.json();
 
@@ -170,7 +197,7 @@ document.addEventListener("alpine:init", () => {
       try {
         const res = await fetch(`/contacts/${this.editForm.id}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: getHeaders(),
           body: JSON.stringify({
             name: this.editForm.name,
             phone_number: this.editForm.phone_number,
@@ -195,7 +222,10 @@ document.addEventListener("alpine:init", () => {
     async deleteContact(id) {
       if (!confirm("Are you sure you want to delete this contact?")) return;
       try {
-        const res = await fetch(`/contacts/${id}`, { method: "DELETE" });
+        const res = await fetch(`/contacts/${id}`, {
+          method: "DELETE",
+          headers: getHeaders(false),
+        });
         if (res.ok) {
           showToast("Contact deleted successfully", "success");
         } else {
@@ -211,7 +241,7 @@ document.addEventListener("alpine:init", () => {
       try {
         const res = await fetch("/contacts/groups", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getHeaders(),
           body: JSON.stringify({ name: this.newGroupName }),
         });
         const data = await res.json();
@@ -229,7 +259,10 @@ document.addEventListener("alpine:init", () => {
     async deleteGroup(id) {
       if (!confirm("Delete this group? Contacts will remain safe.")) return;
       try {
-        const res = await fetch(`/contacts/groups/${id}`, { method: "DELETE" });
+        const res = await fetch(`/contacts/groups/${id}`, {
+          method: "DELETE",
+          headers: getHeaders(false),
+        });
         if (res.ok) {
           showToast("Group deleted successfully", "success");
           setTimeout(() => window.location.reload(), 1000);
@@ -268,7 +301,7 @@ document.addEventListener("alpine:init", () => {
       try {
         await fetch(`/contacts/groups/${this.currentGroupId}/members`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getHeaders(),
           body: JSON.stringify({ contactIds: [contactId] }),
         });
         showToast("Member added", "success");
@@ -291,6 +324,7 @@ document.addEventListener("alpine:init", () => {
           `/contacts/groups/${this.currentGroupId}/members/${contactId}`,
           {
             method: "DELETE",
+            headers: getHeaders(false),
           }
         );
         showToast("Member removed", "info");

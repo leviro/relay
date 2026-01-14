@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <% if (typeof csrfToken !== 'undefined' && csrfToken) { %>
+    <meta name="csrf-token" content="<%= csrfToken %>" />
+    <% } %>
     <title><%= title %></title>
 
     <!-- TailwindCSS + DaisyUI (Local Build) -->
@@ -83,7 +86,7 @@
               </div>
               <ul
                 tabindex="0"
-                class="dropdown-content z-[1] menu p-2 shadow-lg bg-base-100 rounded-box w-52 border border-base-200"
+                class="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-52 border border-base-200"
               >
                 <li class="menu-title">
                   <span class="text-xs opacity-60">Signed in as</span>
@@ -164,6 +167,7 @@
     </div>
 
     <!-- Alpine.js Components -->
+    <script src="/js/csrf-util.js"></script>
     <script src="/js/toast-manager.js"></script>
     <script src="/js/page-loader.js"></script>
     <script src="/js/connection-status.js"></script>
