@@ -31,7 +31,7 @@ export async function useSQLiteAuthState(db) {
         return JSON.parse(row.value, BufferJSON.reviver);
       }
     } catch (error) {
-      logger.error(`Failed to read auth data for key ${key}:`, error);
+      logger.error({ err: error }, `Failed to read auth data for key ${key}`);
     }
     return null;
   };
@@ -41,7 +41,7 @@ export async function useSQLiteAuthState(db) {
     try {
       writeStmt.run(key, JSON.stringify(data, BufferJSON.replacer));
     } catch (error) {
-      logger.error(`Failed to write auth data for key ${key}:`, error);
+      logger.error({ err: error }, `Failed to write auth data for key ${key}`);
     }
   };
 
@@ -50,7 +50,7 @@ export async function useSQLiteAuthState(db) {
     try {
       deleteStmt.run(key);
     } catch (error) {
-      logger.error(`Failed to delete auth data for key ${key}:`, error);
+      logger.error({ err: error }, `Failed to delete auth data for key ${key}`);
     }
   };
 

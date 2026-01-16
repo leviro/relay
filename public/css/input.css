@@ -23,6 +23,15 @@
   --shadow-emerald: 0 4px 14px rgba(16, 185, 129, 0.25);
 }
 
+@theme {
+  --breakpoint-xs: 480px;
+}
+
+[data-theme="emerald"] {
+  --menu-active-bg: color-mix(in oklab, var(--emerald-600) 85%, black);
+  --menu-active-fg: var(--emerald-50);
+}
+
 /* ===== Custom Utility Classes ===== */
 [x-cloak] {
   display: none !important;
@@ -326,6 +335,22 @@
   background: var(--gradient-primary);
   color: white;
   font-weight: 600;
+}
+
+.menu li > a.menu-active {
+  background: var(--gradient-primary);
+  color: var(--menu-active-fg);
+  font-weight: 600;
+}
+
+.menu li > div.menu-active {
+  background: var(--gradient-primary);
+  color: var(--menu-active-fg);
+  font-weight: 600;
+}
+
+.form-control {
+  @apply flex flex-col gap-1;
 }
 
 /* ===== Button Enhancements ===== */

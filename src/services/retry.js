@@ -142,7 +142,7 @@ export async function handleConnectionFailure(error, reconnectFn, onLoggedOut) {
   retryState.attempts++;
   retryState.isRetrying = true;
 
-  logger.info(
+  logger.warn(
     `Scheduling reconnection attempt ${retryState.attempts}/${retryState.maxAttempts} ` +
       `in ${delay / 1000} seconds...`
   );

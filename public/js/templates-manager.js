@@ -11,7 +11,9 @@ function templatesManager() {
     async deleteTemplate(id) {
       if (!confirm("Are you sure you want to delete this template?")) return;
       try {
-        const res = await fetch(`/templates/${id}`, { method: "DELETE" });
+        const res = await fetchWithCsrf(`/templates/${id}`, {
+          method: "DELETE",
+        });
         if (res.ok) {
           showToast("Template deleted successfully", "success");
           setTimeout(() => window.location.reload(), 1000);

@@ -1,43 +1,183 @@
-<div class="container mx-auto px-4 py-8">
+<div class="container mx-auto px-4 py-8" x-data="logsPage()">
   <!-- Page Header -->
   <div class="mb-8">
     <h1 class="text-3xl font-bold flex items-center gap-3">
       <i class="fa-solid fa-scroll text-primary"></i>
       System Logs
     </h1>
-    <p class="text-base-content/60 mt-1">Monitor system events and errors</p>
+    <p class="text-base-content/60 mt-1">
+      Monitor system events and errors from log files
+    </p>
   </div>
 
-  <!-- Filters -->
-  <div class="flex flex-wrap gap-2 mb-6">
-    <a
-      href="/logs"
-      class="btn btn-sm gap-2 <%= currentLevel === 'all' ? 'btn-primary' : 'btn-ghost' %>"
+  <% if (typeof error !== 'undefined' && error) { %>
+  <div class="alert alert-error mb-6">
+    <i class="fa-solid fa-circle-xmark"></i>
+    <span>Error loading logs: <%= error %></span>
+  </div>
+  <% } %>
+
+  <!-- Log Files Section -->
+  <div class="card bg-base-100 shadow-xl mb-6 animate-fade-in-up">
+    <div class="card-body">
+      <h2 class="card-title text-lg mb-4">
+        <i class="fa-solid fa-folder-open text-primary"></i>
+        Log Files
+      </h2>
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Size</th>
+              <th>Last Modified</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% logFiles.forEach(file => { %>
+            <tr
+              class="hover <%= file.name === currentFile ? 'bg-primary/10' : '' %>"
+            >
+              <td class="font-mono max-w-[180px] truncate">
+                <a
+                  href="/logs?file=<%= file.name %>&level=<%= currentLevel %>&limit=<%= currentLimit %>"
+                  class="link link-primary"
+                >
+                  <i class="fa-solid fa-file-lines mr-2"></i>
+                  <%= file.name %>
+                </a>
+              </td>
+              <td class="max-w-[180px] truncate"><%= file.sizeFormatted %></td>
+              <td class="text-sm text-base-content/70 max-w-[180px] truncate">
+                <%= file.modifiedAtFormatted %>
+              </td>
+              <td class="flex gap-2 max-w-[180px] truncate">
+                <a
+                  href="/logs/<%= file.name %>/download"
+                  class="btn btn-xs btn-ghost gap-1"
+                  title="Download"
+                >
+                  <i class="fa-solid fa-download"></i>
+                </a>
+                <button
+                  @click="confirmDelete('<%= file.name %>')"
+                  class="btn btn-xs btn-ghost text-error gap-1"
+                  title="Delete"
+                >
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </td>
+            </tr>
+            <!-- prettier-ignore -->
+            <% }) %> 
+            <% if (logFiles.length === 0) { %>
+            <tr>
+              <td
+                colspan="4"
+                class="text-center text-base-content/60 max-w-[180px] truncate"
+              >
+                No log files found
+              </td>
+            </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level Filters -->
+  <div class="flex flex-col gap-2 mb-6">
+    <div
+      class="flex w-full h-16 overflow-x-auto mt-4 justify-start items-center gap-2"
     >
-      <i class="fa-solid fa-list"></i>
-      All
-    </a>
-    <a
-      href="/logs?level=info"
-      class="btn btn-sm gap-2 <%= currentLevel === 'info' ? 'btn-info' : 'btn-ghost' %>"
-    >
-      <i class="fa-solid fa-circle-info"></i>
-      Info
-    </a>
-    <a
-      href="/logs?level=warning"
-      class="btn btn-sm gap-2 <%= currentLevel === 'warning' ? 'btn-warning' : 'btn-ghost' %>"
-    >
-      <i class="fa-solid fa-triangle-exclamation"></i>
-      Warning
-    </a>
-    <a
-      href="/logs?level=error"
-      class="btn btn-sm gap-2 <%= currentLevel === 'error' ? 'btn-error' : 'btn-ghost' %>"
-    >
-      <i class="fa-solid fa-circle-xmark"></i>
-      Error
-    </a>
+      <a
+        href="/logs?file=<%= currentFile %>&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'all' ? 'btn-primary' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-list"></i>
+        All
+      </a>
+      <a
+        href="/logs?file=<%= currentFile %>&level=trace&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'trace' ? 'btn-neutral' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-bug"></i>
+        Trace
+      </a>
+      <a
+        href="/logs?file=<%= currentFile %>&level=debug&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'debug' ? 'btn-secondary' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-magnifying-glass"></i>
+        Debug
+      </a>
+      <a
+        href="/logs?file=<%= currentFile %>&level=info&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'info' ? 'btn-info' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-circle-info"></i>
+        Info
+      </a>
+      <a
+        href="/logs?file=<%= currentFile %>&level=warn&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'warn' ? 'btn-warning' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        Warn
+      </a>
+      <a
+        href="/logs?file=<%= currentFile %>&level=error&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'error' ? 'btn-error' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-circle-xmark"></i>
+        Error
+      </a>
+      <a
+        href="/logs?file=<%= currentFile %>&level=fatal&limit=<%= currentLimit %>"
+        class="btn btn-sm gap-2 <%= currentLevel === 'fatal' ? 'btn-error btn-outline' : 'btn-ghost' %>"
+      >
+        <i class="fa-solid fa-skull-crossbones"></i>
+        Fatal
+      </a>
+    </div>
+
+    <!-- Page size selector -->
+    <div class="flex w-full justify-start mt-4 items-center gap-2">
+      <span class="text-sm text-base-content/60">Per page:</span>
+      <div class="join">
+        <a
+          href="/logs?file=<%= currentFile %>&level=<%= currentLevel !== 'all' ? currentLevel : '' %>&limit=100"
+          class="join-item btn btn-xs <%= currentLimit === 100 ? 'btn-active' : '' %>"
+          >100</a
+        >
+        <a
+          href="/logs?file=<%= currentFile %>&level=<%= currentLevel !== 'all' ? currentLevel : '' %>&limit=250"
+          class="join-item btn btn-xs <%= currentLimit === 250 ? 'btn-active' : '' %>"
+          >250</a
+        >
+        <a
+          href="/logs?file=<%= currentFile %>&level=<%= currentLevel !== 'all' ? currentLevel : '' %>&limit=500"
+          class="join-item btn btn-xs <%= currentLimit === 500 ? 'btn-active' : '' %>"
+          >500</a
+        >
+      </div>
+    </div>
+  </div>
+
+  <!-- Current file info -->
+  <div
+    class="mb-4 flex w-full flex-col items-start justify-center gap-4 text-sm text-base-content/70"
+  >
+    <span>
+      <i class="fa-solid fa-file-lines mr-1"></i>
+      Viewing: <strong><%= currentFile %></strong>
+    </span>
+    <span>
+      <i class="fa-solid fa-hashtag mr-1"></i>
+      Total: <strong><%= totalLogs %></strong> entries
+    </span>
   </div>
 
   <!-- Logs Table -->
@@ -45,47 +185,59 @@
     <div class="card-body">
       <% if (logs && logs.length > 0) { %>
       <div class="overflow-x-auto">
-        <table class="table table-zebra">
+        <table class="table table-zebra table-sm">
           <thead>
             <tr>
               <th>Time</th>
               <th>Level</th>
-              <th>Event</th>
-              <th>Details</th>
+              <th>Module</th>
+              <th>Message</th>
             </tr>
           </thead>
           <tbody>
             <% logs.forEach(log => { %>
             <tr class="hover">
-              <td class="text-xs font-mono whitespace-nowrap">
+              <td class="text-xs font-mono whitespace-nowrap truncate">
                 <i class="fa-regular fa-clock mr-1 text-base-content/50"></i>
-                <%= new Date(log.created_at).toLocaleString() %>
+                <%= new Date(log.time).toLocaleString() %>
               </td>
-              <td>
+              <td class="max-w-[180px] truncate">
                 <span
-                  class="badge gap-1 <%= log.level === 'error' ? 'badge-error' : '' %> <%= log.level === 'warning' ? 'badge-warning' : '' %> <%= log.level === 'info' ? 'badge-info' : '' %>"
+                  class="badge gap-1 flex items-center justify-center <%= log.levelLabel === 'error' || log.levelLabel === 'fatal' ? 'badge-error' : '' %> <%= log.levelLabel === 'warn' ? 'badge-warning' : '' %> <%= log.levelLabel === 'info' ? 'badge-info' : '' %> <%= log.levelLabel === 'debug' ? 'badge-secondary' : '' %> <%= log.levelLabel === 'trace' ? 'badge-neutral' : '' %>"
                 >
-                  <% if (log.level === 'error') { %>
+                  <% if (log.levelLabel === 'error' || log.levelLabel ===
+                  'fatal') { %>
                   <i class="fa-solid fa-circle-xmark"></i>
-                  <% } else if (log.level === 'warning') { %>
+                  <% } else if (log.levelLabel === 'warn') { %>
                   <i class="fa-solid fa-triangle-exclamation"></i>
+                  <% } else if (log.levelLabel === 'debug') { %>
+                  <i class="fa-solid fa-magnifying-glass"></i>
+                  <% } else if (log.levelLabel === 'trace') { %>
+                  <i class="fa-solid fa-bug"></i>
                   <% } else { %>
                   <i class="fa-solid fa-circle-info"></i>
-                  <% } %> <%= log.level %>
+                  <% } %> <%= log.levelLabel %>
                 </span>
               </td>
-              <td class="font-medium"><%= log.event_type %></td>
-              <td class="max-w-md">
-                <% if (log.metadata) { %>
-                <code class="text-xs bg-base-200 px-2 py-1 rounded">
-                  <%= log.metadata.substring(0, 100) %><%= log.metadata.length >
-                  100 ? '...' : '' %>
-                </code>
-                <% } else if (log.message) { %>
-                <span class="text-sm text-base-content/70">
-                  <%= log.message.substring(0, 100) %><%= log.message.length >
-                  100 ? '...' : '' %>
+              <td class="font-medium text-sm max-w-[180px] truncate">
+                <% if (log.module) { %>
+                <span class="badge badge-ghost badge-sm"
+                  ><%= log.module %></span
+                >
+                <% } else { %>
+                <span class="text-base-content/40">-</span>
+                <% } %>
+              </td>
+              <td class="max-w-lg truncate">
+                <% if (log.msg) { %>
+                <span class="text-sm">
+                  <%= log.msg.substring(0, 150) %><%= log.msg.length > 150 ?
+                  '...' : '' %>
                 </span>
+                <% } %> <% if (log.err) { %>
+                <div class="text-xs text-error mt-1">
+                  <strong><%= log.err.type %>:</strong> <%= log.err.message %>
+                </div>
                 <% } %>
               </td>
             </tr>
@@ -95,40 +247,123 @@
       </div>
 
       <!-- Pagination -->
+      <% const totalPages = Math.ceil(totalLogs / currentLimit); %> <% if
+      (totalPages > 1) { %>
       <div class="flex justify-center mt-6">
         <div class="join">
+          <!-- Previous Button -->
           <% if (currentPage > 1) { %>
           <a
-            href="/logs?page=<%= currentPage - 1 %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
-            class="join-item btn gap-1"
+            href="/logs?file=<%= currentFile %>&page=<%= currentPage - 1 %>&limit=<%= currentLimit %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
+            class="join-item btn"
+            title="Previous page"
           >
             <i class="fa-solid fa-chevron-left"></i>
-            Previous
           </a>
-          <% } %>
+          <% } else { %>
           <button class="join-item btn btn-disabled">
-            Page <%= currentPage %>
+            <i class="fa-solid fa-chevron-left"></i>
           </button>
-          <% if (logs.length === 50) { %>
+          <% } %>
+
+          <!-- prettier-ignore -->
+          <% let startPage = Math.max(1, currentPage - 2); let endPage = Math.min(totalPages, currentPage + 2); 
+          if (currentPage <= 3) { startPage = 1; endPage = Math.min(5, totalPages); } 
+          if (currentPage >= totalPages - 2) { startPage = Math.max(1, totalPages - 4); endPage = totalPages; } %>
+
+          <!-- First page + ellipsis if needed -->
+          <% if (startPage > 1) { %>
           <a
-            href="/logs?page=<%= currentPage + 1 %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
-            class="join-item btn gap-1"
+            href="/logs?file=<%= currentFile %>&page=1&limit=<%= currentLimit %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
+            class="join-item btn"
+            >1</a
           >
-            Next
+          <% if (startPage > 2) { %>
+          <button class="join-item btn btn-disabled">...</button>
+          <% } %> <% } %>
+
+          <!-- Page number buttons -->
+          <% for (let p = startPage; p <= endPage; p++) { %>
+          <a
+            href="/logs?file=<%= currentFile %>&page=<%= p %>&limit=<%= currentLimit %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
+            class="join-item btn <%= p === currentPage ? 'btn-active' : '' %>"
+            ><%= p %></a
+          >
+          <% } %>
+
+          <!-- Last page + ellipsis if needed -->
+          <% if (endPage < totalPages) { %> <% if (endPage < totalPages - 1) {
+          %>
+          <button class="join-item btn btn-disabled">...</button>
+          <% } %>
+          <a
+            href="/logs?file=<%= currentFile %>&page=<%= totalPages %>&limit=<%= currentLimit %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
+            class="join-item btn"
+            ><%= totalPages %></a
+          >
+          <% } %>
+
+          <!-- Next Button -->
+          <% if (currentPage < totalPages) { %>
+          <a
+            href="/logs?file=<%= currentFile %>&page=<%= currentPage + 1 %>&limit=<%= currentLimit %><%= currentLevel !== 'all' ? '&level=' + currentLevel : '' %>"
+            class="join-item btn"
+            title="Next page"
+          >
             <i class="fa-solid fa-chevron-right"></i>
           </a>
+          <% } else { %>
+          <button class="join-item btn btn-disabled">
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
           <% } %>
         </div>
       </div>
-      <% } else { %>
+      <% } %> <% } else { %>
       <div class="text-center py-12 text-base-content/60">
         <i class="fa-solid fa-scroll text-6xl opacity-30 mb-4"></i>
         <p class="text-xl">No logs found</p>
         <p class="text-sm mt-2 opacity-70">
-          Logs will appear here as events occur
+          <% if (currentLevel !== 'all') { %> No <%= currentLevel %> level logs
+          in this file <% } else { %> Logs will appear here as events occur <% }
+          %>
         </p>
       </div>
       <% } %>
     </div>
   </div>
+
+  <!-- Delete Confirmation Modal -->
+  <dialog id="deleteModal" class="modal">
+    <div class="modal-box">
+      <h3 class="font-bold text-lg">
+        <i class="fa-solid fa-trash text-error mr-2"></i>
+        Delete Log File
+      </h3>
+      <p class="py-4">
+        Are you sure you want to delete <strong x-text="fileToDelete"></strong>?
+        This action cannot be undone.
+      </p>
+      <div class="modal-action">
+        <button class="btn btn-ghost" onclick="deleteModal.close()">
+          Cancel
+        </button>
+        <button
+          class="btn btn-error"
+          @click="deleteFile()"
+          :disabled="deleting"
+        >
+          <span
+            x-show="deleting"
+            class="loading loading-spinner loading-sm"
+          ></span>
+          Delete
+        </button>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button>close</button>
+    </form>
+  </dialog>
 </div>
+<script src="/js/logs-manager.js"></script>

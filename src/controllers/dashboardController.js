@@ -228,7 +228,7 @@ export async function handleCompose(req, res) {
         : "Message queued for sending"
     );
   } catch (error) {
-    logger.error("Compose error:", error);
+    logger.error({ err: error }, "Compose error");
     return sendError(res, error, 500);
   }
 }
@@ -266,7 +266,7 @@ export function handleCancelJob(req, res) {
     cancelJob(req.params.jobId);
     return sendSuccess(res, null, "Job cancelled successfully");
   } catch (error) {
-    logger.error("Cancel job error:", error);
+    logger.error({ err: error }, "Cancel job error");
     return sendError(res, error, 400);
   }
 }
@@ -284,7 +284,7 @@ export function handleDeleteJob(req, res) {
 
     return sendSuccess(res, null, "Job deleted successfully");
   } catch (error) {
-    logger.error("Delete job error:", error);
+    logger.error({ err: error }, "Delete job error");
     return sendError(res, error, 500);
   }
 }
@@ -303,7 +303,7 @@ export async function handleRescheduleJob(req, res) {
     const job = rescheduleMessage(req.params.jobId, scheduleAt);
     return sendSuccess(res, { job }, "Job rescheduled successfully");
   } catch (error) {
-    logger.error("Reschedule job error:", error);
+    logger.error({ err: error }, "Reschedule job error");
     return sendError(res, error, 400);
   }
 }
@@ -327,35 +327,126 @@ export function showScheduled(req, res) {
 /**
  * GET /logs - System logs page
  */
-export function showLogs(req, res) {
-  const { level, page = 1, limit = 50 } = req.query;
-  const offset = (page - 1) * limit;
+export async function showLogs(req, res) {
+  try {
+    const { level, page = 1, limit = 100, file = "app.log" } = req.query;
+    const offset = (page - 1) * parseInt(limit, 10);
+    const parsedLimit = Math.min(parseInt(limit, 10) || 100, 500);
 
-  const logs = logsService.getLogs({
-    level: level || null,
-    limit: parseInt(limit, 10),
-    offset,
-  });
+    // Get list of log files
+    const logFiles = logsService.getLogFiles();
 
-  res.render("dashboard/logs", {
-    title: "System Logs - WhatsApp Scheduler",
-    layout: "layouts/layout",
-    user: req.user,
-    logs,
-    currentPage: parseInt(page, 10),
-    currentLevel: level || "all",
-  });
+    // Get logs from selected file
+    const result = await logsService.getLogsFromFile(file, {
+      level: level || null,
+      limit: parsedLimit,
+      offset,
+    });
+
+    res.render("dashboard/logs", {
+      title: "System Logs - WhatsApp Scheduler",
+      layout: "layouts/layout",
+      user: req.user,
+      logs: result.logs || [],
+      totalLogs: result.total || 0,
+      hasMore: result.hasMore || false,
+      currentPage: parseInt(page, 10),
+      currentLevel: level || "all",
+      currentFile: file,
+      currentLimit: parsedLimit,
+      logFiles: logFiles || [],
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Error rendering logs page");
+    res.render("dashboard/logs", {
+      title: "System Logs - WhatsApp Scheduler",
+      layout: "layouts/layout",
+      user: req.user,
+      logs: [],
+      totalLogs: 0,
+      hasMore: false,
+      currentPage: 1,
+      currentLevel: "all",
+      currentFile: "app.log",
+      currentLimit: 100,
+      logFiles: [],
+      error: error.message,
+    });
+  }
+}
+
+/**
+ * GET /logs/:filename/download - Download a log file
+ */
+export function downloadLogFile(req, res) {
+  try {
+    const { filename } = req.params;
+    const filePath = logsService.getLogFilePath(filename);
+
+    if (!filePath) {
+      return sendError(res, "Log file not found", 404);
+    }
+
+    res.download(filePath, filename);
+  } catch (error) {
+    logger.error({ err: error }, "Download log file error");
+    return sendError(res, error.message, 500);
+  }
+}
+
+/**
+ * DELETE /logs/:filename - Delete a log file
+ */
+export function deleteLogFile(req, res) {
+  try {
+    const { filename } = req.params;
+    const deleted = logsService.deleteLogFile(filename);
+
+    if (!deleted) {
+      return sendError(res, "Log file not found", 404);
+    }
+
+    return sendSuccess(res, null, "Log file deleted successfully");
+  } catch (error) {
+    logger.error({ err: error }, "Delete log file error");
+    return sendError(res, error.message, 500);
+  }
 }
 
 /**
  * GET /settings - Settings page
  */
-export function showSettings(req, res) {
-  res.render("dashboard/settings", {
-    title: "Settings - WhatsApp Scheduler",
-    layout: "layouts/layout",
-    user: req.user,
-  });
+export async function showSettings(req, res) {
+  try {
+    // Import getSecurityStatus
+    const { getSecurityStatus } = await import("../services/auth.js");
+    const securityStatus = getSecurityStatus(req.user.userId) || {
+      lastLogin: null,
+      lastLoginIp: "N/A",
+      passwordChangedAt: null,
+      activeSessions: 1,
+    };
+
+    res.render("dashboard/settings", {
+      title: "Settings - WhatsApp Scheduler",
+      layout: "layouts/layout",
+      user: req.user,
+      securityStatus,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Error rendering settings page");
+    res.render("dashboard/settings", {
+      title: "Settings - WhatsApp Scheduler",
+      layout: "layouts/layout",
+      user: req.user,
+      securityStatus: {
+        lastLogin: null,
+        lastLoginIp: "N/A",
+        passwordChangedAt: null,
+        activeSessions: 1,
+      },
+    });
+  }
 }
 
 export default {
@@ -370,5 +461,7 @@ export default {
   handleRescheduleJob,
   showScheduled,
   showLogs,
+  downloadLogFile,
+  deleteLogFile,
   showSettings,
 };

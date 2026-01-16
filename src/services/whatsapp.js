@@ -40,6 +40,8 @@ let connectionState = {
   name: null,
   lastConnected: null,
 };
+// Flag to track if connection was manually started from UI
+let isManualStart = false;
 
 /**
  * Get current connection state
@@ -81,7 +83,7 @@ async function fetchChannelsFromWA(sock) {
 
     return channels;
   } catch (error) {
-    console.error("Error fetching newsletters:", error);
+    logger.error({ err: error }, "Error fetching newsletters");
     return null;
   }
 }
@@ -138,7 +140,7 @@ async function saveChannels(channels) {
         );
       } catch (error) {
         // نستخدم console.error عشان لو الـ logger مش معرف جوه الـ transaction scope
-        console.error(`Failed to update channel ${channel.id}:`, error);
+        logger.error({ err: error }, `Failed to update channel ${channel.id}`);
       }
     }
   });
@@ -148,7 +150,7 @@ async function saveChannels(channels) {
     insertMany(channels);
     logger.info(`Successfully updated ${channels.length} channels.`);
   } catch (err) {
-    logger.error("Transaction failed:", err);
+    logger.error({ err: err }, "Transaction failed");
   }
 }
 
@@ -208,7 +210,7 @@ function updateSessionInDb(status, phoneNumber = null, name = null) {
       ).run("default", status, phoneNumber, name);
     }
   } catch (error) {
-    logger.error("Failed to update session in database:", error);
+    logger.error({ err: error }, "Failed to update session in database");
   }
 }
 
@@ -235,7 +237,7 @@ export async function deleteSession() {
     db.prepare("DELETE FROM baileys_auth").run();
     logger.info("Session data deleted from database");
   } catch (error) {
-    logger.error("Failed to delete session data:", error);
+    logger.error({ err: error }, "Failed to delete session data");
   }
 
   // Update state
@@ -254,17 +256,59 @@ export async function deleteSession() {
 }
 
 /**
- * Initialize WhatsApp connection
+ * Check if saved session is valid
+ */
+async function isSessionValid() {
+  try {
+    const { state } = await useSQLiteAuthState(getDb());
+    // me.id is the ONLY reliable indicator - it's set after a real successful connection
+    // signedIdentityKey is created by initAuthCreds() even for new databases
+    // registered flag doesn't persist correctly
+    const hasUserInfo = !!state.creds?.me?.id;
+
+    logger.debug(
+      `Session check: hasUserInfo=${hasUserInfo}, me.id=${
+        state.creds?.me?.id || "none"
+      }`
+    );
+
+    return hasUserInfo;
+  } catch (error) {
+    logger.error({ err: error }, "Error checking session validity");
+    return false;
+  }
+}
+
+/**
+ * Initialize WhatsApp service (but don't start connection automatically)
  */
 export async function initWhatsApp(websocketServer) {
   wss = websocketServer;
-  return startConnection();
+
+  // Check if we have existing valid session
+  const hasValidSession = await isSessionValid();
+
+  if (hasValidSession) {
+    logger.info("Found valid saved session, auto-connecting...");
+    // Auto-connect is NOT manual, so we don't set isManualStart
+    isManualStart = false;
+    return startConnection(false);
+  }
+
+  logger.info(
+    "No valid session found, waiting for user to start connection from UI..."
+  );
+  connectionState.status = "disconnected";
+  return null;
 }
 
 /**
  * Start or restart WhatsApp connection
+ * @param {boolean} manual - Whether connection was manually started from UI (default: true)
  */
-export async function startConnection() {
+export async function startConnection(manual = true) {
+  // Track if this is a manual start from UI
+  isManualStart = manual;
   logger.info("Starting WhatsApp connection...");
 
   // Get auth state
@@ -312,7 +356,7 @@ export async function startConnection() {
         });
         broadcast("qr", { qr: qrDataUrl, raw: qr });
       } catch (error) {
-        logger.error("Failed to generate QR code:", error);
+        logger.error({ err: error }, "Failed to generate QR code");
         broadcast("qr", { raw: qr });
       }
 
@@ -324,7 +368,7 @@ export async function startConnection() {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
-      logger.info(
+      logger.warn(
         `Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`
       );
 
@@ -339,12 +383,25 @@ export async function startConnection() {
       updateSessionInDb("disconnected");
 
       if (shouldReconnect) {
-        // Handle retry logic
-        await handleConnectionFailure(
-          lastDisconnect?.error,
-          startConnection,
-          deleteSession
-        );
+        // Only retry if connection was manually started from UI
+        if (isManualStart) {
+          // Handle retry logic for manual connections
+          await handleConnectionFailure(
+            lastDisconnect?.error,
+            () => startConnection(true), // Keep manual flag on retry
+            deleteSession
+          );
+        } else {
+          // Auto-connect failed, don't retry - wait for user action
+          logger.info(
+            "Auto-connect failed, waiting for user to manually start connection..."
+          );
+          connectionState.status = "disconnected";
+          broadcast("session", {
+            status: "disconnected",
+            message: "Session invalid or expired. Please reconnect.",
+          });
+        }
       } else {
         // Session logged out
         await deleteSession();
@@ -405,9 +462,28 @@ export async function startConnection() {
     }
   });
 
+  // Handle initial contacts set (first connection)
+  sock.ev.on("contacts.set", ({ contacts }) => {
+    logger.info(`Received initial contacts set: ${contacts.length} contacts`);
+    // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
+    const individualContacts = contacts.filter((c) =>
+      (c.id || c.jid)?.endsWith("s.whatsapp.net")
+    );
+    logger.info(
+      `Storing ${individualContacts.length} individual contacts from initial set`
+    );
+    updateContacts(individualContacts);
+  });
+
   // Handle contacts update
   sock.ev.on("contacts.update", (contacts) => {
-    updateContacts(contacts);
+    // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
+    const individualContacts = contacts.filter((c) =>
+      (c.id || c.jid)?.endsWith("s.whatsapp.net")
+    );
+    if (individualContacts.length > 0) {
+      updateContacts(individualContacts);
+    }
   });
 
   // Handle groups update
@@ -427,7 +503,7 @@ export async function startConnection() {
         const groupMetadata = await sock.groupMetadata(id);
         updateGroups([groupMetadata]);
       } catch (error) {
-        logger.error("Failed to refresh group metadata:", error);
+        logger.error({ err: error }, "Failed to refresh group metadata");
       }
     }
   );
@@ -448,7 +524,7 @@ async function syncContactsAndGroups() {
     logger.info(`Synced ${groupList.length} groups`);
     updateGroups(groupList);
   } catch (error) {
-    logger.error("Failed to sync contacts/groups:", error);
+    logger.error({ err: error }, "Failed to sync contacts/groups");
   }
 }
 
@@ -487,7 +563,7 @@ function updateContacts(contacts) {
         contact.imgUrl || null
       );
     } catch (error) {
-      logger.error(`Failed to update contact ${contact.id}:`, error);
+      logger.error({ err: error }, `Failed to update contact ${contact.id}`);
     }
   }
 
@@ -532,7 +608,7 @@ function updateGroups(groups) {
         group.restrict ? 1 : 0
       );
     } catch (error) {
-      logger.error(`Failed to update group ${group.id}:`, error);
+      logger.error({ err: error }, `Failed to update group ${group.id}`);
     }
   }
 
@@ -552,7 +628,7 @@ function logEvent(eventType, metadata, level = "info") {
     `
     ).run(eventType, level, JSON.stringify(metadata));
   } catch (error) {
-    logger.error("Failed to log event:", error);
+    logger.error({ err: error }, "Failed to log event");
   }
 }
 
@@ -680,7 +756,7 @@ export async function isOnWhatsApp(jid) {
     const [result] = await sock.onWhatsApp(normalized.split("@")[0]);
     return result?.exists || false;
   } catch (error) {
-    logger.error(`Failed to check if ${jid} is on WhatsApp:`, error);
+    logger.error({ err: error }, `Failed to check if ${jid} is on WhatsApp`);
     return false;
   }
 }

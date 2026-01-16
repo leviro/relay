@@ -64,7 +64,7 @@ export function validateFilePath(filePath) {
 
     return true;
   } catch (error) {
-    logger.error(`Error validating file path ${filePath}:`, error);
+    logger.error({ err: error }, `Error validating file path ${filePath}`);
     return false;
   }
 }
@@ -97,7 +97,7 @@ export async function validateMimeType(filePath) {
             return true;
           }
         } catch (e) {
-          logger.error(`Error reading CSV file: ${e.message}`);
+          logger.error({ err: e }, "Error reading CSV file");
           return false;
         }
       }
@@ -145,7 +145,7 @@ export async function validateMimeType(filePath) {
     );
     return true;
   } catch (error) {
-    logger.error(`Error validating MIME type for ${filePath}:`, error);
+    logger.error({ err: error }, `Error validating MIME type for ${filePath}`);
     return false;
   }
 }
@@ -193,7 +193,7 @@ export async function parseFile(filePath) {
     logger.info(`Parsed ${rows.length} rows from ${path.basename(filePath)}`);
     return rows;
   } catch (error) {
-    logger.error(`Failed to parse file ${filePath}:`, error);
+    logger.error({ err: error }, `Failed to parse file ${filePath}`);
     throw new Error(`Failed to parse file: ${error.message}`);
   }
 }

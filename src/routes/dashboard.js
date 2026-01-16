@@ -57,6 +57,20 @@ router.get("/scheduled", requireAuth, dashboardController.showScheduled);
 // GET /logs - System logs page
 router.get("/logs", requireAuth, dashboardController.showLogs);
 
+// GET /logs/:filename/download - Download a log file
+router.get(
+  "/logs/:filename/download",
+  requireAuth,
+  dashboardController.downloadLogFile
+);
+
+// DELETE /logs/:filename - Delete a log file
+router.delete(
+  "/logs/:filename",
+  requireAuth,
+  dashboardController.deleteLogFile
+);
+
 // GET /settings - Settings page
 router.get("/settings", requireAuth, dashboardController.showSettings);
 

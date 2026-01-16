@@ -294,6 +294,13 @@ async function runMigrations() {
         CREATE INDEX IF NOT EXISTS idx_channels_list_role ON channels_list(role);
       `,
     },
+    {
+      name: "015_add_security_columns",
+      sql: `
+        ALTER TABLE admin_users ADD COLUMN last_login_ip TEXT;
+        ALTER TABLE admin_users ADD COLUMN password_changed_at DATETIME;
+      `,
+    },
   ];
 
   // Apply pending migrations

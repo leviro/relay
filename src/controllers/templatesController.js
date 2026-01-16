@@ -49,7 +49,7 @@ export function createTemplate(req, res) {
 
     res.redirect("/templates");
   } catch (error) {
-    logger.error("Create template error:", error);
+    logger.error({ err: error }, "Create template error");
     if (req.xhr || req.headers.accept?.indexOf("json") > -1) {
       if (error instanceof z.ZodError) {
         return sendValidationError(
@@ -74,7 +74,7 @@ export function deleteTemplate(req, res) {
     }
     return sendSuccess(res, null, "Template deleted");
   } catch (error) {
-    logger.error("Delete template error:", error);
+    logger.error({ err: error }, "Delete template error");
     return sendError(res, error, 500);
   }
 }

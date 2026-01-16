@@ -4,7 +4,11 @@
  * Handles authentication-related HTTP requests
  */
 
-import { authenticateAdmin, changePassword } from "../services/auth.js";
+import {
+  authenticateAdmin,
+  changePassword,
+  changeUsername,
+} from "../services/auth.js";
 import {
   sendSuccess,
   sendError,
@@ -35,7 +39,7 @@ export async function processLogin(req, res) {
   try {
     const { username, password } = req.body;
 
-    const result = await authenticateAdmin(username, password);
+    const result = await authenticateAdmin(username, password, req.ip);
 
     if (!result) {
       return sendUnauthorized(res, "Invalid username or password");
@@ -53,7 +57,7 @@ export async function processLogin(req, res) {
 
     return sendSuccess(res, { user: result.user }, "Login successful");
   } catch (error) {
-    logger.error("Login error:", error);
+    logger.error({ err: error }, "Login error");
     return sendError(res, "An error occurred during login", 500);
   }
 }
@@ -91,7 +95,34 @@ export async function handleChangePassword(req, res) {
       "Password changed successfully. Please log in again."
     );
   } catch (error) {
-    logger.error("Change password error:", error);
+    logger.error({ err: error }, "Change password error");
+    return sendError(res, error.message, 400);
+  }
+}
+
+/**
+ * POST /auth/change-username - Change username
+ */
+export async function handleChangeUsername(req, res) {
+  try {
+    const { currentPassword, newUsername } = req.body;
+
+    if (!newUsername || newUsername.length < 3) {
+      return sendError(res, "Username must be at least 3 characters", 400);
+    }
+
+    await changeUsername(req.user.userId, currentPassword, newUsername);
+
+    // Clear the cookie to force re-login
+    res.clearCookie("auth_token");
+
+    return sendSuccess(
+      res,
+      null,
+      "Username changed successfully. Please log in again."
+    );
+  } catch (error) {
+    logger.error({ err: error }, "Change username error");
     return sendError(res, error.message, 400);
   }
 }
@@ -102,4 +133,5 @@ export default {
   logoutAndRedirect,
   getCurrentUser,
   handleChangePassword,
+  handleChangeUsername,
 };

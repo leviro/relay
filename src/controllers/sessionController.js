@@ -26,7 +26,7 @@ export function getStatus(req, res) {
     const state = getConnectionState();
     return sendSuccess(res, state);
   } catch (error) {
-    logger.error("Get session status error:", error);
+    logger.error({ err: error }, "Get session status error");
     return sendError(res, error, 500);
   }
 }
@@ -40,7 +40,7 @@ export async function connect(req, res) {
     await startConnection();
     return sendSuccess(res, null, "Connection initiated. Watch for QR code.");
   } catch (error) {
-    logger.error("Connect error:", error);
+    logger.error({ err: error }, "Connect error");
     return sendError(res, error, 500);
   }
 }
@@ -54,7 +54,7 @@ export async function logout(req, res) {
     await deleteSession();
     return sendSuccess(res, null, "Session logged out and deleted.");
   } catch (error) {
-    logger.error("Logout error:", error);
+    logger.error({ err: error }, "Logout error");
     return sendError(res, error, 500);
   }
 }
@@ -67,7 +67,7 @@ export async function refresh(req, res) {
     const counts = await refreshData();
     return sendSuccess(res, counts, "Data refreshed successfully");
   } catch (error) {
-    logger.error("Refresh error:", error);
+    logger.error({ err: error }, "Refresh error");
     return sendError(res, error, 500);
   }
 }
@@ -80,7 +80,7 @@ export function getSessionContacts(req, res) {
     const contacts = getContacts();
     return sendSuccess(res, contacts);
   } catch (error) {
-    logger.error("Get contacts error:", error);
+    logger.error({ err: error }, "Get contacts error");
     return sendError(res, error, 500);
   }
 }
@@ -93,7 +93,7 @@ export function getSessionGroups(req, res) {
     const groups = getGroups();
     return sendSuccess(res, groups);
   } catch (error) {
-    logger.error("Get groups error:", error);
+    logger.error({ err: error }, "Get groups error");
     return sendError(res, error, 500);
   }
 }
@@ -106,7 +106,7 @@ export function getSessionChannels(req, res) {
     const channels = getChannels();
     return sendSuccess(res, channels);
   } catch (error) {
-    logger.error("Get channels error:", error);
+    logger.error({ err: error }, "Get channels error");
     return sendError(res, error, 500);
   }
 }

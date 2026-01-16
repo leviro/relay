@@ -79,8 +79,9 @@ document.addEventListener("alpine:init", () => {
         }
       } catch (e) {
         showToast("Failed to load channels", "error");
+      } finally {
+        this.loadingChannels = false;
       }
-      this.loadingChannels = false;
     },
 
     filterContact(name, phone) {
@@ -145,9 +146,9 @@ document.addEventListener("alpine:init", () => {
         }
       } catch (e) {
         showToast("Validation error", "error");
+      } finally {
+        this.validating = false;
       }
-
-      this.validating = false;
     },
 
     // Validate single contact
@@ -173,9 +174,9 @@ document.addEventListener("alpine:init", () => {
         }
       } catch (e) {
         showToast("Validation error", "error");
+      } finally {
+        this.validatingId = null;
       }
-
-      this.validatingId = null;
     },
 
     // Open edit modal
@@ -214,9 +215,9 @@ document.addEventListener("alpine:init", () => {
         }
       } catch (e) {
         showToast("Error updating contact", "error");
+      } finally {
+        this.updating = false;
       }
-
-      this.updating = false;
     },
 
     async deleteContact(id) {

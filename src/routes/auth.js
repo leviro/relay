@@ -30,4 +30,11 @@ router.post(
   authController.handleChangePassword
 );
 
+// POST /auth/change-username - Change username
+router.post(
+  "/change-username",
+  requireAuth,
+  authController.handleChangeUsername
+);
+
 export default router;

@@ -146,21 +146,30 @@ app.use("/", dashboardRoutes);
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  logger.error(err, "Unhandled error");
+  // Ensure err is an Error instance for proper serialization
+  let error = err;
+  if (!(err instanceof Error)) {
+    error = new Error(typeof err === "string" ? err : JSON.stringify(err));
+    error.originalError = err;
+  }
+
+  logger.error({ err: error }, "Unhandled error");
 
   if (req.path.startsWith("/api/")) {
-    return res.status(err.status || 500).json({
+    return res.status(error.status || 500).json({
       success: false,
       error:
-        config.nodeEnv === "production" ? "Internal server error" : err.message,
+        config.nodeEnv === "production"
+          ? "Internal server error"
+          : error.message,
     });
   }
 
-  res.status(err.status || 500).render("error", {
+  res.status(error.status || 500).render("error", {
     title: "Error - WhatsApp Scheduler",
     message:
-      config.nodeEnv === "production" ? "Something went wrong" : err.message,
-    error: config.nodeEnv === "production" ? {} : err,
+      config.nodeEnv === "production" ? "Something went wrong" : error.message,
+    error: config.nodeEnv === "production" ? {} : error,
   });
 });
 
@@ -218,7 +227,7 @@ async function start() {
       logger.info(`Environment: ${config.nodeEnv}`);
     });
   } catch (error) {
-    logger.error(error, "Failed to start application");
+    logger.error({ err: error }, "Failed to start application");
     process.exit(1);
   }
 }
@@ -237,12 +246,15 @@ process.on("SIGTERM", async () => {
 });
 
 process.on("uncaughtException", (error) => {
-  logger.error("Uncaught exception:", error);
+  logger.error({ err: error }, "Uncaught exception");
   process.exit(1);
 });
 
 process.on("unhandledRejection", (reason, promise) => {
-  logger.error("Unhandled rejection at:", promise, "reason:", reason);
+  logger.error(
+    { err: reason, promise: String(promise) },
+    "Unhandled rejection"
+  );
 });
 
 // Start the application
