@@ -709,25 +709,24 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
   const convertedPath = await convertToOpus(audioPath);
   logger.info(`Conversion result: ${convertedPath}`);
 
-  // Get audio duration (required by WhatsApp)
-  const seconds = await getAudioDuration(convertedPath);
+  // Get audio duration (required by WhatsApp) - must be integer
+  const rawDuration = await getAudioDuration(convertedPath);
+  const seconds = Math.ceil(rawDuration) || 1; // Ensure integer, minimum 1
   logger.info(`Audio duration: ${seconds} seconds`);
 
-  const audio = fs.readFileSync(convertedPath);
-
-  // Always use OGG Opus mimetype after conversion
+  // Mimetype for Opus audio
   const mimetype = "audio/ogg; codecs=opus";
 
   logger.info(
-    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s`
+    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${ptt}`
   );
 
-  // Build message options with duration
+  // Build message options with URL (more reliable than buffer)
   const messageOptions = {
-    audio,
+    audio: { url: convertedPath }, // Use URL for reliability
     mimetype,
-    ptt: !!ptt,
-    seconds, // Duration - required for proper playback
+    ptt: !!ptt, // Voice note mode
+    seconds, // Duration - must be integer
   };
 
   const result = await sock.sendMessage(jid, messageOptions);
@@ -735,7 +734,7 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
     `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${ptt}, seconds: ${seconds})`
   );
 
-  // Clean up converted file if different from original
+  // Clean up converted file AFTER message is sent
   if (convertedPath !== audioPath && fs.existsSync(convertedPath)) {
     try {
       fs.unlinkSync(convertedPath);

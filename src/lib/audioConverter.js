@@ -24,40 +24,48 @@ export async function convertToOpus(inputPath) {
   // Get file extension
   const ext = path.extname(inputPath).toLowerCase();
 
-  // If already OGG/Opus, return as-is
-  if (ext === ".ogg" || ext === ".opus") {
-    logger.debug(`File ${inputPath} is already in OGG/Opus format`);
-    return inputPath;
-  }
-
-  // Create output path with .ogg extension
-  const outputPath = inputPath.replace(/\.[^.]+$/, "_converted.ogg");
+  // Create output path with .opus extension (WhatsApp prefers .opus over .ogg)
+  const outputPath = inputPath.replace(/\.[^.]+$/, "_converted.opus");
 
   return new Promise((resolve, reject) => {
-    // FFmpeg command to convert to OGG Opus
-    // Parameters optimized for WhatsApp voice notes:
-    // -ar 48000: 48kHz sample rate
+    // FFmpeg command to convert to Opus format for WhatsApp
+    // Advanced parameters for maximum compatibility:
+    // -map 0:a:0: Select only first audio stream
+    // -vn: No video (prevents stream issues)
+    // -map_metadata -1: Strip all metadata
     // -ac 1: Mono audio
-    // -c:a libopus: Use Opus codec
-    // -b:a 64k: 64kbps bitrate (good balance of quality and size)
-    // -vbr on: Variable bitrate for better quality
-    // -application voip: Optimize for voice
+    // -ar 48000: 48kHz sample rate
+    // -c:a libopus: Opus codec
+    // -b:a 64k: Bitrate
+    // -vbr on: Variable bitrate
+    // -application voip: Voice optimization
+    // -avoid_negative_ts make_zero: Fix timestamp issues (CRITICAL)
+    // -af apad=pad_dur=0.7: Add silence padding
     const ffmpeg = spawn("ffmpeg", [
-      "-y", // Overwrite output file
+      "-y", // Overwrite
       "-i",
-      inputPath, // Input file
-      "-ar",
-      "48000", // Sample rate
+      inputPath, // Input
+      "-map",
+      "0:a:0", // First audio stream only
+      "-vn", // No video
+      "-map_metadata",
+      "-1", // Strip metadata
       "-ac",
       "1", // Mono
+      "-ar",
+      "48000", // Sample rate
       "-c:a",
       "libopus", // Opus codec
       "-b:a",
       "64k", // Bitrate
       "-vbr",
-      "on", // Variable bitrate
+      "on",
       "-application",
       "voip", // Voice optimization
+      "-avoid_negative_ts",
+      "make_zero", // Fix timestamps (CRITICAL)
+      "-af",
+      "apad=pad_dur=0.7", // Silence padding
       outputPath,
     ]);
 
@@ -68,20 +76,18 @@ export async function convertToOpus(inputPath) {
     });
 
     ffmpeg.on("close", (code) => {
-      if (code === 0) {
-        logger.info(`Successfully converted ${inputPath} to OGG Opus`);
+      if (code === 0 && fs.existsSync(outputPath)) {
+        logger.info(`Successfully converted ${inputPath} to Opus`);
         resolve(outputPath);
       } else {
         logger.error(`FFmpeg conversion failed with code ${code}: ${stderr}`);
-        // Return original file if conversion fails
-        resolve(inputPath);
+        reject(new Error(`Audio conversion failed: ${stderr.slice(-200)}`));
       }
     });
 
     ffmpeg.on("error", (error) => {
       logger.error({ err: error }, "FFmpeg process error");
-      // Return original file if conversion fails
-      resolve(inputPath);
+      reject(new Error(`FFmpeg not available: ${error.message}`));
     });
   });
 }
