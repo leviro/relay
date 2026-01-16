@@ -9,6 +9,8 @@ import fs from "fs";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 
+import { cleanupFiles } from "../lib/fileCleanup.js";
+
 import {
   getConnectionState,
   getContacts,
@@ -78,6 +80,7 @@ export function showDashboard(req, res) {
   const state = getConnectionState();
   const stats = getQueueStats();
   const upcoming = getUpcomingScheduled(5);
+  console.log("Upcoming data: ", upcoming);
 
   res.render("dashboard/index", {
     title: "Dashboard - WhatsApp Scheduler",
@@ -246,6 +249,7 @@ export function showQueue(req, res) {
     offset,
   });
   const stats = getQueueStats();
+  console.log(jobs);
 
   res.render("dashboard/queue", {
     title: "Message Queue - WhatsApp Scheduler",

@@ -226,10 +226,12 @@
                   class="hover"
                   data-contact-id="<%= contact.id %>"
                 >
-                  <td class="font-bold flex items-center gap-2">
+                  <td
+                    class="font-bold flex items-center gap-2 max-w-[180px] truncate"
+                  >
                     <div class="avatar placeholder">
                       <div
-                        class="bg-primary text-primary-content rounded-full w-8"
+                        class="bg-primary text-primary-content rounded-full w-8 flex items-center justify-center"
                       >
                         <span class="text-xs"
                           ><%= contact.name.charAt(0).toUpperCase() %></span
@@ -239,7 +241,7 @@
                     <%= contact.name %>
                   </td>
                   <td class="font-mono text-sm"><%= contact.phone_number %></td>
-                  <td class="hidden sm:table-cell">
+                  <td class="hidden sm:table-cell max-w-[180px] truncate">
                     <% if (contact.validated === 1) { %>
                     <span class="badge badge-success gap-1">
                       <i class="fa-solid fa-check text-xs"></i>
@@ -253,11 +255,13 @@
                     <% } else { %>
                     <span class="badge badge-ghost gap-1">
                       <i class="fa-solid fa-question text-xs"></i>
-                      Unknown
+                      Unverified
                     </span>
                     <% } %>
                   </td>
-                  <td class="text-sm truncate max-w-xs hidden md:table-cell">
+                  <td
+                    class="text-sm hidden md:table-cell max-w-[250px] truncate"
+                  >
                     <%= contact.notes || '-' %>
                   </td>
                   <td class="text-right">

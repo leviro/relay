@@ -18,7 +18,7 @@
     </a>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+  <div class="grid grid-cols-1 xl:grid-cols-3 gap-8">
     <!-- Calendar Overview -->
     <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
       <div class="card-body">
@@ -77,10 +77,11 @@
                 >
                   <div class="flex-1">
                     <p
+                      id="<%= job.job_id %>"
                       class="font-semibold font-mono text-sm flex items-center gap-2"
                     >
                       <i class="fa-solid fa-user text-primary"></i>
-                      <%= job.jid %>
+                      <%= job?.recipient_name || job?.recipient_phone %>
                     </p>
                     <p
                       class="text-sm text-base-content/60 mt-2 flex items-center gap-2"

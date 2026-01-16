@@ -1,4 +1,7 @@
-<div class="container mx-auto px-4 py-8" x-data="queueManager()">
+<div
+  class="container mx-auto px-4 py-8 flex flex-col flex-1"
+  x-data="queueManager()"
+>
   <!-- Page Header -->
   <div
     class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8"
@@ -103,10 +106,12 @@
   </div>
 
   <!-- Jobs Table -->
-  <div class="card bg-base-100 shadow-xl animate-fade-in-up">
-    <div class="card-body">
+  <div
+    class="card flex flex-col flex-1 bg-base-100 shadow-xl animate-fade-in-up h-full"
+  >
+    <div class="card-body h-full overflow-visible!">
       <% if (jobs && jobs.length > 0) { %>
-      <div class="overflow-x-auto">
+      <div class="overflow-visible">
         <table class="table table-zebra">
           <thead>
             <tr>
@@ -127,8 +132,13 @@
                   ><%= job.job_id.substring(0, 8) %>...</span
                 >
               </td>
-              <td class="max-w-[200px] truncate font-mono text-sm">
-                <%= job.jid %>
+              <td
+                class="max-w-[200px] flex flex-col gap-2 truncate font-mono text-sm"
+              >
+                <span> <%= job.recipient_name || "Unknown" %> </span>
+                <span class="text-xs text-base-content/60">
+                  <%= job.recipient_phone %>
+                </span>
               </td>
               <td>
                 <span class="badge badge-outline gap-1">

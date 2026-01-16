@@ -142,11 +142,10 @@ function composeForm() {
 
       const formData = new FormData();
 
-      // Add CSRF token
-      const csrfToken = document.getElementById("csrf-token")?.value;
-      if (csrfToken) {
-        formData.append("_csrf", csrfToken);
-      }
+      // Get CSRF token (for header)
+      const csrfToken =
+        document.getElementById("csrf-token")?.value ||
+        document.querySelector('meta[name="csrf-token"]')?.content;
 
       formData.append("targetType", this.targetType);
 
@@ -174,6 +173,9 @@ function composeForm() {
       try {
         const response = await fetch("/compose", {
           method: "POST",
+          headers: {
+            "X-CSRF-Token": csrfToken,
+          },
           body: formData,
         });
         const data = await response.json();

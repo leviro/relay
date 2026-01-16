@@ -7,6 +7,7 @@
 import contactsService from "../services/contacts.js";
 import whatsappService from "../services/whatsapp.js";
 import { createLogger } from "../lib/logger.js";
+import { cleanupFile } from "../lib/fileCleanup.js";
 
 const logger = createLogger("contacts-controller");
 
@@ -122,6 +123,7 @@ export const getChannels = async (req, res) => {
 // ==========================
 
 export const upload = async (req, res) => {
+  const filePath = req.file?.path;
   try {
     if (!req.file) {
       return res
@@ -129,11 +131,16 @@ export const upload = async (req, res) => {
         .json({ success: false, error: "No file uploaded" });
     }
 
-    const result = await contactsService.importContactsFromFile(req.file.path);
+    const result = await contactsService.importContactsFromFile(filePath);
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error({ err: error }, "Error uploading contacts");
     res.status(500).json({ success: false, error: error.message });
+  } finally {
+    // Always cleanup the uploaded file after processing
+    if (filePath) {
+      cleanupFile(filePath);
+    }
   }
 };
 

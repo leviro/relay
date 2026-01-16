@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from "uuid";
 import { getDb } from "../database/index.js";
 import { createLogger } from "../lib/logger.js";
 import { config } from "../lib/config.js";
+import { cleanupFile } from "../lib/fileCleanup.js";
 import {
   isConnected,
   sendTextMessage,
@@ -201,7 +202,41 @@ export function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
   query += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
   params.push(limit, offset);
 
-  return db.prepare(query).all(...params);
+  const jobs = db.prepare(query).all(...params);
+
+  // Enrich jobs with contact names
+  return jobs.map((job) => {
+    const phoneNumber = job.jid ? job.jid.split("@")[0] : null;
+    let contactName = null;
+
+    // Try WhatsApp contacts first
+    if (job.jid) {
+      const waContact = db
+        .prepare("SELECT name FROM contacts WHERE jid = ?")
+        .get(job.jid);
+      if (waContact?.name) {
+        contactName = waContact.name;
+      }
+    }
+
+    // Try local contacts if not found
+    if (!contactName && phoneNumber) {
+      const localContact = db
+        .prepare(
+          "SELECT name FROM local_contacts WHERE phone_number = ? OR phone_number LIKE ?"
+        )
+        .get(phoneNumber, `%${phoneNumber}`);
+      if (localContact?.name) {
+        contactName = localContact.name;
+      }
+    }
+
+    return {
+      ...job,
+      recipient_name: contactName,
+      recipient_phone: phoneNumber,
+    };
+  });
 }
 
 /**
@@ -353,6 +388,11 @@ async function processJob(job) {
     updateJobStatus(jobId, JobStatus.COMPLETED);
     logger.info(`Job ${jobId} completed successfully`);
 
+    // Cleanup media file after successful send
+    if (mediaPath) {
+      cleanupFile(mediaPath);
+    }
+
     // Handle Recurrence
     handleRecurrence(job);
   } catch (error) {
@@ -365,6 +405,11 @@ async function processJob(job) {
       logger.error(
         `Job ${jobId} marked as failed after ${updatedJob.attempts} attempts`
       );
+
+      // Cleanup media file after permanent failure
+      if (mediaPath) {
+        cleanupFile(mediaPath);
+      }
     } else {
       // Requeue for retry
       updateJobStatus(jobId, JobStatus.PENDING, error.message);
