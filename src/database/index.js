@@ -301,6 +301,13 @@ async function runMigrations() {
         ALTER TABLE admin_users ADD COLUMN password_changed_at DATETIME;
       `,
     },
+    {
+      name: "016_add_channels_list_columns",
+      sql: `
+        ALTER TABLE channels_list ADD COLUMN description TEXT;
+        ALTER TABLE channels_list ADD COLUMN is_muted INTEGER DEFAULT 0;
+      `,
+    },
   ];
 
   // Apply pending migrations

@@ -396,7 +396,10 @@ async function processJob(job) {
     // Handle Recurrence
     handleRecurrence(job);
   } catch (error) {
-    logger.error(`Job ${jobId} failed:`, error);
+    logger.error(
+      { err: error, jobId },
+      `Job ${jobId} failed: ${error.message}`
+    );
 
     // Check if max attempts reached
     const updatedJob = getJob(jobId);
@@ -483,8 +486,8 @@ async function processPendingJobs() {
     for (const job of jobs) {
       await processJob(job);
 
-      // Add small delay between jobs to avoid rate limiting
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // Add 3s delay between jobs to avoid rate limiting
+      await new Promise((resolve) => setTimeout(resolve, 3000));
     }
   } catch (error) {
     logger.error({ err: error }, "Error processing queue");

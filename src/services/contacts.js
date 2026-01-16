@@ -110,6 +110,11 @@ export function deleteContact(id) {
 
 /**
  * Validate contact on WhatsApp
+ * Status codes:
+ *   0 = not validated
+ *   1 = on WhatsApp
+ *   2 = not on WhatsApp
+ *   3 = invalid phone number format
  */
 export async function validateContact(id) {
   const db = getDb();
@@ -118,11 +123,13 @@ export async function validateContact(id) {
 
   const jid = normalizeJid(contact.phone_number);
   if (!jid) {
-    throw new Error("Invalid phone number format");
+    // Mark as invalid number format
+    db.prepare("UPDATE local_contacts SET validated = 3 WHERE id = ?").run(id);
+    return { id, exists: false, invalid: true };
   }
 
   const result = await isOnWhatsApp(jid);
-  const status = result ? 1 : 2; // 1: valid, 2: invalid
+  const status = result ? 1 : 2; // 1: on WhatsApp, 2: not on WhatsApp
 
   db.prepare("UPDATE local_contacts SET validated = ? WHERE id = ?").run(
     status,
@@ -143,20 +150,28 @@ export async function batchValidateContacts() {
 
   let onWhatsApp = 0;
   let notOnWhatsApp = 0;
+  let invalidNumbers = 0;
 
   for (const contact of contacts) {
     try {
       const jid = normalizeJid(contact.phone_number);
-      if (jid) {
-        const result = await isOnWhatsApp(jid);
-        const status = result ? 1 : 2;
-        db.prepare("UPDATE local_contacts SET validated = ? WHERE id = ?").run(
-          status,
+      if (!jid) {
+        // Invalid phone number format
+        db.prepare("UPDATE local_contacts SET validated = 3 WHERE id = ?").run(
           contact.id
         );
-        if (result) onWhatsApp++;
-        else notOnWhatsApp++;
+        invalidNumbers++;
+        continue;
       }
+
+      const result = await isOnWhatsApp(jid);
+      const status = result ? 1 : 2;
+      db.prepare("UPDATE local_contacts SET validated = ? WHERE id = ?").run(
+        status,
+        contact.id
+      );
+      if (result) onWhatsApp++;
+      else notOnWhatsApp++;
     } catch (e) {
       logger.error(`Failed to validate contact ${contact.id}:`, e);
     }
@@ -164,7 +179,7 @@ export async function batchValidateContacts() {
     await new Promise((r) => setTimeout(r, 500));
   }
 
-  return { onWhatsApp, notOnWhatsApp };
+  return { onWhatsApp, notOnWhatsApp, invalidNumbers };
 }
 
 // ==========================

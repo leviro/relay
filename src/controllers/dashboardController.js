@@ -113,7 +113,7 @@ export function showCompose(req, res) {
   // WhatsApp Data
   const contacts = getContacts();
   const groups = getGroups();
-  const channels = getChannels();
+  const channelsList = getChannels();
 
   // Local Data from services
   const localContacts = contactsService.getContacts();
@@ -121,6 +121,10 @@ export function showCompose(req, res) {
   const templates = templatesService.getAllTemplates();
 
   const state = getConnectionState();
+
+  const channels = channelsList.filter(
+    (channel) => channel.role !== "SUBSCRIBER"
+  );
 
   res.render("dashboard/compose", {
     title: "Compose Message - WhatsApp Scheduler",
@@ -177,42 +181,60 @@ export async function handleCompose(req, res) {
 
     const jobs = [];
 
+    // Multiple files delay (3 seconds between each)
+    const MULTI_FILE_DELAY_MS = 3000;
+
     for (const t of targets) {
       if (!t) continue;
 
       const normalizedJid = normalizeJid(t);
       if (!normalizedJid) continue;
 
-      // Handle media (take first file for now - multi-file would need per-file jobs)
-      let mediaPath = null;
-      if (req.files && req.files.length > 0) {
-        mediaPath = req.files[0].path;
+      // Handle media - create separate job for each file
+      const mediaFiles = req.files && req.files.length > 0 ? req.files : [null];
+
+      for (let fileIndex = 0; fileIndex < mediaFiles.length; fileIndex++) {
+        const file = mediaFiles[fileIndex];
+        const mediaPath = file ? file.path : null;
+
+        // Validate message type requirements
+        if (messageType === "text" && !text) {
+          return sendValidationError(res, [
+            "Text is required for text messages",
+          ]);
+        }
+
+        if (["image", "video", "audio"].includes(messageType) && !mediaPath) {
+          return sendValidationError(res, ["Media file is required"]);
+        }
+
+        // Calculate schedule time with delay for multiple files
+        let jobScheduleAt = scheduleAt || null;
+        if (mediaFiles.length > 1 && fileIndex > 0) {
+          // Add 3s delay for each subsequent file
+          const baseTime = scheduleAt ? new Date(scheduleAt) : new Date();
+          const delayedTime = new Date(
+            baseTime.getTime() + fileIndex * MULTI_FILE_DELAY_MS
+          );
+          jobScheduleAt = delayedTime.toISOString();
+        }
+
+        // Create job
+        const job = addJob({
+          jid: normalizedJid,
+          type: messageType,
+          text: messageType === "text" ? text : null,
+          mediaPath,
+          caption: ["image", "video"].includes(messageType)
+            ? caption || text
+            : null,
+          scheduleAt: jobScheduleAt,
+          recurrence: fileIndex === 0 ? recurrence : null, // Only first file gets recurrence
+          ptt,
+        });
+
+        jobs.push(job);
       }
-
-      // Validate message type requirements
-      if (messageType === "text" && !text) {
-        return sendValidationError(res, ["Text is required for text messages"]);
-      }
-
-      if (["image", "video", "audio"].includes(messageType) && !mediaPath) {
-        return sendValidationError(res, ["Media file is required"]);
-      }
-
-      // Create job
-      const job = addJob({
-        jid: normalizedJid,
-        type: messageType,
-        text: messageType === "text" ? text : null,
-        mediaPath,
-        caption: ["image", "video"].includes(messageType)
-          ? caption || text
-          : null,
-        scheduleAt: scheduleAt || null,
-        recurrence: recurrence || null,
-        ptt,
-      });
-
-      jobs.push(job);
     }
 
     if (jobs.length === 0) {

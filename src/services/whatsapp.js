@@ -66,6 +66,12 @@ async function fetchChannelsFromWA(sock) {
       sock.generateMessageTag
     );
 
+    // Save raw result to database
+    if (result && result.length > 0) {
+      saveChannels(result);
+      logger.info(`Fetched and saved ${result.length} channels`);
+    }
+
     const channels = result.map((channel) => {
       return {
         id: channel.id,
@@ -94,22 +100,22 @@ async function fetchChannelsFromWA(sock) {
 async function saveChannels(channels) {
   const db = getDb();
 
-  // 2. تجهيز الاستعلام
   const stmt = db.prepare(`
     INSERT INTO channels_list (
-      jid, name, role, subscriber_count, is_verified, invite_code, image, created_at
+      jid, name, role, subscriber_count, is_verified, invite_code, image, description, is_muted, created_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(jid) DO UPDATE SET
       name = excluded.name,
       role = excluded.role,
       subscriber_count = COALESCE(excluded.subscriber_count, subscriber_count), 
       is_verified = excluded.is_verified,
       invite_code = excluded.invite_code,
-      image = COALESCE(excluded.image, image)
+      image = COALESCE(excluded.image, image),
+      description = COALESCE(excluded.description, description),
+      is_muted = excluded.is_muted
   `);
 
-  // 3. مرحلة الداتابيس (DB Phase): Transaction متزامنة وسريعة
   const insertMany = db.transaction((items) => {
     for (const channel of items) {
       try {
@@ -121,13 +127,14 @@ async function saveChannels(channels) {
 
         const name = metadata.name?.text || "Unknown Channel";
         const role = viewerMeta.role || "MEMBER";
-        const subscriberCount = channel.subscriber_count || 0; // Baileys doesn't return count usually
+        const subscriberCount = channel.subscriber_count || 0;
         const isVerified = metadata.verification === "VERIFIED" ? 1 : 0;
         const inviteCode = metadata.invite || null;
+        const description = metadata.description?.text || null;
+        const isMuted = viewerMeta.mute === "ON" ? 1 : 0;
 
-        // 2. نختار الرابط المباشر فقط للتخزين كنص
-        // channel.profileImg جاي من الدالة اللي تحت
-        const image = channel.profileImg?.realImage || null;
+        // Get preview image URL
+        const image = metadata.preview?.direct_path || null;
 
         stmt.run(
           jid,
@@ -136,17 +143,17 @@ async function saveChannels(channels) {
           subscriberCount,
           isVerified,
           inviteCode,
-          image
+          image,
+          description,
+          isMuted
         );
       } catch (error) {
-        // نستخدم console.error عشان لو الـ logger مش معرف جوه الـ transaction scope
         logger.error({ err: error }, `Failed to update channel ${channel.id}`);
       }
     }
   });
 
   try {
-    // تنفيذ الحفظ
     insertMany(channels);
     logger.info(`Successfully updated ${channels.length} channels.`);
   } catch (err) {
@@ -681,18 +688,63 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
 
 /**
  * Send an audio message
+ * @param {string} jid - Recipient JID
+ * @param {string} audioPath - Path to audio file
+ * @param {boolean} ptt - Push-to-talk (voice note) mode
  */
-export async function sendAudioMessage(jid, audioPath) {
+export async function sendAudioMessage(jid, audioPath, ptt = false) {
   if (!isConnected()) {
     throw new Error("WhatsApp is not connected");
   }
 
-  const audio = fs.readFileSync(audioPath);
-  const result = await sock.sendMessage(jid, {
+  logger.info(`Preparing audio message from ${audioPath} (ptt: ${ptt})`);
+
+  // Import audio converter
+  const { convertToOpus, getAudioDuration } = await import(
+    "../lib/audioConverter.js"
+  );
+
+  // Convert audio to OGG Opus for WhatsApp compatibility
+  logger.info(`Converting audio to OGG Opus format...`);
+  const convertedPath = await convertToOpus(audioPath);
+  logger.info(`Conversion result: ${convertedPath}`);
+
+  // Get audio duration (required by WhatsApp)
+  const seconds = await getAudioDuration(convertedPath);
+  logger.info(`Audio duration: ${seconds} seconds`);
+
+  const audio = fs.readFileSync(convertedPath);
+
+  // Always use OGG Opus mimetype after conversion
+  const mimetype = "audio/ogg; codecs=opus";
+
+  logger.info(
+    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s`
+  );
+
+  // Build message options with duration
+  const messageOptions = {
     audio,
-    mimetype: "audio/mpeg",
-  });
-  logger.info(`Audio message sent to ${jid}`);
+    mimetype,
+    ptt: !!ptt,
+    seconds, // Duration - required for proper playback
+  };
+
+  const result = await sock.sendMessage(jid, messageOptions);
+  logger.info(
+    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${ptt}, seconds: ${seconds})`
+  );
+
+  // Clean up converted file if different from original
+  if (convertedPath !== audioPath && fs.existsSync(convertedPath)) {
+    try {
+      fs.unlinkSync(convertedPath);
+      logger.debug(`Cleaned up converted audio: ${convertedPath}`);
+    } catch (e) {
+      logger.warn(`Failed to cleanup converted audio: ${e.message}`);
+    }
+  }
+
   return result;
 }
 
@@ -782,7 +834,7 @@ export function getGroups() {
  */
 export function getChannels() {
   const db = getDb();
-  return db.prepare("SELECT * FROM channels ORDER BY name ASC").all();
+  return db.prepare("SELECT * FROM channels_list ORDER BY name ASC").all();
 }
 
 /**

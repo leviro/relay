@@ -244,18 +244,23 @@
                   <td class="hidden sm:table-cell max-w-[180px] truncate">
                     <% if (contact.validated === 1) { %>
                     <span class="badge badge-success gap-1">
-                      <i class="fa-solid fa-check text-xs"></i>
+                      <i class="fa-brands fa-whatsapp text-xs"></i>
                       On WhatsApp
                     </span>
                     <% } else if (contact.validated === 2) { %>
+                    <span class="badge badge-warning gap-1">
+                      <i class="fa-solid fa-user-slash text-xs"></i>
+                      Not on WhatsApp
+                    </span>
+                    <% } else if (contact.validated === 3) { %>
                     <span class="badge badge-error gap-1">
-                      <i class="fa-solid fa-xmark text-xs"></i>
-                      Not Found
+                      <i class="fa-solid fa-triangle-exclamation text-xs"></i>
+                      Invalid Number
                     </span>
                     <% } else { %>
                     <span class="badge badge-ghost gap-1">
-                      <i class="fa-solid fa-question text-xs"></i>
-                      Unverified
+                      <i class="fa-solid fa-circle-question text-xs"></i>
+                      Not Validated
                     </span>
                     <% } %>
                   </td>
@@ -331,6 +336,7 @@
                 <template x-for="channel in channels" :key="channel.jid">
                   <div
                     class="card bg-base-200 hover:bg-base-300 transition-colors cursor-pointer border border-base-content/5"
+                    @click="openChannelModal(channel)"
                   >
                     <div class="card-body p-4 flex-row gap-4 items-center">
                       <div
@@ -340,15 +346,9 @@
                         <div
                           class="w-12 h-12 rounded-full bg-neutral text-neutral-content"
                         >
-                          <img
-                            x-show="channel.image"
-                            :src="channel.image ? JSON.parse(channel.image).thumbnail : ''"
-                            alt=""
-                          />
                           <span
-                            x-show="!channel.image"
-                            class="text-xl"
-                            x-text="channel.name.charAt(0)"
+                            class="text-xl flex items-center justify-center h-full"
+                            x-text="channel.name?.charAt(0) || '?'"
                           ></span>
                         </div>
                       </div>
@@ -743,6 +743,148 @@
             >
               Done
             </button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </template>
+
+    <!-- Channel Details Modal -->
+    <template x-teleport="body">
+      <dialog id="channel_modal" class="modal">
+        <div class="modal-box max-w-lg">
+          <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+            <i class="fa-solid fa-bullhorn text-primary"></i>
+            Channel Details
+          </h3>
+          <div class="py-2 space-y-4" x-show="selectedChannel">
+            <!-- Channel Header -->
+            <div class="flex items-center gap-4 p-4 bg-base-200 rounded-lg">
+              <div
+                class="avatar"
+                :class="selectedChannel?.image ? '' : 'placeholder'"
+              >
+                <div
+                  class="w-16 h-16 rounded-full bg-neutral text-neutral-content"
+                >
+                  <span
+                    class="text-2xl flex items-center justify-center h-full"
+                    x-text="selectedChannel?.name?.charAt(0) || '?'"
+                  ></span>
+                </div>
+              </div>
+              <div class="flex-1">
+                <div class="flex items-center gap-2">
+                  <h3
+                    class="font-bold text-xl"
+                    x-text="selectedChannel?.name"
+                  ></h3>
+                  <i
+                    x-show="selectedChannel?.is_verified"
+                    class="fa-solid fa-circle-check text-success"
+                  ></i>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-1">
+                  <span
+                    class="badge badge-primary"
+                    x-text="selectedChannel?.role"
+                  ></span>
+                  <span
+                    x-show="selectedChannel?.subscriber_count"
+                    class="badge badge-ghost"
+                    x-text="new Intl.NumberFormat().format(selectedChannel?.subscriber_count || 0) + ' subscribers'"
+                  ></span>
+                  <span
+                    x-show="selectedChannel?.is_muted"
+                    class="badge badge-warning gap-1"
+                  >
+                    <i class="fa-solid fa-bell-slash text-xs"></i>
+                    Muted
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Description -->
+            <div
+              x-show="selectedChannel?.description"
+              class="p-3 bg-base-200 rounded-lg"
+            >
+              <div class="text-xs uppercase opacity-50 mb-2">Description</div>
+              <p
+                class="text-sm whitespace-pre-wrap"
+                x-text="selectedChannel?.description"
+              ></p>
+            </div>
+
+            <!-- Channel JID -->
+            <div class="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+              <i class="fa-solid fa-fingerprint text-info"></i>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs uppercase opacity-50">Channel ID</div>
+                <span
+                  class="font-mono text-sm break-all"
+                  x-text="selectedChannel?.jid"
+                ></span>
+              </div>
+            </div>
+
+            <!-- Invite Link -->
+            <div
+              x-show="selectedChannel?.invite_code"
+              class="flex items-center gap-3 p-3 bg-base-200 rounded-lg"
+            >
+              <i class="fa-solid fa-link text-success"></i>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs uppercase opacity-50">Invite Link</div>
+                <a
+                  :href="'https://whatsapp.com/channel/' + selectedChannel?.invite_code"
+                  target="_blank"
+                  class="link link-primary text-sm break-all"
+                  x-text="'whatsapp.com/channel/' + selectedChannel?.invite_code"
+                ></a>
+              </div>
+              <button
+                class="btn btn-sm btn-ghost btn-square"
+                @click="navigator.clipboard.writeText('https://whatsapp.com/channel/' + selectedChannel?.invite_code); showToast('Link copied!', 'success')"
+              >
+                <i class="fa-solid fa-copy"></i>
+              </button>
+            </div>
+
+            <!-- Created At -->
+            <div
+              x-show="selectedChannel?.created_at"
+              class="flex items-center gap-3 p-3 bg-base-200 rounded-lg"
+            >
+              <i class="fa-solid fa-calendar-plus text-warning"></i>
+              <div>
+                <div class="text-xs uppercase opacity-50">Added to DB</div>
+                <span
+                  class="text-sm"
+                  x-text="selectedChannel?.created_at ? new Date(selectedChannel.created_at).toLocaleString() : ''"
+                ></span>
+              </div>
+            </div>
+          </div>
+          <div class="modal-action">
+            <a
+              x-show="selectedChannel?.invite_code"
+              :href="'https://whatsapp.com/channel/' + selectedChannel?.invite_code"
+              target="_blank"
+              class="btn btn-success gap-2"
+            >
+              <i class="fa-brands fa-whatsapp"></i>
+              Open in WhatsApp
+            </a>
+            <form method="dialog">
+              <button class="btn btn-ghost gap-2">
+                <i class="fa-solid fa-xmark"></i>
+                Close
+              </button>
+            </form>
           </div>
         </div>
         <form method="dialog" class="modal-backdrop">

@@ -44,6 +44,7 @@ document.addEventListener("alpine:init", () => {
     memberSearch: "",
     currentGroupId: null,
     currentGroupMembers: [],
+    selectedChannel: null,
 
     // New state for edit/validate/upload
     validating: false,
@@ -66,6 +67,11 @@ document.addEventListener("alpine:init", () => {
     openGroupModal() {
       this.newGroupName = "";
       document.getElementById("group_modal").showModal();
+    },
+
+    openChannelModal(channel) {
+      this.selectedChannel = channel;
+      document.getElementById("channel_modal").showModal();
     },
 
     async fetchChannels() {
