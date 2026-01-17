@@ -282,6 +282,22 @@
                     </option>
                     <% }) %>
                   </select>
+                  <!-- Channel Media Warning -->
+                  <div role="alert" class="alert alert-warning mt-3 text-sm">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                    <div>
+                      <span class="font-semibold">Media Limitation:</span>
+                      <span
+                        >Sending images/videos to channels may not work due to a
+                        <a
+                          href="https://github.com/WhiskeySockets/Baileys/issues/2199"
+                          target="_blank"
+                          class="link link-primary"
+                          >known library issue</a
+                        >. Text messages work fine.</span
+                      >
+                    </div>
+                  </div>
                 </div>
 
                 <!-- JID -->
@@ -358,7 +374,7 @@
                 </div>
                 <ul
                   tabindex="0"
-                  class="dropdown-content z-[1] menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200"
+                  class="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200"
                 >
                   <% if(templates.length === 0) { %>
                   <li><a class="disabled opacity-50">No templates found</a></li>

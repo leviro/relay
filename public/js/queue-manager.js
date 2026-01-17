@@ -11,7 +11,7 @@ function queueManager() {
       if (!confirm("Are you sure you want to cancel this job?")) return;
 
       try {
-        const response = await fetch(`/queue/${jobId}/cancel`, {
+        const response = await fetchWithCsrf(`/queue/${jobId}/cancel`, {
           method: "POST",
         });
         const data = await response.json();
@@ -30,7 +30,9 @@ function queueManager() {
       if (!confirm("Are you sure you want to delete this job?")) return;
 
       try {
-        const response = await fetch(`/queue/${jobId}`, { method: "DELETE" });
+        const response = await fetchWithCsrf(`/queue/${jobId}`, {
+          method: "DELETE",
+        });
         const data = await response.json();
         if (data.success) {
           showToast("Job deleted successfully", "success");
@@ -56,7 +58,7 @@ function queueManager() {
       }
 
       try {
-        const response = await fetch(
+        const response = await fetchWithCsrf(
           `/queue/${this.selectedJobId}/reschedule`,
           {
             method: "POST",

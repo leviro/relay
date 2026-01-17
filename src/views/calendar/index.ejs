@@ -20,54 +20,115 @@
     class="card bg-base-100 shadow-xl border border-base-200 animate-fade-in-up"
   >
     <div class="card-body p-4 sm:p-6">
-      <div id="calendar" class="w-full h-[600px] sm:h-[800px]"></div>
+      <div id="calendar" class="w-full min-h-[600px] sm:min-h-[800px]"></div>
     </div>
   </div>
 
-  <!-- Event Detail Modal -->
-  <dialog id="event_modal" class="modal">
-    <div class="modal-box">
+  <!-- Day Events Modal -->
+  <dialog id="day_modal" class="modal">
+    <div class="modal-box max-w-2xl">
       <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
-        <i class="fa-solid fa-calendar-check text-primary"></i>
-        <span x-text="selectedEvent?.title"></span>
+        <i class="fa-solid fa-calendar-day text-primary"></i>
+        <span x-text="formatDate(selectedDate)"></span>
       </h3>
-      <div class="py-4 space-y-3">
-        <div class="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
-          <i class="fa-solid fa-clock text-info"></i>
-          <div>
-            <div class="text-xs uppercase opacity-50">Time</div>
-            <span
-              x-text="selectedEvent && new Date(selectedEvent.start).toLocaleString()"
-            ></span>
+
+      <!-- Events Count -->
+      <div class="mb-4 flex items-center gap-2">
+        <span
+          class="badge badge-primary badge-lg"
+          x-text="dayEvents.length + ' scheduled'"
+        ></span>
+      </div>
+
+      <!-- Events List -->
+      <div class="space-y-3 max-h-[60vh] overflow-y-auto pr-2">
+        <template x-for="event in dayEvents" :key="event.id">
+          <div
+            class="card bg-base-200 shadow-sm hover:shadow-md transition-shadow"
+          >
+            <div class="card-body p-4">
+              <div class="flex items-start justify-between gap-4">
+                <div class="flex-1 min-w-0">
+                  <!-- Recipient -->
+                  <div class="flex items-center gap-2 mb-2">
+                    <i
+                      class="fa-solid fa-user text-primary"
+                      x-show="!event.extendedProps?.isGroup"
+                    ></i>
+                    <i
+                      class="fa-solid fa-users text-primary"
+                      x-show="event.extendedProps?.isGroup"
+                    ></i>
+                    <span
+                      class="font-semibold truncate"
+                      x-text="event.extendedProps?.recipient || 'Unknown'"
+                    ></span>
+                    <span
+                      class="badge badge-xs"
+                      :class="event.extendedProps?.isGroup ? 'badge-secondary' : 'badge-ghost'"
+                      x-text="event.extendedProps?.isGroup ? 'Group' : 'Contact'"
+                    ></span>
+                  </div>
+
+                  <!-- Time & Type -->
+                  <div
+                    class="flex items-center gap-3 text-sm text-base-content/70"
+                  >
+                    <span class="flex items-center gap-1">
+                      <i class="fa-solid fa-clock"></i>
+                      <span x-text="formatTime(event.start)"></span>
+                    </span>
+                    <span
+                      class="badge badge-outline badge-sm uppercase"
+                      x-text="event.extendedProps?.messageType"
+                    ></span>
+                    <span
+                      class="badge badge-sm"
+                      :class="{
+                        'badge-success': event.extendedProps?.status === 'completed',
+                        'badge-error': event.extendedProps?.status === 'failed',
+                        'badge-warning': event.extendedProps?.status === 'scheduled',
+                        'badge-info': event.extendedProps?.status === 'pending',
+                        'badge-neutral': event.extendedProps?.status === 'cancelled'
+                      }"
+                      x-text="event.extendedProps?.status"
+                    ></span>
+                  </div>
+
+                  <!-- Message Preview -->
+                  <p
+                    class="text-sm text-base-content/60 mt-2 line-clamp-2"
+                    x-show="event.extendedProps?.messageText"
+                    x-text="event.extendedProps?.messageText"
+                  ></p>
+                </div>
+
+                <!-- View Button -->
+                <a
+                  :href="'/scheduled#' + event.extendedProps?.jobId"
+                  class="btn btn-sm btn-primary gap-1"
+                >
+                  <i class="fa-solid fa-eye"></i>
+                  View
+                </a>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
-          <i class="fa-solid fa-signal text-success"></i>
-          <div>
-            <div class="text-xs uppercase opacity-50">Status</div>
-            <span
-              class="badge badge-outline uppercase text-xs"
-              x-text="selectedEvent?.extendedProps?.status"
-            ></span>
-          </div>
-        </div>
+        </template>
+
+        <!-- Empty State -->
         <div
-          x-show="selectedEvent?.extendedProps?.recurrence"
-          class="flex items-center gap-3 p-3 bg-base-200 rounded-lg"
+          x-show="dayEvents.length === 0"
+          class="text-center py-8 text-base-content/50"
         >
-          <i class="fa-solid fa-repeat text-warning"></i>
-          <div>
-            <div class="text-xs uppercase opacity-50">Recurrence</div>
-            <span
-              class="badge badge-ghost uppercase text-xs"
-              x-text="selectedEvent?.extendedProps?.recurrence"
-            ></span>
-          </div>
+          <i class="fa-solid fa-calendar-xmark text-4xl mb-2"></i>
+          <p>No scheduled messages for this day.</p>
         </div>
       </div>
+
       <div class="modal-action">
         <form method="dialog">
-          <button class="btn gap-2">
+          <button class="btn btn-ghost gap-2">
             <i class="fa-solid fa-xmark"></i>
             Close
           </button>
@@ -79,12 +140,6 @@
     </form>
   </dialog>
 </div>
-
-<!-- FullCalendar CSS -->
-<link
-  href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/main.min.css"
-  rel="stylesheet"
-/>
 
 <!-- FullCalendar Theme -->
 <link rel="stylesheet" href="/css/fullcalendar-theme.css" />

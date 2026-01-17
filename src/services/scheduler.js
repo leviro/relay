@@ -88,7 +88,7 @@ export function stopScheduler() {
  */
 export function getUpcomingScheduled(limit = 10) {
   const db = getDb();
-  return db
+  const jobs = db
     .prepare(
       `
     SELECT * FROM message_queue
@@ -99,6 +99,40 @@ export function getUpcomingScheduled(limit = 10) {
   `
     )
     .all(limit);
+
+  // Enrich jobs with contact names
+  return jobs.map((job) => {
+    const phoneNumber = job.jid ? job.jid.split("@")[0] : null;
+    let contactName = null;
+
+    // Try WhatsApp contacts first
+    if (job.jid) {
+      const waContact = db
+        .prepare("SELECT name FROM contacts WHERE jid = ?")
+        .get(job.jid);
+      if (waContact?.name) {
+        contactName = waContact.name;
+      }
+    }
+
+    // Try local contacts if not found
+    if (!contactName && phoneNumber) {
+      const localContact = db
+        .prepare(
+          "SELECT name FROM local_contacts WHERE phone_number = ? OR phone_number LIKE ?"
+        )
+        .get(phoneNumber, `%${phoneNumber}`);
+      if (localContact?.name) {
+        contactName = localContact.name;
+      }
+    }
+
+    return {
+      ...job,
+      recipient_name: contactName,
+      recipient_phone: phoneNumber,
+    };
+  });
 }
 
 /**

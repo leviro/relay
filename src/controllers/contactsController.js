@@ -7,6 +7,7 @@
 import contactsService from "../services/contacts.js";
 import whatsappService from "../services/whatsapp.js";
 import { createLogger } from "../lib/logger.js";
+import { cleanupFile } from "../lib/fileCleanup.js";
 
 const logger = createLogger("contacts-controller");
 
@@ -23,7 +24,7 @@ export const renderContactsPage = async (req, res) => {
       path: "/contacts", // For active menu highlighting
     });
   } catch (error) {
-    logger.error("Error rendering contacts page:", error);
+    logger.error({ err: error }, "Error rendering contacts page");
     res.status(500).render("error", {
       message: "Failed to load contacts",
       error: process.env.NODE_ENV === "development" ? error : {},
@@ -45,7 +46,7 @@ export const create = async (req, res) => {
     }
     res.redirect("/contacts");
   } catch (error) {
-    logger.error("Error creating contact:", error);
+    logger.error({ err: error }, "Error creating contact");
     if (req.xhr || req.headers.accept?.includes("json")) {
       return res.status(400).json({ success: false, error: error.message });
     }
@@ -66,7 +67,7 @@ export const update = async (req, res) => {
 
     res.json({ success: true, data: contact });
   } catch (error) {
-    logger.error("Error updating contact:", error);
+    logger.error({ err: error }, "Error updating contact");
     res.status(400).json({ success: false, error: error.message });
   }
 };
@@ -77,7 +78,7 @@ export const remove = async (req, res) => {
     contactsService.deleteContact(id);
     res.json({ success: true });
   } catch (error) {
-    logger.error("Error deleting contact:", error);
+    logger.error({ err: error }, "Error deleting contact");
     res.status(500).json({ success: false, error: error.message });
   }
 };
@@ -92,7 +93,7 @@ export const validateSingle = async (req, res) => {
     const result = await contactsService.validateContact(id);
     res.json({ success: true, data: result });
   } catch (error) {
-    logger.error("Error validating contact:", error);
+    logger.error({ err: error }, "Error validating contact");
     res.status(400).json({ success: false, error: error.message });
   }
 };
@@ -102,7 +103,7 @@ export const validateBatch = async (req, res) => {
     const result = await contactsService.batchValidateContacts();
     res.json({ success: true, data: result });
   } catch (error) {
-    logger.error("Error in batch validation:", error);
+    logger.error({ err: error }, "Error in batch validation");
     res.status(500).json({ success: false, error: error.message });
   }
 };
@@ -112,7 +113,7 @@ export const getChannels = async (req, res) => {
     const channels = await whatsappService.getChannels();
     res.json({ success: true, data: { channels } });
   } catch (error) {
-    logger.error("Error fetching channels:", error);
+    logger.error({ err: error }, "Error fetching channels");
     res.status(500).json({ success: false, error: "Failed to fetch channels" });
   }
 };
@@ -122,6 +123,7 @@ export const getChannels = async (req, res) => {
 // ==========================
 
 export const upload = async (req, res) => {
+  const filePath = req.file?.path;
   try {
     if (!req.file) {
       return res
@@ -129,11 +131,16 @@ export const upload = async (req, res) => {
         .json({ success: false, error: "No file uploaded" });
     }
 
-    const result = await contactsService.importContactsFromFile(req.file.path);
+    const result = await contactsService.importContactsFromFile(filePath);
     res.json({ success: true, data: result });
   } catch (error) {
-    logger.error("Error uploading contacts:", error);
+    logger.error({ err: error }, "Error uploading contacts");
     res.status(500).json({ success: false, error: error.message });
+  } finally {
+    // Always cleanup the uploaded file after processing
+    if (filePath) {
+      cleanupFile(filePath);
+    }
   }
 };
 

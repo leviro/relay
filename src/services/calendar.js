@@ -17,23 +17,65 @@ export function getCalendarEvents() {
   const jobs = db
     .prepare(
       `
-      SELECT job_id, type, jid, schedule_at, status, recurrence 
+      SELECT job_id, type, jid, text, caption, schedule_at, status, recurrence, created_at 
       FROM message_queue 
       WHERE schedule_at IS NOT NULL
     `
     )
     .all();
 
-  return jobs.map((job) => ({
-    id: job.job_id,
-    title: `${job.type.toUpperCase()} to ${job.jid}`,
-    start: job.schedule_at,
-    extendedProps: {
-      status: job.status,
-      recurrence: job.recurrence,
-    },
-    className: getStatusClassName(job.status),
-  }));
+  return jobs.map((job) => {
+    // Extract phone number from JID (remove @s.whatsapp.net or @g.us)
+    const phoneOrGroup = job.jid ? job.jid.split("@")[0] : "Unknown";
+    const isGroup = job.jid?.includes("@g.us");
+
+    // Look up contact name
+    let contactName = null;
+
+    // Try WhatsApp contacts first
+    if (job.jid) {
+      const waContact = db
+        .prepare("SELECT name FROM contacts WHERE jid = ?")
+        .get(job.jid);
+      if (waContact?.name) {
+        contactName = waContact.name;
+      }
+    }
+
+    // Try local contacts if not found
+    if (!contactName && phoneOrGroup) {
+      const localContact = db
+        .prepare(
+          "SELECT name FROM local_contacts WHERE phone_number = ? OR phone_number LIKE ?"
+        )
+        .get(phoneOrGroup, `%${phoneOrGroup}`);
+      if (localContact?.name) {
+        contactName = localContact.name;
+      }
+    }
+
+    // Display name: prefer contact name, fallback to phone/group ID
+    const displayName = contactName || phoneOrGroup;
+
+    return {
+      id: job.job_id,
+      title: `${job.type.toUpperCase()} to ${displayName}`,
+      start: job.schedule_at,
+      extendedProps: {
+        jobId: job.job_id,
+        status: job.status,
+        recurrence: job.recurrence,
+        recipient: displayName,
+        recipientPhone: phoneOrGroup,
+        recipientName: contactName,
+        isGroup,
+        messageType: job.type,
+        messageText: job.text || job.caption || "",
+        createdAt: job.created_at,
+      },
+      className: getStatusClassName(job.status),
+    };
+  });
 }
 
 /**

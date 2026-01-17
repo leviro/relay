@@ -8,137 +8,225 @@
     <p class="text-base-content/60 mt-1">Manage your account and preferences</p>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+  <div class="flex flex-col gap-8">
     <!-- Change Password -->
     <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
-      <div class="card-body">
-        <h2 class="card-title gap-2">
-          <i class="fa-solid fa-key text-warning"></i>
-          Change Password
-        </h2>
-        <form @submit.prevent="changePassword" class="mt-4">
-          <input
-            type="hidden"
-            name="_csrf"
-            value="<%= csrfToken %>"
-            id="csrf-token"
-          />
-          <div class="form-control">
-            <label class="label">
-              <span class="label-text flex items-center gap-2">
-                <i class="fa-solid fa-lock text-base-content/50"></i>
-                Current Password
-              </span>
-            </label>
-            <input
-              type="password"
-              class="input input-bordered"
-              x-model="currentPassword"
-              required
-            />
-          </div>
-          <div class="form-control mt-4">
-            <label class="label">
-              <span class="label-text flex items-center gap-2">
-                <i class="fa-solid fa-lock text-base-content/50"></i>
-                New Password
-              </span>
-            </label>
-            <input
-              type="password"
-              class="input input-bordered"
-              x-model="newPassword"
-              required
-              minlength="8"
-            />
-            <label class="label">
-              <span class="label-text-alt text-base-content/50"
-                >Minimum 8 characters</span
-              >
-            </label>
-          </div>
-          <div class="form-control mt-4">
-            <label class="label">
-              <span class="label-text flex items-center gap-2">
-                <i class="fa-solid fa-lock text-base-content/50"></i>
-                Confirm New Password
-              </span>
-            </label>
-            <input
-              type="password"
-              class="input input-bordered"
-              x-model="confirmPassword"
-              required
-            />
-          </div>
-          <div class="form-control mt-6">
-            <button
-              type="submit"
-              class="btn btn-primary gap-2"
-              :disabled="loading"
-            >
-              <template x-if="!loading">
-                <span class="flex items-center gap-2">
-                  <i class="fa-solid fa-check"></i>
-                  Change Password
-                </span>
-              </template>
-              <span x-show="loading" class="loading loading-spinner"></span>
-            </button>
-          </div>
-        </form>
-
-        <template x-if="passwordResult">
-          <div
-            class="alert mt-4 animate-fade-in-up"
-            :class="passwordResult.success ? 'alert-success' : 'alert-error'"
-          >
-            <i
-              :class="passwordResult.success ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-xmark'"
-            ></i>
-            <span x-text="passwordResult.message"></span>
-          </div>
-        </template>
-      </div>
-    </div>
-
-    <!-- Account Info -->
-    <div class="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
-      <div class="card-body">
-        <h2 class="card-title gap-2">
-          <i class="fa-solid fa-user-circle text-info"></i>
-          Account Information
-        </h2>
-        <div class="mt-4 space-y-4">
+      <div class="card-body lg:grid lg:grid-cols-2 gap-8">
+        <div>
+          <h2 class="card-title gap-2 mb-2">
+            <i class="fa-solid fa-user-circle text-info"></i>
+            Account Information
+          </h2>
           <div class="flex items-center gap-4 p-4 bg-base-200/50 rounded-lg">
             <div class="avatar placeholder">
-              <div class="bg-primary text-primary-content rounded-full w-12">
+              <div
+                class="bg-primary flex items-center justify-center text-primary-content rounded-full w-12"
+              >
                 <span class="text-xl"
                   ><%= user.username.charAt(0).toUpperCase() %></span
                 >
               </div>
             </div>
-            <div>
-              <p class="font-semibold"><%= user.username %></p>
+            <div class="flex-1">
+              <p class="font-semibold flex items-center gap-2">
+                <%= user.username %>
+                <button
+                  @click="openUsernameModal()"
+                  class="btn btn-xs btn-ghost btn-circle text-primary"
+                  title="Change Username"
+                >
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+              </p>
               <p class="text-sm text-base-content/60">Administrator</p>
             </div>
           </div>
-          <div class="divider"></div>
-          <div class="space-y-3">
-            <div class="flex items-center gap-3">
-              <i class="fa-solid fa-user text-primary"></i>
-              <span class="font-semibold">Username:</span>
-              <span><%= user.username %></span>
-            </div>
-            <div class="flex items-center gap-3">
+
+          <!-- Security Status -->
+          <div class="mt-6">
+            <h3 class="font-semibold flex items-center gap-2 mb-3">
               <i class="fa-solid fa-shield-halved text-success"></i>
-              <span class="font-semibold">Role:</span>
-              <span class="badge badge-success gap-1">
-                <i class="fa-solid fa-crown"></i>
-                Administrator
-              </span>
+              Security Status
+            </h3>
+            <div class="space-y-3 text-sm">
+              <div
+                class="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg"
+              >
+                <i class="fa-solid fa-clock text-info w-5"></i>
+                <span class="text-base-content/70">Last login:</span>
+                <span class="font-medium ml-auto">
+                  <!-- prettier-ignore -->
+                  <% if (securityStatus.lastLogin) { %>
+                  <%= new Date(securityStatus.lastLogin).toLocaleString() %>
+                  <% } else {  %>
+                  <span class="text-base-content/50">Never</span>
+                  <% } %>
+                </span>
+              </div>
+              <div
+                class="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg"
+              >
+                <i class="fa-solid fa-globe text-primary w-5"></i>
+                <span class="text-base-content/70">Last login IP:</span>
+                <span class="font-medium font-mono ml-auto"
+                  ><%= securityStatus.lastLoginIp %></span
+                >
+              </div>
+              <div
+                class="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg"
+              >
+                <i class="fa-solid fa-key text-warning w-5"></i>
+                <span class="text-base-content/70">Password changed:</span>
+                <span class="font-medium ml-auto">
+                  <!-- prettier-ignore -->
+                  <% if (securityStatus.passwordChangedAt) { %>
+                  <% const pwDate = new Date(securityStatus.passwordChangedAt);
+                   const now = new Date();
+                   const diffDays = Math.floor((now - pwDate) / (1000 * 60 * 60 * 24));
+                    if (diffDays === 0) { %>
+                    Today <% } else if (diffDays === 1) { %>
+                      Yesterday <% } else { %>
+                       <%= diffDays %> days ago <% } %> <% } else { %>
+                  <span class="text-base-content/50">Never</span>
+                  <% } %>
+                </span>
+              </div>
+              <div
+                class="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg"
+              >
+                <i class="fa-solid fa-desktop text-success w-5"></i>
+                <span class="text-base-content/70">Active sessions:</span>
+                <span class="badge badge-success badge-sm ml-auto"
+                  ><%= securityStatus.activeSessions %></span
+                >
+              </div>
             </div>
           </div>
+        </div>
+        <div>
+          <h2 class="card-title gap-2">
+            <i class="fa-solid fa-key text-warning"></i>
+            Change Password
+          </h2>
+          <form @submit.prevent="changePassword" class="mt-4">
+            <input
+              type="hidden"
+              name="_csrf"
+              value="<%= csrfToken %>"
+              id="csrf-token"
+            />
+            <div class="form-control">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-lock text-base-content/50"></i>
+                  Current Password
+                </span>
+              </label>
+              <div class="relative">
+                <input
+                  :type="showCurrentPassword ? 'text' : 'password'"
+                  class="input input-bordered w-full pr-10"
+                  x-model="currentPassword"
+                  required
+                />
+                <button
+                  type="button"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary cursor-pointer"
+                  @click="showCurrentPassword = !showCurrentPassword"
+                >
+                  <i
+                    class="fa-regular"
+                    :class="showCurrentPassword ? 'fa-eye-slash' : 'fa-eye'"
+                  ></i>
+                </button>
+              </div>
+            </div>
+            <div class="form-control mt-4">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-lock text-base-content/50"></i>
+                  New Password
+                </span>
+              </label>
+              <div class="relative">
+                <input
+                  :type="showNewPassword ? 'text' : 'password'"
+                  class="input input-bordered w-full pr-10"
+                  x-model="newPassword"
+                  required
+                  minlength="8"
+                />
+                <button
+                  type="button"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary cursor-pointer"
+                  @click="showNewPassword = !showNewPassword"
+                >
+                  <i
+                    class="fa-regular"
+                    :class="showNewPassword ? 'fa-eye-slash' : 'fa-eye'"
+                  ></i>
+                </button>
+              </div>
+              <label class="label">
+                <span class="label-text-alt text-base-content/50"
+                  >Minimum 8 characters</span
+                >
+              </label>
+            </div>
+            <div class="form-control mt-4">
+              <label class="label">
+                <span class="label-text flex items-center gap-2">
+                  <i class="fa-solid fa-lock text-base-content/50"></i>
+                  Confirm New Password
+                </span>
+              </label>
+              <div class="relative">
+                <input
+                  :type="showConfirmPassword ? 'text' : 'password'"
+                  class="input input-bordered w-full pr-10"
+                  x-model="confirmPassword"
+                  required
+                />
+                <button
+                  type="button"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary cursor-pointer"
+                  @click="showConfirmPassword = !showConfirmPassword"
+                >
+                  <i
+                    class="fa-regular"
+                    :class="showConfirmPassword ? 'fa-eye-slash' : 'fa-eye'"
+                  ></i>
+                </button>
+              </div>
+            </div>
+            <div class="form-control mt-6">
+              <button
+                type="submit"
+                class="btn btn-primary gap-2"
+                :disabled="loading"
+              >
+                <template x-if="!loading">
+                  <span class="flex items-center gap-2">
+                    <i class="fa-solid fa-check"></i>
+                    Change Password
+                  </span>
+                </template>
+                <span x-show="loading" class="loading loading-spinner"></span>
+              </button>
+            </div>
+          </form>
+
+          <template x-if="passwordResult">
+            <div
+              class="alert mt-4 animate-fade-in-up"
+              :class="passwordResult.success ? 'alert-success' : 'alert-error'"
+            >
+              <i
+                :class="passwordResult.success ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-xmark'"
+              ></i>
+              <span x-text="passwordResult.message"></span>
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -158,7 +246,9 @@
             Baileys v7. It provides a secure admin panel for managing WhatsApp
             sessions and scheduling messages.
           </p>
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+          <div
+            class="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-4 gap-4 mt-6"
+          >
             <div class="stat bg-base-200/50 rounded-lg p-4">
               <div class="stat-title text-xs">Version</div>
               <div class="stat-value text-lg flex items-center gap-2">
@@ -189,8 +279,99 @@
             </div>
           </div>
         </div>
+        <code class="text-sm text-base-content/60 mt-4 text-center">
+          🔒 This system is self-hosted. Your WhatsApp session and data never
+          leave your server.
+        </code>
       </div>
     </div>
   </div>
+  <!-- Change Username Modal -->
+  <dialog id="username_modal" class="modal">
+    <div class="modal-box">
+      <h3 class="font-bold text-lg flex items-center gap-2">
+        <i class="fa-solid fa-user-pen text-primary"></i>
+        Change Username
+      </h3>
+      <p class="py-4 text-sm text-base-content/70">
+        Enter your new username and confirm with your password. You will need to
+        login again after changing.
+      </p>
+
+      <form @submit.prevent="changeUsername">
+        <div class="form-control">
+          <label class="label">
+            <span class="label-text">New Username</span>
+          </label>
+          <input
+            type="text"
+            x-model="newUsernameInput"
+            class="input input-bordered w-full"
+            required
+            minlength="3"
+            placeholder="Enter new username"
+          />
+        </div>
+
+        <div class="form-control mt-4">
+          <label class="label">
+            <span class="label-text">Current Password</span>
+          </label>
+          <div class="relative">
+            <input
+              :type="showUsernamePassword ? 'text' : 'password'"
+              x-model="usernamePassword"
+              class="input input-bordered w-full pr-10"
+              required
+              placeholder="Confirm with password"
+            />
+            <button
+              type="button"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
+              @click="showUsernamePassword = !showUsernamePassword"
+            >
+              <i
+                class="fa-regular"
+                :class="showUsernamePassword ? 'fa-eye-slash' : 'fa-eye'"
+              ></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Error/Success Message for Username Modal -->
+        <div x-show="usernameResult" class="mt-4">
+          <div
+            class="alert"
+            :class="usernameResult?.success ? 'alert-success' : 'alert-error'"
+          >
+            <i
+              :class="usernameResult?.success ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-xmark'"
+            ></i>
+            <span x-text="usernameResult?.message"></span>
+          </div>
+        </div>
+
+        <div class="modal-action">
+          <button type="button" class="btn" onclick="username_modal.close()">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="usernameLoading"
+          >
+            <span
+              x-show="usernameLoading"
+              class="loading loading-spinner text-primary"
+            ></span>
+            <span x-show="!usernameLoading">Save Changes</span>
+          </button>
+        </div>
+      </form>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button>close</button>
+    </form>
+  </dialog>
 </div>
 <script src="/js/settings-manager.js"></script>

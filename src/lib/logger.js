@@ -122,13 +122,27 @@ function redactSensitiveData(obj) {
  * Custom serializer for errors that shows full error details
  */
 function errorSerializer(err) {
-  if (!err || typeof err !== "object") {
+  if (!err) {
     return err;
   }
 
+  // Handle strings
+  if (typeof err === "string") {
+    return { type: "String", message: err };
+  }
+
+  // Handle non-objects (numbers, booleans, etc.)
+  if (typeof err !== "object") {
+    return { type: typeof err, value: String(err) };
+  }
+
+  // Check if it's an actual Error instance
+  const isError = err instanceof Error;
+
   const serialized = {
-    type: err.constructor?.name || "Error",
-    message: err.message,
+    type: isError ? err.constructor?.name || "Error" : "Object",
+    message:
+      err.message || (isError ? undefined : JSON.stringify(err, null, 2)),
     stack: err.stack,
   };
 
@@ -136,6 +150,15 @@ function errorSerializer(err) {
   for (const key of Object.keys(err)) {
     if (!(key in serialized)) {
       serialized[key] = err[key];
+    }
+  }
+
+  // If it's a plain object without message or stack, stringify the whole thing
+  if (!serialized.message && !serialized.stack && !isError) {
+    try {
+      serialized.raw = JSON.stringify(err, null, 2);
+    } catch {
+      serialized.raw = String(err);
     }
   }
 

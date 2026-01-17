@@ -30,7 +30,7 @@ export function getEvents(req, res) {
     // Return raw array for FullCalendar compatibility
     res.json(events);
   } catch (error) {
-    logger.error("Error fetching calendar events:", error.message || error);
+    logger.error({ err: error }, "Error fetching calendar events");
     return sendError(
       res,
       error.message || "Failed to fetch calendar events",

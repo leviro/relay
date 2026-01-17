@@ -10,6 +10,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { createLogger } from "../lib/logger.js";
 import { fileTypeFromFile } from "file-type";
+import { formatToE164, parsePhoneNumber } from "./validation.js";
 
 const logger = createLogger("file-parser");
 
@@ -64,7 +65,7 @@ export function validateFilePath(filePath) {
 
     return true;
   } catch (error) {
-    logger.error(`Error validating file path ${filePath}:`, error);
+    logger.error({ err: error }, `Error validating file path ${filePath}`);
     return false;
   }
 }
@@ -97,7 +98,7 @@ export async function validateMimeType(filePath) {
             return true;
           }
         } catch (e) {
-          logger.error(`Error reading CSV file: ${e.message}`);
+          logger.error({ err: e }, "Error reading CSV file");
           return false;
         }
       }
@@ -145,7 +146,7 @@ export async function validateMimeType(filePath) {
     );
     return true;
   } catch (error) {
-    logger.error(`Error validating MIME type for ${filePath}:`, error);
+    logger.error({ err: error }, `Error validating MIME type for ${filePath}`);
     return false;
   }
 }
@@ -193,7 +194,7 @@ export async function parseFile(filePath) {
     logger.info(`Parsed ${rows.length} rows from ${path.basename(filePath)}`);
     return rows;
   } catch (error) {
-    logger.error(`Failed to parse file ${filePath}:`, error);
+    logger.error({ err: error }, `Failed to parse file ${filePath}`);
     throw new Error(`Failed to parse file: ${error.message}`);
   }
 }
@@ -214,9 +215,10 @@ export function normalizeRowKeys(row) {
 /**
  * Extract contact data from a row
  * @param {Object} row - A normalized row object
- * @returns {Object|null} Extracted contact data or null if invalid
+ * @param {string} defaultRegion - Default region code for phone parsing
+ * @returns {Object} Extracted contact data with validation status
  */
-export function extractContactFromRow(row) {
+export function extractContactFromRow(row, defaultRegion = "EG") {
   const normalized = normalizeRowKeys(row);
 
   // Try to get name from various possible column names
@@ -248,15 +250,32 @@ export function extractContactFromRow(row) {
     "";
 
   if (!name || !phone) {
-    return null;
+    return {
+      valid: false,
+      reason: "Missing required fields (name or phone)",
+    };
   }
 
-  // Clean phone number - remove non-numeric except +
-  const cleanedPhone = String(phone).replace(/[^\d+]/g, "");
+  // Clean and validate phone number using google-libphonenumber
+  const rawPhone = String(phone).replace(/[^\d+]/g, "");
+  const parsed = parsePhoneNumber(rawPhone, defaultRegion);
+
+  if (!parsed.valid) {
+    return {
+      valid: false,
+      reason: parsed.reason || "Invalid phone number",
+      name: String(name).trim(),
+      phone_number: rawPhone,
+    };
+  }
+
+  // Use E164 format (without +) for storage
+  const formattedPhone = parsed.e164.replace("+", "");
 
   return {
+    valid: true,
     name: String(name).trim(),
-    phone_number: cleanedPhone,
+    phone_number: formattedPhone,
     notes: String(notes).trim(),
   };
 }
@@ -264,9 +283,10 @@ export function extractContactFromRow(row) {
 /**
  * Parse a contacts file and extract all valid contacts
  * @param {string} filePath - Path to the file
+ * @param {string} defaultRegion - Default region code for phone parsing
  * @returns {Object} Result with contacts and errors
  */
-export async function parseContactsFile(filePath) {
+export async function parseContactsFile(filePath, defaultRegion = "EG") {
   const rows = await parseFile(filePath);
 
   const result = {
@@ -276,22 +296,20 @@ export async function parseContactsFile(filePath) {
   };
 
   rows.forEach((row, index) => {
-    const contact = extractContactFromRow(row);
+    const contact = extractContactFromRow(row, defaultRegion);
 
-    if (contact) {
-      if (contact.phone_number.length >= 10) {
-        result.contacts.push(contact);
-      } else {
-        result.errors.push({
-          row: index + 2, // +2 for header row and 0-indexing
-          reason: "Phone number too short",
-          data: row,
-        });
-      }
+    if (contact.valid) {
+      result.contacts.push({
+        name: contact.name,
+        phone_number: contact.phone_number,
+        notes: contact.notes,
+      });
     } else {
       result.errors.push({
-        row: index + 2,
-        reason: "Missing required fields (name or phone)",
+        row: index + 2, // +2 for header row and 0-indexing
+        reason: contact.reason,
+        name: contact.name || null,
+        phone: contact.phone_number || null,
         data: row,
       });
     }

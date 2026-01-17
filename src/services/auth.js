@@ -40,7 +40,7 @@ export async function verifyPassword(password, hash) {
   try {
     return await argon2.verify(hash, password);
   } catch (error) {
-    logger.error("Password verification error:", error);
+    logger.error({ err: error }, "Password verification error");
     return false;
   }
 }
@@ -96,8 +96,11 @@ const DUMMY_HASH =
  * Security: Always hashes the password even if user doesn't exist
  * This prevents attackers from enumerating valid usernames by
  * measuring response time differences.
+ * @param {string} username - The username
+ * @param {string} password - The password
+ * @param {string} ipAddress - The client IP address
  */
-export async function authenticateAdmin(username, password) {
+export async function authenticateAdmin(username, password, ipAddress = null) {
   const db = getDb();
 
   const user = db
@@ -117,10 +120,10 @@ export async function authenticateAdmin(username, password) {
     return null;
   }
 
-  // Update last login
+  // Update last login and IP
   db.prepare(
-    "UPDATE admin_users SET last_login = CURRENT_TIMESTAMP WHERE id = ?"
-  ).run(user.id);
+    "UPDATE admin_users SET last_login = CURRENT_TIMESTAMP, last_login_ip = ? WHERE id = ?"
+  ).run(ipAddress, user.id);
 
   // Generate token
   const token = generateToken({
@@ -160,10 +163,70 @@ export async function changePassword(userId, currentPassword, newPassword) {
   const newHash = await hashPassword(newPassword);
 
   db.prepare(
-    "UPDATE admin_users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+    "UPDATE admin_users SET password_hash = ?, password_changed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
   ).run(newHash, userId);
 
   logger.info(`Password changed for user ID: ${userId}`);
+
+  return true;
+}
+
+/**
+ * Get security status for a user
+ */
+export function getSecurityStatus(userId) {
+  const db = getDb();
+
+  const user = db
+    .prepare(
+      "SELECT last_login, last_login_ip, password_changed_at, created_at FROM admin_users WHERE id = ?"
+    )
+    .get(userId);
+
+  if (!user) {
+    return null;
+  }
+
+  return {
+    lastLogin: user.last_login,
+    lastLoginIp: user.last_login_ip || "N/A",
+    passwordChangedAt: user.password_changed_at || user.created_at,
+    activeSessions: 1, // For single-user system, always 1 when logged in
+  };
+}
+
+/**
+ * Change admin username
+ */
+export async function changeUsername(userId, currentPassword, newUsername) {
+  const db = getDb();
+
+  const user = db.prepare("SELECT * FROM admin_users WHERE id = ?").get(userId);
+
+  if (!user) {
+    throw new Error("User not found");
+  }
+
+  const isValid = await verifyPassword(currentPassword, user.password_hash);
+
+  if (!isValid) {
+    throw new Error("Current password is incorrect");
+  }
+
+  // Check if new username is already taken
+  const existingUser = db
+    .prepare("SELECT id FROM admin_users WHERE username = ? AND id != ?")
+    .get(newUsername, userId);
+
+  if (existingUser) {
+    throw new Error("Username is already taken");
+  }
+
+  db.prepare(
+    "UPDATE admin_users SET username = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+  ).run(newUsername, userId);
+
+  logger.info(`Username changed for user ID: ${userId} to ${newUsername}`);
 
   return true;
 }
@@ -176,4 +239,6 @@ export default {
   ensureAdminExists,
   authenticateAdmin,
   changePassword,
+  changeUsername,
+  getSecurityStatus,
 };

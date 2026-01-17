@@ -1,97 +1,229 @@
 /**
  * Logs Service
  *
- * Data access layer for system logs
+ * Data access layer for system logs - reads from log files
  */
 
-import { getDb } from "../database/index.js";
-import { createLogger } from "../lib/logger.js";
+import fs from "fs";
+import path from "path";
+import readline from "readline";
+import { createLogger, getLogsDir } from "../lib/logger.js";
 
 const logger = createLogger("logs-service");
 
 /**
- * Get logs with optional filtering and pagination
+ * Pino log level mapping
  */
-export function getLogs({ level = null, limit = 50, offset = 0 } = {}) {
+const LOG_LEVELS = {
+  10: "trace",
+  20: "debug",
+  30: "info",
+  40: "warn",
+  50: "error",
+  60: "fatal",
+};
+
+/**
+ * Reverse mapping: label to number
+ */
+const LEVEL_NUMBERS = {
+  trace: 10,
+  debug: 20,
+  info: 30,
+  warn: 40,
+  warning: 40, // alias
+  error: 50,
+  fatal: 60,
+};
+
+/**
+ * Get level label from numeric level
+ */
+export function getLevelLabel(level) {
+  return LOG_LEVELS[level] || "unknown";
+}
+
+/**
+ * Get level number from label
+ */
+export function getLevelNumber(label) {
+  return LEVEL_NUMBERS[label?.toLowerCase()] || null;
+}
+
+/**
+ * Get all log files with metadata
+ */
+export function getLogFiles() {
   try {
-    const db = getDb();
+    const logsDir = getLogsDir();
+    const files = fs.readdirSync(logsDir);
 
-    let query = "SELECT * FROM logs";
-    const params = [];
+    return files
+      .filter((file) => file.endsWith(".log"))
+      .map((file) => {
+        const filePath = path.join(logsDir, file);
+        const stats = fs.statSync(filePath);
+        return {
+          name: file,
+          path: filePath,
+          size: stats.size,
+          sizeFormatted: formatFileSize(stats.size),
+          modifiedAt: stats.mtime,
+          modifiedAtFormatted: stats.mtime.toLocaleString(),
+        };
+      })
+      .sort((a, b) => b.modifiedAt - a.modifiedAt);
+  } catch (error) {
+    logger.error({ err: error }, "Error getting log files");
+    return [];
+  }
+}
 
-    if (level) {
-      query += " WHERE level = ?";
-      params.push(level);
+/**
+ * Format file size in human-readable format
+ */
+function formatFileSize(bytes) {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+}
+
+/**
+ * Get logs from a specific file with filtering and pagination
+ * Reads file in reverse order (newest first)
+ */
+export async function getLogsFromFile(
+  filename,
+  { level = null, limit = 100, offset = 0 } = {}
+) {
+  try {
+    const logsDir = getLogsDir();
+    const filePath = path.join(logsDir, filename);
+
+    // Security: ensure file is in logs directory
+    if (!filePath.startsWith(logsDir)) {
+      throw new Error("Invalid file path");
     }
 
-    query += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
-    params.push(limit, offset);
-
-    return db.prepare(query).all(...params);
-  } catch (error) {
-    logger.error("Error fetching logs:", error.message || error);
-    throw error;
-  }
-}
-
-/**
- * Get total log count (for pagination)
- */
-export function getLogsCount(level = null) {
-  try {
-    const db = getDb();
-
-    if (level) {
-      return db
-        .prepare("SELECT COUNT(*) as count FROM logs WHERE level = ?")
-        .get(level).count;
+    if (!fs.existsSync(filePath)) {
+      return { logs: [], total: 0, hasMore: false };
     }
 
-    return db.prepare("SELECT COUNT(*) as count FROM logs").get().count;
+    const fileContent = fs.readFileSync(filePath, "utf-8");
+    const lines = fileContent.trim().split("\n").filter(Boolean);
+
+    // Parse all lines and filter
+    let logs = [];
+    const levelNumber = level ? getLevelNumber(level) : null;
+
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const logEntry = JSON.parse(lines[i]);
+
+        // Add formatted level label
+        logEntry.levelLabel = getLevelLabel(logEntry.level);
+
+        // Filter by level if specified
+        if (levelNumber !== null && logEntry.level !== levelNumber) {
+          continue;
+        }
+
+        logs.push(logEntry);
+      } catch {
+        // Skip malformed lines
+        continue;
+      }
+    }
+
+    // Apply pagination
+    const paginatedLogs = logs.slice(offset, offset + limit);
+
+    return {
+      logs: paginatedLogs,
+      total: logs.length,
+      hasMore: offset + limit < logs.length,
+    };
   } catch (error) {
-    logger.error("Error fetching logs count:", error.message || error);
+    logger.error({ err: error }, "Error reading log file");
+    return { logs: [], total: 0, hasMore: false };
+  }
+}
+
+/**
+ * Get log file path for download
+ */
+export function getLogFilePath(filename) {
+  const logsDir = getLogsDir();
+  const filePath = path.join(logsDir, filename);
+
+  // Security: ensure file is in logs directory
+  if (!filePath.startsWith(logsDir)) {
+    throw new Error("Invalid file path");
+  }
+
+  if (!fs.existsSync(filePath)) {
+    return null;
+  }
+
+  return filePath;
+}
+
+/**
+ * Delete a log file
+ */
+export function deleteLogFile(filename) {
+  try {
+    const logsDir = getLogsDir();
+    const filePath = path.join(logsDir, filename);
+
+    // Security: ensure file is in logs directory
+    if (!filePath.startsWith(logsDir)) {
+      throw new Error("Invalid file path");
+    }
+
+    // Prevent deleting .gitkeep
+    if (filename === ".gitkeep") {
+      throw new Error("Cannot delete .gitkeep");
+    }
+
+    if (!fs.existsSync(filePath)) {
+      return false;
+    }
+
+    fs.unlinkSync(filePath);
+    logger.info(`Deleted log file: ${filename}`);
+    return true;
+  } catch (error) {
+    logger.error({ err: error }, "Error deleting log file");
     throw error;
   }
 }
 
 /**
- * Get logs by level
+ * Get total log count for a file (for pagination info)
  */
-export function getLogsByLevel(level) {
+export async function getLogCount(filename, level = null) {
   try {
-    const db = getDb();
-    return db
-      .prepare("SELECT * FROM logs WHERE level = ? ORDER BY created_at DESC")
-      .all(level);
+    const result = await getLogsFromFile(filename, {
+      level,
+      limit: Number.MAX_SAFE_INTEGER,
+      offset: 0,
+    });
+    return result.total;
   } catch (error) {
-    logger.error("Error fetching logs by level:", error.message || error);
-    throw error;
-  }
-}
-
-/**
- * Clear old logs (older than specified days)
- */
-export function clearOldLogs(days = 30) {
-  try {
-    const db = getDb();
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - days);
-
-    const result = db
-      .prepare("DELETE FROM logs WHERE created_at < ?")
-      .run(cutoffDate.toISOString());
-
-    return result.changes;
-  } catch (error) {
-    logger.error("Error clearing old logs:", error.message || error);
-    throw error;
+    logger.error({ err: error }, "Error getting log count");
+    return 0;
   }
 }
 
 export default {
-  getLogs,
-  getLogsCount,
-  getLogsByLevel,
-  clearOldLogs,
+  getLevelLabel,
+  getLevelNumber,
+  getLogFiles,
+  getLogsFromFile,
+  getLogFilePath,
+  deleteLogFile,
+  getLogCount,
 };

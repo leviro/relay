@@ -7,6 +7,7 @@
 import { WebSocketServer } from "ws";
 import { parse as parseCookie } from "cookie";
 import { parse as parseUrl } from "url";
+import QRCode from "qrcode";
 import { createLogger } from "../lib/logger.js";
 import { getConnectionState } from "../services/whatsapp.js";
 import { verifyToken } from "../services/auth.js";
@@ -70,7 +71,7 @@ export function initWebSocket(server) {
     },
   });
 
-  wss.on("connection", (ws, req) => {
+  wss.on("connection", async (ws, req) => {
     const clientIp = req.socket.remoteAddress;
     const user = req.user;
 
@@ -80,12 +81,37 @@ export function initWebSocket(server) {
 
     // Send current state immediately
     const state = getConnectionState();
-    ws.send(
-      JSON.stringify({
-        event: "init",
-        data: state,
-      })
-    );
+
+    // If status is "qr" and we have a raw QR string, generate data URL
+    if (state.status === "qr" && state.qr && !state.qr.startsWith("data:")) {
+      try {
+        const qrDataUrl = await QRCode.toDataURL(state.qr, {
+          width: 300,
+          margin: 2,
+        });
+        ws.send(
+          JSON.stringify({
+            event: "init",
+            data: { ...state, qr: qrDataUrl },
+          })
+        );
+      } catch (error) {
+        logger.error({ err: error }, "Failed to generate QR code for init");
+        ws.send(
+          JSON.stringify({
+            event: "init",
+            data: state,
+          })
+        );
+      }
+    } else {
+      ws.send(
+        JSON.stringify({
+          event: "init",
+          data: state,
+        })
+      );
+    }
 
     // Handle incoming messages
     ws.on("message", (data) => {
@@ -93,7 +119,7 @@ export function initWebSocket(server) {
         const message = JSON.parse(data.toString());
         handleMessage(ws, message);
       } catch (error) {
-        logger.error("Invalid WebSocket message:", error);
+        logger.error({ err: error }, "Invalid WebSocket message");
         ws.send(
           JSON.stringify({
             event: "error",
@@ -112,7 +138,7 @@ export function initWebSocket(server) {
 
     // Handle errors
     ws.on("error", (error) => {
-      logger.error("WebSocket error:", error);
+      logger.error({ err: error }, "WebSocket error");
     });
 
     // Heartbeat to keep connection alive

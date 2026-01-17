@@ -38,6 +38,7 @@ function sessionManager(initialState) {
       this.ws.onmessage = (event) => {
         const data = JSON.parse(event.data);
 
+        // Always update state for init, session, and status events
         if (
           data.event === "init" ||
           data.event === "session" ||
@@ -46,7 +47,11 @@ function sessionManager(initialState) {
           this.state = { ...this.state, ...data.data };
         }
 
-        if (data.event === "qr") {
+        // Handle QR code - check if qr event OR if status is "qr" with qr data
+        if (
+          data.event === "qr" ||
+          (data.data.status === "qr" && data.data.qr)
+        ) {
           this.qrCode = data.data.qr;
           this.state.status = "qr";
         }
@@ -62,7 +67,9 @@ function sessionManager(initialState) {
       this.message = null;
 
       try {
-        const response = await fetch("/session/connect", { method: "POST" });
+        const response = await fetchWithCsrf("/session/connect", {
+          method: "POST",
+        });
         const data = await response.json();
 
         if (data.success) {
@@ -93,7 +100,9 @@ function sessionManager(initialState) {
       this.message = null;
 
       try {
-        const response = await fetch("/session/logout", { method: "POST" });
+        const response = await fetchWithCsrf("/session/logout", {
+          method: "POST",
+        });
         const data = await response.json();
 
         if (data.success) {
@@ -117,7 +126,9 @@ function sessionManager(initialState) {
       this.message = null;
 
       try {
-        const response = await fetch("/session/refresh", { method: "POST" });
+        const response = await fetchWithCsrf("/session/refresh", {
+          method: "POST",
+        });
         const data = await response.json();
 
         if (data.success) {

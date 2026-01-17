@@ -40,6 +40,8 @@ let connectionState = {
   name: null,
   lastConnected: null,
 };
+// Flag to track if connection was manually started from UI
+let isManualStart = false;
 
 /**
  * Get current connection state
@@ -64,6 +66,12 @@ async function fetchChannelsFromWA(sock) {
       sock.generateMessageTag
     );
 
+    // Save raw result to database
+    if (result && result.length > 0) {
+      saveChannels(result);
+      logger.info(`Fetched and saved ${result.length} channels`);
+    }
+
     const channels = result.map((channel) => {
       return {
         id: channel.id,
@@ -81,7 +89,7 @@ async function fetchChannelsFromWA(sock) {
 
     return channels;
   } catch (error) {
-    console.error("Error fetching newsletters:", error);
+    logger.error({ err: error }, "Error fetching newsletters");
     return null;
   }
 }
@@ -92,22 +100,22 @@ async function fetchChannelsFromWA(sock) {
 async function saveChannels(channels) {
   const db = getDb();
 
-  // 2. تجهيز الاستعلام
   const stmt = db.prepare(`
     INSERT INTO channels_list (
-      jid, name, role, subscriber_count, is_verified, invite_code, image, created_at
+      jid, name, role, subscriber_count, is_verified, invite_code, image, description, is_muted, created_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(jid) DO UPDATE SET
       name = excluded.name,
       role = excluded.role,
       subscriber_count = COALESCE(excluded.subscriber_count, subscriber_count), 
       is_verified = excluded.is_verified,
       invite_code = excluded.invite_code,
-      image = COALESCE(excluded.image, image)
+      image = COALESCE(excluded.image, image),
+      description = COALESCE(excluded.description, description),
+      is_muted = excluded.is_muted
   `);
 
-  // 3. مرحلة الداتابيس (DB Phase): Transaction متزامنة وسريعة
   const insertMany = db.transaction((items) => {
     for (const channel of items) {
       try {
@@ -119,13 +127,14 @@ async function saveChannels(channels) {
 
         const name = metadata.name?.text || "Unknown Channel";
         const role = viewerMeta.role || "MEMBER";
-        const subscriberCount = channel.subscriber_count || 0; // Baileys doesn't return count usually
+        const subscriberCount = channel.subscriber_count || 0;
         const isVerified = metadata.verification === "VERIFIED" ? 1 : 0;
         const inviteCode = metadata.invite || null;
+        const description = metadata.description?.text || null;
+        const isMuted = viewerMeta.mute === "ON" ? 1 : 0;
 
-        // 2. نختار الرابط المباشر فقط للتخزين كنص
-        // channel.profileImg جاي من الدالة اللي تحت
-        const image = channel.profileImg?.realImage || null;
+        // Get preview image URL
+        const image = metadata.preview?.direct_path || null;
 
         stmt.run(
           jid,
@@ -134,21 +143,21 @@ async function saveChannels(channels) {
           subscriberCount,
           isVerified,
           inviteCode,
-          image
+          image,
+          description,
+          isMuted
         );
       } catch (error) {
-        // نستخدم console.error عشان لو الـ logger مش معرف جوه الـ transaction scope
-        console.error(`Failed to update channel ${channel.id}:`, error);
+        logger.error({ err: error }, `Failed to update channel ${channel.id}`);
       }
     }
   });
 
   try {
-    // تنفيذ الحفظ
     insertMany(channels);
     logger.info(`Successfully updated ${channels.length} channels.`);
   } catch (err) {
-    logger.error("Transaction failed:", err);
+    logger.error({ err: err }, "Transaction failed");
   }
 }
 
@@ -208,7 +217,7 @@ function updateSessionInDb(status, phoneNumber = null, name = null) {
       ).run("default", status, phoneNumber, name);
     }
   } catch (error) {
-    logger.error("Failed to update session in database:", error);
+    logger.error({ err: error }, "Failed to update session in database");
   }
 }
 
@@ -235,7 +244,7 @@ export async function deleteSession() {
     db.prepare("DELETE FROM baileys_auth").run();
     logger.info("Session data deleted from database");
   } catch (error) {
-    logger.error("Failed to delete session data:", error);
+    logger.error({ err: error }, "Failed to delete session data");
   }
 
   // Update state
@@ -254,17 +263,59 @@ export async function deleteSession() {
 }
 
 /**
- * Initialize WhatsApp connection
+ * Check if saved session is valid
+ */
+async function isSessionValid() {
+  try {
+    const { state } = await useSQLiteAuthState(getDb());
+    // me.id is the ONLY reliable indicator - it's set after a real successful connection
+    // signedIdentityKey is created by initAuthCreds() even for new databases
+    // registered flag doesn't persist correctly
+    const hasUserInfo = !!state.creds?.me?.id;
+
+    logger.debug(
+      `Session check: hasUserInfo=${hasUserInfo}, me.id=${
+        state.creds?.me?.id || "none"
+      }`
+    );
+
+    return hasUserInfo;
+  } catch (error) {
+    logger.error({ err: error }, "Error checking session validity");
+    return false;
+  }
+}
+
+/**
+ * Initialize WhatsApp service (but don't start connection automatically)
  */
 export async function initWhatsApp(websocketServer) {
   wss = websocketServer;
-  return startConnection();
+
+  // Check if we have existing valid session
+  const hasValidSession = await isSessionValid();
+
+  if (hasValidSession) {
+    logger.info("Found valid saved session, auto-connecting...");
+    // Auto-connect is NOT manual, so we don't set isManualStart
+    isManualStart = false;
+    return startConnection(false);
+  }
+
+  logger.info(
+    "No valid session found, waiting for user to start connection from UI..."
+  );
+  connectionState.status = "disconnected";
+  return null;
 }
 
 /**
  * Start or restart WhatsApp connection
+ * @param {boolean} manual - Whether connection was manually started from UI (default: true)
  */
-export async function startConnection() {
+export async function startConnection(manual = true) {
+  // Track if this is a manual start from UI
+  isManualStart = manual;
   logger.info("Starting WhatsApp connection...");
 
   // Get auth state
@@ -312,7 +363,7 @@ export async function startConnection() {
         });
         broadcast("qr", { qr: qrDataUrl, raw: qr });
       } catch (error) {
-        logger.error("Failed to generate QR code:", error);
+        logger.error({ err: error }, "Failed to generate QR code");
         broadcast("qr", { raw: qr });
       }
 
@@ -324,7 +375,7 @@ export async function startConnection() {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
-      logger.info(
+      logger.warn(
         `Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`
       );
 
@@ -339,12 +390,25 @@ export async function startConnection() {
       updateSessionInDb("disconnected");
 
       if (shouldReconnect) {
-        // Handle retry logic
-        await handleConnectionFailure(
-          lastDisconnect?.error,
-          startConnection,
-          deleteSession
-        );
+        // Only retry if connection was manually started from UI
+        if (isManualStart) {
+          // Handle retry logic for manual connections
+          await handleConnectionFailure(
+            lastDisconnect?.error,
+            () => startConnection(true), // Keep manual flag on retry
+            deleteSession
+          );
+        } else {
+          // Auto-connect failed, don't retry - wait for user action
+          logger.info(
+            "Auto-connect failed, waiting for user to manually start connection..."
+          );
+          connectionState.status = "disconnected";
+          broadcast("session", {
+            status: "disconnected",
+            message: "Session invalid or expired. Please reconnect.",
+          });
+        }
       } else {
         // Session logged out
         await deleteSession();
@@ -405,9 +469,28 @@ export async function startConnection() {
     }
   });
 
+  // Handle initial contacts set (first connection)
+  sock.ev.on("contacts.set", ({ contacts }) => {
+    logger.info(`Received initial contacts set: ${contacts.length} contacts`);
+    // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
+    const individualContacts = contacts.filter((c) =>
+      (c.id || c.jid)?.endsWith("s.whatsapp.net")
+    );
+    logger.info(
+      `Storing ${individualContacts.length} individual contacts from initial set`
+    );
+    updateContacts(individualContacts);
+  });
+
   // Handle contacts update
   sock.ev.on("contacts.update", (contacts) => {
-    updateContacts(contacts);
+    // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
+    const individualContacts = contacts.filter((c) =>
+      (c.id || c.jid)?.endsWith("s.whatsapp.net")
+    );
+    if (individualContacts.length > 0) {
+      updateContacts(individualContacts);
+    }
   });
 
   // Handle groups update
@@ -427,7 +510,7 @@ export async function startConnection() {
         const groupMetadata = await sock.groupMetadata(id);
         updateGroups([groupMetadata]);
       } catch (error) {
-        logger.error("Failed to refresh group metadata:", error);
+        logger.error({ err: error }, "Failed to refresh group metadata");
       }
     }
   );
@@ -448,7 +531,7 @@ async function syncContactsAndGroups() {
     logger.info(`Synced ${groupList.length} groups`);
     updateGroups(groupList);
   } catch (error) {
-    logger.error("Failed to sync contacts/groups:", error);
+    logger.error({ err: error }, "Failed to sync contacts/groups");
   }
 }
 
@@ -487,7 +570,7 @@ function updateContacts(contacts) {
         contact.imgUrl || null
       );
     } catch (error) {
-      logger.error(`Failed to update contact ${contact.id}:`, error);
+      logger.error({ err: error }, `Failed to update contact ${contact.id}`);
     }
   }
 
@@ -532,7 +615,7 @@ function updateGroups(groups) {
         group.restrict ? 1 : 0
       );
     } catch (error) {
-      logger.error(`Failed to update group ${group.id}:`, error);
+      logger.error({ err: error }, `Failed to update group ${group.id}`);
     }
   }
 
@@ -552,7 +635,7 @@ function logEvent(eventType, metadata, level = "info") {
     `
     ).run(eventType, level, JSON.stringify(metadata));
   } catch (error) {
-    logger.error("Failed to log event:", error);
+    logger.error({ err: error }, "Failed to log event");
   }
 }
 
@@ -605,18 +688,62 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
 
 /**
  * Send an audio message
+ * @param {string} jid - Recipient JID
+ * @param {string} audioPath - Path to audio file
+ * @param {boolean} ptt - Push-to-talk (voice note) mode
  */
-export async function sendAudioMessage(jid, audioPath) {
+export async function sendAudioMessage(jid, audioPath, ptt = false) {
   if (!isConnected()) {
     throw new Error("WhatsApp is not connected");
   }
 
-  const audio = fs.readFileSync(audioPath);
-  const result = await sock.sendMessage(jid, {
-    audio,
-    mimetype: "audio/mpeg",
-  });
-  logger.info(`Audio message sent to ${jid}`);
+  logger.info(`Preparing audio message from ${audioPath} (ptt: ${ptt})`);
+
+  // Import audio converter
+  const { convertToOpus, getAudioDuration } = await import(
+    "../lib/audioConverter.js"
+  );
+
+  // Convert audio to OGG Opus for WhatsApp compatibility
+  logger.info(`Converting audio to OGG Opus format...`);
+  const convertedPath = await convertToOpus(audioPath);
+  logger.info(`Conversion result: ${convertedPath}`);
+
+  // Get audio duration (required by WhatsApp) - must be integer
+  const rawDuration = await getAudioDuration(convertedPath);
+  const seconds = Math.ceil(rawDuration) || 1; // Ensure integer, minimum 1
+  logger.info(`Audio duration: ${seconds} seconds`);
+
+  // Mimetype for Opus audio
+  const mimetype = "audio/ogg; codecs=opus";
+
+  logger.info(
+    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${ptt}`
+  );
+
+  // Build message options with URL (more reliable than buffer)
+  const messageOptions = {
+    audio: { url: convertedPath }, // Use URL for reliability
+    mimetype,
+    ptt: !!ptt, // Voice note mode
+    seconds, // Duration - must be integer
+  };
+
+  const result = await sock.sendMessage(jid, messageOptions);
+  logger.info(
+    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${ptt}, seconds: ${seconds})`
+  );
+
+  // Clean up converted file AFTER message is sent
+  if (convertedPath !== audioPath && fs.existsSync(convertedPath)) {
+    try {
+      fs.unlinkSync(convertedPath);
+      logger.debug(`Cleaned up converted audio: ${convertedPath}`);
+    } catch (e) {
+      logger.warn(`Failed to cleanup converted audio: ${e.message}`);
+    }
+  }
+
   return result;
 }
 
@@ -680,7 +807,7 @@ export async function isOnWhatsApp(jid) {
     const [result] = await sock.onWhatsApp(normalized.split("@")[0]);
     return result?.exists || false;
   } catch (error) {
-    logger.error(`Failed to check if ${jid} is on WhatsApp:`, error);
+    logger.error({ err: error }, `Failed to check if ${jid} is on WhatsApp`);
     return false;
   }
 }
@@ -706,7 +833,7 @@ export function getGroups() {
  */
 export function getChannels() {
   const db = getDb();
-  return db.prepare("SELECT * FROM channels ORDER BY name ASC").all();
+  return db.prepare("SELECT * FROM channels_list ORDER BY name ASC").all();
 }
 
 /**
