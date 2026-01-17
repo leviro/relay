@@ -204,7 +204,12 @@ async function runMigrations() {
           is_active INTEGER DEFAULT 1,
           last_used DATETIME,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          expires_at DATETIME
+          expires_at DATETIME,
+          usage_count INTEGER DEFAULT 0,
+          max_requests INTEGER,
+          allowed_origins TEXT,
+          rate_limit INTEGER DEFAULT 100,
+          created_by INTEGER REFERENCES admin_users(id)
         );
         CREATE INDEX IF NOT EXISTS idx_api_keys_key_hash ON api_keys(key_hash);
         CREATE INDEX IF NOT EXISTS idx_api_keys_is_active ON api_keys(is_active);
@@ -308,6 +313,18 @@ async function runMigrations() {
         ALTER TABLE channels_list ADD COLUMN is_muted INTEGER DEFAULT 0;
       `,
     },
+    {
+      name: "017_add_api_keys_prefix",
+      sql: `
+        ALTER TABLE api_keys ADD COLUMN key_prefix TEXT;
+      `,
+    },
+    {
+      name: "018_add_message_queue_source",
+      sql: `
+        ALTER TABLE message_queue ADD COLUMN source TEXT DEFAULT 'dashboard';
+      `,
+    },
   ];
 
   // Apply pending migrations
@@ -321,7 +338,7 @@ async function runMigrations() {
       logger.info(`Running migration: ${migration.name}`);
       db.exec(migration.sql);
       db.prepare("INSERT INTO migrations (name) VALUES (?)").run(
-        migration.name
+        migration.name,
       );
       logger.info(`Migration completed: ${migration.name}`);
     }

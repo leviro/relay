@@ -61,6 +61,7 @@ export function addJob({
   scheduleAt = null,
   recurrence = null,
   ptt = null,
+  source = "dashboard",
 }) {
   const db = getDb();
   const jobId = uuidv4();
@@ -74,9 +75,9 @@ export function addJob({
 
   db.prepare(
     `
-    INSERT INTO message_queue (job_id, jid, type, text, media_path, media_url, caption, schedule_at, status, recurrence, ptt, max_attempts)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `
+    INSERT INTO message_queue (job_id, jid, type, text, media_path, media_url, caption, schedule_at, status, recurrence, ptt, max_attempts, source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
   ).run(
     jobId,
     normalizedJid,
@@ -89,19 +90,21 @@ export function addJob({
     status,
     recurrence,
     ptt,
-    config.queue.maxRetries
+    config.queue.maxRetries,
+    source,
   );
 
   logger.info(`Job ${jobId} added to queue (${type} to ${normalizedJid})`);
 
   return {
-    jobId,
+    job_id: jobId,
     jid: normalizedJid,
     type,
     status,
-    scheduleAt,
+    schedule_at: scheduleAt,
     recurrence,
     ptt,
+    source,
   };
 }
 
@@ -146,7 +149,7 @@ function handleRecurrence(job) {
       nextRun.setHours(
         originalDate.getHours(),
         originalDate.getMinutes(),
-        originalDate.getSeconds()
+        originalDate.getSeconds(),
       );
 
       // If simply setting hours makes it in the past (e.g. running late), add another interval?
@@ -170,7 +173,7 @@ function handleRecurrence(job) {
     });
 
     logger.info(
-      `Recurring job created: ${nextJob.jobId} for ${nextRun.toISOString()}`
+      `Recurring job created: ${nextJob.jobId} for ${nextRun.toISOString()}`,
     );
   } catch (error) {
     logger.error("Error handling recurrence:", error);
@@ -223,7 +226,7 @@ export function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
     if (!contactName && phoneNumber) {
       const localContact = db
         .prepare(
-          "SELECT name FROM local_contacts WHERE phone_number = ? OR phone_number LIKE ?"
+          "SELECT name FROM local_contacts WHERE phone_number = ? OR phone_number LIKE ?",
         )
         .get(phoneNumber, `%${phoneNumber}`);
       if (localContact?.name) {
@@ -253,7 +256,7 @@ export function getPendingJobs() {
     AND attempts < max_attempts
     ORDER BY created_at ASC
     LIMIT 10
-  `
+  `,
     )
     .all();
 }
@@ -269,7 +272,7 @@ export function updateJobStatus(jobId, status, error = null) {
     SET status = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP,
         processed_at = CASE WHEN ? IN ('completed', 'failed') THEN CURRENT_TIMESTAMP ELSE processed_at END
     WHERE job_id = ?
-  `
+  `,
   ).run(status, error, status, jobId);
 }
 
@@ -283,7 +286,7 @@ export function incrementAttempts(jobId) {
     UPDATE message_queue
     SET attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP
     WHERE job_id = ?
-  `
+  `,
   ).run(jobId);
 }
 
@@ -398,7 +401,7 @@ async function processJob(job) {
   } catch (error) {
     logger.error(
       { err: error, jobId },
-      `Job ${jobId} failed: ${error.message}`
+      `Job ${jobId} failed: ${error.message}`,
     );
 
     // Check if max attempts reached
@@ -406,7 +409,7 @@ async function processJob(job) {
     if (updatedJob.attempts >= updatedJob.max_attempts) {
       updateJobStatus(jobId, JobStatus.FAILED, error.message);
       logger.error(
-        `Job ${jobId} marked as failed after ${updatedJob.attempts} attempts`
+        `Job ${jobId} marked as failed after ${updatedJob.attempts} attempts`,
       );
 
       // Cleanup media file after permanent failure
@@ -417,7 +420,7 @@ async function processJob(job) {
       // Requeue for retry
       updateJobStatus(jobId, JobStatus.PENDING, error.message);
       logger.info(
-        `Job ${jobId} requeued for retry (attempt ${updatedJob.attempts}/${updatedJob.max_attempts})`
+        `Job ${jobId} requeued for retry (attempt ${updatedJob.attempts}/${updatedJob.max_attempts})`,
       );
     }
   }
@@ -453,7 +456,7 @@ async function processPendingJobs() {
         AND attempts < max_attempts
         ORDER BY created_at ASC
         LIMIT 10
-      `
+      `,
         )
         .all();
 
@@ -506,7 +509,7 @@ export function startQueueProcessor() {
   }
 
   logger.info(
-    `Starting queue processor (interval: ${config.queue.processIntervalMs}ms)`
+    `Starting queue processor (interval: ${config.queue.processIntervalMs}ms)`,
   );
 
   // Process immediately on start
@@ -515,7 +518,7 @@ export function startQueueProcessor() {
   // Then process at regular intervals
   processingInterval = setInterval(
     processPendingJobs,
-    config.queue.processIntervalMs
+    config.queue.processIntervalMs,
   );
 }
 
@@ -548,7 +551,7 @@ export function getQueueStats() {
       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
       SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled
     FROM message_queue
-  `
+  `,
     )
     .get();
 
@@ -567,7 +570,7 @@ export function cleanOldJobs(daysOld = 30) {
     DELETE FROM message_queue
     WHERE status IN ('completed', 'failed', 'cancelled')
     AND datetime(processed_at) < datetime('now', '-' || ? || ' days')
-  `
+  `,
     )
     .run(daysOld);
 

@@ -137,23 +137,49 @@
             <option value="video">Video (Caption)</option>
           </select>
         </div>
-        <div class="form-control">
+        <div class="form-control" x-data="{ 
+          insertVariable(varName) {
+            const textarea = $refs.contentArea;
+            const cursor = textarea.selectionStart;
+            const text = textarea.value;
+            const before = text.substring(0, cursor);
+            const after = text.substring(cursor);
+            textarea.value = before + '{{' + varName + '}}' + after;
+            textarea.focus();
+            const newCursor = cursor + varName.length + 4;
+            textarea.setSelectionRange(newCursor, newCursor);
+          }
+        }">
           <label class="label">
             <span class="label-text flex items-center gap-2">
               <i class="fa-solid fa-align-left text-base-content/50"></i>
               Content
             </span>
-            <span
-              class="label-text-alt text-info tooltip"
-              data-tip="Use this content as the message body or media caption."
-            >
-              <i class="fa-solid fa-circle-question"></i>
-            </span>
+            <div class="flex items-center gap-2">
+              <div class="dropdown dropdown-end">
+                <div tabindex="0" role="button" class="btn btn-xs btn-ghost gap-1 font-normal text-primary">
+                  <i class="fa-solid fa-code"></i> Insert Variable
+                </div>
+                <ul tabindex="0" class="dropdown-content z-[1] menu p-2 shadow bg-base-100 rounded-box w-52 border border-base-200">
+                  <li><a @click="insertVariable('name')">Name</a></li>
+                  <li><a @click="insertVariable('phone')">Phone Number</a></li>
+                  <li><a @click="insertVariable('email')">Email</a></li>
+                  <li><a @click="insertVariable('custom')">Custom...</a></li>
+                </ul>
+              </div>
+              <span
+                class="label-text-alt text-info tooltip"
+                data-tip="Use {{variable}} for dynamic content. Click 'Insert Variable' to add."
+              >
+                <i class="fa-solid fa-circle-question"></i>
+              </span>
+            </div>
           </label>
           <textarea
+            x-ref="contentArea"
             name="content"
-            class="textarea textarea-bordered h-40 text-sm leading-relaxed"
-            placeholder="Type your message template here..."
+            class="textarea textarea-bordered h-40 text-sm leading-relaxed font-mono"
+            placeholder="Type your message... e.g. Hello {{name}}, your order is ready!"
             required
           ></textarea>
         </div>

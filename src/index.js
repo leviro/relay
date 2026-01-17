@@ -29,6 +29,7 @@ import sessionRoutes from "./routes/session.js";
 import contactsRoutes from "./routes/contacts.js";
 import templatesRoutes from "./routes/templates.js";
 import calendarRoutes from "./routes/calendar.js";
+import apiRoutes from "./routes/api.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,7 +75,7 @@ app.use(
         connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net"],
       },
     },
-  })
+  }),
 );
 
 app.use(
@@ -89,7 +90,7 @@ app.use(
           ]
         : true,
     credentials: true,
-  })
+  }),
 );
 
 // Body parsing
@@ -111,7 +112,7 @@ const csrfProtection = csrf({
 
 // Apply CSRF to all routes except WebSocket
 app.use((req, res, next) => {
-  if (req.path === "/ws") {
+  if (req.path === "/ws" || req.path.startsWith("/api/")) {
     return next();
   }
   csrfProtection(req, res, next);
@@ -142,6 +143,7 @@ app.use("/session", sessionRoutes);
 app.use("/contacts", contactsRoutes);
 app.use("/templates", templatesRoutes);
 app.use("/calendar", calendarRoutes);
+app.use("/api/v1", apiRoutes);
 app.use("/", dashboardRoutes);
 
 // Error handling middleware
@@ -253,7 +255,7 @@ process.on("uncaughtException", (error) => {
 process.on("unhandledRejection", (reason, promise) => {
   logger.error(
     { err: reason, promise: String(promise) },
-    "Unhandled rejection"
+    "Unhandled rejection",
   );
 });
 

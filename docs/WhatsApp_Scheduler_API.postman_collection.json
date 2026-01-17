@@ -1,0 +1,421 @@
+{
+  "info": {
+    "name": "WhatsApp Scheduler API",
+    "description": "API collection for WhatsApp Scheduler - send messages, manage templates, and control API tokens.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "apiKey",
+      "value": "wask_your_api_key_here",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Messages",
+      "description": "Send and manage WhatsApp messages",
+      "item": [
+        {
+          "name": "Send Text Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"1234567890\",\n  \"message\": \"Hello from the API!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/messages/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", "send"]
+            },
+            "description": "Send an immediate text message to a phone number."
+          }
+        },
+        {
+          "name": "Send Image Message",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "to",
+                  "value": "1234567890",
+                  "type": "text"
+                },
+                {
+                  "key": "type",
+                  "value": "image",
+                  "type": "text"
+                },
+                {
+                  "key": "caption",
+                  "value": "Check this out!",
+                  "type": "text"
+                },
+                {
+                  "key": "media",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/messages/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", "send"]
+            },
+            "description": "Send an image with optional caption."
+          }
+        },
+        {
+          "name": "Send Video Message",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "to",
+                  "value": "1234567890",
+                  "type": "text"
+                },
+                {
+                  "key": "type",
+                  "value": "video",
+                  "type": "text"
+                },
+                {
+                  "key": "caption",
+                  "value": "Watch this video!",
+                  "type": "text"
+                },
+                {
+                  "key": "media",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/messages/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", "send"]
+            },
+            "description": "Send a video with optional caption."
+          }
+        },
+        {
+          "name": "Send Audio Message",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "to",
+                  "value": "1234567890",
+                  "type": "text"
+                },
+                {
+                  "key": "type",
+                  "value": "audio",
+                  "type": "text"
+                },
+                {
+                  "key": "media",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/messages/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", "send"]
+            },
+            "description": "Send an audio file."
+          }
+        },
+        {
+          "name": "Schedule Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"1234567890\",\n  \"message\": \"This is a scheduled reminder!\",\n  \"scheduleAt\": \"2026-01-20T15:00:00Z\",\n  \"recurrence\": null\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/messages/schedule",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", "schedule"]
+            },
+            "description": "Schedule a message for future delivery. Set recurrence to 'daily', 'weekly', 'monthly', or 'yearly' for repeating messages."
+          }
+        },
+        {
+          "name": "Get Message Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/messages/:jobId",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", ":jobId"],
+              "variable": [
+                {
+                  "key": "jobId",
+                  "value": "your-job-id-here"
+                }
+              ]
+            },
+            "description": "Get the current status of a message job."
+          }
+        },
+        {
+          "name": "Cancel Message",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/messages/:jobId",
+              "host": ["{{baseUrl}}"],
+              "path": ["messages", ":jobId"],
+              "variable": [
+                {
+                  "key": "jobId",
+                  "value": "your-job-id-here"
+                }
+              ]
+            },
+            "description": "Cancel a pending or scheduled message."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Templates",
+      "description": "Manage and send message templates",
+      "item": [
+        {
+          "name": "List Templates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates",
+              "host": ["{{baseUrl}}"],
+              "path": ["templates"]
+            },
+            "description": "Get all available message templates."
+          }
+        },
+        {
+          "name": "Send Template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"1234567890\",\n  \"variables\": {\n    \"name\": \"John\",\n    \"code\": \"ABC123\"\n  },\n  \"scheduleAt\": null\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/templates/:id/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["templates", ":id", "send"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Send a template message with {{variable}} substitution."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tokens (Internal - JWT Auth)",
+      "description": "Manage API tokens. These endpoints require JWT authentication (logged-in admin), not API key.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{jwtToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "List API Tokens",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tokens",
+              "host": ["{{baseUrl}}"],
+              "path": ["tokens"]
+            },
+            "description": "List all API tokens (masked)."
+          }
+        },
+        {
+          "name": "Get Token Details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tokens/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["tokens", ":id"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Get details of a specific API token."
+          }
+        },
+        {
+          "name": "Create API Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mobile App\",\n  \"expiresIn\": 90,\n  \"maxRequests\": 10000,\n  \"rateLimit\": 100,\n  \"password\": \"your-admin-password\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/tokens",
+              "host": ["{{baseUrl}}"],
+              "path": ["tokens"]
+            },
+            "description": "Create a new API token. Requires admin password verification. The full token is returned ONLY in this response."
+          }
+        },
+        {
+          "name": "Update Token Settings",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Name\",\n  \"maxRequests\": 50000,\n  \"rateLimit\": 200\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/tokens/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["tokens", ":id"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Update an API token's settings (name, limits)."
+          }
+        },
+        {
+          "name": "Regenerate Token Key",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tokens/:id/regenerate",
+              "host": ["{{baseUrl}}"],
+              "path": ["tokens", ":id", "regenerate"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Generate a new key for an existing token. The old key immediately stops working."
+          }
+        },
+        {
+          "name": "Delete Token",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tokens/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["tokens", ":id"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Permanently delete an API token."
+          }
+        }
+      ]
+    }
+  ]
+}

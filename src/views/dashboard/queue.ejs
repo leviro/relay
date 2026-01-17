@@ -118,6 +118,7 @@
               <th>Job ID</th>
               <th>To</th>
               <th>Type</th>
+              <th>Source</th>
               <th>Status</th>
               <th>Attempts</th>
               <th>Created</th>
@@ -152,6 +153,17 @@
                   <i class="fa-solid fa-music"></i>
                   <% } %> <%= job.type %>
                 </span>
+              </td>
+              <td>
+                <% if (job.source === 'api') { %>
+                <span class="badge badge-info badge-sm gap-1">
+                  <i class="fa-solid fa-code"></i> API
+                </span>
+                <% } else { %>
+                <span class="badge badge-ghost badge-sm gap-1">
+                  <i class="fa-solid fa-desktop"></i> Dashboard
+                </span>
+                <% } %>
               </td>
               <td>
                 <span
@@ -222,7 +234,7 @@
             </tr>
             <% if (job.last_error) { %>
             <tr>
-              <td colspan="7" class="text-error text-xs bg-error/10 py-2">
+              <td colspan="8" class="text-error text-xs bg-error/10 py-2">
                 <i class="fa-solid fa-triangle-exclamation mr-2"></i>
                 Error: <%= job.last_error %>
               </td>

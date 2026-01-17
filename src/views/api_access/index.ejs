@@ -1,0 +1,225 @@
+<div x-data="apiAccess()">
+  <!-- Page Header -->
+  <div class="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6">
+    <div>
+      <h1 class="text-3xl font-bold flex items-center gap-3">
+        <i class="fa-solid fa-key text-primary"></i>
+        API Access
+      </h1>
+      <p class="text-base-content/70 mt-1">
+        Manage API keys for external application access.
+      </p>
+    </div>
+    <button class="btn btn-primary gap-2" @click="openCreateModal()">
+      <i class="fa-solid fa-plus"></i>
+      New API Key
+    </button>
+  </div>
+
+  <!-- Tokens List -->
+  <div class="card bg-base-100 shadow-xl border border-base-200">
+    <div class="overflow-visible">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Token Prefix</th>
+            <th>Created</th>
+            <th>Expires</th>
+            <th>Usage</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (tokens.length === 0) { %>
+          <tr>
+            <td colspan="7" class="text-center py-8 text-base-content/60">
+              <i class="fa-solid fa-key text-4xl mb-2 block opacity-20"></i>
+              No API keys found.
+            </td>
+          </tr>
+          <% } %>
+          
+          <% tokens.forEach(token => { %>
+          <tr class="hover">
+            <td class="font-bold"><%= token.name %></td>
+            <td class="font-mono text-xs"><%= token.key_prefix || 'N/A' %></td> 
+            <td class="text-sm">
+                <%= new Date(token.created_at).toLocaleDateString() %>
+            </td>
+            <td class="text-sm">
+                <%= token.expires_at ? new Date(token.expires_at).toLocaleDateString() : 'Never' %>
+            </td>
+            <td>
+                <div class="flex flex-col gap-1">
+                    <span class="badge badge-sm badge-ghost">
+                        <%= token.usage_count %> / <%= token.max_requests || '∞' %> reqs
+                    </span>
+                    <% if (token.rate_limit) { %>
+                    <span class="text-xs opacity-70"><%= token.rate_limit %>/min</span>
+                    <% } %>
+                </div>
+            </td>
+            <td>
+                <% if (token.is_active) { %>
+                    <span class="badge badge-success badge-sm gap-1">
+                        <i class="fa-solid fa-check"></i> Active
+                    </span>
+                <% } else { %>
+                    <span class="badge badge-error badge-sm gap-1">
+                        <i class="fa-solid fa-ban"></i> Revoked
+                    </span>
+                <% } %>
+            </td>
+            <td>
+                <div class="dropdown dropdown-end">
+                    <div tabindex="0" role="button" class="btn btn-ghost btn-xs btn-circle">
+                      <i class="fa-solid fa-ellipsis-vertical"></i>
+                    </div>
+                    <ul tabindex="0" class="dropdown-content z-1 menu p-2 shadow bg-base-100 rounded-box w-44 border border-base-200">
+                      <% if (token.is_active) { %>
+                      <li>
+                        <a class="gap-2" @click="openEditModal(<%= token.id %>)">
+                          <i class="fa-solid fa-pen"></i> Edit Settings
+                        </a>
+                      </li>
+                      <li>
+                        <a class="gap-2 text-warning" @click="regenerateToken(<%= token.id %>, '<%= token.name %>')">
+                          <i class="fa-solid fa-rotate"></i> Regenerate Key
+                        </a>
+                      </li>
+                      <% } %>
+                      <li>
+                        <a class="text-error gap-2" @click="deleteToken(<%= token.id %>, '<%= token.name %>')">
+                          <i class="fa-solid fa-trash"></i> Delete
+                        </a>
+                      </li>
+                    </ul>
+                </div>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Create Token Modal -->
+  <dialog id="create_token_modal" class="modal">
+    <div class="modal-box">
+      <h3 class="font-bold text-lg mb-4">Create New API Key</h3>
+      <form @submit.prevent="createToken">
+        <div class="space-y-4">
+            <!-- Name -->
+            <div class="form-control">
+                <label class="label"><span class="label-text">Name</span></label>
+                <input type="text" x-model="form.name" class="input input-bordered" placeholder="e.g. Mobile App" required />
+            </div>
+
+            <!-- Expiry & Limit Row -->
+            <div class="grid grid-cols-2 gap-4">
+                <div class="form-control">
+                    <label class="label"><span class="label-text">Expires In (Days)</span></label>
+                    <input type="number" x-model="form.expiresIn" class="input input-bordered" placeholder="Empty = Never" />
+                </div>
+                <div class="form-control">
+                    <label class="label"><span class="label-text">Max Requests</span></label>
+                    <input type="number" x-model="form.maxRequests" class="input input-bordered" placeholder="Empty = Unlimited" />
+                </div>
+            </div>
+            
+            <!-- Rate Limit -->
+            <div class="form-control">
+                <label class="label"><span class="label-text">Rate Limit (req/min)</span></label>
+                <input type="number" x-model="form.rateLimit" class="input input-bordered" placeholder="Default: 100" />
+            </div>
+
+            <!-- Validation Password -->
+            <div class="form-control">
+                <label class="label">
+                    <span class="label-text flex items-center gap-2">
+                        <i class="fa-solid fa-lock text-warning"></i> Admin Password
+                    </span>
+                </label>
+                <input type="password" x-model="form.password" class="input input-bordered" placeholder="Required for verification" required />
+                <label class="label"><span class="label-text-alt text-error" x-text="errorMsg"></span></label>
+            </div>
+        </div>
+
+        <div class="modal-action">
+            <button type="button" class="btn" onclick="document.getElementById('create_token_modal').close()">Cancel</button>
+            <button type="submit" class="btn btn-primary" :class="{'btn-disabled': loading}">
+                <span x-show="loading" class="loading loading-spinner"></span>
+                Create
+            </button>
+        </div>
+      </form>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+        <button>close</button>
+    </form>
+  </dialog>
+
+  <!-- Edit Token Modal -->
+  <dialog id="edit_token_modal" class="modal">
+    <div class="modal-box">
+      <h3 class="font-bold text-lg mb-4">Edit API Key Settings</h3>
+      <form @submit.prevent="updateToken">
+        <div class="space-y-4">
+            <div class="form-control">
+                <label class="label"><span class="label-text">Name</span></label>
+                <input type="text" x-model="editForm.name" class="input input-bordered" required />
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+                <div class="form-control">
+                    <label class="label"><span class="label-text">Max Requests</span></label>
+                    <input type="number" x-model="editForm.maxRequests" class="input input-bordered" placeholder="Unlimited" />
+                </div>
+                <div class="form-control">
+                    <label class="label"><span class="label-text">Rate Limit (req/min)</span></label>
+                    <input type="number" x-model="editForm.rateLimit" class="input input-bordered" />
+                </div>
+            </div>
+            <label class="label"><span class="label-text-alt text-error" x-text="editErrorMsg"></span></label>
+        </div>
+        <div class="modal-action">
+            <button type="button" class="btn" onclick="document.getElementById('edit_token_modal').close()">Cancel</button>
+            <button type="submit" class="btn btn-primary" :class="{'btn-disabled': editLoading}">
+                <span x-show="editLoading" class="loading loading-spinner"></span>
+                Save Changes
+            </button>
+        </div>
+      </form>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+        <button>close</button>
+    </form>
+  </dialog>
+
+  <!-- Success Modal (Show Token) -->
+  <dialog id="token_success_modal" class="modal">
+    <div class="modal-box border border-success">
+        <h3 class="font-bold text-lg text-success flex items-center gap-2">
+            <i class="fa-solid fa-check-circle"></i> API Key Created
+        </h3>
+        <p class="py-4 text-sm">
+            Please copy this key immediately. It will <strong>NOT</strong> be shown again.
+        </p>
+        
+        <div class="bg-base-200 p-4 rounded-lg flex items-center gap-2 relative group">
+            <code class="font-mono text-sm break-all flex-1 pr-5" x-text="createdToken"></code>
+            <button class="btn btn-square btn-sm btn-ghost absolute right-2 top-2" @click="copyToken()">
+                <i class="fa-regular fa-copy" x-show="!copied"></i>
+                <i class="fa-solid fa-check text-success" x-show="copied"></i>
+            </button>
+        </div>
+
+        <div class="modal-action">
+            <button class="btn" onclick="location.reload()">Done</button>
+        </div>
+    </div>
+  </dialog>
+</div>
+
+<script src="/js/api-access.js"></script>

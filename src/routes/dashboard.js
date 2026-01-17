@@ -24,7 +24,7 @@ router.post(
   "/compose",
   requireAuth,
   dashboardController.upload.array("media", 10),
-  dashboardController.handleCompose
+  dashboardController.handleCompose,
 );
 
 // GET /queue - Message queue page
@@ -34,21 +34,21 @@ router.get("/queue", requireAuth, dashboardController.showQueue);
 router.post(
   "/queue/:jobId/cancel",
   requireAuth,
-  dashboardController.handleCancelJob
+  dashboardController.handleCancelJob,
 );
 
 // DELETE /queue/:jobId - Delete a job
 router.delete(
   "/queue/:jobId",
   requireAuth,
-  dashboardController.handleDeleteJob
+  dashboardController.handleDeleteJob,
 );
 
 // POST /queue/:jobId/reschedule - Reschedule a job
 router.post(
   "/queue/:jobId/reschedule",
   requireAuth,
-  dashboardController.handleRescheduleJob
+  dashboardController.handleRescheduleJob,
 );
 
 // GET /scheduled - Scheduled messages page
@@ -61,15 +61,18 @@ router.get("/logs", requireAuth, dashboardController.showLogs);
 router.get(
   "/logs/:filename/download",
   requireAuth,
-  dashboardController.downloadLogFile
+  dashboardController.downloadLogFile,
 );
 
 // DELETE /logs/:filename - Delete a log file
 router.delete(
   "/logs/:filename",
   requireAuth,
-  dashboardController.deleteLogFile
+  dashboardController.deleteLogFile,
 );
+
+// GET /api-access - API Access management page
+router.get("/api-access", requireAuth, dashboardController.showApiAccess);
 
 // GET /settings - Settings page
 router.get("/settings", requireAuth, dashboardController.showSettings);

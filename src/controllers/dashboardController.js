@@ -33,6 +33,7 @@ import {
 import * as contactsService from "../services/contacts.js";
 import * as templatesService from "../services/templates.js";
 import * as logsService from "../services/logs.js";
+import apiTokens from "../services/apiTokens.js";
 
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
@@ -123,7 +124,7 @@ export function showCompose(req, res) {
   const state = getConnectionState();
 
   const channels = channelsList.filter(
-    (channel) => channel.role !== "SUBSCRIBER"
+    (channel) => channel.role !== "SUBSCRIBER",
   );
 
   res.render("dashboard/compose", {
@@ -214,7 +215,7 @@ export async function handleCompose(req, res) {
           // Add 3s delay for each subsequent file
           const baseTime = scheduleAt ? new Date(scheduleAt) : new Date();
           const delayedTime = new Date(
-            baseTime.getTime() + fileIndex * MULTI_FILE_DELAY_MS
+            baseTime.getTime() + fileIndex * MULTI_FILE_DELAY_MS,
           );
           jobScheduleAt = delayedTime.toISOString();
         }
@@ -242,7 +243,7 @@ export async function handleCompose(req, res) {
     }
 
     logger.info(
-      `Dashboard: ${jobs.length} Job(s) created by ${req.user.username}`
+      `Dashboard: ${jobs.length} Job(s) created by ${req.user.username}`,
     );
 
     return sendSuccess(
@@ -250,7 +251,7 @@ export async function handleCompose(req, res) {
       { job: jobs[0], count: jobs.length },
       scheduleAt
         ? "Message scheduled successfully"
-        : "Message queued for sending"
+        : "Message queued for sending",
     );
   } catch (error) {
     logger.error({ err: error }, "Compose error");
@@ -475,6 +476,20 @@ export async function showSettings(req, res) {
   }
 }
 
+/**
+ * GET /api-access - API Access management page
+ */
+export function showApiAccess(req, res) {
+  const tokens = apiTokens.listTokens();
+
+  res.render("api_access/index", {
+    title: "API Access - WhatsApp Scheduler",
+    layout: "layouts/layout",
+    user: req.user,
+    tokens,
+  });
+}
+
 export default {
   upload,
   showDashboard,
@@ -490,4 +505,5 @@ export default {
   downloadLogFile,
   deleteLogFile,
   showSettings,
+  showApiAccess,
 };
