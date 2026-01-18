@@ -22,6 +22,8 @@ function templatesManager() {
         }
       } catch (e) {
         showToast("Error deleting template", "error");
+      } finally {
+        hidePageLoader();
       }
     },
 

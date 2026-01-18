@@ -37,7 +37,7 @@ function loginForm() {
       } catch {
         this.error = "Something went wrong. Please try again.";
       } finally {
-        this.loading = false;
+        hidePageLoader();
       }
     },
   };

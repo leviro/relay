@@ -89,7 +89,7 @@
   <div class="w-full xl:w-3/4">
     <div class="card bg-base-100 shadow-xl animate-fade-in-up">
       <div class="card-body">
-        <div class="flex flex-col justify-between items-center gap-4 mb-6">
+        <div class="flex flex-col w-full justify-between items-center gap-4 mb-6">
           <div>
             <h2 class="card-title text-2xl gap-2">
               <i
@@ -108,7 +108,7 @@
 
           <!-- Tabs & Actions Wrapper -->
           <div
-            class="flex flex-col sm:flex-row gap-4 w-full sm:w-auto items-end sm:items-center"
+            class="flex flex-col gap-4 w-full items-center"
           >
             <!-- Tabs -->
             <div class="tabs tabs-boxed">
@@ -126,7 +126,7 @@
               >
             </div>
             <div
-              class="flex gap-2 w-full sm:w-auto flex-wrap justify-end"
+              class="flex flex-col gap-2  flex-wrap justify-end w-full"
               x-show="curTab === 'contacts'"
             >
               <div class="form-control w-full sm:w-auto relative">
@@ -137,19 +137,20 @@
                   type="text"
                   x-model="search"
                   placeholder="Search contacts..."
-                  class="input input-bordered w-full sm:w-64 pl-10"
+                  class="input input-bordered w-full pl-10"
                 />
               </div>
+<div class="flex justify-center items-center gap-2">
 
               <!-- Import Dropdown -->
-              <div class="dropdown dropdown-top sm:dropdown-end">
-                <div tabindex="0" role="button" class="btn btn-outline gap-2">
+              <div class="dropdown dropdown-top flex-1 w-full">
+                <div tabindex="0" role="button" class="btn btn-outline gap-2 w-full">
                   <i class="fa-solid fa-file-import"></i>
                   <span class="hidden sm:inline">Import</span>
                 </div>
                 <ul
                   tabindex="0"
-                  class="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-52 border border-base-200"
+                  class="dropdown-content flex-1 w-full z-10 menu p-2 shadow-lg bg-base-100 rounded-box border border-base-200"
                 >
                   <li>
                     <label class="gap-2 cursor-pointer">
@@ -178,25 +179,48 @@
 
               <!-- Validate All Button -->
               <button
-                class="btn btn-outline btn-info gap-2"
+                class="btn btn-outline btn-info gap-2 flex-1"
                 @click="validateAll()"
-                :disabled="validating"
+                :disabled="validating || validationProgress.active"
               >
                 <i
                   class="fa-solid fa-check-double"
-                  :class="validating && 'animate-spin'"
+                  :class="(validating || validationProgress.active) && 'animate-spin'"
                 ></i>
                 <span
                   class="hidden sm:inline"
-                  x-text="validating ? 'Validating...' : 'Validate All'"
+                  x-text="validating || validationProgress.active ? 'Validating...' : 'Validate All'"
                 ></span>
               </button>
 
               <!-- Add Contact Button -->
-              <button class="btn btn-primary gap-2" @click="openContactModal()">
+              <button class="btn btn-primary gap-2 flex-1" @click="openContactModal()">
                 <i class="fa-solid fa-plus"></i>
                 <span class="hidden sm:inline">Add Contact</span>
               </button>
+</div>
+            </div>
+          </div>
+
+          <!-- Validation Progress Indicator -->
+          <div 
+            x-show="validationProgress.active" 
+            x-transition
+            class="w-full mb-4"
+          >
+            <div class="flex items-center gap-3 p-3 bg-info/10 rounded-lg">
+              <span class="loading loading-spinner loading-sm text-info"></span>
+              <div class="flex-1">
+                <div class="flex justify-between text-sm mb-1">
+                  <span class="font-medium">Validating contacts...</span>
+                  <span x-text="`${validationProgress.current}/${validationProgress.total}`"></span>
+                </div>
+                <progress 
+                  class="progress progress-info w-full" 
+                  :value="validationProgress.current" 
+                  :max="validationProgress.total"
+                ></progress>
+              </div>
             </div>
           </div>
 
@@ -405,8 +429,7 @@
             <i class="fa-solid fa-user-plus text-primary"></i>
             Add New Contact
           </h3>
-          <form method="POST" action="/contacts" class="space-y-4">
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <form @submit.prevent="createContact()" class="space-y-4">
             <div class="form-control">
               <label class="label">
                 <span class="label-text flex items-center gap-2">
@@ -416,7 +439,7 @@
               </label>
               <input
                 type="text"
-                name="name"
+                x-model="newContact.name"
                 class="input input-bordered w-full"
                 required
               />
@@ -430,7 +453,7 @@
               </label>
               <input
                 type="text"
-                name="phone_number"
+                x-model="newContact.phone_number"
                 class="input input-bordered w-full"
                 placeholder="e.g. 201012345678"
                 required
@@ -444,7 +467,7 @@
                 </span>
               </label>
               <textarea
-                name="notes"
+                x-model="newContact.notes"
                 class="textarea textarea-bordered h-24"
               ></textarea>
             </div>
@@ -456,9 +479,16 @@
               >
                 Cancel
               </button>
-              <button type="submit" class="btn btn-primary gap-2">
-                <i class="fa-solid fa-check"></i>
-                Save Contact
+              <button 
+                type="submit" 
+                class="btn btn-primary gap-2"
+                :disabled="creatingContact"
+              >
+                <i 
+                  class="fa-solid" 
+                  :class="creatingContact ? 'fa-spinner animate-spin' : 'fa-check'"
+                ></i>
+                <span x-text="creatingContact ? 'Creating...' : 'Save Contact'"></span>
               </button>
             </div>
           </form>

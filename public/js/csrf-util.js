@@ -64,7 +64,15 @@ async function fetchWithCsrf(url, options = {}) {
     }
   }
 
-  return fetch(url, options);
+  const response = await fetch(url, options);
+
+  // If response indicates an error (4xx or 5xx), dispatch event to hide page loader
+  // This ensures the loading spinner doesn't persist on error responses
+  if (!response.ok) {
+    window.dispatchEvent(new CustomEvent("hidePageLoader"));
+  }
+
+  return response;
 }
 
 // Make functions available globally

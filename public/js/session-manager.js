@@ -83,14 +83,14 @@ function sessionManager(initialState) {
         this.message = "Failed to connect";
         this.messageType = "error";
       } finally {
-        this.loading = false;
+        hidePageLoader();
       }
     },
 
     async logout() {
       if (
         !confirm(
-          "Are you sure you want to logout? You will need to scan the QR code again."
+          "Are you sure you want to logout? You will need to scan the QR code again.",
         )
       ) {
         return;
@@ -117,7 +117,7 @@ function sessionManager(initialState) {
         this.message = "Failed to logout";
         this.messageType = "error";
       } finally {
-        this.loading = false;
+        hidePageLoader();
       }
     },
 
@@ -142,7 +142,7 @@ function sessionManager(initialState) {
         this.message = "Failed to refresh data";
         this.messageType = "error";
       } finally {
-        this.loading = false;
+        hidePageLoader();
       }
     },
   };

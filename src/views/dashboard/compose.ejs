@@ -1,4 +1,55 @@
-<div class="container mx-auto px-4 py-8 max-w-7xl" x-data="composeForm()">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/css/intlTelInput.css">
+<style>
+  /* intl-tel-input custom styles for DaisyUI compatibility */
+  .iti {
+    width: 100%;
+    --iti-path-flags-1x: url('https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/img/flags.webp');
+    --iti-path-flags-2x: url('https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/img/flags@2x.webp');
+    --iti-path-globe-1x: url('https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/img/globe.webp');
+    --iti-path-globe-2x: url('https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/img/globe@2x.webp');
+  }
+  .iti__selected-country {
+    border-radius: var(--rounded-btn, 0.5rem) 0 0 var(--rounded-btn, 0.5rem);
+    background: oklch(var(--b2)) !important;
+    border-right: 1px solid oklch(var(--b3)) !important;
+  }
+  .iti__country-list {
+    background: oklch(var(--b1)) !important;
+    border: 1px solid oklch(var(--b3)) !important;
+    border-radius: var(--rounded-box, 1rem) !important;
+    box-shadow: 0 10px 15px -3px oklch(var(--b1) / 0.1), 0 4px 6px -4px oklch(var(--b1) / 0.1) !important;
+    max-height: 250px;
+    z-index: 100;
+    color: oklch(var(--bc));
+  }
+  .iti__country:hover, .iti__country--highlight {
+    background: oklch(var(--p) / 0.1) !important;
+  }
+  .iti__dial-code {
+    color: oklch(var(--bc) / 0.7) !important;
+  }
+  .iti input {
+    padding-left: 52px !important;
+    background: transparent !important;
+  }
+  
+  .iti__search-input {
+    background: oklch(var(--b2)) !important;
+    color: oklch(var(--bc)) !important;
+    border: 1px solid oklch(var(--b3)) !important;
+    border-radius: var(--rounded-btn, 0.5rem) !important;
+    padding: 0.5rem !important;
+    margin: 0.5rem !important;
+    width: calc(100% - 1rem) !important;
+    outline: none !important;
+  }
+
+  .iti__country-list {
+    z-index: 9999 !important;
+  }
+</style>
+
+<div class="container mx-auto px-4 py-8 max-w-7xl" x-data="composeForm()" x-init="init()">
   <!-- Page Header -->
   <div
     class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4"
@@ -77,7 +128,7 @@
             </div>
 
             <div
-              class="mt-6 p-4 bg-base-200/50 rounded-lg overflow-hidden"
+              class="mt-6 p-4 bg-base-200/50 rounded-lg overflow-visible"
               x-data="{ currentTarget: targetType }"
               x-effect="currentTarget = targetType"
             >
@@ -105,10 +156,16 @@
                   <select
                     class="select select-bordered w-full"
                     x-model="target"
+                    x-on:change="
+                      target = $event.target.value;
+                      targetName = $event.target.options[$event.target.selectedIndex].dataset.name
+                    "
                   >
                     <option value="">Select a contact...</option>
                     <% contacts.forEach(contact => { %>
-                    <option value="<%= contact.jid %>">
+                    <option value="<%= contact.jid %>" 
+                      data-name="<%= contact.name || contact.phone_number %>"
+                      >
                       <%= contact.name || contact.phone_number %>
                     </option>
                     <% }) %>
@@ -137,10 +194,14 @@
                   <select
                     class="select select-bordered w-full"
                     x-model="target"
+                    x-on:change="
+                      target = $event.target.value;
+                      targetName = $event.target.options[$event.target.selectedIndex].dataset.name
+                    "
                   >
-                    <option value="">Select a group...</option>
+                    <option value="" data-name="">Select a group...</option>
                     <% groups.forEach(group => { %>
-                    <option value="<%= group.jid %>">
+                    <option value="<%= group.jid %>" data-name="<%= group.name || group.subject %>">
                       <%= group.name || group.subject %>
                     </option>
                     <% }) %>
@@ -169,10 +230,14 @@
                   <select
                     class="select select-bordered w-full"
                     x-model="target"
+                    x-on:change="
+                      target = $event.target.value;
+                      targetName = $event.target.options[$event.target.selectedIndex].dataset.name
+                    "
                   >
-                    <option value="">Select a contact...</option>
+                    <option value="" data-name="">Select a contact...</option>
                     <% localContacts.forEach(contact => { %>
-                    <option value="<%= contact.phone_number %>">
+                    <option value="<%= contact.phone_number %>" data-name="<%= contact.name %>">
                       <%= contact.name %> (<%= contact.phone_number %>)
                     </option>
                     <% }) %>
@@ -210,10 +275,13 @@
                   <select
                     class="select select-bordered w-full"
                     x-model="target"
+                    x-on:change="
+                      target = $event.target.value;
+                      targetName = $event.target.options[$event.target.selectedIndex].dataset.name"
                   >
-                    <option value="">Select a group...</option>
+                    <option value="" data-name="">Select a group...</option>
                     <% contactGroups.forEach(group => { %>
-                    <option value="lg_<%= group.id %>">
+                    <option value="lg_<%= group.id %>" data-name="<%= group.name %>">
                       <%= group.name %>
                     </option>
                     <% }) %>
@@ -230,6 +298,7 @@
                   x-transition:leave-start="opacity-100"
                   x-transition:leave-end="opacity-0"
                   class="form-control"
+                  x-init="$watch('targetType', value => { if(value === 'custom') $nextTick(() => initPhoneInput($refs.phoneInput)) })"
                 >
                   <label class="label">
                     <span
@@ -239,16 +308,27 @@
                       Phone Number
                     </span>
                   </label>
-                  <input
-                    type="text"
-                    class="input input-bordered w-full font-mono"
-                    placeholder="e.g. 201012345678"
-                    x-model="customNumber"
-                  />
+                  <div class="flex gap-2">
+                    <div class="flex-1">
+                      <input
+                        type="tel"
+                        x-ref="phoneInput"
+                        class="input input-bordered w-full pl-10"
+                        placeholder="Enter phone number"
+                        x-model="customNumber"
+                        @blur="validatePhone()"
+                        @input="validatePhone()"
+                      />
+                    </div>
+                  </div>
+                  
                   <label class="label">
-                    <span class="label-text-alt opacity-70"
-                      >Include country code without '+'</span
-                    >
+                    <span class="label-text-alt opacity-70 text-wrap text-center">
+                      Select your country, then enter the number.
+                    </span>
+                    <span x-show="!isPhoneValid && customNumber" class="text-error text-xs">
+                      Invalid format
+                    </span>
                   </label>
                 </div>
 
@@ -274,11 +354,12 @@
                   <select
                     class="select select-bordered w-full"
                     x-model="target"
+                    x-on:change="targetName = $event.target.options[$event.target.selectedIndex].dataset.name"
                   >
                     <option value="">Select a channel...</option>
                     <% channels.forEach(channel => { %>
-                    <option value="<%= channel.jid %>">
-                      <%= channel.name %>
+                    <option value="<%= channel.jid %>" data-name="<%= channel.name %>">
+                      <%= channel.name %><% if (channel.subscriber_count) { %> (<%= new Intl.NumberFormat().format(channel.subscriber_count) %> subs)<% } %>
                     </option>
                     <% }) %>
                   </select>
@@ -311,20 +392,39 @@
                   x-transition:leave-end="opacity-0"
                   class="form-control"
                 >
+                  <!-- Developer Warning -->
+                  <div role="alert" class="alert alert-error mb-3 text-sm">
+                    <i class="fa-solid fa-skull-crossbones"></i>
+                    <div>
+                      <span class="font-bold">⚠️ Developers Only!</span>
+                      <p class="text-xs mt-1">This feature is for advanced users who understand WhatsApp JID formats. Incorrect JIDs may cause errors or unexpected behavior.</p>
+                    </div>
+                  </div>
+                  
                   <label class="label">
                     <span
                       class="label-text font-medium flex items-center gap-2"
                     >
-                      <i class="fa-solid fa-at text-primary"></i>
-                      JID
+                      <i class="fa-solid fa-code text-primary"></i>
+                      Custom JID
                     </span>
                   </label>
-                  <input
-                    type="text"
-                    class="input input-bordered w-full font-mono"
-                    placeholder="e.g. 123456@s.whatsapp.net"
-                    x-model="customJid"
-                  />
+                  <div class="flex gap-2">
+                    <input
+                      type="text"
+                      class="input input-bordered w-full font-mono flex-1"
+                      placeholder="e.g. 201000000000@s.whatsapp.net"
+                      x-model="customJid"
+                    />
+                  </div>
+                  
+                  <label class="label">
+                    <span class="label-text-alt opacity-70 text-wrap text-center">
+                      Valid formats: <code class="text-xs">number@s.whatsapp.net</code>, 
+                      <code class="text-xs">groupid@g.us</code>, 
+                      <code class="text-xs">newsletter@newsletter</code>
+                    </span>
+                  </label>
                 </div>
 
                 <!-- Status -->
@@ -417,7 +517,7 @@
               <a
                 role="tab"
                 class="tab transition-all duration-300 gap-2"
-                :class="['image', 'video', 'audio'].includes(messageType) ? 'tab-active bg-white shadow-sm text-primary' : ''"
+                :class="['image', 'video', 'audio', 'document'].includes(messageType) ? 'tab-active bg-white shadow-sm text-primary' : ''"
                 @click="setMsgType('image')"
               >
                 <i class="fa-solid fa-photo-film"></i>
@@ -427,14 +527,14 @@
 
             <!-- Media Type Sublinks -->
             <div
-              x-show="['image', 'video', 'audio'].includes(messageType)"
+              x-show="['image', 'video', 'audio', 'document'].includes(messageType)"
               x-transition:enter="transition ease-out duration-200"
               x-transition:enter-start="opacity-0"
               x-transition:enter-end="opacity-100"
               x-transition:leave="transition ease-in duration-150"
               x-transition:leave-start="opacity-100"
               x-transition:leave-end="opacity-0"
-              class="flex gap-2 mb-4"
+              class="flex gap-2 mb-4 flex-wrap"
             >
               <button
                 type="button"
@@ -462,6 +562,15 @@
               >
                 <i class="fa-solid fa-music"></i>
                 Audio
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm gap-2 transition-all duration-200"
+                :class="messageType === 'document' ? 'btn-neutral' : 'btn-ghost'"
+                @click="messageType = 'document'; clearAllMedia()"
+              >
+                <i class="fa-solid fa-file-alt"></i>
+                Document
               </button>
             </div>
 
@@ -527,31 +636,42 @@
 
                   <!-- Media Grid -->
                   <div
-                    class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"
+                    class="grid gap-2"
+                    :class="{
+                      'grid-cols-2 sm:grid-cols-3 md:grid-cols-4': mediaFiles.length > 1,
+                      'grid-cols-1 max-w-28': mediaFiles.length === 1
+                    }"
                   >
                     <template x-for="(file, index) in mediaFiles" :key="index">
                       <div
-                        class="relative group rounded-lg overflow-hidden bg-base-200 aspect-square"
+                        class="relative group rounded-lg overflow-hidden bg-base-200"
+                        :class="{
+                          'aspect-square': mediaFiles.length > 1,
+                          'aspect-video': mediaFiles.length === 1 && ['image', 'video'].includes(messageType),
+                          'aspect-square': mediaFiles.length === 1 && !['image', 'video'].includes(messageType)
+                        }"
                       >
                         <!-- Image Preview -->
                         <template x-if="messageType === 'image'">
                           <img
                             :src="file.preview"
-                            class="w-full h-full object-cover"
+                            class="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
+                            @click="viewMedia(file, 'image')"
                           />
                         </template>
 
                         <!-- Video Preview -->
                         <template x-if="messageType === 'video'">
                           <div
-                            class="w-full h-full flex items-center justify-center bg-black relative"
+                            class="w-full h-full flex items-center justify-center bg-black relative cursor-pointer"
+                            @click="viewMedia(file, 'video')"
                           >
                             <video
                               :src="file.preview"
                               class="w-full h-full object-contain"
                             ></video>
                             <div
-                              class="absolute inset-0 flex items-center justify-center bg-black/30"
+                              class="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/40 transition-colors"
                             >
                               <i
                                 class="fa-solid fa-play text-white text-2xl"
@@ -575,11 +695,26 @@
                           </div>
                         </template>
 
+                        <!-- Document Preview -->
+                        <template x-if="messageType === 'document'">
+                          <div
+                            class="w-full h-full flex flex-col items-center justify-center p-2"
+                          >
+                            <i
+                              class="fa-solid fa-file-alt text-3xl text-primary mb-2"
+                            ></i>
+                            <span
+                              class="text-xs text-center truncate w-full"
+                              x-text="file.file.name"
+                            ></span>
+                          </div>
+                        </template>
+
                         <!-- Remove Button -->
                         <button
                           type="button"
-                          @click="removeMedia(index)"
-                          class="absolute top-1 right-1 btn btn-circle btn-xs btn-error flex items-center justify-center transition-opacity"
+                          @click.stop="removeMedia(index)"
+                          class="absolute top-1 right-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
                         >
                           <i class="fa-solid fa-xmark"></i>
                         </button>
@@ -621,7 +756,7 @@
 
                 <!-- Caption -->
                 <div
-                  x-show="['image', 'video'].includes(messageType)"
+                  x-show="['image', 'video', 'document'].includes(messageType)"
                   class="mt-4"
                 >
                   <label class="label">
@@ -770,16 +905,24 @@
           >
             <!-- WhatsApp Header Mock -->
             <div
+              x-show="targetType !== 'status'"
               class="absolute top-0 left-0 w-full bg-[#075e54] h-14 flex items-center px-3 gap-2 text-white z-10 shadow-md"
             >
               <div
                 class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs"
               >
-                <i class="fa-solid fa-user"></i>
+                <i 
+                  class="fa-solid"
+                  :class="{
+                    'fa-users': ['group', 'contact_group'].includes(targetType),
+                    'fa-bullhorn': targetType === 'channel',
+                    'fa-user': !['group', 'contact_group', 'channel'].includes(targetType)
+                  }"
+                ></i>
               </div>
               <div class="flex-1">
-                <div class="font-bold text-sm">Recipient</div>
-                <div class="text-[10px] opacity-80">Online</div>
+                <div class="font-bold text-sm" x-text="displayTargetName"></div>
+                <div class="text-[10px] opacity-80" x-text="targetType === 'channel' ? '12.5K followers' : 'Online'"></div>
               </div>
               <div class="flex gap-2 opacity-60 text-sm">
                 <i class="fa-solid fa-video"></i>
@@ -787,7 +930,45 @@
               </div>
             </div>
 
-            <div class="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
+            <!-- Status Preview Mock -->
+            <div 
+              x-show="targetType === 'status'"
+              class="absolute inset-0 z-20 bg-black flex flex-col items-center justify-center"
+            >
+               <!-- Text Status -->
+               <div 
+                 x-show="messageType === 'text'" 
+                 class="w-full h-full flex items-center justify-center p-8 text-center bg-black"
+               >
+                 <div class="font-sans text-xl font-bold text-white break-words" x-text="text || 'Type a status...'"></div>
+               </div>
+
+               <!-- Media Status -->
+               <template x-for="(file, idx) in mediaFiles" :key="idx">
+                  <div x-show="idx === 0" class="w-full h-full relative flex items-center justify-center bg-black">
+                     <!-- Image -->
+                     <template x-if="messageType === 'image'">
+                        <img :src="file.preview" class="w-full h-full object-contain" />
+                     </template>
+                     <!-- Video -->
+                     <template x-if="messageType === 'video'">
+                        <video :src="file.preview" class="w-full h-full object-contain"></video>
+                     </template>
+                     <!-- Caption Overlay -->
+                     <div x-show="caption" class="absolute bottom-10 left-0 w-full p-2 text-center">
+                        <span class="bg-black/50 text-white px-2 py-1 rounded text-sm" x-text="caption"></span>
+                     </div>
+                  </div>
+               </template>
+                 
+               <!-- Empty Media Status -->
+               <div x-show="messageType !== 'text' && mediaFiles.length === 0" class="text-white/50 flex flex-col items-center">
+                  <i class="fa-solid fa-circle-notch fa-spin text-2xl mb-2"></i>
+                  <span>Waiting for media...</span>
+               </div>
+            </div>
+
+            <div class="w-full flex-1 pt-2 flex flex-col gap-2 pb-4" x-show="targetType !== 'status'">
               <div class="flex justify-center my-2">
                 <span
                   class="bg-[#e1f3fb] text-[10px] px-2 py-0.5 rounded shadow-sm text-gray-600"
@@ -799,20 +980,19 @@
               <!-- Preview Messages -->
               <template x-if="hasContent">
                 <div class="space-y-1">
-                  <!-- Text or Caption Message -->
+                  <!-- Text Message -->
                   <template
-                    x-if="messageType === 'text' || (caption && ['image', 'video'].includes(messageType))"
+                    x-if="messageType === 'text'"
                   >
                     <div
                       class="chat chat-end w-full"
-                      x-show="messageType === 'text' || caption"
                     >
                       <div
-                        class="chat-bubble chat-bubble-success bg-[#d9fdd3] text-gray-800 shadow-sm max-w-[85%] break-words text-sm"
+                        class="chat-bubble chat-bubble-success bg-[#d9fdd3] text-gray-800 shadow-sm max-w-[85%] break-words text-sm border border-black/5"
                       >
                         <div
                           class="whitespace-pre-wrap"
-                          x-text="messageType === 'text' ? text : caption"
+                          x-text="text"
                         ></div>
                         <div
                           class="text-[9px] text-right mt-0.5 opacity-60 flex justify-end gap-1 items-center"
@@ -826,30 +1006,40 @@
                     </div>
                   </template>
 
-                  <!-- Media Preview -->
+                  <!-- Media Preview (Image, Video, Audio, Document) -->
                   <template
                     x-for="(file, idx) in mediaFiles.slice(0, 4)"
                     :key="idx"
                   >
                     <div class="chat chat-end w-full">
                       <div
-                        class="chat-bubble chat-bubble-success bg-[#d9fdd3] p-1 shadow-sm max-w-[75%]"
+                        class="chat-bubble chat-bubble-success bg-[#d9fdd3] p-1 shadow-sm max-w-[75%] border border-black/5 flex flex-col gap-1"
+                        :class="['image', 'video'].includes(messageType) ? 'w-full' : ''"
                       >
                         <!-- Image -->
                         <template x-if="messageType === 'image'">
-                          <img
-                            :src="file.preview"
-                            class="rounded max-h-32 w-full object-cover"
-                          />
+                          <div class="relative cursor-pointer group" @click="viewMedia(file, 'image')">
+                             <img
+                               :src="file.preview"
+                               class="rounded max-h-48 w-full object-cover border border-black/5"
+                             />
+                             <div class="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded"></div>
+                          </div>
                         </template>
 
                         <!-- Video -->
                         <template x-if="messageType === 'video'">
                           <div
-                            class="relative rounded overflow-hidden bg-black"
+                            class="relative rounded overflow-hidden bg-black cursor-pointer group"
+                            @click="viewMedia(file, 'video')"
                           >
                             <div
-                              class="w-full h-24 flex items-center justify-center"
+                              class="w-full h-32 flex items-center justify-center bg-black/20"
+                            >
+                               <video :src="file.preview" class="w-full h-full object-cover"></video>
+                            </div>
+                            <div
+                              class="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/40 transition-colors"
                             >
                               <i
                                 class="fa-solid fa-play text-white/80 text-xl"
@@ -860,33 +1050,88 @@
 
                         <!-- Audio -->
                         <template x-if="messageType === 'audio'">
-                          <div
-                            class="flex items-center gap-2 px-2 py-1 min-w-[150px]"
-                          >
-                            <div
-                              class="w-8 h-8 rounded-full bg-gray-400/20 flex items-center justify-center text-gray-500"
-                            >
-                              <i class="fa-solid fa-play text-xs"></i>
-                            </div>
-                            <div class="flex-1">
+                          <div class="flex items-center gap-2 px-2 py-2 min-w-[200px]">
+                            <!-- Voice Note Icon (when ptt enabled) -->
+                            <template x-if="ptt">
                               <div
-                                class="h-1 bg-gray-300 rounded-full w-full"
-                              ></div>
-                              <span
-                                class="text-[9px] opacity-60"
-                                x-text="ptt ? 'Voice Note' : 'Audio'"
-                              ></span>
+                                class="w-10 h-10 rounded-full bg-[#25D366]/20 flex items-center justify-center text-[#25D366]"
+                              >
+                                <i class="fa-solid fa-microphone"></i>
+                              </div>
+                            </template>
+                            
+                            <!-- Play Button (when not voice note) -->
+                            <template x-if="!ptt">
+                              <button
+                                type="button"
+                                @click.stop="toggleAudioPreview(file, idx)"
+                                class="w-10 h-10 rounded-full bg-[#fbbc05]/20 flex items-center justify-center text-[#dfa500] hover:bg-[#fbbc05]/30 transition-colors cursor-pointer border-none"
+                              >
+                                <i class="fa-solid" :class="audioPlaying === idx ? 'fa-pause' : 'fa-play'"></i>
+                              </button>
+                            </template>
+                            
+                            <div class="flex-1">
+                              <!-- Progress Bar Container -->
+                              <div class="relative h-1 bg-gray-400/30 rounded-full w-full mb-1">
+                                <!-- Progress Fill -->
+                                <div 
+                                  class="absolute top-0 left-0 h-full bg-[#25D366] rounded-full transition-all"
+                                  :style="'width: ' + (audioProgress[idx] || 0) + '%'"
+                                ></div>
+                                
+                                <!-- Play button on bar for voice notes -->
+                                <template x-if="ptt">
+                                  <button
+                                    type="button"
+                                    @click.stop="toggleAudioPreview(file, idx)"
+                                    class="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#25D366] flex items-center justify-center cursor-pointer border-none shadow-sm"
+                                    :style="'left: ' + (audioProgress[idx] || 0) + '%'"
+                                  >
+                                    <i class="fa-solid text-white text-[8px]" :class="audioPlaying === idx ? 'fa-pause' : 'fa-play'"></i>
+                                  </button>
+                                </template>
+                              </div>
+                              
+                              <span class="text-[10px] opacity-60 flex justify-between">
+                                <span x-text="ptt ? 'Voice Note' : file.file.name"></span>
+                                <span x-text="audioPlaying === idx ? formatDuration(audioDuration[idx] || 0) : formatFileSize(file.file.size)"></span>
+                              </span>
                             </div>
                           </div>
                         </template>
 
+                        <!-- Document -->
+                        <template x-if="messageType === 'document'">
+                           <div class="bg-white/40 p-3 rounded-lg flex items-center gap-3 min-w-[220px]">
+                              <div class="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-sm">
+                                 <i class="fa-solid fa-file-pdf text-xl text-red-500" x-show="file.file.type.includes('pdf')"></i>
+                                 <i class="fa-solid fa-file-word text-xl text-blue-500" x-show="!file.file.type.includes('pdf')"></i>
+                              </div>
+                              <div class="flex-1 min-w-0">
+                                 <div class="text-sm font-medium text-gray-800 truncate" x-text="file.file.name"></div>
+                                 <div class="text-[10px] text-gray-500 flex items-center gap-1">
+                                    <span x-text="formatFileSize(file.file.size)"></span>
+                                    <span>•</span>
+                                    <span class="uppercase" x-text="file.file.name.split('.').pop()"></span>
+                                 </div>
+                              </div>
+                           </div>
+                        </template>
+                        
+                        <!-- Caption (Inside bubble) -->
+                        <div x-show="caption && ['image', 'video', 'document'].includes(messageType)" class="px-1 pb-1 pt-1">
+                           <div class="text-sm text-gray-800 whitespace-pre-wrap break-words" x-text="caption"></div>
+                        </div>
+
                         <div
                           class="text-[9px] text-right opacity-60 flex justify-end gap-1 items-center px-1"
+                          :class="['image', 'video'].includes(messageType) && !caption ? 'absolute bottom-2 right-2 text-white drop-shadow-md' : ''"
                         >
                           <span
                             x-text="new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})"
                           ></span>
-                          <i class="fa-solid fa-check-double text-blue-500"></i>
+                          <i class="fa-solid fa-check-double text-blue-500" :class="['image', 'video'].includes(messageType) && !caption ? 'text-white' : ''"></i>
                         </div>
                       </div>
                     </div>
@@ -922,5 +1167,55 @@
       </div>
     </div>
   </div>
+
+  <!-- Simple Full-Screen Media Gallery -->
+  <div 
+    x-show="viewingMedia"
+    x-transition:enter="transition ease-out duration-200"
+    x-transition:enter-start="opacity-0"
+    x-transition:enter-end="opacity-100"
+    x-transition:leave="transition ease-in duration-150"
+    x-transition:leave-start="opacity-100"
+    x-transition:leave-end="opacity-0"
+    @keydown.escape.window="closeMediaView()"
+    style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 9999; background: #000; overflow: hidden;"
+  >
+    <!-- Close Button -->
+    <button 
+      @click="closeMediaView()" 
+      style="position: absolute; top: 16px; right: 16px; z-index: 10000; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.1); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s;"
+      onmouseover="this.style.background='rgba(255,255,255,0.25)'"
+      onmouseout="this.style.background='rgba(255,255,255,0.1)'"
+    >
+       <i class="fa-solid fa-xmark" style="color: #fff; font-size: 20px;"></i>
+    </button>
+
+    <!-- Media Container - Fixed full viewport -->
+    <div 
+      @click="closeMediaView()"
+      style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; padding: 20px;"
+    >
+      <!-- Image -->
+      <template x-if="viewingMedia?.type === 'image'">
+         <img 
+           :src="viewingMedia.src" 
+           @click.stop
+           style="max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block;"
+         />
+      </template>
+      
+      <!-- Video -->
+      <template x-if="viewingMedia?.type === 'video'">
+         <video 
+           :src="viewingMedia.src" 
+           controls 
+           autoplay 
+           @click.stop
+           style="max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block;"
+         ></video>
+      </template>
+    </div>
+  </div>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/js/intlTelInput.min.js"></script>
 <script src="/js/compose-form.js"></script>

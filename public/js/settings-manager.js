@@ -64,7 +64,7 @@ function settingsManager() {
         if (data.success) {
           showToast(
             "Username changed successfully! Redirecting to login...",
-            "success"
+            "success",
           );
           setTimeout(() => {
             window.location.href = "/auth/login";
@@ -77,6 +77,7 @@ function settingsManager() {
         };
       } finally {
         this.usernameLoading = false;
+        hidePageLoader();
       }
     },
 
@@ -126,7 +127,7 @@ function settingsManager() {
           this.confirmPassword = "";
           showToast(
             "Password changed successfully! Redirecting to login...",
-            "success"
+            "success",
           );
           setTimeout(() => {
             window.location.href = "/auth/login";
@@ -138,7 +139,7 @@ function settingsManager() {
           message: "An error occurred",
         };
       } finally {
-        this.loading = false;
+        hidePageLoader();
       }
     },
   };

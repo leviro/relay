@@ -67,7 +67,7 @@ function apiAccess() {
       } catch (error) {
         this.errorMsg = error.message;
       } finally {
-        this.loading = false;
+        hidePageLoader();
       }
     },
 
@@ -96,6 +96,8 @@ function apiAccess() {
         document.getElementById("token_success_modal").showModal();
       } catch (error) {
         alert(error.message);
+      } finally {
+        hidePageLoader();
       }
     },
 
@@ -122,6 +124,8 @@ function apiAccess() {
         location.reload();
       } catch (error) {
         alert(error.message);
+      } finally {
+        hidePageLoader();
       }
     },
 
@@ -150,6 +154,7 @@ function apiAccess() {
       } catch (error) {
         alert(error.message);
       } finally {
+        hidePageLoader();
         this.editLoading = false;
       }
     },
@@ -186,6 +191,7 @@ function apiAccess() {
         this.editErrorMsg = error.message;
       } finally {
         this.editLoading = false;
+        hidePageLoader();
       }
     },
 

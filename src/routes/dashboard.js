@@ -19,6 +19,13 @@ router.get("/session", requireAuth, dashboardController.showSession);
 // GET /compose - Compose message page
 router.get("/compose", requireAuth, dashboardController.showCompose);
 
+// GET /compose/validate - Validate a phone number or JID
+router.get(
+  "/compose/validate",
+  requireAuth,
+  dashboardController.validateRecipient,
+);
+
 // POST /compose - Send/schedule message
 router.post(
   "/compose",
@@ -49,6 +56,13 @@ router.post(
   "/queue/:jobId/reschedule",
   requireAuth,
   dashboardController.handleRescheduleJob,
+);
+
+// DELETE /queue/:jobId/status - Delete a status message from WhatsApp
+router.delete(
+  "/queue/:jobId/status",
+  requireAuth,
+  dashboardController.handleDeleteStatus,
 );
 
 // GET /scheduled - Scheduled messages page

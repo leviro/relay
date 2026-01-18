@@ -13,6 +13,7 @@ import {
 import { createLogger } from "../lib/logger.js";
 import { z } from "zod";
 import { createTemplateSchema } from "../lib/schemas.js";
+import { cleanupFile } from "../lib/fileCleanup.js";
 
 const logger = createLogger("templates-controller");
 
@@ -39,22 +40,39 @@ export function showTemplates(req, res) {
  * POST /templates - Create template
  */
 export function createTemplate(req, res) {
+  const filePath = req.file?.path;
+
   try {
     const { title, content, type } = createTemplateSchema.parse(req.body);
-    const template = templatesService.createTemplate({ title, content, type });
 
-    if (req.xhr || req.headers.accept?.indexOf("json") > -1) {
+    const template = templatesService.createTemplate({
+      title,
+      content,
+      type,
+      media_path: filePath || null,
+    });
+
+    if (
+      req.xhr ||
+      req.headers.accept?.indexOf("json") > -1 ||
+      req.headers["content-type"]?.includes("multipart")
+    ) {
       return sendSuccess(res, { id: template.id }, "Template saved", 201);
     }
 
     res.redirect("/templates");
   } catch (error) {
+    // Clean up uploaded file on error
+    if (filePath) {
+      cleanupFile(filePath);
+    }
+
     logger.error({ err: error }, "Create template error");
     if (req.xhr || req.headers.accept?.indexOf("json") > -1) {
       if (error instanceof z.ZodError) {
         return sendValidationError(
           res,
-          error.errors.map((e) => e.message)
+          error.errors.map((e) => e.message),
         );
       }
       return sendError(res, error, 400);

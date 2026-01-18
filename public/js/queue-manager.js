@@ -23,6 +23,8 @@ function queueManager() {
         }
       } catch (error) {
         showToast("Failed to cancel job", "error");
+      } finally {
+        hidePageLoader();
       }
     },
 
@@ -42,6 +44,36 @@ function queueManager() {
         }
       } catch (error) {
         showToast("Failed to delete job", "error");
+      } finally {
+        hidePageLoader();
+      }
+    },
+
+    async deleteStatus(jobId) {
+      if (
+        !confirm(
+          "Are you sure you want to delete this status from WhatsApp? This will remove it for all viewers.",
+        )
+      )
+        return;
+
+      try {
+        showPageLoader();
+        const response = await fetchWithCsrf(`/queue/${jobId}/status`, {
+          method: "DELETE",
+        });
+        const data = await response.json();
+        if (data.success) {
+          showToast("Status deleted from WhatsApp successfully", "success");
+          setTimeout(() => window.location.reload(), 1000);
+        } else {
+          showToast(data.error || "Failed to delete status", "error");
+        }
+      } catch (error) {
+        console.error(error);
+        showToast("Failed to delete status", "error");
+      } finally {
+        hidePageLoader();
       }
     },
 
@@ -66,7 +98,7 @@ function queueManager() {
             body: JSON.stringify({
               scheduleAt: new Date(this.rescheduleDate).toISOString(),
             }),
-          }
+          },
         );
         const data = await response.json();
         if (data.success) {
@@ -78,6 +110,8 @@ function queueManager() {
         }
       } catch (error) {
         showToast("Failed to reschedule job", "error");
+      } finally {
+        hidePageLoader();
       }
     },
   };

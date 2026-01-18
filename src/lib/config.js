@@ -35,9 +35,6 @@ const envSchema = z.object({
   // Database
   DATABASE_PATH: z.string().default("./data/database.sqlite"),
 
-  // Session
-  SESSION_PATH: z.string().default("./data/sessions"),
-
   // Telegram (optional)
   TELEGRAM_ENABLED: z
     .string()
@@ -60,7 +57,7 @@ const envSchema = z.object({
   ALLOWED_MIME_TYPES: z
     .string()
     .default(
-      "image/jpeg,image/png,image/gif,video/mp4,video/webm,audio/mpeg,audio/ogg,audio/wav"
+      "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
     ),
 
   // Connection retry
@@ -96,7 +93,6 @@ try {
       ADMIN_USERNAME: "admin",
       ADMIN_PASSWORD: "admin123",
       DATABASE_PATH: "./data/database.sqlite",
-      SESSION_PATH: "./data/sessions",
       TELEGRAM_ENABLED: false,
       TELEGRAM_BOT_TOKEN: "",
       TELEGRAM_CHAT_ID: "",
@@ -107,7 +103,7 @@ try {
       QUEUE_PROCESS_INTERVAL_MS: 10000,
       MAX_FILE_SIZE_MB: 50,
       ALLOWED_MIME_TYPES:
-        "image/jpeg,image/png,image/gif,video/mp4,video/webm,audio/mpeg,audio/ogg,audio/wav",
+        "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
       MAX_RECONNECT_ATTEMPTS: 5,
       RECONNECT_BASE_DELAY_MS: 5000,
       LOG_LEVEL: "info",
@@ -138,7 +134,6 @@ export const config = {
   rootDir: path.resolve(__dirname, "../.."),
   dataDir: path.resolve(__dirname, "../../data"),
   databasePath: path.resolve(__dirname, "../..", parsedEnv.DATABASE_PATH),
-  sessionPath: path.resolve(__dirname, "../..", parsedEnv.SESSION_PATH),
   uploadsDir: path.resolve(__dirname, "../../uploads"),
 
   // Telegram

@@ -50,6 +50,10 @@
             <i class="fa-solid fa-image"></i>
             <% } else if (template.type === 'video') { %>
             <i class="fa-solid fa-video"></i>
+            <% } else if (template.type === 'audio') { %>
+            <i class="fa-solid fa-music"></i>
+            <% } else if (template.type === 'document') { %>
+            <i class="fa-solid fa-file-alt"></i>
             <% } %> <%= template.type %>
           </div>
           <div class="dropdown dropdown-end">
@@ -107,7 +111,7 @@
         <i class="fa-solid fa-file-circle-plus text-primary"></i>
         Create New Template
       </h3>
-      <form method="POST" action="/templates" class="space-y-4">
+      <form method="POST" action="/templates" enctype="multipart/form-data" class="space-y-4" x-data="{ selectedType: 'text' }">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
         <div class="form-control">
           <label class="label">
@@ -131,12 +135,47 @@
               Message Type
             </span>
           </label>
-          <select name="type" class="select select-bordered w-full">
+          <select name="type" class="select select-bordered w-full" x-model="selectedType">
             <option value="text">Text</option>
-            <option value="image">Image (Caption)</option>
-            <option value="video">Video (Caption)</option>
+            <option value="image">Image</option>
+            <option value="video">Video</option>
+            <option value="audio">Audio</option>
+            <option value="document">Document</option>
           </select>
         </div>
+        
+        <!-- Media Upload (shown for non-text types) -->
+        <div class="form-control" x-show="selectedType !== 'text'" x-transition>
+          <label class="label">
+            <span class="label-text flex items-center gap-2">
+              <i class="fa-solid fa-cloud-arrow-up text-base-content/50"></i>
+              Media File
+            </span>
+          </label>
+          <input
+            type="file"
+            name="media"
+            class="file-input file-input-bordered w-full"
+            :accept="selectedType === 'image' ? 'image/*' : selectedType === 'video' ? 'video/*' : selectedType === 'audio' ? 'audio/*' : '.pdf,.doc,.docx,.xls,.xlsx,.txt'"
+          />
+          <label class="label">
+            <span class="label-text-alt opacity-70">
+              <template x-if="selectedType === 'image'">
+                <span>Supports: JPG, PNG, GIF, WebP</span>
+              </template>
+              <template x-if="selectedType === 'video'">
+                <span>Supports: MP4, WebM, QuickTime</span>
+              </template>
+              <template x-if="selectedType === 'audio'">
+                <span>Supports: MP3, WAV, OGG, M4A</span>
+              </template>
+              <template x-if="selectedType === 'document'">
+                <span>Supports: PDF, Word, Excel, Text</span>
+              </template>
+            </span>
+          </label>
+        </div>
+        
         <div class="form-control" x-data="{ 
           insertVariable(varName) {
             const textarea = $refs.contentArea;
@@ -153,7 +192,7 @@
           <label class="label">
             <span class="label-text flex items-center gap-2">
               <i class="fa-solid fa-align-left text-base-content/50"></i>
-              Content
+              <span x-text="selectedType === 'text' ? 'Content' : 'Caption'"></span>
             </span>
             <div class="flex items-center gap-2">
               <div class="dropdown dropdown-end">
@@ -179,7 +218,7 @@
             x-ref="contentArea"
             name="content"
             class="textarea textarea-bordered h-40 text-sm leading-relaxed font-mono"
-            placeholder="Type your message... e.g. Hello {{name}}, your order is ready!"
+            :placeholder="selectedType === 'text' ? 'Type your message... e.g. Hello {{name}}, your order is ready!' : 'Add a caption for the media...'"
             required
           ></textarea>
         </div>

@@ -325,6 +325,25 @@ async function runMigrations() {
         ALTER TABLE message_queue ADD COLUMN source TEXT DEFAULT 'dashboard';
       `,
     },
+    {
+      name: "019_add_template_media_path",
+      sql: `
+        ALTER TABLE message_templates ADD COLUMN media_path TEXT;
+      `,
+    },
+    {
+      name: "020_add_group_user_admin_status",
+      sql: `
+        ALTER TABLE groups ADD COLUMN user_is_admin INTEGER DEFAULT 0;
+        ALTER TABLE groups ADD COLUMN can_send INTEGER DEFAULT 1;
+      `,
+    },
+    {
+      name: "021_add_message_key",
+      sql: `
+        ALTER TABLE message_queue ADD COLUMN message_key TEXT;
+      `,
+    },
   ];
 
   // Apply pending migrations

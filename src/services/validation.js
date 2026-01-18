@@ -4,9 +4,10 @@
  * Phone number validation using google-libphonenumber
  */
 
-import { PhoneNumberUtil, PhoneNumberFormat } from "google-libphonenumber";
+import libphonenumber from "google-libphonenumber";
 import { createLogger } from "../lib/logger.js";
 
+const { PhoneNumberUtil, PhoneNumberFormat } = libphonenumber;
 const logger = createLogger("validation");
 const phoneUtil = PhoneNumberUtil.getInstance();
 
@@ -40,7 +41,7 @@ export function parsePhoneNumber(phoneNumber, defaultRegion = "SA") {
     const e164 = phoneUtil.format(parsedNumber, PhoneNumberFormat.E164);
     const international = phoneUtil.format(
       parsedNumber,
-      PhoneNumberFormat.INTERNATIONAL
+      PhoneNumberFormat.INTERNATIONAL,
     );
     const national = phoneUtil.format(parsedNumber, PhoneNumberFormat.NATIONAL);
 

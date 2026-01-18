@@ -70,9 +70,9 @@ app.use(
           "cdnjs.cloudflare.com",
           "ka-f.fontawesome.com",
         ],
-        imgSrc: ["'self'", "data:", "blob:"],
+        imgSrc: ["'self'", "data:", "blob:", "cdn.jsdelivr.net"],
         mediaSrc: ["'self'", "blob:"],
-        connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net"],
+        connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net", "ipapi.co"],
       },
     },
   }),
@@ -155,7 +155,21 @@ app.use((err, req, res, next) => {
     error.originalError = err;
   }
 
-  logger.error({ err: error }, "Unhandled error");
+  // Enhanced error logging with request context
+  logger.error(
+    {
+      err: error,
+      originalError: err,
+      request: {
+        method: req.method,
+        url: req.originalUrl,
+        body: req.body,
+        contentType: req.get("content-type"),
+      },
+      stack: error.stack,
+    },
+    `Unhandled error on ${req.method} ${req.originalUrl}`,
+  );
 
   if (req.path.startsWith("/api/")) {
     return res.status(error.status || 500).json({

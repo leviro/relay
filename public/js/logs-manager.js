@@ -31,6 +31,7 @@ function logsPage() {
         alert("Failed to delete file");
       } finally {
         this.deleting = false;
+        hidePageLoader();
         document.getElementById("deleteModal").close();
       }
     },

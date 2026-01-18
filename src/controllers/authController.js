@@ -29,6 +29,7 @@ export function showLoginPage(req, res) {
   res.render("auth/login", {
     title: "Login - WhatsApp Scheduler",
     error: null,
+    layout: "layouts/auth",
   });
 }
 
@@ -92,7 +93,7 @@ export async function handleChangePassword(req, res) {
     return sendSuccess(
       res,
       null,
-      "Password changed successfully. Please log in again."
+      "Password changed successfully. Please log in again.",
     );
   } catch (error) {
     logger.error({ err: error }, "Change password error");
@@ -119,7 +120,7 @@ export async function handleChangeUsername(req, res) {
     return sendSuccess(
       res,
       null,
-      "Username changed successfully. Please log in again."
+      "Username changed successfully. Please log in again.",
     );
   } catch (error) {
     logger.error({ err: error }, "Change username error");

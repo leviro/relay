@@ -106,14 +106,20 @@
   </div>
 
   <!-- Jobs Table -->
-  <div
-    class="card flex flex-col flex-1 bg-base-100 shadow-xl animate-fade-in-up h-full"
-  >
-    <div class="card-body h-full overflow-visible!">
-      <% if (jobs && jobs.length > 0) { %>
+<div class="card flex flex-col flex-1 bg-base-100 shadow-xl animate-fade-in-up">
+  <div class="card-body flex flex-col p-0 gap-0">
+
+    <% if (jobs && jobs.length > 0) { %>
+
+    <!-- SCROLL CONTAINER -->
+    <div
+      class="flex-1 overflow-y-auto px-6"
+      style="max-height: calc(100vh - 260px);"
+    >
+      <!-- لازم overflow-visible عشان dropdown -->
       <div class="overflow-visible">
-        <table class="table table-zebra">
-          <thead>
+        <table class="table table-zebra w-full">
+          <thead class="sticky top-0 bg-base-100 z-10">
             <tr>
               <th>Job ID</th>
               <th>To</th>
@@ -125,113 +131,111 @@
               <th class="text-right">Actions</th>
             </tr>
           </thead>
+
           <tbody>
             <% jobs.forEach(job => { %>
             <tr class="hover">
               <td class="font-mono text-xs">
-                <span class="badge badge-ghost"
-                  ><%= job.job_id.substring(0, 8) %>...</span
-                >
+                <span class="badge badge-ghost">
+                  <%= job.job_id.substring(0, 8) %>...
+                </span>
               </td>
-              <td
-                class="max-w-[200px] flex flex-col gap-2 truncate font-mono text-sm"
-              >
-                <span> <%= job.recipient_name || "Unknown" %> </span>
+
+              <td class="max-w-[200px] flex flex-col gap-1 truncate font-mono text-sm h-full">
+                <span><%= job.recipient_name || "Unknown" %></span>
                 <span class="text-xs text-base-content/60">
                   <%= job.recipient_phone %>
                 </span>
               </td>
+
               <td>
                 <span class="badge badge-outline gap-1">
-                  <% if (job.type === 'text') { %>
-                  <i class="fa-solid fa-message"></i>
-                  <% } else if (job.type === 'image') { %>
-                  <i class="fa-solid fa-image"></i>
-                  <% } else if (job.type === 'video') { %>
-                  <i class="fa-solid fa-video"></i>
-                  <% } else if (job.type === 'audio') { %>
-                  <i class="fa-solid fa-music"></i>
-                  <% } %> <%= job.type %>
+                  <% if (job.type === 'text') { %><i class="fa-solid fa-message"></i><% } %>
+                  <% if (job.type === 'image') { %><i class="fa-solid fa-image"></i><% } %>
+                  <% if (job.type === 'video') { %><i class="fa-solid fa-video"></i><% } %>
+                  <% if (job.type === 'audio') { %><i class="fa-solid fa-music"></i><% } %>
+                  <%= job.type %>
                 </span>
               </td>
+
               <td>
                 <% if (job.source === 'api') { %>
-                <span class="badge badge-info badge-sm gap-1">
-                  <i class="fa-solid fa-code"></i> API
-                </span>
+                  <span class="badge badge-info badge-sm gap-1">
+                    <i class="fa-solid fa-code"></i> API
+                  </span>
                 <% } else { %>
-                <span class="badge badge-ghost badge-sm gap-1">
-                  <i class="fa-solid fa-desktop"></i> Dashboard
-                </span>
+                  <span class="badge badge-ghost badge-sm gap-1">
+                    <i class="fa-solid fa-desktop"></i> Dashboard
+                  </span>
                 <% } %>
               </td>
+
               <td>
-                <span
-                  class="badge gap-1 <%= job.status === 'completed' ? 'badge-success' : '' %> <%= job.status === 'failed' ? 'badge-error' : '' %> <%= job.status === 'pending' ? 'badge-primary' : '' %> <%= job.status === 'scheduled' ? 'badge-warning' : '' %> <%= job.status === 'processing' ? 'badge-info' : '' %> <%= job.status === 'cancelled' ? 'badge-neutral' : '' %>"
-                >
-                  <% if (job.status === 'completed') { %>
-                  <i class="fa-solid fa-check"></i>
-                  <% } else if (job.status === 'failed') { %>
-                  <i class="fa-solid fa-xmark"></i>
-                  <% } else if (job.status === 'pending') { %>
-                  <i class="fa-solid fa-clock"></i>
-                  <% } else if (job.status === 'scheduled') { %>
-                  <i class="fa-solid fa-calendar"></i>
-                  <% } else if (job.status === 'processing') { %>
-                  <i class="fa-solid fa-spinner fa-spin"></i>
-                  <% } else if (job.status === 'cancelled') { %>
-                  <i class="fa-solid fa-ban"></i>
-                  <% } %> <%= job.status %>
+                <span class="badge gap-1
+                  <%= job.status === 'completed' ? 'badge-success' : '' %>
+                  <%= job.status === 'failed' ? 'badge-error' : '' %>
+                  <%= job.status === 'pending' ? 'badge-primary' : '' %>
+                  <%= job.status === 'scheduled' ? 'badge-warning' : '' %>
+                  <%= job.status === 'processing' ? 'badge-info' : '' %>
+                  <%= job.status === 'cancelled' ? 'badge-neutral' : '' %>">
+                  <%= job.status %>
                 </span>
               </td>
+
               <td><%= job.attempts %>/<%= job.max_attempts %></td>
-              <td class="text-sm">
+
+              <td class="text-sm max-w-[200px] truncate">
                 <%= new Date(job.created_at).toLocaleString() %>
               </td>
+
               <td class="text-right">
                 <div class="dropdown dropdown-end">
-                  <div
-                    tabindex="0"
-                    role="button"
-                    class="btn btn-ghost btn-sm gap-1"
-                  >
+                  <button tabindex="0" class="btn btn-ghost btn-sm">
                     <i class="fa-solid fa-ellipsis-vertical"></i>
-                  </div>
+                  </button>
+
                   <ul
                     tabindex="0"
-                    class="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200"
+                    class="dropdown-content fixed z-[9999] menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200"
                   >
-                    <% if (job.status === 'pending' || job.status ===
-                    'scheduled') { %>
+                    <% if (job.status === 'pending' || job.status === 'scheduled') { %>
                     <li>
                       <a @click="cancelJob('<%= job.job_id %>')" class="gap-2">
-                        <i class="fa-solid fa-ban text-warning"></i>
-                        Cancel
+                        <i class="fa-solid fa-ban text-warning"></i> Cancel
                       </a>
                     </li>
                     <li>
-                      <a
-                        @click="openReschedule('<%= job.job_id %>')"
-                        class="gap-2"
-                      >
-                        <i class="fa-solid fa-calendar-pen text-info"></i>
-                        Reschedule
+                      <a @click="openReschedule('<%= job.job_id %>')" class="gap-2">
+                        <i class="fa-solid fa-calendar-pen text-info"></i> Reschedule
+                      </a>
+                    </li>
+                    <% } %>
+                    <% 
+                      // Check if this is a status message that can be deleted
+                      const isStatusMessage = job.jid === 'status@broadcast';
+                      const hasMessageKey = !!job.message_key;
+                      const createdAt = new Date(job.created_at);
+                      const now = new Date();
+                      const hoursDiff = (now - createdAt) / (1000 * 60 * 60);
+                      const canDeleteStatus = isStatusMessage && hasMessageKey && job.status === 'completed' && hoursDiff <= 24;
+                    %>
+                    <% if (canDeleteStatus) { %>
+                    <li>
+                      <a @click="deleteStatus('<%= job.job_id %>')" class="gap-2 text-warning">
+                        <i class="fa-solid fa-eye-slash"></i> Delete Status
                       </a>
                     </li>
                     <% } %>
                     <li>
-                      <a
-                        @click="deleteJob('<%= job.job_id %>')"
-                        class="gap-2 text-error"
-                      >
-                        <i class="fa-solid fa-trash"></i>
-                        Delete
+                      <a @click="deleteJob('<%= job.job_id %>')" class="gap-2 text-error">
+                        <i class="fa-solid fa-trash"></i> Delete
                       </a>
                     </li>
                   </ul>
                 </div>
               </td>
             </tr>
+
             <% if (job.last_error) { %>
             <tr>
               <td colspan="8" class="text-error text-xs bg-error/10 py-2">
@@ -239,50 +243,40 @@
                 Error: <%= job.last_error %>
               </td>
             </tr>
-            <% } %> <% }) %>
+            <% } %>
+
+            <% }) %>
           </tbody>
         </table>
       </div>
+    </div>
 
-      <!-- Pagination -->
-      <div class="flex justify-center mt-6">
-        <div class="join">
-          <% if (currentPage > 1) { %>
-          <a
-            href="/queue?page=<%= currentPage - 1 %><%= currentStatus !== 'all' ? '&status=' + currentStatus : '' %>"
-            class="join-item btn gap-1"
-          >
-            <i class="fa-solid fa-chevron-left"></i>
-            Previous
-          </a>
-          <% } %>
-          <button class="join-item btn btn-disabled">
-            Page <%= currentPage %>
-          </button>
-          <% if (jobs.length === 20) { %>
-          <a
-            href="/queue?page=<%= currentPage + 1 %><%= currentStatus !== 'all' ? '&status=' + currentStatus : '' %>"
-            class="join-item btn gap-1"
-          >
-            Next
-            <i class="fa-solid fa-chevron-right"></i>
-          </a>
-          <% } %>
-        </div>
+    <!-- PAGINATION -->
+    <div class="flex justify-center py-4 border-t border-base-200">
+      <div class="join">
+        <% if (currentPage > 1) { %>
+          <a href="/queue?page=<%= currentPage - 1 %>" class="join-item btn">Previous</a>
+        <% } %>
+        <button class="join-item btn btn-disabled">Page <%= currentPage %></button>
+        <% if (jobs.length === 20) { %>
+          <a href="/queue?page=<%= currentPage + 1 %>" class="join-item btn">Next</a>
+        <% } %>
       </div>
-      <% } else { %>
+    </div>
+
+    <% } else { %>
+      <!-- EMPTY STATE -->
       <div class="text-center py-12 text-base-content/60">
         <i class="fa-solid fa-inbox text-6xl mb-4 opacity-30"></i>
         <p class="text-xl">No messages in queue</p>
-        <p class="text-sm mt-2 opacity-70">Start by composing a new message</p>
         <a href="/compose" class="btn btn-primary mt-4 gap-2">
-          <i class="fa-solid fa-pen-to-square"></i>
-          Send a message
+          <i class="fa-solid fa-pen-to-square"></i> Send a message
         </a>
       </div>
-      <% } %>
-    </div>
+    <% } %>
+
   </div>
+</div>
 
   <!-- Reschedule Modal -->
   <dialog id="rescheduleModal" class="modal">

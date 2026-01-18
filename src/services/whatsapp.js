@@ -63,13 +63,50 @@ async function fetchChannelsFromWA(sock) {
       "6388546374527196",
       "xwa2_newsletter_subscribed",
       sock.query,
-      sock.generateMessageTag
+      sock.generateMessageTag,
     );
 
-    // Save raw result to database
+    // Fetch metadata for each channel to get real subscriber count
     if (result && result.length > 0) {
-      saveChannels(result);
-      logger.info(`Fetched and saved ${result.length} channels`);
+      logger.info(
+        `Fetched ${result.length} channels, enriching with metadata...`,
+      );
+
+      // Fetch metadata for each channel to get subscriber count
+      const enrichedChannels = await Promise.all(
+        result.map(async (channel) => {
+          try {
+            const metadata = await sock.newsletterMetadata("jid", channel.id);
+
+            // Handle different response formats:
+            // 1. Parsed format: { subscribers: number }
+            // 2. Raw format: { thread_metadata: { subscribers_count: string } }
+            let subscriberCount = 0;
+            if (metadata?.subscribers) {
+              subscriberCount = parseInt(metadata.subscribers, 10) || 0;
+            } else if (metadata?.thread_metadata?.subscribers_count) {
+              subscriberCount =
+                parseInt(metadata.thread_metadata.subscribers_count, 10) || 0;
+            }
+
+            return {
+              ...channel,
+              subscriber_count: subscriberCount,
+            };
+          } catch (err) {
+            logger.warn(
+              { err, channelId: channel.id },
+              "Failed to fetch channel metadata",
+            );
+            return channel;
+          }
+        }),
+      );
+
+      saveChannels(enrichedChannels);
+      logger.info(
+        `Fetched and saved ${result.length} channels with subscriber counts`,
+      );
     }
 
     const channels = result.map((channel) => {
@@ -145,7 +182,7 @@ async function saveChannels(channels) {
           inviteCode,
           image,
           description,
-          isMuted
+          isMuted,
         );
       } catch (error) {
         logger.error({ err: error }, `Failed to update channel ${channel.id}`);
@@ -206,14 +243,14 @@ function updateSessionInDb(status, phoneNumber = null, name = null) {
         UPDATE wa_sessions
         SET status = ?, phone_number = COALESCE(?, phone_number), name = COALESCE(?, name), updated_at = CURRENT_TIMESTAMP
         WHERE session_id = ?
-      `
+      `,
       ).run(status, phoneNumber, name, "default");
     } else {
       db.prepare(
         `
         INSERT INTO wa_sessions (session_id, status, phone_number, name)
         VALUES (?, ?, ?, ?)
-      `
+      `,
       ).run("default", status, phoneNumber, name);
     }
   } catch (error) {
@@ -276,7 +313,7 @@ async function isSessionValid() {
     logger.debug(
       `Session check: hasUserInfo=${hasUserInfo}, me.id=${
         state.creds?.me?.id || "none"
-      }`
+      }`,
     );
 
     return hasUserInfo;
@@ -303,7 +340,7 @@ export async function initWhatsApp(websocketServer) {
   }
 
   logger.info(
-    "No valid session found, waiting for user to start connection from UI..."
+    "No valid session found, waiting for user to start connection from UI...",
   );
   connectionState.status = "disconnected";
   return null;
@@ -324,7 +361,7 @@ export async function startConnection(manual = true) {
   // Get latest Baileys version
   const { version, isLatest } = await fetchLatestBaileysVersion();
   logger.info(
-    `Using Baileys version: ${version.join(".")}, isLatest: ${isLatest}`
+    `Using Baileys version: ${version.join(".")}, isLatest: ${isLatest}`,
   );
 
   // Create socket with v7 configuration
@@ -337,8 +374,8 @@ export async function startConnection(manual = true) {
     printQRInTerminal: false,
     logger: pino({ level: "error" }),
     browser: ["WhatsApp Scheduler", "Chrome", "120.0.0"],
-    generateHighQualityLinkPreview: true,
-    syncFullHistory: false,
+    generateHighQualityLinkPreview: false,
+    syncFullHistory: true, // Sync more chat history to get contacts from past conversations
     markOnlineOnConnect: false,
   });
 
@@ -376,7 +413,7 @@ export async function startConnection(manual = true) {
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
       logger.warn(
-        `Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`
+        `Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`,
       );
 
       connectionState.status = "disconnected";
@@ -396,12 +433,12 @@ export async function startConnection(manual = true) {
           await handleConnectionFailure(
             lastDisconnect?.error,
             () => startConnection(true), // Keep manual flag on retry
-            deleteSession
+            deleteSession,
           );
         } else {
           // Auto-connect failed, don't retry - wait for user action
           logger.info(
-            "Auto-connect failed, waiting for user to manually start connection..."
+            "Auto-connect failed, waiting for user to manually start connection...",
           );
           connectionState.status = "disconnected";
           broadcast("session", {
@@ -443,7 +480,7 @@ export async function startConnection(manual = true) {
       updateSessionInDb(
         "connected",
         connectionState.phoneNumber,
-        connectionState.name
+        connectionState.name,
       );
 
       // Notify via Telegram if retry was in progress
@@ -472,12 +509,13 @@ export async function startConnection(manual = true) {
   // Handle initial contacts set (first connection)
   sock.ev.on("contacts.set", ({ contacts }) => {
     logger.info(`Received initial contacts set: ${contacts.length} contacts`);
+
     // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
     const individualContacts = contacts.filter((c) =>
-      (c.id || c.jid)?.endsWith("s.whatsapp.net")
+      (c.id || c.jid)?.endsWith("s.whatsapp.net"),
     );
     logger.info(
-      `Storing ${individualContacts.length} individual contacts from initial set`
+      `Storing ${individualContacts.length} individual contacts from initial set`,
     );
     updateContacts(individualContacts);
   });
@@ -486,12 +524,41 @@ export async function startConnection(manual = true) {
   sock.ev.on("contacts.update", (contacts) => {
     // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
     const individualContacts = contacts.filter((c) =>
-      (c.id || c.jid)?.endsWith("s.whatsapp.net")
+      (c.id || c.jid)?.endsWith("s.whatsapp.net"),
     );
     if (individualContacts.length > 0) {
       updateContacts(individualContacts);
     }
   });
+
+  // Handle messaging history sync (captures contacts from chat history)
+  sock.ev.on(
+    "messaging-history.set",
+    ({ contacts, chats, messages, isLatest }) => {
+      logger.info(
+        {
+          contactsCount: contacts?.length || 0,
+          chatsCount: chats?.length || 0,
+          messagesCount: messages?.length || 0,
+          isLatest,
+        },
+        "Received messaging history sync",
+      );
+
+      // Process contacts from history
+      if (contacts && contacts.length > 0) {
+        const individualContacts = contacts.filter((c) =>
+          (c.id || c.jid)?.endsWith("s.whatsapp.net"),
+        );
+        if (individualContacts.length > 0) {
+          logger.info(
+            `Storing ${individualContacts.length} contacts from history sync`,
+          );
+          updateContacts(individualContacts);
+        }
+      }
+    },
+  );
 
   // Handle groups update
   sock.ev.on("groups.update", (groups) => {
@@ -512,7 +579,7 @@ export async function startConnection(manual = true) {
       } catch (error) {
         logger.error({ err: error }, "Failed to refresh group metadata");
       }
-    }
+    },
   );
 
   return sock;
@@ -567,7 +634,7 @@ function updateContacts(contacts) {
         contact.phoneNumber || jid.split("@")[0],
         contact.notify || null,
         contact.status || null,
-        contact.imgUrl || null
+        contact.imgUrl || null,
       );
     } catch (error) {
       logger.error({ err: error }, `Failed to update contact ${contact.id}`);
@@ -585,8 +652,8 @@ function updateGroups(groups) {
 
   const db = getDb();
   const stmt = db.prepare(`
-    INSERT INTO groups (jid, name, subject, description, owner, creation_time, participants_count, is_announce, is_restrict)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO groups (jid, name, subject, description, owner, creation_time, participants_count, is_announce, is_restrict, user_is_admin, can_send)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(jid) DO UPDATE SET
       name = COALESCE(excluded.name, name),
       subject = COALESCE(excluded.subject, subject),
@@ -595,13 +662,37 @@ function updateGroups(groups) {
       participants_count = COALESCE(excluded.participants_count, participants_count),
       is_announce = COALESCE(excluded.is_announce, is_announce),
       is_restrict = COALESCE(excluded.is_restrict, is_restrict),
+      user_is_admin = COALESCE(excluded.user_is_admin, user_is_admin),
+      can_send = COALESCE(excluded.can_send, can_send),
       last_updated = CURRENT_TIMESTAMP
   `);
+
+  // Get current user's JID to check admin status
+  const myJid = sock?.user?.id;
+  const myNumber = myJid?.split(":")[0] || myJid?.split("@")[0];
 
   for (const group of groups) {
     try {
       const jid = group.id;
       if (!jid) continue;
+
+      const isAnnounce = group.announce ? 1 : 0;
+      const isRestrict = group.restrict ? 1 : 0;
+
+      // Check if user is admin in this group
+      let userIsAdmin = 0;
+      if (group.participants && myNumber) {
+        const me = group.participants.find((p) => {
+          const pNumber = p.id?.split(":")[0] || p.id?.split("@")[0];
+          return pNumber === myNumber;
+        });
+        if (me && (me.admin === "admin" || me.admin === "superadmin")) {
+          userIsAdmin = 1;
+        }
+      }
+
+      // Can send = not announce-only OR user is admin
+      const canSend = !isAnnounce || userIsAdmin ? 1 : 0;
 
       stmt.run(
         jid,
@@ -611,8 +702,10 @@ function updateGroups(groups) {
         group.owner || group.ownerPn || null,
         group.creation || null,
         group.participants?.length || 0,
-        group.announce ? 1 : 0,
-        group.restrict ? 1 : 0
+        isAnnounce,
+        isRestrict,
+        userIsAdmin,
+        canSend,
       );
     } catch (error) {
       logger.error({ err: error }, `Failed to update group ${group.id}`);
@@ -632,7 +725,7 @@ function logEvent(eventType, metadata, level = "info") {
       `
       INSERT INTO logs (event_type, level, metadata)
       VALUES (?, ?, ?)
-    `
+    `,
     ).run(eventType, level, JSON.stringify(metadata));
   } catch (error) {
     logger.error({ err: error }, "Failed to log event");
@@ -647,7 +740,31 @@ export async function sendTextMessage(jid, text) {
     throw new Error("WhatsApp is not connected");
   }
 
-  const result = await sock.sendMessage(jid, { text });
+  const messageContent = { text };
+  let sendOptions = {};
+
+  // For status broadcast, we need to specify who can see the status
+  if (jid === "status@broadcast") {
+    // Get all contacts from database to set as status viewers
+    const contacts = getContacts();
+    const statusJidList = contacts.map((c) => c.jid).filter(Boolean);
+
+    // Add the user's own JID to see their own status
+    if (sock?.user?.id) {
+      statusJidList.push(sock.user.id);
+    }
+
+    if (statusJidList.length === 0) {
+      logger.warn(
+        "No contacts found for status broadcast, status may not be visible",
+      );
+    }
+
+    sendOptions.statusJidList = statusJidList;
+    logger.info(`Sending status to ${statusJidList.length} contacts`);
+  }
+
+  const result = await sock.sendMessage(jid, messageContent, sendOptions);
   logger.info(`Text message sent to ${jid}`);
   return result;
 }
@@ -661,10 +778,46 @@ export async function sendImageMessage(jid, imagePath, caption = "") {
   }
 
   const image = fs.readFileSync(imagePath);
-  const result = await sock.sendMessage(jid, {
+
+  // Determine mimetype from file extension
+  const ext = path.extname(imagePath).toLowerCase();
+  const mimetypeMap = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+  };
+  const mimetype = mimetypeMap[ext] || "image/jpeg";
+
+  const messageContent = {
     image,
     caption,
-  });
+    mimetype, // Required for status compatibility
+  };
+  let sendOptions = {};
+
+  // For status broadcast, we need to specify who can see the status
+  if (jid === "status@broadcast") {
+    const contacts = getContacts();
+    const statusJidList = contacts.map((c) => c.jid).filter(Boolean);
+
+    if (sock?.user?.id) {
+      statusJidList.push(sock.user.id);
+    }
+
+    if (statusJidList.length === 0) {
+      logger.warn(
+        "No contacts found for status broadcast, status may not be visible",
+      );
+    }
+
+    sendOptions.statusJidList = statusJidList;
+    sendOptions.backgroundColor = "#000000"; // Helps prevent loading issues
+    logger.info(`Sending image status to ${statusJidList.length} contacts`);
+  }
+
+  const result = await sock.sendMessage(jid, messageContent, sendOptions);
   logger.info(`Image message sent to ${jid}`);
   return result;
 }
@@ -677,11 +830,56 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
     throw new Error("WhatsApp is not connected");
   }
 
-  const video = fs.readFileSync(videoPath);
-  const result = await sock.sendMessage(jid, {
+  let actualVideoPath = videoPath;
+
+  // For status broadcast, trim video to 90 seconds if needed
+  if (jid === "status@broadcast") {
+    const { trimVideoForStatus } = await import("../lib/videoProcessor.js");
+    actualVideoPath = await trimVideoForStatus(videoPath, 90);
+    logger.info(`Using video path for status: ${actualVideoPath}`);
+  }
+
+  const video = fs.readFileSync(actualVideoPath);
+
+  // Determine mimetype from file extension
+  const ext = path.extname(actualVideoPath).toLowerCase();
+  const mimetypeMap = {
+    ".mp4": "video/mp4",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+  };
+  const mimetype = mimetypeMap[ext] || "video/mp4";
+
+  const messageContent = {
     video,
     caption,
-  });
+    mimetype, // Required for status compatibility
+  };
+  let sendOptions = {};
+
+  // For status broadcast, we need to specify who can see the status
+  if (jid === "status@broadcast") {
+    const contacts = getContacts();
+    const statusJidList = contacts.map((c) => c.jid).filter(Boolean);
+
+    if (sock?.user?.id) {
+      statusJidList.push(sock.user.id);
+    }
+
+    if (statusJidList.length === 0) {
+      logger.warn(
+        "No contacts found for status broadcast, status may not be visible",
+      );
+    }
+
+    sendOptions.statusJidList = statusJidList;
+    sendOptions.backgroundColor = "#000000"; // Helps prevent loading issues
+    logger.info(`Sending video status to ${statusJidList.length} contacts`);
+  }
+
+  const result = await sock.sendMessage(jid, messageContent, sendOptions);
   logger.info(`Video message sent to ${jid}`);
   return result;
 }
@@ -700,9 +898,8 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
   logger.info(`Preparing audio message from ${audioPath} (ptt: ${ptt})`);
 
   // Import audio converter
-  const { convertToOpus, getAudioDuration } = await import(
-    "../lib/audioConverter.js"
-  );
+  const { convertToOpus, getAudioDuration } =
+    await import("../lib/audioConverter.js");
 
   // Convert audio to OGG Opus for WhatsApp compatibility
   logger.info(`Converting audio to OGG Opus format...`);
@@ -718,7 +915,7 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
   const mimetype = "audio/ogg; codecs=opus";
 
   logger.info(
-    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${ptt}`
+    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${ptt}`,
   );
 
   // Build message options with URL (more reliable than buffer)
@@ -731,7 +928,7 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
 
   const result = await sock.sendMessage(jid, messageOptions);
   logger.info(
-    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${ptt}, seconds: ${seconds})`
+    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${ptt}, seconds: ${seconds})`,
   );
 
   // Clean up converted file AFTER message is sent
@@ -744,6 +941,53 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
     }
   }
 
+  return result;
+}
+
+/**
+ * Send a document message
+ * @param {string} jid - Recipient JID
+ * @param {string} documentPath - Path to document file
+ * @param {string} caption - Optional caption
+ * @param {string} filename - Optional filename to display
+ */
+export async function sendDocumentMessage(
+  jid,
+  documentPath,
+  caption = "",
+  filename = null,
+) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+
+  const document = fs.readFileSync(documentPath);
+  const displayFilename = filename || path.basename(documentPath);
+
+  // Detect mimetype from extension
+  const ext = path.extname(documentPath).toLowerCase();
+  const mimetypes = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx":
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx":
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx":
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".txt": "text/plain",
+  };
+  const mimetype = mimetypes[ext] || "application/octet-stream";
+
+  const result = await sock.sendMessage(jid, {
+    document,
+    mimetype,
+    fileName: displayFilename,
+    caption,
+  });
+  logger.info(`Document message sent to ${jid} (${displayFilename})`);
   return result;
 }
 
@@ -852,6 +1096,25 @@ export async function refreshData() {
   };
 }
 
+/**
+ * Delete a message using its message key
+ * @param {string} jid - The JID where the message was sent
+ * @param {Object} messageKey - The message key object returned from sendMessage
+ */
+export async function deleteMessage(jid, messageKey) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+
+  if (!messageKey) {
+    throw new Error("Message key is required");
+  }
+
+  const result = await sock.sendMessage(jid, { delete: messageKey });
+  logger.info(`Message deleted from ${jid}`);
+  return result;
+}
+
 export default {
   initWhatsApp,
   startConnection,
@@ -864,6 +1127,7 @@ export default {
   sendVideoMessage,
   sendAudioMessage,
   sendMediaFromUrl,
+  deleteMessage,
   normalizeJid,
   isOnWhatsApp,
   getContacts,

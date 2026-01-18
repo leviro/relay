@@ -33,6 +33,12 @@ export const renderContactsPage = async (req, res) => {
 };
 
 export const create = async (req, res) => {
+  // Check if this is a JSON request
+  const isJsonRequest =
+    req.xhr ||
+    req.headers.accept?.includes("json") ||
+    req.headers["content-type"]?.includes("application/json");
+
   try {
     const { name, phone_number, notes } = req.body;
     const contact = contactsService.createContact({
@@ -41,13 +47,13 @@ export const create = async (req, res) => {
       notes,
     });
 
-    if (req.xhr || req.headers.accept?.includes("json")) {
+    if (isJsonRequest) {
       return res.json({ success: true, data: contact });
     }
     res.redirect("/contacts");
   } catch (error) {
     logger.error({ err: error }, "Error creating contact");
-    if (req.xhr || req.headers.accept?.includes("json")) {
+    if (isJsonRequest) {
       return res.status(400).json({ success: false, error: error.message });
     }
     res.status(400).send(error.message);

@@ -59,7 +59,7 @@ export function createContact({ name, phone_number, notes = "" }) {
 
   const result = db
     .prepare(
-      "INSERT INTO local_contacts (name, phone_number, notes) VALUES (?, ?, ?)"
+      "INSERT INTO local_contacts (name, phone_number, notes) VALUES (?, ?, ?)",
     )
     .run(name, phone_number, notes);
 
@@ -88,12 +88,12 @@ export function updateContact(id, { name, phone_number, notes }) {
   }
 
   db.prepare(
-    "UPDATE local_contacts SET name = ?, phone_number = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+    "UPDATE local_contacts SET name = ?, phone_number = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
   ).run(
     name || contact.name,
     phone_number || contact.phone_number,
     notes !== undefined ? notes : contact.notes,
-    id
+    id,
   );
 
   return getContact(id);
@@ -133,7 +133,7 @@ export async function validateContact(id) {
 
   db.prepare("UPDATE local_contacts SET validated = ? WHERE id = ?").run(
     status,
-    id
+    id,
   );
 
   return { id, exists: !!result };
@@ -158,7 +158,7 @@ export async function batchValidateContacts() {
       if (!jid) {
         // Invalid phone number format
         db.prepare("UPDATE local_contacts SET validated = 3 WHERE id = ?").run(
-          contact.id
+          contact.id,
         );
         invalidNumbers++;
         continue;
@@ -168,7 +168,7 @@ export async function batchValidateContacts() {
       const status = result ? 1 : 2;
       db.prepare("UPDATE local_contacts SET validated = ? WHERE id = ?").run(
         status,
-        contact.id
+        contact.id,
       );
       if (result) onWhatsApp++;
       else notOnWhatsApp++;
@@ -196,7 +196,7 @@ export function getGroups() {
     LEFT JOIN local_group_members gm ON g.id = gm.group_id
     GROUP BY g.id
     ORDER BY g.created_at DESC
-  `
+  `,
     )
     .all();
   return groups;
@@ -225,7 +225,7 @@ export function getGroupMembers(groupId) {
     FROM local_contacts c
     JOIN local_group_members gm ON c.id = gm.contact_id
     WHERE gm.group_id = ?
-  `
+  `,
     )
     .all(groupId);
 }
@@ -233,7 +233,7 @@ export function getGroupMembers(groupId) {
 export function addGroupMembers(groupId, contactIds) {
   const db = getDb();
   const stmt = db.prepare(
-    "INSERT OR IGNORE INTO local_group_members (group_id, contact_id) VALUES (?, ?)"
+    "INSERT OR IGNORE INTO local_group_members (group_id, contact_id) VALUES (?, ?)",
   );
 
   db.transaction(() => {
@@ -246,7 +246,7 @@ export function addGroupMembers(groupId, contactIds) {
 export function removeGroupMember(groupId, contactId) {
   const db = getDb();
   db.prepare(
-    "DELETE FROM local_group_members WHERE group_id = ? AND contact_id = ?"
+    "DELETE FROM local_group_members WHERE group_id = ? AND contact_id = ?",
   ).run(groupId, contactId);
 }
 
@@ -264,7 +264,7 @@ export function getGroupContactPhones(groupId) {
     FROM local_contacts c
     JOIN local_group_members gm ON c.id = gm.contact_id
     WHERE gm.group_id = ?
-  `
+  `,
     )
     .all(groupId);
 }
@@ -288,13 +288,14 @@ export async function importContactsFromFile(filePath) {
       skipped: 0,
       invalidFormat: parseResult.errors.length,
       errors: parseResult.errors,
+      insertedIds: [], // Track IDs for validation
     };
 
     const insertStmt = db.prepare(
-      "INSERT INTO local_contacts (name, phone_number, notes) VALUES (?, ?, ?)"
+      "INSERT INTO local_contacts (name, phone_number, notes) VALUES (?, ?, ?)",
     );
     const checkStmt = db.prepare(
-      "SELECT id FROM local_contacts WHERE phone_number = ?"
+      "SELECT id FROM local_contacts WHERE phone_number = ?",
     );
 
     db.transaction(() => {
@@ -304,12 +305,13 @@ export async function importContactsFromFile(filePath) {
           result.skipped++;
         } else {
           try {
-            insertStmt.run(
+            const insertResult = insertStmt.run(
               contact.name,
               contact.phone_number,
-              contact.notes || ""
+              contact.notes || "",
             );
             result.inserted++;
+            result.insertedIds.push(Number(insertResult.lastInsertRowid));
           } catch (e) {
             result.errors.push({ name: contact.name, error: e.message });
           }

@@ -9,6 +9,7 @@ import multer from "multer";
 import path from "path";
 import { config } from "../lib/config.js";
 import * as contactsController from "../controllers/contactsController.js";
+import { requireAuth } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -22,7 +23,7 @@ const storage = multer.diskStorage({
     const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
     cb(
       null,
-      "contacts-import-" + uniqueSuffix + path.extname(file.originalname)
+      "contacts-import-" + uniqueSuffix + path.extname(file.originalname),
     );
   },
 });
@@ -41,6 +42,8 @@ const upload = multer({
     }
   },
 });
+
+router.use(requireAuth);
 
 // View
 router.get("/", contactsController.renderContactsPage);
@@ -65,7 +68,7 @@ router.get("/groups/:id/members", contactsController.getGroupMembers);
 router.post("/groups/:id/members", contactsController.addMembers);
 router.delete(
   "/groups/:id/members/:contactId",
-  contactsController.removeMember
+  contactsController.removeMember,
 );
 
 export default router;

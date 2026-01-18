@@ -17,9 +17,12 @@ import {
   getGroups,
   getChannels,
   normalizeJid,
+  isOnWhatsApp,
+  deleteMessage,
 } from "../services/whatsapp.js";
 import {
   addJob,
+  getJob,
   getJobs,
   cancelJob,
   deleteJob,
@@ -33,6 +36,7 @@ import {
 import * as contactsService from "../services/contacts.js";
 import * as templatesService from "../services/templates.js";
 import * as logsService from "../services/logs.js";
+import * as validationService from "../services/validation.js";
 import apiTokens from "../services/apiTokens.js";
 
 import { config } from "../lib/config.js";
@@ -81,7 +85,6 @@ export function showDashboard(req, res) {
   const state = getConnectionState();
   const stats = getQueueStats();
   const upcoming = getUpcomingScheduled(5);
-  console.log("Upcoming data: ", upcoming);
 
   res.render("dashboard/index", {
     title: "Dashboard - WhatsApp Scheduler",
@@ -112,8 +115,8 @@ export function showSession(req, res) {
  */
 export function showCompose(req, res) {
   // WhatsApp Data
-  const contacts = getContacts();
-  const groups = getGroups();
+  const allContacts = getContacts();
+  const allGroups = getGroups();
   const channelsList = getChannels();
 
   // Local Data from services
@@ -123,8 +126,23 @@ export function showCompose(req, res) {
 
   const state = getConnectionState();
 
+  // Filter contacts to exclude system accounts (like WhatsApp official: 0@s.whatsapp.net)
+  // and those without names
+  const contacts = allContacts.filter((contact) => {
+    const jid = contact.jid || "";
+    // Exclude system JIDs (0@s.whatsapp.net is WhatsApp official)
+    if (jid === "0@s.whatsapp.net") return false;
+    // Exclude contacts without a name or notify (pushName)
+    if (!contact.name && !contact.notify) return false;
+    return true;
+  });
+
+  // Filter groups to only those where user can send messages
+  const groups = allGroups.filter((group) => group.can_send === 1);
+
+  // Filter channels to only those where user is ADMIN or OWNER (can post)
   const channels = channelsList.filter(
-    (channel) => channel.role !== "SUBSCRIBER",
+    (channel) => channel.role === "ADMIN" || channel.role === "OWNER",
   );
 
   res.render("dashboard/compose", {
@@ -158,10 +176,28 @@ export async function handleCompose(req, res) {
       ptt,
     } = req.body;
 
-    // Determine JID
+    // Determine JID based on target type
     let jid;
     if (targetType === "custom") {
-      jid = customNumber;
+      // For custom number, use the target (which contains the full phone number from frontend)
+      jid = target;
+
+      // Strict backend validation: Check if number exists on WhatsApp
+      const cleaned = target.replace(/[^\d]/g, "");
+      const onWhatsApp = await isOnWhatsApp(cleaned);
+
+      if (!onWhatsApp) {
+        return sendError(res, "The number is not registered on WhatsApp.", 400);
+      }
+
+      // Normalize JID just in case isOnWhatsApp didn't return full JID (it returns boolean usually, but we need formatting)
+      // Actually isOnWhatsApp usually returns id if true, but let's be safe and use normalizeJid which handles numbers
+    } else if (targetType === "jid") {
+      // For custom JID, use exactly as provided (target already contains the JID)
+      jid = target;
+    } else if (targetType === "status") {
+      // For status, use the status broadcast JID
+      jid = "status@broadcast";
     } else {
       jid = target;
     }
@@ -205,7 +241,10 @@ export async function handleCompose(req, res) {
           ]);
         }
 
-        if (["image", "video", "audio"].includes(messageType) && !mediaPath) {
+        if (
+          ["image", "video", "audio", "document"].includes(messageType) &&
+          !mediaPath
+        ) {
           return sendValidationError(res, ["Media file is required"]);
         }
 
@@ -260,6 +299,83 @@ export async function handleCompose(req, res) {
 }
 
 /**
+ * GET /compose/validate - Validate a phone number or JID
+ */
+export async function validateRecipient(req, res) {
+  try {
+    const { target, type } = req.query;
+
+    if (!target) {
+      return sendValidationError(res, ["Target is required"]);
+    }
+
+    let isValidFormat = false;
+    let formatted = null;
+    let reason = null;
+    let onWhatsApp = false;
+
+    if (type === "custom") {
+      // Validate phone number using google-libphonenumber
+      // Clean the input - remove any non-digit characters except +
+      const cleaned = target.replace(/[^\d+]/g, "");
+      const result = validationService.parsePhoneNumber(cleaned);
+
+      isValidFormat = result.valid;
+      if (result.valid) {
+        // Format to E.164 without +
+        formatted = result.e164.replace("+", "");
+
+        // Check if on WhatsApp
+        try {
+          onWhatsApp = await isOnWhatsApp(formatted);
+        } catch (err) {
+          logger.warn({ err }, "Failed to check WhatsApp status");
+          // If WhatsApp check fails, just return format validation
+        }
+      } else {
+        reason = result.reason || "Invalid phone number format";
+      }
+    } else if (type === "jid") {
+      // Validate JID format
+      // Valid formats: number@s.whatsapp.net, groupid@g.us, id@newsletter, id@lid, etc.
+      const jidPattern = /^[\w\d.-]+@[\w\d.-]+$/;
+      isValidFormat = jidPattern.test(target);
+
+      if (isValidFormat) {
+        formatted = target;
+
+        // Check if on WhatsApp (only for s.whatsapp.net JIDs)
+        if (target.endsWith("@s.whatsapp.net")) {
+          try {
+            onWhatsApp = await isOnWhatsApp(target);
+          } catch (err) {
+            logger.warn({ err }, "Failed to check WhatsApp status");
+          }
+        } else {
+          // For groups, channels, etc., assume valid
+          onWhatsApp = true;
+        }
+      } else {
+        reason = "Invalid JID format. Must be in format: id@domain";
+      }
+    } else {
+      return sendValidationError(res, ["Invalid validation type"]);
+    }
+
+    return sendSuccess(res, {
+      isValidFormat,
+      isOnWhatsApp: onWhatsApp,
+      formatted,
+      reason,
+      original: target,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Validation error");
+    return sendError(res, error, 500);
+  }
+}
+
+/**
  * GET /queue - Message queue page
  */
 export function showQueue(req, res) {
@@ -272,7 +388,6 @@ export function showQueue(req, res) {
     offset,
   });
   const stats = getQueueStats();
-  console.log(jobs);
 
   res.render("dashboard/queue", {
     title: "Message Queue - WhatsApp Scheduler",
@@ -332,6 +447,54 @@ export async function handleRescheduleJob(req, res) {
   } catch (error) {
     logger.error({ err: error }, "Reschedule job error");
     return sendError(res, error, 400);
+  }
+}
+
+/**
+ * DELETE /queue/:jobId/status - Delete a status message from WhatsApp
+ */
+export async function handleDeleteStatus(req, res) {
+  try {
+    const job = getJob(req.params.jobId);
+
+    if (!job) {
+      return sendError(res, "Job not found", 404);
+    }
+
+    // Check if this is a status message
+    if (job.jid !== "status@broadcast") {
+      return sendError(res, "This is not a status message", 400);
+    }
+
+    // Check if message key exists
+    if (!job.message_key) {
+      return sendError(
+        res,
+        "Message key not available. Cannot delete status.",
+        400,
+      );
+    }
+
+    // Check if within 24 hours
+    const createdAt = new Date(job.created_at);
+    const now = new Date();
+    const hoursDiff = (now - createdAt) / (1000 * 60 * 60);
+
+    if (hoursDiff > 24) {
+      return sendError(res, "Status can only be deleted within 24 hours", 400);
+    }
+
+    // Parse the message key
+    const messageKey = JSON.parse(job.message_key);
+
+    // Delete the status from WhatsApp
+    await deleteMessage(job.jid, messageKey);
+
+    logger.info(`Status deleted for job ${req.params.jobId}`);
+    return sendSuccess(res, null, "Status deleted successfully");
+  } catch (error) {
+    logger.error({ err: error }, "Delete status error");
+    return sendError(res, error.message || error, 500);
   }
 }
 
@@ -496,9 +659,11 @@ export default {
   showSession,
   showCompose,
   handleCompose,
+  validateRecipient,
   showQueue,
   handleCancelJob,
   handleDeleteJob,
+  handleDeleteStatus,
   handleRescheduleJob,
   showScheduled,
   showLogs,

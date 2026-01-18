@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @plugin "daisyui" {
-  themes: emerald --default, night;
+  themes:
+    emerald --default,
+    night;
 }
 
 /* ===== Modern Emerald Theme Enhancements ===== */
@@ -225,7 +227,9 @@
 }
 
 .hover-lift {
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out;
 }
 
 .hover-lift:hover {
@@ -306,12 +310,15 @@
 
 /* ===== Card Enhancements ===== */
 .card-hover {
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out;
 }
 
 .card-hover:hover {
   transform: translateY(-4px);
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1),
+  box-shadow:
+    0 20px 25px -5px rgba(0, 0, 0, 0.1),
     0 8px 10px -6px rgba(0, 0, 0, 0.1);
 }
 
@@ -353,6 +360,112 @@
   @apply flex flex-col gap-1;
 }
 
+.form-control input[type="text"],
+.form-control input[type="password"] {
+  @apply w-full;
+}
+
+/* ===============================
+   intl-tel-input DaisyUI Skin
+   =============================== */
+
+/* Root container */
+.iti {
+  width: 100%;
+  font-family: inherit;
+}
+
+/* Input itself */
+.iti input {
+  @apply input w-full;
+  padding-left: 3.5rem !important;
+  background: oklch(var(--b1));
+}
+
+/* Selected country button */
+.iti__selected-country {
+  background: oklch(var(--b2));
+  border-right: 1px solid oklch(var(--bc) / 0.15);
+  border-radius: var(--rounded-btn) 0 0 var(--rounded-btn);
+  padding: 0 0.5rem;
+  transition: background 0.2s ease;
+}
+
+.iti__selected-country:hover {
+  background: oklch(var(--b3));
+}
+
+/* Country dropdown card */
+.iti__country-list {
+  background: oklch(var(--b1));
+  border: 1px solid oklch(var(--bc) / 0.15);
+  border-radius: 0.75rem;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+  padding: 0.25rem;
+  margin-top: 0.25rem;
+  z-index: 9999;
+}
+
+/* Search input */
+.iti__search-input {
+  width: 100%;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid oklch(var(--bc) / 0.2);
+  background: oklch(var(--b2));
+  color: oklch(var(--bc));
+  font-size: 0.875rem;
+}
+
+.iti__search-input:focus {
+  outline: none;
+  border-color: oklch(var(--p));
+  box-shadow: 0 0 0 3px oklch(var(--p) / 0.25);
+}
+
+/* Country row */
+.iti__country {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  transition: background 0.15s ease;
+}
+
+.iti__country:hover,
+.iti__country--highlight {
+  background: oklch(var(--p) / 0.12);
+}
+
+/* Dial code */
+.iti__dial-code {
+  color: oklch(var(--bc) / 0.6);
+  font-size: 0.75rem;
+  margin-left: auto;
+}
+
+/* Flags spacing */
+.iti__flag-box {
+  margin-right: 0.5rem;
+}
+
+/* Scrollbar (match your custom-scrollbar) */
+.iti__country-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.iti__country-list::-webkit-scrollbar-thumb {
+  background: oklch(var(--bc) / 0.3);
+  border-radius: 999px;
+}
+
+.iti__country-list::-webkit-scrollbar-thumb:hover {
+  background: oklch(var(--bc) / 0.4);
+}
+
 /* ===== Button Enhancements ===== */
 .btn-glow {
   position: relative;
@@ -368,7 +481,9 @@
   height: 0;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.3), transparent);
   transform: translate(-50%, -50%);
-  transition: width 0.4s, height 0.4s;
+  transition:
+    width 0.4s,
+    height 0.4s;
   border-radius: 50%;
 }
 

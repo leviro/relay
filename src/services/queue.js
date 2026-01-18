@@ -15,6 +15,7 @@ import {
   sendImageMessage,
   sendVideoMessage,
   sendAudioMessage,
+  sendDocumentMessage,
   sendMediaFromUrl,
   normalizeJid,
 } from "./whatsapp.js";
@@ -44,6 +45,7 @@ export const MessageType = {
   IMAGE: "image",
   VIDEO: "video",
   AUDIO: "audio",
+  DOCUMENT: "document",
 };
 
 /**
@@ -277,6 +279,20 @@ export function updateJobStatus(jobId, status, error = null) {
 }
 
 /**
+ * Update job message key (for deletion support)
+ */
+export function updateMessageKey(jobId, messageKey) {
+  const db = getDb();
+  db.prepare(
+    `
+    UPDATE message_queue
+    SET message_key = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE job_id = ?
+  `,
+  ).run(JSON.stringify(messageKey), jobId);
+}
+
+/**
  * Increment job attempts
  */
 export function incrementAttempts(jobId) {
@@ -346,18 +362,29 @@ async function processJob(job) {
       throw new Error("WhatsApp is not connected");
     }
 
+    let result = null;
+
     // Send message based on type
     switch (type) {
       case MessageType.TEXT:
         if (!text) throw new Error("Text content is required");
-        await sendTextMessage(jid, text);
+        result = await sendTextMessage(jid, text);
         break;
 
       case MessageType.IMAGE:
         if (mediaUrl) {
-          await sendMediaFromUrl(jid, "image", mediaUrl, caption || text || "");
+          result = await sendMediaFromUrl(
+            jid,
+            "image",
+            mediaUrl,
+            caption || text || "",
+          );
         } else if (mediaPath) {
-          await sendImageMessage(jid, mediaPath, caption || text || "");
+          result = await sendImageMessage(
+            jid,
+            mediaPath,
+            caption || text || "",
+          );
         } else {
           throw new Error("Image path or URL is required");
         }
@@ -365,9 +392,18 @@ async function processJob(job) {
 
       case MessageType.VIDEO:
         if (mediaUrl) {
-          await sendMediaFromUrl(jid, "video", mediaUrl, caption || text || "");
+          result = await sendMediaFromUrl(
+            jid,
+            "video",
+            mediaUrl,
+            caption || text || "",
+          );
         } else if (mediaPath) {
-          await sendVideoMessage(jid, mediaPath, caption || text || "");
+          result = await sendVideoMessage(
+            jid,
+            mediaPath,
+            caption || text || "",
+          );
         } else {
           throw new Error("Video path or URL is required");
         }
@@ -375,16 +411,34 @@ async function processJob(job) {
 
       case MessageType.AUDIO:
         if (mediaUrl) {
-          await sendMediaFromUrl(jid, "audio", mediaUrl);
+          result = await sendMediaFromUrl(jid, "audio", mediaUrl);
         } else if (mediaPath) {
-          await sendAudioMessage(jid, mediaPath, ptt);
+          result = await sendAudioMessage(jid, mediaPath, ptt);
         } else {
           throw new Error("Audio path or URL is required");
         }
         break;
 
+      case MessageType.DOCUMENT:
+        if (mediaPath) {
+          result = await sendDocumentMessage(
+            jid,
+            mediaPath,
+            caption || text || "",
+          );
+        } else {
+          throw new Error("Document path is required");
+        }
+        break;
+
       default:
         throw new Error(`Unknown message type: ${type}`);
+    }
+
+    // Store message key for potential deletion (especially for status)
+    if (result?.key) {
+      updateMessageKey(jobId, result.key);
+      logger.debug(`Stored message key for job ${jobId}`);
     }
 
     // Mark as completed
@@ -584,6 +638,7 @@ export default {
   getJobs,
   getPendingJobs,
   updateJobStatus,
+  updateMessageKey,
   cancelJob,
   deleteJob,
   startQueueProcessor,
