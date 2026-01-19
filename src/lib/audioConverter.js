@@ -156,3 +156,80 @@ export async function getAudioDuration(audioPath) {
     });
   });
 }
+
+/**
+ * Trim audio to a maximum duration for status
+ * @param {string} inputPath - Path to input audio file
+ * @param {number} maxSeconds - Maximum duration in seconds
+ * @returns {Promise<string>} - Path to trimmed file (or original if under limit)
+ */
+export async function trimAudioForStatus(inputPath, maxSeconds = 60) {
+  // Check if file exists
+  if (!fs.existsSync(inputPath)) {
+    throw new Error(`Audio file not found: ${inputPath}`);
+  }
+
+  // Get current duration
+  const duration = await getAudioDuration(inputPath);
+
+  // If already under limit, return original
+  if (duration <= maxSeconds) {
+    logger.info(
+      `Audio duration ${duration}s is under ${maxSeconds}s limit, no trimming needed`,
+    );
+    return inputPath;
+  }
+
+  // Create output path
+  const outputPath = inputPath.replace(/\\.[^.]+$/, "_trimmed.opus");
+
+  return new Promise((resolve, reject) => {
+    // FFmpeg command to trim audio
+    const ffmpeg = spawn("ffmpeg", [
+      "-y", // Overwrite
+      "-i",
+      inputPath,
+      "-t",
+      String(maxSeconds), // Duration limit
+      "-map",
+      "0:a:0",
+      "-vn",
+      "-ac",
+      "1",
+      "-ar",
+      "48000",
+      "-c:a",
+      "libopus",
+      "-b:a",
+      "64k",
+      "-vbr",
+      "on",
+      "-application",
+      "voip",
+      outputPath,
+    ]);
+
+    let stderr = "";
+
+    ffmpeg.stderr.on("data", (data) => {
+      stderr += data.toString();
+    });
+
+    ffmpeg.on("close", (code) => {
+      if (code === 0 && fs.existsSync(outputPath)) {
+        logger.info(
+          `Successfully trimmed audio to ${maxSeconds}s: ${outputPath}`,
+        );
+        resolve(outputPath);
+      } else {
+        logger.error(`FFmpeg trim failed with code ${code}: ${stderr}`);
+        reject(new Error(`Audio trimming failed: ${stderr.slice(-200)}`));
+      }
+    });
+
+    ffmpeg.on("error", (error) => {
+      logger.error({ err: error }, "FFmpeg trim process error");
+      reject(new Error(`FFmpeg not available: ${error.message}`));
+    });
+  });
+}

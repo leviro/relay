@@ -27,6 +27,7 @@ import {
   cancelJob,
   deleteJob,
   getQueueStats,
+  markStatusDeleted,
 } from "../services/queue.js";
 import {
   getUpcomingScheduled,
@@ -489,6 +490,9 @@ export async function handleDeleteStatus(req, res) {
 
     // Delete the status from WhatsApp
     await deleteMessage(job.jid, messageKey);
+
+    // Mark the job as status deleted in the database
+    markStatusDeleted(req.params.jobId);
 
     logger.info(`Status deleted for job ${req.params.jobId}`);
     return sendSuccess(res, null, "Status deleted successfully");

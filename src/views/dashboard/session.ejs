@@ -65,6 +65,61 @@
           </div>
         </template>
 
+        <!-- Sync Progress Indicator -->
+        <template
+          x-if="state.status === 'connected' && (sync.isSyncing || (sync.isComplete && sync.contactsCount > 0))"
+        >
+          <div class="mt-4 bg-base-200/50 rounded-lg p-4 animate-fade-in-up">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2">
+                <template x-if="sync.isSyncing">
+                  <i class="fa-solid fa-sync fa-spin text-info"></i>
+                </template>
+                <template x-if="sync.isComplete">
+                  <i class="fa-solid fa-check-circle text-success"></i>
+                </template>
+                <span
+                  class="font-semibold"
+                  x-text="sync.isSyncing ? 'Syncing Data...' : 'Sync Complete'"
+                ></span>
+              </div>
+              <span
+                class="text-sm font-mono"
+                x-text="sync.progress + '%'"
+              ></span>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="w-full bg-base-300 rounded-full h-2.5 mb-3">
+              <div
+                class="h-2.5 rounded-full transition-all duration-500 ease-out"
+                :class="sync.isComplete ? 'bg-success' : 'bg-info'"
+                :style="'width: ' + sync.progress + '%'"
+              ></div>
+            </div>
+
+            <!-- Sync Stats -->
+            <div
+              class="flex items-center justify-center gap-4 text-sm text-base-content/70"
+            >
+              <div class="flex items-center gap-1">
+                <i class="fa-solid fa-address-book text-xs"></i>
+                <span x-text="sync.contactsCount + ' contacts'"></span>
+              </div>
+              <div class="flex items-center gap-1">
+                <i class="fa-solid fa-comments text-xs"></i>
+                <span x-text="sync.chatsCount + ' chats'"></span>
+              </div>
+              <template x-if="sync.messagesCount > 0">
+                <div class="flex items-center gap-1">
+                  <i class="fa-solid fa-envelope text-xs"></i>
+                  <span x-text="sync.messagesCount + ' messages'"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
         <!-- Actions -->
         <div class="card-actions justify-end mt-6">
           <template

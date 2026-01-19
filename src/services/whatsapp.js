@@ -10,6 +10,8 @@ import makeWASocket, {
   makeCacheableSignalKeyStore,
   isJidGroup,
   isJidBroadcast,
+  jidNormalizedUser,
+  delay,
 } from "@whiskeysockets/baileys";
 import { executeWMexQuery } from "@whiskeysockets/baileys/lib/Socket/mex.js";
 import pino from "pino";
@@ -27,6 +29,7 @@ import {
   getRetryState,
 } from "./retry.js";
 import { notifyConnectionRestored } from "./telegram.js";
+import { bindStoreToSocket, getContactJidsFromCache } from "./contactsStore.js";
 
 const logger = createLogger("whatsapp");
 
@@ -40,6 +43,50 @@ let connectionState = {
   name: null,
   lastConnected: null,
 };
+
+// Sync state for tracking data synchronization progress
+let syncState = {
+  isSyncing: false,
+  progress: 0, // 0-100
+  contactsCount: 0,
+  chatsCount: 0,
+  messagesCount: 0,
+  isComplete: false,
+};
+
+/**
+ * Get contacts from cache for status broadcasting.
+ * Falls back to database if cache is empty.
+ * Always includes own JID to see our own status.
+ */
+function getStatusJidListFromStore() {
+  // Get contacts from the in-memory cache (backed by database)
+  const contactJids = getContactJidsFromCache();
+
+  // Add own JID to see our own status
+  if (sock?.user?.id) {
+    const myJid = jidNormalizedUser(sock.user.id);
+    if (!contactJids.includes(myJid)) {
+      contactJids.push(myJid);
+    }
+  }
+
+  // Fallback to database if cache is empty (shouldn't happen but just in case)
+  if (contactJids.length <= 1) {
+    const dbContacts = getContacts();
+    for (const contact of dbContacts) {
+      if (contact.jid && !contactJids.includes(contact.jid)) {
+        contactJids.push(contact.jid);
+      }
+    }
+  }
+
+  logger.info(
+    `getStatusJidListFromStore: found ${contactJids.length} contacts for status`,
+  );
+  return contactJids;
+}
+
 // Flag to track if connection was manually started from UI
 let isManualStart = false;
 
@@ -50,6 +97,7 @@ export function getConnectionState() {
   return {
     ...connectionState,
     retry: getRetryState(),
+    sync: syncState,
   };
 }
 
@@ -262,6 +310,12 @@ function updateSessionInDb(status, phoneNumber = null, name = null) {
  * Delete session files and reset connection
  */
 export async function deleteSession() {
+  // Guard against double-deletion
+  if (connectionState.status === "logged_out") {
+    logger.debug("Session already logged out, skipping delete");
+    return true;
+  }
+
   logger.info("Deleting session...");
 
   // Close existing connection
@@ -269,9 +323,18 @@ export async function deleteSession() {
     try {
       await sock.logout();
     } catch (error) {
-      // Ignore logout errors
+      // Ignore logout errors - connection may already be closed
+      logger.debug(
+        "Logout error (expected during forced disconnect):",
+        error?.message || "unknown",
+      );
     }
-    sock.end();
+    try {
+      sock.end();
+    } catch (error) {
+      // Ignore end errors
+      logger.debug("Socket end error:", error?.message || "unknown");
+    }
     sock = null;
   }
 
@@ -293,8 +356,18 @@ export async function deleteSession() {
     lastConnected: null,
   };
 
+  // Reset sync state
+  syncState = {
+    isSyncing: false,
+    progress: 0,
+    contactsCount: 0,
+    chatsCount: 0,
+    messagesCount: 0,
+    isComplete: false,
+  };
+
   updateSessionInDb("logged_out");
-  broadcast("session", { status: "logged_out" });
+  broadcast("session", { status: "logged_out", sync: syncState });
 
   return true;
 }
@@ -379,6 +452,10 @@ export async function startConnection(manual = true) {
     markOnlineOnConnect: false,
   });
 
+  // Bind contacts store to sock.ev to capture contacts from events
+  bindStoreToSocket(sock.ev);
+  logger.info("Contacts store bound to socket events");
+
   // Handle credentials update
   sock.ev.on("creds.update", saveCreds);
 
@@ -461,6 +538,16 @@ export async function startConnection(manual = true) {
       // Reset retry state on successful connection
       resetRetryState();
 
+      // Start sync state - data is being synchronized
+      syncState = {
+        isSyncing: true,
+        progress: 0,
+        contactsCount: 0,
+        chatsCount: 0,
+        messagesCount: 0,
+        isComplete: false,
+      };
+
       // Get user info
       const user = sock.user;
       connectionState = {
@@ -475,6 +562,7 @@ export async function startConnection(manual = true) {
         status: "connected",
         phoneNumber: connectionState.phoneNumber,
         name: connectionState.name,
+        sync: syncState, // Include sync state
       });
 
       updateSessionInDb(
@@ -534,16 +622,52 @@ export async function startConnection(manual = true) {
   // Handle messaging history sync (captures contacts from chat history)
   sock.ev.on(
     "messaging-history.set",
-    ({ contacts, chats, messages, isLatest }) => {
+    ({ contacts, chats, messages, isLatest, progress }) => {
+      // Update sync state with counts
+      syncState.contactsCount += contacts?.length || 0;
+      syncState.chatsCount += chats?.length || 0;
+      syncState.messagesCount += messages?.length || 0;
+
+      // Update progress (Baileys may provide progress percentage)
+      if (typeof progress === "number") {
+        syncState.progress = Math.round(progress);
+      } else {
+        // Estimate progress based on isLatest
+        syncState.progress = isLatest
+          ? 100
+          : Math.min(syncState.progress + 15, 90);
+      }
+
       logger.info(
         {
           contactsCount: contacts?.length || 0,
           chatsCount: chats?.length || 0,
           messagesCount: messages?.length || 0,
+          totalContacts: syncState.contactsCount,
+          totalChats: syncState.chatsCount,
+          progress: syncState.progress,
           isLatest,
         },
         "Received messaging history sync",
       );
+
+      // If isLatest is true, sync is complete
+      if (isLatest) {
+        syncState.isSyncing = false;
+        syncState.isComplete = true;
+        syncState.progress = 100;
+        logger.info(
+          {
+            totalContacts: syncState.contactsCount,
+            totalChats: syncState.chatsCount,
+            totalMessages: syncState.messagesCount,
+          },
+          "Sync complete!",
+        );
+      }
+
+      // Broadcast sync progress to UI
+      broadcast("sync", syncState);
 
       // Process contacts from history
       if (contacts && contacts.length > 0) {
@@ -745,14 +869,8 @@ export async function sendTextMessage(jid, text) {
 
   // For status broadcast, we need to specify who can see the status
   if (jid === "status@broadcast") {
-    // Get all contacts from database to set as status viewers
-    const contacts = getContacts();
-    const statusJidList = contacts.map((c) => c.jid).filter(Boolean);
-
-    // Add the user's own JID to see their own status
-    if (sock?.user?.id) {
-      statusJidList.push(sock.user.id);
-    }
+    // Get contacts from in-memory store (not database - store has real-time data)
+    const statusJidList = getStatusJidListFromStore();
 
     if (statusJidList.length === 0) {
       logger.warn(
@@ -761,7 +879,8 @@ export async function sendTextMessage(jid, text) {
     }
 
     sendOptions.statusJidList = statusJidList;
-    logger.info(`Sending status to ${statusJidList.length} contacts`);
+    sendOptions.broadcast = true;
+    logger.info(`Sending text status to ${statusJidList.length} contacts`);
   }
 
   const result = await sock.sendMessage(jid, messageContent, sendOptions);
@@ -794,17 +913,16 @@ export async function sendImageMessage(jid, imagePath, caption = "") {
     image,
     caption,
     mimetype, // Required for status compatibility
+    // Additional parameters for status
+    width: 1024, // Optional: helpful for some clients
+    height: 1024,
   };
   let sendOptions = {};
 
   // For status broadcast, we need to specify who can see the status
   if (jid === "status@broadcast") {
-    const contacts = getContacts();
-    const statusJidList = contacts.map((c) => c.jid).filter(Boolean);
-
-    if (sock?.user?.id) {
-      statusJidList.push(sock.user.id);
-    }
+    // Get contacts from in-memory store (not database - store has real-time data)
+    const statusJidList = getStatusJidListFromStore();
 
     if (statusJidList.length === 0) {
       logger.warn(
@@ -813,7 +931,15 @@ export async function sendImageMessage(jid, imagePath, caption = "") {
     }
 
     sendOptions.statusJidList = statusJidList;
-    sendOptions.backgroundColor = "#000000"; // Helps prevent loading issues
+    sendOptions.broadcast = true;
+    sendOptions.backgroundColor = "#000000"; // Important: solid background color often helps
+    sendOptions.font = 1; // Standard font
+
+    // Add additionalOptions for status
+    sendOptions.additionalOptions = {
+      statusJidList: statusJidList,
+    };
+
     logger.info(`Sending image status to ${statusJidList.length} contacts`);
   }
 
@@ -861,12 +987,8 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
 
   // For status broadcast, we need to specify who can see the status
   if (jid === "status@broadcast") {
-    const contacts = getContacts();
-    const statusJidList = contacts.map((c) => c.jid).filter(Boolean);
-
-    if (sock?.user?.id) {
-      statusJidList.push(sock.user.id);
-    }
+    // Get contacts from in-memory store (not database - store has real-time data)
+    const statusJidList = getStatusJidListFromStore();
 
     if (statusJidList.length === 0) {
       logger.warn(
@@ -875,7 +997,14 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
     }
 
     sendOptions.statusJidList = statusJidList;
-    sendOptions.backgroundColor = "#000000"; // Helps prevent loading issues
+    sendOptions.broadcast = true;
+    sendOptions.backgroundColor = "#000000"; // Solid background
+
+    // Add additionalOptions for status
+    sendOptions.additionalOptions = {
+      statusJidList: statusJidList,
+    };
+
     logger.info(`Sending video status to ${statusJidList.length} contacts`);
   }
 
@@ -895,7 +1024,13 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
     throw new Error("WhatsApp is not connected");
   }
 
-  logger.info(`Preparing audio message from ${audioPath} (ptt: ${ptt})`);
+  // For status, force ptt to true
+  const isStatus = jid === "status@broadcast";
+  const actualPtt = isStatus ? true : ptt;
+
+  logger.info(
+    `Preparing audio message from ${audioPath} (ptt: ${actualPtt}, isStatus: ${isStatus})`,
+  );
 
   // Import audio converter
   const { convertToOpus, getAudioDuration } =
@@ -908,27 +1043,62 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
 
   // Get audio duration (required by WhatsApp) - must be integer
   const rawDuration = await getAudioDuration(convertedPath);
-  const seconds = Math.ceil(rawDuration) || 1; // Ensure integer, minimum 1
+  let seconds = Math.ceil(rawDuration) || 1; // Ensure integer, minimum 1
+
+  // For status, enforce 60-second max limit
+  if (isStatus && seconds > 60) {
+    logger.warn(
+      `Status audio duration ${seconds}s exceeds 60s limit, will be trimmed`,
+    );
+    // Re-convert with duration limit
+    const { trimAudioForStatus } = await import("../lib/audioConverter.js");
+    const trimmedPath = await trimAudioForStatus(convertedPath, 60);
+    if (trimmedPath !== convertedPath) {
+      // Clean up the original converted file
+      if (fs.existsSync(convertedPath)) {
+        try {
+          fs.unlinkSync(convertedPath);
+        } catch (e) {
+          /* ignore */
+        }
+      }
+    }
+    seconds = 60;
+    logger.info(`Audio trimmed to 60 seconds for status`);
+  }
+
   logger.info(`Audio duration: ${seconds} seconds`);
 
   // Mimetype for Opus audio
   const mimetype = "audio/ogg; codecs=opus";
 
   logger.info(
-    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${ptt}`,
+    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${actualPtt}`,
   );
 
   // Build message options with URL (more reliable than buffer)
   const messageOptions = {
     audio: { url: convertedPath }, // Use URL for reliability
     mimetype,
-    ptt: !!ptt, // Voice note mode
+    ptt: !!actualPtt, // Voice note mode
     seconds, // Duration - must be integer
   };
 
-  const result = await sock.sendMessage(jid, messageOptions);
+  // For status broadcast, add statusJidList
+  let sendOptions = {};
+  if (isStatus) {
+    const statusJidList = getStatusJidListFromStore();
+    if (statusJidList.length === 0) {
+      logger.warn("No contacts found for audio status broadcast");
+    }
+    sendOptions.statusJidList = statusJidList;
+    sendOptions.broadcast = true;
+    logger.info(`Sending audio status to ${statusJidList.length} contacts`);
+  }
+
+  const result = await sock.sendMessage(jid, messageOptions, sendOptions);
   logger.info(
-    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${ptt}, seconds: ${seconds})`,
+    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${actualPtt}, seconds: ${seconds})`,
   );
 
   // Clean up converted file AFTER message is sent
@@ -1110,6 +1280,28 @@ export async function deleteMessage(jid, messageKey) {
     throw new Error("Message key is required");
   }
 
+  // For status messages, we need special handling with participant JID
+  if (jid === "status@broadcast") {
+    const myJid = jidNormalizedUser(sock.user.id);
+    const statusJidList = getStatusJidListFromStore();
+
+    const deletePayload = {
+      delete: {
+        remoteJid: jid,
+        fromMe: true,
+        id: messageKey.id,
+        participant: myJid, // Required for status deletion
+      },
+    };
+
+    const result = await sock.sendMessage(jid, deletePayload, {
+      statusJidList,
+    });
+    logger.info(`Status message deleted, id: ${messageKey.id}`);
+    return result;
+  }
+
+  // Regular message deletion
   const result = await sock.sendMessage(jid, { delete: messageKey });
   logger.info(`Message deleted from ${jid}`);
   return result;

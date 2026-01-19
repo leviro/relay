@@ -344,6 +344,13 @@ async function runMigrations() {
         ALTER TABLE message_queue ADD COLUMN message_key TEXT;
       `,
     },
+    {
+      name: "022_add_status_deleted",
+      sql: `
+        ALTER TABLE message_queue ADD COLUMN status_deleted INTEGER DEFAULT 0;
+        ALTER TABLE message_queue ADD COLUMN status_deleted_at DATETIME;
+      `,
+    },
   ];
 
   // Apply pending migrations

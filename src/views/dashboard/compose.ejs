@@ -563,11 +563,13 @@
                 <i class="fa-solid fa-music"></i>
                 Audio
               </button>
+              <!-- Document button - hidden for status since not supported -->
               <button
                 type="button"
                 class="btn btn-sm gap-2 transition-all duration-200"
                 :class="messageType === 'document' ? 'btn-neutral' : 'btn-ghost'"
                 @click="messageType = 'document'; clearAllMedia()"
+                x-show="targetType !== 'status'"
               >
                 <i class="fa-solid fa-file-alt"></i>
                 Document
@@ -774,8 +776,8 @@
                   ></textarea>
                 </div>
 
-                <!-- Voice Note Toggle -->
-                <div x-show="messageType === 'audio'" class="form-control mt-4">
+                <!-- Voice Note Toggle - hidden for status (always voice note for status) -->
+                <div x-show="messageType === 'audio' && targetType !== 'status'" class="form-control mt-4">
                   <label
                     class="label cursor-pointer justify-start gap-3 p-3 border rounded-lg bg-base-100 w-fit"
                   >
@@ -789,6 +791,15 @@
                       Send as Voice Note
                     </span>
                   </label>
+                </div>
+
+                <!-- Status Audio Warning -->
+                <div x-show="messageType === 'audio' && targetType === 'status'" class="alert alert-warning mt-4">
+                  <i class="fa-solid fa-microphone"></i>
+                  <div>
+                    <span class="font-semibold">Status Audio Restrictions:</span>
+                    <span>Audio will be sent as voice note. Maximum duration: 60 seconds.</span>
+                  </div>
                 </div>
               </div>
             </div>

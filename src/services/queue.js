@@ -336,6 +336,22 @@ export function deleteJob(jobId) {
 }
 
 /**
+ * Mark a job's status as deleted from WhatsApp
+ * @param {string} jobId - The job ID
+ */
+export function markStatusDeleted(jobId) {
+  const db = getDb();
+  db.prepare(
+    `
+    UPDATE message_queue
+    SET status_deleted = 1, status_deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+    WHERE job_id = ?
+  `,
+  ).run(jobId);
+  logger.info(`Job ${jobId} marked as status deleted`);
+}
+
+/**
  * Process a single job
  */
 async function processJob(job) {
@@ -360,6 +376,13 @@ async function processJob(job) {
     // Check if WhatsApp is connected
     if (!isConnected()) {
       throw new Error("WhatsApp is not connected");
+    }
+
+    // Validate: Documents are not allowed for status
+    if (jid === "status@broadcast" && type === MessageType.DOCUMENT) {
+      throw new Error(
+        "Documents cannot be sent as status. Only text, image, video, and audio are supported.",
+      );
     }
 
     let result = null;
@@ -639,6 +662,7 @@ export default {
   getPendingJobs,
   updateJobStatus,
   updateMessageKey,
+  markStatusDeleted,
   cancelJob,
   deleteJob,
   startQueueProcessor,

@@ -10,6 +10,14 @@ function sessionManager(initialState) {
     message: null,
     messageType: "success",
     ws: null,
+    sync: initialState.sync || {
+      isSyncing: false,
+      progress: 0,
+      contactsCount: 0,
+      chatsCount: 0,
+      messagesCount: 0,
+      isComplete: false,
+    },
 
     init() {
       this.connectWebSocket();
@@ -45,6 +53,15 @@ function sessionManager(initialState) {
           data.event === "status"
         ) {
           this.state = { ...this.state, ...data.data };
+          // Also update sync state if included
+          if (data.data.sync) {
+            this.sync = data.data.sync;
+          }
+        }
+
+        // Handle sync progress updates
+        if (data.event === "sync") {
+          this.sync = data.data;
         }
 
         // Handle QR code - check if qr event OR if status is "qr" with qr data

@@ -171,15 +171,23 @@
               </td>
 
               <td>
-                <span class="badge gap-1
-                  <%= job.status === 'completed' ? 'badge-success' : '' %>
-                  <%= job.status === 'failed' ? 'badge-error' : '' %>
-                  <%= job.status === 'pending' ? 'badge-primary' : '' %>
-                  <%= job.status === 'scheduled' ? 'badge-warning' : '' %>
-                  <%= job.status === 'processing' ? 'badge-info' : '' %>
-                  <%= job.status === 'cancelled' ? 'badge-neutral' : '' %>">
-                  <%= job.status %>
-                </span>
+                <div class="flex items-center gap-2">
+                  <span class="badge gap-1
+                    <%= job.status === 'completed' ? 'badge-success' : '' %>
+                    <%= job.status === 'failed' ? 'badge-error' : '' %>
+                    <%= job.status === 'pending' ? 'badge-primary' : '' %>
+                    <%= job.status === 'scheduled' ? 'badge-warning' : '' %>
+                    <%= job.status === 'processing' ? 'badge-info' : '' %>
+                    <%= job.status === 'cancelled' ? 'badge-neutral' : '' %>">
+                    <%= job.status %>
+                  </span>
+                  <% if (job.status_deleted) { %>
+                    <span class="badge badge-warning gap-1" title="Status deleted from WhatsApp">
+                      <i class="fa-solid fa-eye-slash text-xs"></i>
+                      deleted
+                    </span>
+                  <% } %>
+                </div>
               </td>
 
               <td><%= job.attempts %>/<%= job.max_attempts %></td>
@@ -214,10 +222,11 @@
                       // Check if this is a status message that can be deleted
                       const isStatusMessage = job.jid === 'status@broadcast';
                       const hasMessageKey = !!job.message_key;
+                      const alreadyDeleted = !!job.status_deleted;
                       const createdAt = new Date(job.created_at);
                       const now = new Date();
                       const hoursDiff = (now - createdAt) / (1000 * 60 * 60);
-                      const canDeleteStatus = isStatusMessage && hasMessageKey && job.status === 'completed' && hoursDiff <= 24;
+                      const canDeleteStatus = isStatusMessage && hasMessageKey && job.status === 'completed' && hoursDiff <= 24 && !alreadyDeleted;
                     %>
                     <% if (canDeleteStatus) { %>
                     <li>
