@@ -114,7 +114,7 @@ export function showSession(req, res) {
 /**
  * GET /compose - Compose message page
  */
-export function showCompose(req, res) {
+export async function showCompose(req, res) {
   // WhatsApp Data
   const allContacts = getContacts();
   const allGroups = getGroups();
@@ -126,6 +126,15 @@ export function showCompose(req, res) {
   const templates = templatesService.getAllTemplates();
 
   const state = getConnectionState();
+
+  // Labels from MongoDB (safe fallback if MongoDB not connected)
+  let labels = [];
+  try {
+    const { Label } = await import("../models/Label.js");
+    labels = await Label.find().sort({ name: 1 }).lean();
+  } catch {
+    /* MongoDB not available — label dropdown will be empty */
+  }
 
   // Filter contacts to exclude system accounts (like WhatsApp official: 0@s.whatsapp.net)
   // and those without names
@@ -156,6 +165,7 @@ export function showCompose(req, res) {
     localContacts,
     contactGroups,
     templates,
+    labels,
     connectionState: state,
   });
 }
@@ -175,117 +185,170 @@ export async function handleCompose(req, res) {
       scheduleAt,
       recurrence,
       ptt,
+      delayMinSeconds = 3,
+      delayMaxSeconds = 8,
+      bypassWorkingHours = false,
     } = req.body;
 
-    // Determine JID based on target type
+    // ============================================================
+    // AUTO-CAMPAIGN: label + local_group → always create a campaign
+    // (ban risk mitigation + progress tracking + random delays)
+    // ============================================================
+    if (targetType === "label") {
+      const { createCampaignFromLabel } =
+        await import("../services/campaign.js");
+      const campaign = await createCampaignFromLabel(
+        target,
+        {
+          messageType,
+          text,
+          caption,
+          mediaPaths: req.files ? req.files.map((f) => f.path) : [],
+          ptt: ptt === "true" || ptt === true,
+          delayMinSeconds: parseInt(delayMinSeconds, 10),
+          delayMaxSeconds: parseInt(delayMaxSeconds, 10),
+          scheduledStartTime: scheduleAt || null,
+        },
+        { bypassWorkingHours: bypassWorkingHours === "true" },
+      );
+      return sendSuccess(
+        res,
+        {
+          type: "campaign",
+          campaignId: campaign._id.toString(),
+          totalRecipients: campaign.totalRecipients,
+          redirectTo: `/campaign/${campaign._id}`,
+        },
+        `Campaign created for ${campaign.totalRecipients} label recipients`,
+      );
+    }
+
+    // local_group → also auto-campaign
+    if (targetType === "contact_group" && target.startsWith("lg_")) {
+      const { createCampaignFromLocalGroup } =
+        await import("../services/campaign.js");
+      const groupId = parseInt(target.replace("lg_", ""));
+      const members = contactsService.getGroupContactPhones(groupId);
+      if (members.length === 0)
+        return sendError(res, "Selected group has no members", 400);
+      const campaign = await createCampaignFromLocalGroup(
+        groupId,
+        members,
+        {
+          messageType,
+          text,
+          caption,
+          mediaPaths: req.files ? req.files.map((f) => f.path) : [],
+          ptt: ptt === "true" || ptt === true,
+          delayMinSeconds: parseInt(delayMinSeconds, 10),
+          delayMaxSeconds: parseInt(delayMaxSeconds, 10),
+          scheduledStartTime: scheduleAt || null,
+        },
+        { bypassWorkingHours: bypassWorkingHours === "true" },
+      );
+      return sendSuccess(
+        res,
+        {
+          type: "campaign",
+          campaignId: campaign._id.toString(),
+          totalRecipients: campaign.totalRecipients,
+          redirectTo: `/campaign/${campaign._id}`,
+        },
+        `Campaign created for ${members.length} group members`,
+      );
+    }
+
+    // ============================================================
+    // SINGLE TARGET: contact, group, channel, custom, status, jid
+    // ============================================================
     let jid;
     if (targetType === "custom") {
-      // For custom number, use the target (which contains the full phone number from frontend)
-      jid = target;
-
-      // Strict backend validation: Check if number exists on WhatsApp
       const cleaned = target.replace(/[^\d]/g, "");
       const onWhatsApp = await isOnWhatsApp(cleaned);
-
-      if (!onWhatsApp) {
+      if (!onWhatsApp)
         return sendError(res, "The number is not registered on WhatsApp.", 400);
-      }
-
-      // Normalize JID just in case isOnWhatsApp didn't return full JID (it returns boolean usually, but we need formatting)
-      // Actually isOnWhatsApp usually returns id if true, but let's be safe and use normalizeJid which handles numbers
+      jid = target;
     } else if (targetType === "jid") {
-      // For custom JID, use exactly as provided (target already contains the JID)
       jid = target;
     } else if (targetType === "status") {
-      // For status, use the status broadcast JID
       jid = "status@broadcast";
     } else {
       jid = target;
     }
 
-    let targets = [jid];
+    const normalizedJid = normalizeJid(jid);
+    if (!normalizedJid) return sendError(res, "Invalid target", 400);
 
-    // Check if target is a local group ID
-    if (targetType === "contact_group" && target.startsWith("lg_")) {
-      const groupId = parseInt(target.replace("lg_", ""));
-      const members = contactsService.getGroupContactPhones(groupId);
-
-      if (members.length === 0) {
-        return sendError(res, "Selected group has no members", 400);
-      }
-
-      targets = members.map((m) => m.phone_number);
+    // Album type — single BullMQ job
+    if (messageType === "album") {
+      const mediaPaths = req.files ? req.files.map((f) => f.path) : [];
+      if (mediaPaths.length === 0)
+        return sendValidationError(res, [
+          "At least one image required for album",
+        ]);
+      const { addAlbumJob } = await import("../queues/messageQueue.js");
+      const delayMs = scheduleAt
+        ? Math.max(0, new Date(scheduleAt).getTime() - Date.now())
+        : 0;
+      await addAlbumJob({
+        jid: normalizedJid,
+        mediaPaths,
+        caption: caption || "",
+        delayMs,
+        source: "dashboard",
+      });
+      return sendSuccess(
+        res,
+        { type: "album", jid: normalizedJid },
+        `Album (${mediaPaths.length} images) queued`,
+      );
     }
 
     const jobs = [];
-
-    // Multiple files delay (3 seconds between each)
     const MULTI_FILE_DELAY_MS = 3000;
+    const mediaFiles = req.files && req.files.length > 0 ? req.files : [null];
 
-    for (const t of targets) {
-      if (!t) continue;
+    for (let fileIndex = 0; fileIndex < mediaFiles.length; fileIndex++) {
+      const file = mediaFiles[fileIndex];
+      const mediaPath = file ? file.path : null;
 
-      const normalizedJid = normalizeJid(t);
-      if (!normalizedJid) continue;
-
-      // Handle media - create separate job for each file
-      const mediaFiles = req.files && req.files.length > 0 ? req.files : [null];
-
-      for (let fileIndex = 0; fileIndex < mediaFiles.length; fileIndex++) {
-        const file = mediaFiles[fileIndex];
-        const mediaPath = file ? file.path : null;
-
-        // Validate message type requirements
-        if (messageType === "text" && !text) {
-          return sendValidationError(res, [
-            "Text is required for text messages",
-          ]);
-        }
-
-        if (
-          ["image", "video", "audio", "document"].includes(messageType) &&
-          !mediaPath
-        ) {
-          return sendValidationError(res, ["Media file is required"]);
-        }
-
-        // Calculate schedule time with delay for multiple files
-        let jobScheduleAt = scheduleAt || null;
-        if (mediaFiles.length > 1 && fileIndex > 0) {
-          // Add 3s delay for each subsequent file
-          const baseTime = scheduleAt ? new Date(scheduleAt) : new Date();
-          const delayedTime = new Date(
-            baseTime.getTime() + fileIndex * MULTI_FILE_DELAY_MS,
-          );
-          jobScheduleAt = delayedTime.toISOString();
-        }
-
-        // Create job
-        const job = addJob({
-          jid: normalizedJid,
-          type: messageType,
-          text: messageType === "text" ? text : null,
-          mediaPath,
-          caption: ["image", "video"].includes(messageType)
-            ? caption || text
-            : null,
-          scheduleAt: jobScheduleAt,
-          recurrence: fileIndex === 0 ? recurrence : null, // Only first file gets recurrence
-          ptt,
-        });
-
-        jobs.push(job);
+      if (messageType === "text" && !text) {
+        return sendValidationError(res, ["Text is required for text messages"]);
       }
+      if (
+        ["image", "video", "audio", "document"].includes(messageType) &&
+        !mediaPath
+      ) {
+        return sendValidationError(res, ["Media file is required"]);
+      }
+
+      let jobScheduleAt = scheduleAt || null;
+      if (mediaFiles.length > 1 && fileIndex > 0) {
+        const baseTime = scheduleAt ? new Date(scheduleAt) : new Date();
+        jobScheduleAt = new Date(
+          baseTime.getTime() + fileIndex * MULTI_FILE_DELAY_MS,
+        ).toISOString();
+      }
+
+      const job = addJob({
+        jid: normalizedJid,
+        type: messageType,
+        text: messageType === "text" ? text : null,
+        mediaPath,
+        caption: ["image", "video"].includes(messageType)
+          ? caption || text
+          : null,
+        scheduleAt: jobScheduleAt,
+        recurrence: fileIndex === 0 ? recurrence : null,
+        ptt,
+      });
+      jobs.push(job);
     }
 
-    if (jobs.length === 0) {
-      return sendError(res, "No valid targets found", 400);
-    }
-
+    if (jobs.length === 0) return sendError(res, "No valid targets found", 400);
     logger.info(
       `Dashboard: ${jobs.length} Job(s) created by ${req.user.username}`,
     );
-
     return sendSuccess(
       res,
       { job: jobs[0], count: jobs.length },

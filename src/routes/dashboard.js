@@ -7,6 +7,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import * as dashboardController from "../controllers/dashboardController.js";
+import { showAuditLog, getAuditLogs } from "../controllers/auditController.js";
 
 const router = Router();
 
@@ -90,5 +91,34 @@ router.get("/api-access", requireAuth, dashboardController.showApiAccess);
 
 // GET /settings - Settings page
 router.get("/settings", requireAuth, dashboardController.showSettings);
+
+// GET /audit — Audit log viewer
+router.get("/audit", requireAuth, showAuditLog);
+// GET /audit.json — JSON API for audit logs
+router.get("/audit.json", requireAuth, getAuditLogs);
+
+// GET /compose/label-chats?labelId=xxx
+// Returns the WhatsApp chats associated with a label (for compose form preview)
+router.get("/compose/label-chats", requireAuth, async (req, res) => {
+  try {
+    const { labelId } = req.query;
+    if (!labelId)
+      return res.json({ success: false, message: "labelId required" });
+    const { Label } = await import("../models/Label.js");
+    const label = await Label.findOne({ waId: labelId }).lean();
+    if (!label)
+      return res.json({ success: true, data: { label: null, chats: [] } });
+    // Try to get display names from WA contacts/groups
+    const { getContactName, getGroupName } =
+      await import("../services/whatsapp.js").catch(() => ({}));
+    const chats = (label.associatedJids || []).map((jid) => ({
+      jid,
+      name: (getGroupName?.(jid) || getContactName?.(jid) || jid).toString(),
+    }));
+    return res.json({ success: true, data: { label, chats } });
+  } catch (err) {
+    return res.json({ success: false, message: err.message });
+  }
+});
 
 export default router;

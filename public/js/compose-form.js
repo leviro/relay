@@ -45,17 +45,31 @@ function composeForm() {
         label: "Local Group",
         icon: "fa-solid fa-folder-open",
       },
+      { id: "label", label: "Label", icon: "fa-solid fa-tag" },
       { id: "channel", label: "Channel", icon: "fa-solid fa-bullhorn" },
       { id: "status", label: "My Status", icon: "fa-solid fa-circle-dot" },
       { id: "custom", label: "Manual", icon: "fa-solid fa-phone" },
       { id: "jid", label: "Custom JID", icon: "fa-solid fa-code" },
     ],
 
+    // Search + album + delay
+    recipientSearch: "",
+    sendAsAlbum: false,
+    delayMinSeconds: 3,
+    delayMaxSeconds: 8,
+    bypassWorkingHours: false,
+    labelChats: [],
+    labelId: "",
+    campaignRedirect: null, // Set when server creates a campaign auto-redirect
+
     init() {
       // Watch for target type changes to reset validation
       this.$watch("targetType", () => {
         if (this.targetType !== "custom") {
           this.destroyPhoneInput();
+        }
+        if (this.targetType !== "label") {
+          this.labelChats = [];
         }
       });
 
@@ -70,6 +84,23 @@ function composeForm() {
           this.resetValidation();
         }
       });
+    },
+
+    async loadLabelChats(labelId) {
+      if (!labelId) {
+        this.labelChats = [];
+        return;
+      }
+      try {
+        this.labelChats = [];
+        const res = await fetch(
+          `/compose/label-chats?labelId=${encodeURIComponent(labelId)}`,
+        );
+        const data = await res.json();
+        this.labelChats = data?.data?.chats || [];
+      } catch {
+        this.labelChats = [];
+      }
     },
 
     initPhoneInput(inputEl) {

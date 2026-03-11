@@ -9,8 +9,11 @@ import cors from "cors";
 import morgan from "morgan";
 import expressLayouts from "express-ejs-layouts";
 import csrf from "@dr.pogodin/csurf";
+import { Server as SocketIO } from "socket.io";
 
-import { initDatabase } from "./database/index.js";
+import { connectMongoDB } from "./config/mongoose.js";
+import { createRedisPubSub } from "./config/redis.js";
+import { CHANNELS } from "./events/channels.js";
 import { ensureAdminExists } from "./services/auth.js";
 import { initWebSocket } from "./websocket/index.js";
 import { initWhatsApp } from "./services/whatsapp.js";
@@ -21,6 +24,7 @@ import { config } from "./lib/config.js";
 
 // Security middleware
 import { sanitizeBody } from "./middleware/sanitize.js";
+import { auditMiddleware } from "./middleware/audit.js";
 
 // Routes
 import authRoutes from "./routes/auth.js";
@@ -30,6 +34,11 @@ import contactsRoutes from "./routes/contacts.js";
 import templatesRoutes from "./routes/templates.js";
 import calendarRoutes from "./routes/calendar.js";
 import apiRoutes from "./routes/api.js";
+import campaignRoutes from "./routes/campaign.js";
+import templatesMgRoutes from "./routes/templatesMg.js";
+
+// Exported for use in controllers
+export let io = null;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -137,12 +146,17 @@ app.use(morgan("dev"));
 app.use(express.static(path.join(__dirname, "../public")));
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
+// Audit logging — logs every API/mutation request to MongoDB
+app.use(auditMiddleware);
+
 // Routes
 app.use("/auth", authRoutes);
 app.use("/session", sessionRoutes);
 app.use("/contacts", contactsRoutes);
 app.use("/templates", templatesRoutes);
 app.use("/calendar", calendarRoutes);
+app.use("/campaign", campaignRoutes);
+app.use("/api/templates", templatesMgRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/", dashboardRoutes);
 
@@ -207,39 +221,63 @@ app.use((req, res) => {
  */
 async function start() {
   try {
-    logger.info("Starting WhatsApp Scheduler...");
+    logger.info("Starting WhatsApp Scheduler (API Server)...");
 
-    // Clean old log files (older than 30 days)
+    // Clean old log files
     const { cleanOldLogs } = await import("./lib/logger.js");
     cleanOldLogs(30);
 
-    // Initialize database
-    await initDatabase();
-    logger.info("Database initialized");
+    // Connect to MongoDB (all data is now in MongoDB)
+    await connectMongoDB();
+    logger.info("MongoDB connected");
 
     // Ensure admin user exists
     await ensureAdminExists();
-    logger.info("Admin user ensured");
 
-    // Initialize WebSocket server
-    const wss = initWebSocket(server);
-    logger.info("WebSocket server initialized");
+    // Set up Socket.io on the HTTP server
+    io = new SocketIO(server, {
+      cors: {
+        origin: config.nodeEnv === "production" ? config.host : true,
+        credentials: true,
+      },
+    });
+    logger.info("Socket.io initialized");
 
-    // Initialize WhatsApp connection
-    await initWhatsApp(wss);
-    logger.info("WhatsApp service initialized");
+    // Bridge Redis Pub/Sub events to Socket.io
+    try {
+      const sub = createRedisPubSub();
+      await sub.subscribe(...Object.values(CHANNELS));
+      sub.on("message", (channel, message) => {
+        try {
+          const data = JSON.parse(message);
+          io.emit(channel, data); // Broadcast to all connected browsers
+        } catch {
+          /* ignore parse errors */
+        }
+      });
+      logger.info("Redis Pub/Sub bridge to Socket.io started");
+    } catch (redisErr) {
+      logger.warn(
+        { err: redisErr },
+        "Redis not available — real-time updates disabled",
+      );
+    }
 
-    // Start scheduler worker
-    startScheduler();
-    logger.info("Scheduler worker started");
+    // Initialize WhatsApp connection (API server mode — no Baileys in API process)
+    // Baileys runs in the worker process (src/worker.js)
+    // But keep legacy single-process support: if WORKER_MODE !== 'separate', start Baileys here too
+    if (process.env.WORKER_MODE !== "separate") {
+      const wss = initWebSocket(server);
+      await initWhatsApp(wss);
+      startScheduler();
+      startQueueProcessor();
+      logger.info("Baileys + queue started in single-process mode");
+    } else {
+      logger.info("Running in split-process mode — Baileys runs in worker.js");
+    }
 
-    // Start queue processor
-    startQueueProcessor();
-    logger.info("Queue processor started");
-
-    // Start HTTP server
     server.listen(config.port, () => {
-      logger.info(`Server running on http://${config.host}:${config.port}`);
+      logger.info(`API Server running on http://${config.host}:${config.port}`);
       logger.info(`Environment: ${config.nodeEnv}`);
     });
   } catch (error) {

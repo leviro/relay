@@ -1,0 +1,90 @@
+/**
+ * Campaign Model
+ * Bulk broadcast campaigns with progress tracking
+ */
+
+import mongoose from "mongoose";
+
+const { Schema, model } = mongoose;
+
+const RecipientSchema = new Schema(
+  {
+    jid: { type: String, required: true },
+    name: String,
+    status: {
+      type: String,
+      enum: ["pending", "queued", "sent", "failed"],
+      default: "pending",
+    },
+    error: String,
+    sentAt: Date,
+    bullmqJobId: String,
+  },
+  { _id: false },
+);
+
+const WorkingHoursOverrideSchema = new Schema(
+  {
+    bypass: { type: Boolean, default: false }, // Send outside working hours
+    adjustedStartTime: Date, // When the campaign was adjusted to start
+  },
+  { _id: false },
+);
+
+const CampaignSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    description: String,
+
+    // Message content
+    messageType: {
+      type: String,
+      enum: ["text", "image", "video", "audio", "document", "album"],
+      default: "text",
+    },
+    text: String,
+    caption: String,
+    mediaPaths: [String],
+    ptt: { type: Boolean, default: false },
+
+    // Delivery settings
+    delayMinSeconds: { type: Number, default: 3, min: 1 },
+    delayMaxSeconds: { type: Number, default: 8, min: 1 },
+
+    // Working hours
+    scheduledStartTime: Date, // When the first message should fire
+    workingHoursOverride: WorkingHoursOverrideSchema,
+
+    // Source info (label, local group, manual)
+    source: {
+      type: String,
+      enum: ["label", "local_group", "manual", "template"],
+      default: "manual",
+    },
+    sourceId: String, // Label waId or LocalGroup id if applicable
+
+    // Status
+    status: {
+      type: String,
+      enum: ["draft", "queued", "running", "paused", "done", "failed"],
+      default: "draft",
+    },
+
+    // Embedded recipients for atomic progress updates
+    recipients: [RecipientSchema],
+
+    // Stats (denormalized for dashboard performance)
+    totalRecipients: { type: Number, default: 0 },
+    sentCount: { type: Number, default: 0 },
+    failedCount: { type: Number, default: 0 },
+
+    createdBy: String, // Admin username
+  },
+  { timestamps: true },
+);
+
+// Indexes
+CampaignSchema.index({ status: 1 });
+CampaignSchema.index({ createdAt: -1 });
+
+export const Campaign = model("Campaign", CampaignSchema);

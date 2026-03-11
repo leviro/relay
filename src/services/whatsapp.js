@@ -622,7 +622,15 @@ export async function startConnection(manual = true) {
   // Handle messaging history sync (captures contacts from chat history)
   sock.ev.on(
     "messaging-history.set",
-    ({ contacts, chats, messages, isLatest, progress }) => {
+    ({
+      contacts,
+      chats,
+      messages,
+      isLatest,
+      progress,
+      labels,
+      labelAssociations,
+    }) => {
       // Update sync state with counts
       syncState.contactsCount += contacts?.length || 0;
       syncState.chatsCount += chats?.length || 0;
@@ -683,6 +691,37 @@ export async function startConnection(manual = true) {
       }
     },
   );
+
+  sock.ev.on("labels.edit", async (label) => {
+    try {
+      const { Label } = await import("../models/Label.js");
+      await Label.findOneAndUpdate(
+        { waId: label.id },
+        { name: label.name, color: label.color ?? 0 },
+        { upsert: true, new: true },
+      );
+      logger.info(`Label synced: ${label.id} — "${label.name}"`);
+    } catch (err) {
+      logger.error({ err }, "Failed to sync label");
+    }
+  });
+
+  // Capture label-chat associations
+  sock.ev.on("labels.association", async ({ type, association }) => {
+    try {
+      const { Label } = await import("../models/Label.js");
+      const op =
+        type === "add"
+          ? { $addToSet: { associatedJids: association.chatId } }
+          : { $pull: { associatedJids: association.chatId } };
+      await Label.findOneAndUpdate({ waId: association.labelId }, op);
+      logger.info(
+        `Label association ${type}: label ${association.labelId} ↔ ${association.chatId}`,
+      );
+    } catch (err) {
+      logger.error({ err }, "Failed to sync label association");
+    }
+  });
 
   // Handle groups update
   sock.ev.on("groups.update", (groups) => {
@@ -896,8 +935,6 @@ export async function sendImageMessage(jid, imagePath, caption = "") {
     throw new Error("WhatsApp is not connected");
   }
 
-  const image = fs.readFileSync(imagePath);
-
   // Determine mimetype from file extension
   const ext = path.extname(imagePath).toLowerCase();
   const mimetypeMap = {
@@ -909,37 +946,28 @@ export async function sendImageMessage(jid, imagePath, caption = "") {
   };
   const mimetype = mimetypeMap[ext] || "image/jpeg";
 
+  // FIX: Use { url: path } instead of readFileSync buffer.
+  // Baileys will upload the file via stream — recipients can download correctly.
   const messageContent = {
-    image,
+    image: { url: imagePath },
     caption,
-    mimetype, // Required for status compatibility
-    // Additional parameters for status
-    width: 1024, // Optional: helpful for some clients
+    mimetype,
+    width: 1024,
     height: 1024,
   };
   let sendOptions = {};
 
-  // For status broadcast, we need to specify who can see the status
   if (jid === "status@broadcast") {
-    // Get contacts from in-memory store (not database - store has real-time data)
     const statusJidList = getStatusJidListFromStore();
-
     if (statusJidList.length === 0) {
       logger.warn(
         "No contacts found for status broadcast, status may not be visible",
       );
     }
-
     sendOptions.statusJidList = statusJidList;
     sendOptions.broadcast = true;
-    sendOptions.backgroundColor = "#000000"; // Important: solid background color often helps
-    sendOptions.font = 1; // Standard font
-
-    // Add additionalOptions for status
-    sendOptions.additionalOptions = {
-      statusJidList: statusJidList,
-    };
-
+    sendOptions.backgroundColor = "#000000";
+    sendOptions.font = 1;
     logger.info(`Sending image status to ${statusJidList.length} contacts`);
   }
 
@@ -965,8 +993,7 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
     logger.info(`Using video path for status: ${actualVideoPath}`);
   }
 
-  const video = fs.readFileSync(actualVideoPath);
-
+  // FIX: Use { url: path } instead of readFileSync buffer.
   // Determine mimetype from file extension
   const ext = path.extname(actualVideoPath).toLowerCase();
   const mimetypeMap = {
@@ -979,37 +1006,65 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
   const mimetype = mimetypeMap[ext] || "video/mp4";
 
   const messageContent = {
-    video,
+    video: { url: actualVideoPath },
     caption,
-    mimetype, // Required for status compatibility
+    mimetype,
   };
   let sendOptions = {};
 
-  // For status broadcast, we need to specify who can see the status
   if (jid === "status@broadcast") {
-    // Get contacts from in-memory store (not database - store has real-time data)
     const statusJidList = getStatusJidListFromStore();
-
     if (statusJidList.length === 0) {
       logger.warn(
         "No contacts found for status broadcast, status may not be visible",
       );
     }
-
     sendOptions.statusJidList = statusJidList;
     sendOptions.broadcast = true;
-    sendOptions.backgroundColor = "#000000"; // Solid background
-
-    // Add additionalOptions for status
-    sendOptions.additionalOptions = {
-      statusJidList: statusJidList,
-    };
-
+    sendOptions.backgroundColor = "#000000";
     logger.info(`Sending video status to ${statusJidList.length} contacts`);
   }
 
   const result = await sock.sendMessage(jid, messageContent, sendOptions);
   logger.info(`Video message sent to ${jid}`);
+  return result;
+}
+
+/**
+ * Send multiple images as a grouped album (WhatsApp gallery)
+ * @param {string}   jid        - Recipient JID
+ * @param {string[]} imagePaths - Array of absolute file paths
+ * @param {string}   caption    - Caption on the first image
+ */
+export async function sendMediaAlbum(jid, imagePaths, caption = "") {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+
+  if (!imagePaths || imagePaths.length === 0) {
+    throw new Error("At least one image path is required for an album");
+  }
+
+  // Build album messages array
+  const messages = imagePaths.map((p, i) => {
+    const ext = path.extname(p).toLowerCase();
+    const mimetypeMap = {
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".gif": "image/gif",
+      ".webp": "image/webp",
+    };
+    return {
+      image: { url: p },
+      caption: i === 0 ? caption : "", // Caption only on first image
+      mimetype: mimetypeMap[ext] || "image/jpeg",
+    };
+  });
+
+  // Baileys grouped album message
+  const result = await sock.sendMessage(jid, { album: messages });
+  logger.info(`Album (${imagePaths.length} images) sent to ${jid}`);
   return result;
 }
 

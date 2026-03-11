@@ -1,0 +1,343 @@
+<%# templates_v2.ejs — MongoDB-backed template manager %>
+<script>
+  window.__TEMPLATES_DATA__ = <%- JSON.stringify({ templates }) %>;
+</script>
+
+<div
+  class="container mx-auto px-4 py-8 max-w-6xl"
+  x-data="templatesManager()"
+  x-init="init()"
+>
+  <!-- Header -->
+  <div
+    class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4"
+  >
+    <div>
+      <h1 class="text-3xl font-bold flex items-center gap-3">
+        <i class="fa-solid fa-file-lines text-primary"></i>
+        Templates
+      </h1>
+      <p class="text-base-content/60 mt-1">
+        Reusable messages with dynamic variables and Excel bulk send.
+      </p>
+    </div>
+    <button @click="openCreateModal()" class="btn btn-primary gap-2">
+      <i class="fa-solid fa-plus"></i> New Template
+    </button>
+  </div>
+
+  <!-- Templates Grid -->
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+    <template x-if="templates.length === 0">
+      <div class="col-span-3 text-center py-16 text-base-content/40">
+        <i class="fa-solid fa-file-circle-plus text-5xl mb-3 block"></i>
+        No templates yet. Create your first one!
+      </div>
+    </template>
+    <template x-for="t in templates" :key="t._id">
+      <div
+        class="card bg-base-100 border border-base-200 shadow hover:shadow-md transition-shadow"
+      >
+        <div class="card-body p-4">
+          <div class="flex justify-between items-start gap-2">
+            <h3 class="font-semibold text-sm" x-text="t.name"></h3>
+            <div
+              class="badge badge-xs badge-ghost"
+              x-text="t.messageType || 'text'"
+            ></div>
+          </div>
+          <p
+            class="text-xs text-base-content/60 line-clamp-3 mt-1"
+            x-text="t.text || '(no text)'"
+          ></p>
+
+          <!-- Variables -->
+          <div
+            x-show="t.variables && t.variables.length > 0"
+            class="flex flex-wrap gap-1 mt-2"
+          >
+            <template x-for="v in (t.variables || [])" :key="v.name">
+              <span
+                class="badge badge-xs badge-primary badge-outline"
+                x-text="'{{ ' + v.name + ' }}'"
+              ></span>
+            </template>
+          </div>
+
+          <!-- Actions -->
+          <div class="flex gap-1 mt-3 pt-3 border-t border-base-200">
+            <button
+              @click="openPreviewModal(t)"
+              class="btn btn-xs btn-ghost gap-1"
+            >
+              <i class="fa-solid fa-eye"></i> Preview
+            </button>
+            <button
+              @click="openBulkSendModal(t)"
+              class="btn btn-xs btn-success gap-1"
+            >
+              <i class="fa-solid fa-paper-plane"></i> Bulk Send
+            </button>
+            <button
+              @click="deleteTemplate(t._id)"
+              class="btn btn-xs btn-ghost text-error ml-auto"
+            >
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>
+
+<!-- ===== CREATE TEMPLATE MODAL ===== -->
+<dialog id="createTemplateModal" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box max-w-2xl">
+    <form @submit.prevent="submitCreateTemplate()">
+      <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+        <i class="fa-solid fa-plus-circle text-primary"></i> New Template
+      </h3>
+      <div class="space-y-3">
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium">Name *</span></label
+          >
+          <input
+            type="text"
+            x-model="createForm.name"
+            class="input input-bordered"
+            placeholder="e.g. Welcome Message"
+            required
+          />
+        </div>
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium">Message Text</span></label
+          >
+          <textarea
+            x-model="createForm.text"
+            @input="extractVars()"
+            class="textarea textarea-bordered h-28"
+            placeholder="Hello {{ first_name }}, your order {{
+              order_id
+            }} is ready!"
+          ></textarea>
+          <div
+            class="label-text-alt mt-1 text-primary text-xs"
+            x-show="detectedVars.length > 0"
+          >
+            Detected variables:
+            <template x-for="v in detectedVars"
+              ><span
+                class="badge badge-xs badge-primary badge-outline mx-0.5"
+                x-text="'{{ ' + v + ' }}'"
+              ></span
+            ></template>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="form-control">
+            <label class="label"
+              ><span class="label-text font-medium">Type</span></label
+            >
+            <select
+              x-model="createForm.messageType"
+              class="select select-bordered"
+            >
+              <option value="text">Text</option>
+              <option value="image">Image</option>
+              <option value="video">Video</option>
+              <option value="document">Document</option>
+            </select>
+          </div>
+          <div class="form-control">
+            <label class="label"
+              ><span class="label-text font-medium">Category</span></label
+            >
+            <input
+              type="text"
+              x-model="createForm.category"
+              class="input input-bordered"
+              placeholder="e.g. marketing"
+            />
+          </div>
+        </div>
+        <div class="form-control" x-show="createForm.messageType !== 'text'">
+          <label class="label"
+            ><span class="label-text font-medium"
+              >Caption (optional)</span
+            ></label
+          >
+          <input
+            type="text"
+            x-model="createForm.caption"
+            class="input input-bordered"
+            placeholder="Caption for media"
+          />
+        </div>
+      </div>
+      <div class="modal-action">
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onclick="document.getElementById('createTemplateModal').close()"
+        >
+          Cancel
+        </button>
+        <button type="submit" class="btn btn-primary" :disabled="submitting">
+          <span
+            x-show="submitting"
+            class="loading loading-spinner loading-xs"
+          ></span>
+          Create
+        </button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
+<!-- ===== PREVIEW MODAL ===== -->
+<dialog id="previewTemplateModal" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box max-w-xl" x-data="{ preview: '', loading: false }">
+    <h3
+      class="font-bold text-lg mb-4"
+      x-text="'Preview: ' + (selectedTemplate?.name || '')"
+    ></h3>
+
+    <template x-if="selectedTemplate?.variables?.length > 0">
+      <div class="space-y-2 mb-4">
+        <p class="text-sm font-medium">Fill in variables:</p>
+        <template
+          x-for="v in (selectedTemplate?.variables || [])"
+          :key="v.name"
+        >
+          <div class="form-control">
+            <label class="label py-0"
+              ><span
+                class="label-text text-xs"
+                x-text="v.label || v.name"
+              ></span
+            ></label>
+            <input
+              type="text"
+              class="input input-bordered input-sm"
+              :placeholder="v.defaultValue || v.name"
+              @input="previewVars[v.name] = $event.target.value"
+            />
+          </div>
+        </template>
+        <button @click="runPreview()" class="btn btn-sm btn-outline gap-1">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Apply
+        </button>
+      </div>
+    </template>
+
+    <div
+      class="bg-base-200 rounded-xl p-4 text-sm whitespace-pre-wrap min-h-[80px]"
+      x-text="previewText || selectedTemplate?.text || ''"
+    ></div>
+
+    <div class="modal-action">
+      <form method="dialog"><button class="btn btn-ghost">Close</button></form>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
+<!-- ===== BULK SEND MODAL ===== -->
+<dialog id="bulkSendModal" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box max-w-xl">
+    <form @submit.prevent="submitBulkSend()">
+      <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+        <i class="fa-solid fa-paper-plane text-success"></i>
+        Bulk Send: <span x-text="selectedTemplate?.name || ''"></span>
+      </h3>
+
+      <div class="alert alert-info mb-4">
+        <i class="fa-solid fa-circle-info"></i>
+        <div>
+          <p class="text-sm font-medium">Upload an Excel (.xlsx) file</p>
+          <p class="text-xs">
+            Required column: <code>phone</code> or <code>phone_number</code>
+          </p>
+          <template
+            x-for="v in (selectedTemplate?.variables || [])"
+            :key="v.name"
+          >
+            <span
+              class="badge badge-xs badge-info badge-outline mr-1 mt-1"
+              x-text="v.name"
+            ></span>
+          </template>
+        </div>
+      </div>
+
+      <div class="form-control mb-3">
+        <label class="label"
+          ><span class="label-text font-medium">Excel File *</span></label
+        >
+        <input
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          class="file-input file-input-bordered"
+          @change="bulkFile = $event.target.files[0]"
+          required
+        />
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 mb-3">
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium">Min Delay (sec)</span></label
+          >
+          <input
+            type="number"
+            x-model.number="bulkDelayMin"
+            class="input input-bordered"
+            min="1"
+            max="60"
+          />
+        </div>
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium">Max Delay (sec)</span></label
+          >
+          <input
+            type="number"
+            x-model.number="bulkDelayMax"
+            class="input input-bordered"
+            min="1"
+            max="300"
+          />
+        </div>
+      </div>
+
+      <div class="modal-action">
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onclick="document.getElementById('bulkSendModal').close()"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="btn btn-success gap-2"
+          :disabled="submitting"
+        >
+          <span
+            x-show="submitting"
+            class="loading loading-spinner loading-xs"
+          ></span>
+          <i x-show="!submitting" class="fa-solid fa-rocket"></i>
+          Send
+        </button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
+<script src="/js/templates-manager.js"></script>

@@ -170,6 +170,13 @@
     <script src="/js/csrf-util.js"></script>
     <script src="/js/toast-manager.js"></script>
     <script src="/js/page-loader.js"></script>
+    <!-- Socket.io client (real-time updates for campaigns, WA status, etc.) -->
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      if (!window.socket) {
+        window.socket = io({ autoConnect: true, reconnectionAttempts: 10 });
+      }
+    </script>
     <script src="/js/connection-status.js"></script>
   </body>
 </html>

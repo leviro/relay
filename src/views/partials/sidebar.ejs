@@ -107,6 +107,16 @@
       </a>
     </li>
 
+    <li>
+      <a
+        href="/campaign"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Campaign') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-rocket icon-md"></i>
+        <span>Campaigns</span>
+      </a>
+    </li>
+
     <!-- Divider -->
     <div class="divider my-2"></div>
 
@@ -132,6 +142,16 @@
       >
         <i class="fa-solid fa-scroll icon-md"></i>
         <span>Logs</span>
+      </a>
+    </li>
+
+    <li>
+      <a
+        href="/audit"
+        class="gap-3 <%= typeof title !== 'undefined' && title.includes('Audit') ? 'active' : '' %>"
+      >
+        <i class="fa-solid fa-clipboard-list icon-md"></i>
+        <span>Audit Log</span>
       </a>
     </li>
 

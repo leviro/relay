@@ -100,6 +100,7 @@ function sessionManager(initialState) {
         this.message = "Failed to connect";
         this.messageType = "error";
       } finally {
+        this.loading = false;
         hidePageLoader();
       }
     },
@@ -134,6 +135,7 @@ function sessionManager(initialState) {
         this.message = "Failed to logout";
         this.messageType = "error";
       } finally {
+        this.loading = false;
         hidePageLoader();
       }
     },
@@ -159,6 +161,7 @@ function sessionManager(initialState) {
         this.message = "Failed to refresh data";
         this.messageType = "error";
       } finally {
+        this.loading = false;
         hidePageLoader();
       }
     },

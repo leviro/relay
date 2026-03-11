@@ -1,101 +1,62 @@
 /**
- * Templates Service
- *
- * Data access layer for message templates
+ * Templates Service (Legacy) — MongoDB edition
+ * Replaces the SQLite message_templates table with SimpleTemplate model
  */
 
-import { getDb } from "../database/index.js";
-import { createLogger } from "../lib/logger.js";
 import fs from "fs";
-import path from "path";
+import { SimpleTemplate } from "../models/SimpleTemplate.js";
+import { createLogger } from "../lib/logger.js";
 
 const logger = createLogger("templates-service");
 
-/**
- * Get all templates
- */
-export function getAllTemplates() {
-  const db = getDb();
-  return db
-    .prepare("SELECT * FROM message_templates ORDER BY created_at DESC")
-    .all();
+export async function getAllTemplates() {
+  return SimpleTemplate.find().sort({ createdAt: -1 }).lean();
 }
 
-/**
- * Get a template by ID
- */
-export function getTemplateById(id) {
-  const db = getDb();
-  return db.prepare("SELECT * FROM message_templates WHERE id = ?").get(id);
+export async function getTemplateById(id) {
+  return SimpleTemplate.findById(id).lean();
 }
 
-/**
- * Create a new template
- */
-export function createTemplate({
+export async function createTemplate({
   title,
   content,
   type = "text",
   media_path = null,
 }) {
-  const db = getDb();
-  const result = db
-    .prepare(
-      "INSERT INTO message_templates (title, content, type, media_path) VALUES (?, ?, ?, ?)",
-    )
-    .run(title, content, type, media_path);
-
-  return {
-    id: result.lastInsertRowid,
+  const doc = await SimpleTemplate.create({
     title,
     content,
     type,
-    media_path,
-  };
+    mediaPath: media_path,
+  });
+  return { id: doc._id.toString(), title, content, type, media_path };
 }
 
-/**
- * Update a template
- */
-export function updateTemplate(id, { title, content, type, media_path }) {
-  const db = getDb();
-  const result = db
-    .prepare(
-      "UPDATE message_templates SET title = ?, content = ?, type = ?, media_path = ? WHERE id = ?",
-    )
-    .run(title, content, type, media_path, id);
-
-  return result.changes > 0;
+export async function updateTemplate(id, { title, content, type, media_path }) {
+  const result = await SimpleTemplate.updateOne(
+    { _id: id },
+    { title, content, type, mediaPath: media_path },
+  );
+  return result.modifiedCount > 0;
 }
 
-/**
- * Delete a template and its associated media file
- */
-export function deleteTemplate(id) {
-  const db = getDb();
-
-  // First get the template to find the media path
-  const template = getTemplateById(id);
-  if (template && template.media_path) {
-    // Delete the media file
+export async function deleteTemplate(id) {
+  const template = await getTemplateById(id);
+  if (template?.mediaPath) {
     try {
-      if (fs.existsSync(template.media_path)) {
-        fs.unlinkSync(template.media_path);
-        logger.info(`Deleted template media file: ${template.media_path}`);
+      if (fs.existsSync(template.mediaPath)) {
+        fs.unlinkSync(template.mediaPath);
+        logger.info(`Deleted template media file: ${template.mediaPath}`);
       }
     } catch (e) {
       logger.warn(
-        `Failed to delete template media file: ${template.media_path}`,
+        `Failed to delete template media file: ${template.mediaPath}`,
         e,
       );
     }
   }
-
-  const result = db
-    .prepare("DELETE FROM message_templates WHERE id = ?")
-    .run(id);
-
-  return result.changes > 0;
+  const result = await SimpleTemplate.deleteOne({ _id: id });
+  return result.deletedCount > 0;
 }
 
 export default {

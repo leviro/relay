@@ -1,0 +1,234 @@
+<%# campaign_detail.ejs — per-campaign recipient progress table %>
+<script>
+  window.__CAMPAIGN_DETAIL__ = {
+    campaign: <%- JSON.stringify(campaign) %>,
+  };
+</script>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  if (!window.socket) window.socket = io();
+</script>
+
+<div
+  class="container mx-auto px-4 py-8 max-w-5xl"
+  x-data="campaignDetail()"
+  x-init="init()"
+>
+  <!-- Header -->
+  <div class="flex items-center gap-4 mb-6">
+    <a href="/campaign" class="btn btn-ghost btn-sm gap-1">
+      <i class="fa-solid fa-arrow-left"></i> Back
+    </a>
+    <div>
+      <h1 class="text-2xl font-bold" x-text="campaign.name"></h1>
+      <p class="text-sm text-base-content/50">
+        Created
+        <span x-text="formatDate(campaign.createdAt)"></span> &nbsp;·&nbsp;
+        Source:
+        <span
+          class="badge badge-sm badge-ghost"
+          x-text="campaign.source || 'manual'"
+        ></span>
+      </p>
+    </div>
+    <div class="ml-auto">
+      <div
+        class="badge badge-lg"
+        :class="statusBadge(campaign.status)"
+        x-text="campaign.status"
+      ></div>
+    </div>
+  </div>
+
+  <!-- Progress Card -->
+  <div class="card bg-base-100 shadow border border-base-200 mb-6">
+    <div class="card-body">
+      <div
+        class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+      >
+        <div class="flex gap-6">
+          <div class="text-center">
+            <div
+              class="text-3xl font-bold text-success"
+              x-text="campaign.sentCount || 0"
+            ></div>
+            <div class="text-xs text-base-content/50">Sent</div>
+          </div>
+          <div class="text-center">
+            <div
+              class="text-3xl font-bold text-error"
+              x-text="campaign.failedCount || 0"
+            ></div>
+            <div class="text-xs text-base-content/50">Failed</div>
+          </div>
+          <div class="text-center">
+            <div
+              class="text-3xl font-bold"
+              x-text="campaign.totalRecipients || 0"
+            ></div>
+            <div class="text-xs text-base-content/50">Total</div>
+          </div>
+        </div>
+        <div class="w-full sm:w-64">
+          <div class="flex justify-between text-xs mb-1">
+            <span>Progress</span>
+            <span x-text="progress + '%'"></span>
+          </div>
+          <progress
+            class="progress w-full"
+            :class="{
+              'progress-success': campaign.status === 'done',
+              'progress-warning': campaign.status === 'running' || campaign.status === 'queued',
+              'progress-error': campaign.status === 'failed',
+            }"
+            :value="progress"
+            max="100"
+          ></progress>
+        </div>
+      </div>
+
+      <!-- Delay info -->
+      <div class="flex gap-4 mt-2 text-xs text-base-content/50">
+        <span
+          ><i class="fa-solid fa-shuffle text-primary"></i> Delay:
+          <strong x-text="campaign.delayMinSeconds + 's'"></strong> –
+          <strong x-text="campaign.delayMaxSeconds + 's'"></strong
+        ></span>
+        <template x-if="campaign.scheduledStartTime">
+          <span
+            ><i class="fa-solid fa-calendar text-primary"></i> Scheduled:
+            <strong x-text="formatDate(campaign.scheduledStartTime)"></strong
+          ></span>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recipients Table -->
+  <div class="card bg-base-100 shadow border border-base-200">
+    <div class="card-body p-0">
+      <div
+        class="px-4 py-3 border-b border-base-200 flex items-center justify-between"
+      >
+        <h2 class="font-semibold">Recipients</h2>
+        <input
+          type="text"
+          x-model="search"
+          placeholder="Search…"
+          class="input input-bordered input-sm w-48"
+        />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-sm table-zebra">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>JID / Phone</th>
+              <th>Name</th>
+              <th>Status</th>
+              <th>Sent At</th>
+              <th>Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="(r, i) in filteredRecipients" :key="r.jid + i">
+              <tr>
+                <td class="text-xs text-base-content/40" x-text="i + 1"></td>
+                <td class="font-mono text-xs" x-text="r.jid"></td>
+                <td class="text-sm" x-text="r.name || '—'"></td>
+                <td>
+                  <div
+                    class="badge badge-xs"
+                    :class="{
+                    'badge-ghost': r.status === 'pending' || r.status === 'queued',
+                    'badge-warning': r.status === 'queued',
+                    'badge-success': r.status === 'sent',
+                    'badge-error': r.status === 'failed',
+                  }"
+                    x-text="r.status"
+                  ></div>
+                </td>
+                <td
+                  class="text-xs text-base-content/50"
+                  x-text="r.sentAt ? formatDate(r.sentAt) : '—'"
+                ></td>
+                <td
+                  class="text-xs text-error max-w-[200px] truncate"
+                  :title="r.error"
+                  x-text="r.error || ''"
+                ></td>
+              </tr>
+            </template>
+            <template x-if="filteredRecipients.length === 0">
+              <tr>
+                <td colspan="6" class="text-center py-6 text-base-content/40">
+                  No recipients found
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function campaignDetail() {
+    const _d = window.__CAMPAIGN_DETAIL__ || {};
+    return {
+      campaign: _d.campaign || {},
+      search: "",
+
+      get recipients() {
+        return this.campaign.recipients || [];
+      },
+      get filteredRecipients() {
+        const q = this.search.toLowerCase();
+        return q
+          ? this.recipients.filter(
+              (r) =>
+                (r.jid || "").toLowerCase().includes(q) ||
+                (r.name || "").toLowerCase().includes(q),
+            )
+          : this.recipients;
+      },
+      get progress() {
+        const total = this.campaign.totalRecipients || 0;
+        if (!total) return 0;
+        if (this.campaign.status === "done") return 100;
+        return Math.round(
+          (((this.campaign.sentCount || 0) + (this.campaign.failedCount || 0)) /
+            total) *
+            100,
+        );
+      },
+
+      init() {
+        if (window.socket) {
+          window.socket.on("wa:campaign:progress", (data) => {
+            if (data.campaignId !== String(this.campaign._id)) return;
+            this.campaign.sentCount = data.sentCount;
+            this.campaign.failedCount = data.failedCount;
+            this.campaign.status = data.isDone ? "done" : "running";
+          });
+        }
+      },
+
+      statusBadge(s) {
+        return (
+          {
+            draft: "badge-ghost",
+            queued: "badge-warning",
+            running: "badge-warning badge-outline",
+            done: "badge-success",
+            failed: "badge-error",
+          }[s] || "badge-ghost"
+        );
+      },
+      formatDate(d) {
+        return d ? new Date(d).toLocaleString() : "";
+      },
+    };
+  }
+</script>

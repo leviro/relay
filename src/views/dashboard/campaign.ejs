@@ -1,0 +1,470 @@
+<%# Inject server-side data for the Alpine.js campaignManager component %>
+<script>
+  window.__CAMPAIGN_DATA__ = {
+    campaigns:       <%- JSON.stringify(campaigns) %>,
+    total:           <%= total %>,
+    groups:          <%- JSON.stringify(waGroups || []) %>,
+    contacts:        <%- JSON.stringify(waContacts || []) %>,
+    defaultDelayMin: 3,
+    defaultDelayMax: 8,
+  };
+</script>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  if (!window.socket) window.socket = io();
+</script>
+<script src="/js/campaign-manager.js"></script>
+
+<div
+  class="container mx-auto px-4 py-8 max-w-7xl"
+  x-data="campaignManager()"
+  x-init="init()"
+>
+  <!-- Header -->
+  <div
+    class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4"
+  >
+    <div>
+      <h1 class="text-3xl font-bold tracking-tight flex items-center gap-3">
+        <i class="fa-solid fa-bullhorn text-primary"></i>
+        Campaigns
+      </h1>
+      <p class="text-base-content/60 mt-1">
+        Bulk WhatsApp broadcasts with smart delivery controls.
+      </p>
+    </div>
+    <button @click="openCreateModal()" class="btn btn-primary gap-2">
+      <i class="fa-solid fa-plus"></i>
+      New Campaign
+    </button>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+    <div class="stat bg-base-100 rounded-xl border border-base-200 shadow-sm">
+      <div class="stat-figure text-primary">
+        <i class="fa-solid fa-list-check text-2xl"></i>
+      </div>
+      <div class="stat-title text-xs">Total</div>
+      <div class="stat-value text-2xl" x-text="total">0</div>
+    </div>
+    <div class="stat bg-base-100 rounded-xl border border-base-200 shadow-sm">
+      <div class="stat-figure text-warning">
+        <i class="fa-solid fa-clock text-2xl"></i>
+      </div>
+      <div class="stat-title text-xs">Queued</div>
+      <div
+        class="stat-value text-2xl text-warning"
+        x-text="campaigns.filter(c=>c.status==='queued'||c.status==='running').length"
+      >
+        0
+      </div>
+    </div>
+    <div class="stat bg-base-100 rounded-xl border border-base-200 shadow-sm">
+      <div class="stat-figure text-success">
+        <i class="fa-solid fa-check-circle text-2xl"></i>
+      </div>
+      <div class="stat-title text-xs">Done</div>
+      <div
+        class="stat-value text-2xl text-success"
+        x-text="campaigns.filter(c=>c.status==='done').length"
+      >
+        0
+      </div>
+    </div>
+    <div class="stat bg-base-100 rounded-xl border border-base-200 shadow-sm">
+      <div class="stat-figure text-error">
+        <i class="fa-solid fa-circle-xmark text-2xl"></i>
+      </div>
+      <div class="stat-title text-xs">Failed</div>
+      <div
+        class="stat-value text-2xl text-error"
+        x-text="campaigns.filter(c=>c.status==='failed').length"
+      >
+        0
+      </div>
+    </div>
+  </div>
+
+  <!-- Campaigns Table -->
+  <div class="card bg-base-100 shadow-xl border border-base-200">
+    <div class="card-body p-0">
+      <div class="overflow-x-auto">
+        <table class="table table-zebra">
+          <thead>
+            <tr>
+              <th>Campaign</th>
+              <th>Recipients</th>
+              <th>Progress</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="campaigns.length === 0">
+              <tr>
+                <td colspan="6" class="text-center py-12 text-base-content/50">
+                  <i class="fa-solid fa-inbox text-4xl mb-3 block"></i>
+                  No campaigns yet. Create your first one!
+                </td>
+              </tr>
+            </template>
+            <template x-for="c in campaigns" :key="c._id">
+              <tr class="hover">
+                <td>
+                  <div class="flex items-center gap-2">
+                    <div
+                      class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-sm"
+                    >
+                      <i :class="sourceIcon(c.source)"></i>
+                    </div>
+                    <div>
+                      <div class="font-semibold text-sm" x-text="c.name"></div>
+                      <div
+                        class="text-xs text-base-content/50"
+                        x-text="c.messageType"
+                      ></div>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="text-sm font-mono">
+                    <span class="text-success" x-text="c.sentCount || 0"></span>
+                    <span class="text-base-content/40">/</span>
+                    <span x-text="c.totalRecipients || 0"></span>
+                    <template x-if="c.failedCount > 0">
+                      <span class="text-error ml-1"
+                        >(<span x-text="c.failedCount"></span> failed)</span
+                      >
+                    </template>
+                  </div>
+                </td>
+                <td class="min-w-[150px]">
+                  <div class="flex items-center gap-2">
+                    <progress
+                      class="progress w-full"
+                      :class="{
+                        'progress-success': progressData[c._id]?.progress >= 100 || c.status === 'done',
+                        'progress-warning': c.status === 'running' || c.status === 'queued',
+                        'progress-error': c.status === 'failed',
+                      }"
+                      :value="progressData[c._id]?.progress ?? (c.status === 'done' ? 100 : 0)"
+                      max="100"
+                    ></progress>
+                    <span
+                      class="text-xs whitespace-nowrap"
+                      x-text="(progressData[c._id]?.progress ?? (c.status === 'done' ? 100 : 0)) + '%'"
+                    ></span>
+                  </div>
+                </td>
+                <td>
+                  <div
+                    class="badge badge-sm"
+                    :class="statusBadge(c.status)"
+                    x-text="c.status"
+                  ></div>
+                </td>
+                <td
+                  class="text-xs text-base-content/50"
+                  x-text="formatDate(c.createdAt)"
+                ></td>
+                <td>
+                  <div class="flex gap-1">
+                    <template x-if="c.status === 'draft'">
+                      <button
+                        @click="queueCampaign(c._id)"
+                        class="btn btn-xs btn-success gap-1"
+                      >
+                        <i class="fa-solid fa-play"></i> Queue
+                      </button>
+                    </template>
+                    <a
+                      :href="'/campaign/' + c._id"
+                      class="btn btn-xs btn-ghost gap-1"
+                    >
+                      <i class="fa-solid fa-eye"></i>
+                    </a>
+                    <template
+                      x-if="['draft','done','failed'].includes(c.status)"
+                    >
+                      <button
+                        @click="deleteCampaign(c._id)"
+                        class="btn btn-xs btn-ghost text-error"
+                      >
+                        <i class="fa-solid fa-trash"></i>
+                      </button>
+                    </template>
+                  </div>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== CREATE CAMPAIGN MODAL ===== -->
+<dialog id="createCampaignModal" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box max-w-3xl">
+    <form @submit.prevent="submitCampaign()">
+      <h3 class="font-bold text-xl mb-6 flex items-center gap-2">
+        <i class="fa-solid fa-plus-circle text-primary"></i>
+        New Campaign
+      </h3>
+
+      <div class="space-y-4">
+        <!-- Name -->
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium">Campaign Name *</span></label
+          >
+          <input
+            type="text"
+            x-model="form.name"
+            class="input input-bordered"
+            placeholder="e.g. Black Friday Promo"
+            required
+          />
+        </div>
+
+        <!-- Recipients -->
+        <div class="form-control">
+          <label class="label">
+            <span class="label-text font-medium">Recipients *</span>
+            <span
+              class="label-text-alt"
+              x-text="form.recipients.length + ' selected'"
+            ></span>
+          </label>
+          <!-- Search -->
+          <input
+            type="text"
+            x-model="recipientSearch"
+            placeholder="Search contacts, groups..."
+            class="input input-bordered input-sm mb-2"
+          />
+          <!-- Tabs -->
+          <div class="tabs tabs-boxed bg-base-200 mb-3">
+            <a
+              class="tab tab-sm"
+              :class="tab==='groups'?'tab-active':''"
+              @click="tab='groups'"
+              >Groups</a
+            >
+            <a
+              class="tab tab-sm"
+              :class="tab==='contacts'?'tab-active':''"
+              @click="tab='contacts'"
+              >Contacts</a
+            >
+            <a
+              class="tab tab-sm"
+              :class="tab==='custom'?'tab-active':''"
+              @click="tab='custom'"
+              >Custom Numbers</a
+            >
+          </div>
+          <!-- Groups Tab -->
+          <div
+            x-show="tab === 'groups'"
+            class="max-h-40 overflow-y-auto border border-base-200 rounded-lg divide-y divide-base-200"
+          >
+            <template x-for="g in filteredGroups" :key="g.jid">
+              <label
+                class="flex items-center gap-3 p-2 hover:bg-base-200 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-sm checkbox-primary"
+                  :checked="isSelected(g.jid)"
+                  @change="toggleRecipient(g.jid, g.name || g.subject)"
+                />
+                <span class="text-sm" x-text="g.name || g.subject"></span>
+              </label>
+            </template>
+          </div>
+          <!-- Contacts Tab -->
+          <div
+            x-show="tab === 'contacts'"
+            class="max-h-40 overflow-y-auto border border-base-200 rounded-lg divide-y divide-base-200"
+          >
+            <template x-for="c in filteredContacts" :key="c.jid">
+              <label
+                class="flex items-center gap-3 p-2 hover:bg-base-200 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-sm checkbox-primary"
+                  :checked="isSelected(c.jid)"
+                  @change="toggleRecipient(c.jid, c.name || c.phone_number)"
+                />
+                <span class="text-sm" x-text="c.name || c.phone_number"></span>
+              </label>
+            </template>
+          </div>
+          <!-- Custom Numbers -->
+          <div x-show="tab === 'custom'">
+            <div class="flex gap-2">
+              <input
+                type="text"
+                x-model="customNumber"
+                class="input input-bordered flex-1"
+                placeholder="+201000000000"
+              />
+              <button
+                type="button"
+                @click="addCustomNumber()"
+                class="btn btn-outline btn-sm"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+          <!-- Selected chips -->
+          <div
+            x-show="form.recipients.length > 0"
+            class="flex flex-wrap gap-1 mt-2"
+          >
+            <template x-for="r in form.recipients" :key="r.jid">
+              <div class="badge badge-primary gap-1">
+                <span
+                  x-text="r.name || r.jid"
+                  class="max-w-[120px] truncate"
+                ></span>
+                <button type="button" @click="removeRecipient(r.jid)">
+                  <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Message -->
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium">Message *</span></label
+          >
+          <textarea
+            x-model="form.text"
+            class="textarea textarea-bordered h-24"
+            placeholder="Type your message..."
+          ></textarea>
+        </div>
+
+        <!-- Delay Range -->
+        <div class="grid grid-cols-2 gap-4">
+          <div class="form-control">
+            <label class="label"
+              ><span class="label-text font-medium flex items-center gap-1"
+                ><i class="fa-solid fa-shuffle text-primary text-xs"></i> Min
+                Delay (sec)</span
+              ></label
+            >
+            <input
+              type="number"
+              x-model.number="form.delayMinSeconds"
+              class="input input-bordered"
+              min="1"
+              max="60"
+            />
+          </div>
+          <div class="form-control">
+            <label class="label"
+              ><span class="label-text font-medium"
+                >Max Delay (sec)</span
+              ></label
+            >
+            <input
+              type="number"
+              x-model.number="form.delayMaxSeconds"
+              class="input input-bordered"
+              min="1"
+              max="300"
+            />
+          </div>
+        </div>
+        <p class="text-xs text-base-content/50 -mt-2">
+          <i class="fa-solid fa-shuffle text-primary"></i>
+          Each message gets a random delay between
+          <strong x-text="form.delayMinSeconds + 's'"></strong> and
+          <strong x-text="form.delayMaxSeconds + 's'"></strong> — reduces ban
+          risk.
+        </p>
+
+        <!-- Schedule -->
+        <div class="form-control">
+          <label class="label"
+            ><span class="label-text font-medium"
+              >Start At (optional)</span
+            ></label
+          >
+          <input
+            type="datetime-local"
+            x-model="form.scheduledStartTime"
+            class="input input-bordered"
+          />
+        </div>
+      </div>
+
+      <!-- Working Hours Warning Alert -->
+      <div
+        x-show="workingHoursWarning.show"
+        x-transition
+        role="alert"
+        class="alert alert-warning mt-4"
+      >
+        <i class="fa-solid fa-clock-rotate-left"></i>
+        <div>
+          <h3 class="font-bold">Outside Working Hours</h3>
+          <p class="text-sm" x-text="workingHoursWarning.message"></p>
+          <p class="text-xs mt-1" x-show="workingHoursWarning.nextSlot">
+            Next available slot:
+            <strong x-text="formatDate(workingHoursWarning.nextSlot)"></strong>
+          </p>
+        </div>
+        <div class="flex gap-2 flex-col sm:flex-row ml-auto">
+          <button
+            type="button"
+            @click="submitCampaign(false)"
+            class="btn btn-sm btn-outline"
+          >
+            <i class="fa-solid fa-calendar-check"></i> Auto-Adjust
+          </button>
+          <button
+            type="button"
+            @click="submitCampaign(true)"
+            class="btn btn-sm btn-warning"
+          >
+            <i class="fa-solid fa-forward"></i> Send Anyway
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-action mt-6">
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onclick="document.getElementById('createCampaignModal').close()"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="btn btn-primary gap-2"
+          :disabled="submitting"
+        >
+          <span
+            x-show="submitting"
+            class="loading loading-spinner loading-xs"
+          ></span>
+          <i x-show="!submitting" class="fa-solid fa-rocket"></i>
+          Create Campaign
+        </button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>

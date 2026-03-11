@@ -1,79 +1,51 @@
 /**
- * Scheduler Worker
- *
- * Background worker for processing scheduled messages
+ * Scheduler Worker — MongoDB edition
+ * Replaces the SQLite-based scheduler with Mongoose MessageQueue model
  */
 
 import cron from "node-cron";
-import { getDb } from "../database/index.js";
+import { MessageQueue } from "../models/MessageQueue.js";
+import { Contact } from "../models/Contact.js";
 import { createLogger } from "../lib/logger.js";
+import { getContacts } from "./whatsapp.js";
 
 const logger = createLogger("scheduler");
 
 let schedulerTask = null;
 
 /**
- * Check and process scheduled messages (optimized with batch update)
- *
- * Performance: Uses a single UPDATE statement instead of looping through
- * individual messages, which is much faster when processing many scheduled
- * messages (e.g., 1000 messages: 10s → 0.1s).
+ * Move all due 'scheduled' messages to 'pending' so the queue processor picks them up
  */
 async function processScheduledMessages() {
   try {
-    const db = getDb();
-
-    // Use single UPDATE statement for all due messages (much faster)
-    const result = db.transaction(() => {
-      const updateResult = db
-        .prepare(
-          `
-        UPDATE message_queue
-        SET status = 'pending', updated_at = CURRENT_TIMESTAMP
-        WHERE status = 'scheduled'
-        AND datetime(schedule_at) <= datetime('now')
-      `
-        )
-        .run();
-
-      return updateResult.changes;
-    })();
-
-    if (result > 0) {
-      logger.info(`Moved ${result} scheduled messages to pending`);
+    const result = await MessageQueue.updateMany(
+      { status: "scheduled", scheduleAt: { $lte: new Date() } },
+      { status: "pending" },
+    );
+    if (result.modifiedCount > 0) {
+      logger.info(
+        `Moved ${result.modifiedCount} scheduled messages to pending`,
+      );
     }
   } catch (error) {
     logger.error({ err: error }, "Error processing scheduled messages");
   }
 }
 
-/**
- * Start the scheduler worker
- * Runs every minute to check for due scheduled messages
- */
 export function startScheduler() {
   if (schedulerTask) {
     logger.warn("Scheduler already running");
     return;
   }
-
   logger.info("Starting scheduler worker...");
-
-  // Run every minute
   schedulerTask = cron.schedule("* * * * *", processScheduledMessages, {
     scheduled: true,
     timezone: "UTC",
   });
-
-  // Also run immediately on start
   processScheduledMessages();
-
   logger.info("Scheduler worker started (runs every minute)");
 }
 
-/**
- * Stop the scheduler worker
- */
 export function stopScheduler() {
   if (schedulerTask) {
     schedulerTask.stop();
@@ -83,113 +55,81 @@ export function stopScheduler() {
 }
 
 /**
- * Get upcoming scheduled messages
- * @param {number} limit - Maximum number of messages to return
+ * Get upcoming scheduled messages (with recipient name enrichment)
  */
-export function getUpcomingScheduled(limit = 10) {
-  const db = getDb();
-  const jobs = db
-    .prepare(
-      `
-    SELECT * FROM message_queue
-    WHERE status = 'scheduled'
-    AND datetime(schedule_at) > datetime('now')
-    ORDER BY schedule_at ASC
-    LIMIT ?
-  `
-    )
-    .all(limit);
+export async function getUpcomingScheduled(limit = 10) {
+  const jobs = await MessageQueue.find({
+    status: "scheduled",
+    scheduleAt: { $gt: new Date() },
+  })
+    .sort({ scheduleAt: 1 })
+    .limit(limit)
+    .lean();
 
-  // Enrich jobs with contact names
-  return jobs.map((job) => {
-    const phoneNumber = job.jid ? job.jid.split("@")[0] : null;
-    let contactName = null;
+  const waContacts = getContacts();
 
-    // Try WhatsApp contacts first
-    if (job.jid) {
-      const waContact = db
-        .prepare("SELECT name FROM contacts WHERE jid = ?")
-        .get(job.jid);
-      if (waContact?.name) {
-        contactName = waContact.name;
+  return Promise.all(
+    jobs.map(async (job) => {
+      const phoneNumber = job.jid?.split("@")[0];
+      let contactName = null;
+      const waC = waContacts.find((c) => c.jid === job.jid);
+      if (waC?.name) {
+        contactName = waC.name;
       }
-    }
-
-    // Try local contacts if not found
-    if (!contactName && phoneNumber) {
-      const localContact = db
-        .prepare(
-          "SELECT name FROM local_contacts WHERE phone_number = ? OR phone_number LIKE ?"
-        )
-        .get(phoneNumber, `%${phoneNumber}`);
-      if (localContact?.name) {
-        contactName = localContact.name;
+      if (!contactName && phoneNumber) {
+        const local = await Contact.findOne({
+          $or: [
+            { phoneNumber },
+            { phoneNumber: { $regex: phoneNumber + "$" } },
+          ],
+        }).lean();
+        if (local?.name) contactName = local.name;
       }
-    }
-
-    return {
-      ...job,
-      recipient_name: contactName,
-      recipient_phone: phoneNumber,
-    };
-  });
+      return {
+        ...job,
+        job_id: job.jobId,
+        schedule_at: job.scheduleAt,
+        media_path: job.mediaPath,
+        recipient_name: contactName,
+        recipient_phone: phoneNumber,
+      };
+    }),
+  );
 }
 
 /**
  * Reschedule a message
- * @param {string} jobId - Job ID to reschedule
- * @param {string} newScheduleAt - New schedule time (ISO format)
  */
-export function rescheduleMessage(jobId, newScheduleAt) {
-  const db = getDb();
-
-  const job = db
-    .prepare("SELECT * FROM message_queue WHERE job_id = ?")
-    .get(jobId);
-
-  if (!job) {
-    throw new Error("Job not found");
-  }
-
-  if (job.status === "completed") {
+export async function rescheduleMessage(jobId, newScheduleAt) {
+  const job = await MessageQueue.findOne({ jobId }).lean();
+  if (!job) throw new Error("Job not found");
+  if (job.status === "completed")
     throw new Error("Cannot reschedule completed job");
-  }
-
-  if (job.status === "processing") {
+  if (job.status === "processing")
     throw new Error("Cannot reschedule job in progress");
-  }
-
-  db.prepare(
-    `
-    UPDATE message_queue
-    SET schedule_at = ?, status = 'scheduled', updated_at = CURRENT_TIMESTAMP
-    WHERE job_id = ?
-  `
-  ).run(newScheduleAt, jobId);
-
+  await MessageQueue.updateOne(
+    { jobId },
+    { scheduleAt: new Date(newScheduleAt), status: "scheduled" },
+  );
   logger.info(`Job ${jobId} rescheduled to ${newScheduleAt}`);
-
-  return db.prepare("SELECT * FROM message_queue WHERE job_id = ?").get(jobId);
+  return MessageQueue.findOne({ jobId }).lean();
 }
 
 /**
- * Get scheduled messages count by date
+ * Get scheduled message count grouped by date
  */
-export function getScheduledCountByDate() {
-  const db = getDb();
-  return db
-    .prepare(
-      `
-    SELECT
-      date(schedule_at) as date,
-      COUNT(*) as count
-    FROM message_queue
-    WHERE status = 'scheduled'
-    GROUP BY date(schedule_at)
-    ORDER BY date ASC
-  `
-    )
-    .all();
+export async function getScheduledCountByDate() {
+  return MessageQueue.aggregate([
+    { $match: { status: "scheduled" } },
+    {
+      $group: {
+        _id: { $dateToString: { format: "%Y-%m-%d", date: "$scheduleAt" } },
+        count: { $sum: 1 },
+      },
+    },
+    { $project: { date: "$_id", count: 1, _id: 0 } },
+    { $sort: { date: 1 } },
+  ]);
 }
 
 export default {

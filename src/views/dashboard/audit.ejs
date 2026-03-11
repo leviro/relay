@@ -1,0 +1,148 @@
+<%# Audit Log Viewer page %>
+<div class="container mx-auto px-4 py-8 max-w-7xl">
+
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+    <div>
+      <h1 class="text-2xl font-bold flex items-center gap-3">
+        <i class="fa-solid fa-clipboard-list text-primary"></i>
+        Audit Log
+      </h1>
+      <p class="text-base-content/60 text-sm mt-1">
+        Every action, who did it, when, and how it went.
+        Total: <strong><%= total.toLocaleString() %></strong> entries.
+      </p>
+    </div>
+    <a href="/audit?<%= new URLSearchParams({...filters, page: 1}).toString() %>" class="btn btn-ghost btn-sm gap-1">
+      <i class="fa-solid fa-arrows-rotate"></i> Refresh
+    </a>
+  </div>
+
+  <!-- Filters -->
+  <form method="GET" action="/audit" class="card bg-base-100 border border-base-200 shadow mb-6">
+    <div class="card-body p-4">
+      <div class="flex flex-wrap gap-3 items-end">
+        <!-- Search -->
+        <div class="form-control flex-1 min-w-[160px]">
+          <label class="label py-0"><span class="label-text text-xs">Search</span></label>
+          <input type="text" name="q" value="<%= filters.q %>" class="input input-sm input-bordered" placeholder="URL, action..." />
+        </div>
+        <!-- Category -->
+        <div class="form-control">
+          <label class="label py-0"><span class="label-text text-xs">Category</span></label>
+          <select name="category" class="select select-sm select-bordered">
+            <option value="">All</option>
+            <% categories.forEach(c => { %>
+            <option value="<%= c %>" <%- filters.category === c ? 'selected' : '' %>><%= c %></option>
+            <% }) %>
+          </select>
+        </div>
+        <!-- Result -->
+        <div class="form-control">
+          <label class="label py-0"><span class="label-text text-xs">Result</span></label>
+          <select name="result" class="select select-sm select-bordered">
+            <option value="">All</option>
+            <option value="success" <%- filters.result === 'success' ? 'selected' : '' %>>✅ Success</option>
+            <option value="warning" <%- filters.result === 'warning' ? 'selected' : '' %>>⚠️ Warning</option>
+            <option value="failure" <%- filters.result === 'failure' ? 'selected' : '' %>>❌ Failure</option>
+          </select>
+        </div>
+        <!-- User -->
+        <div class="form-control">
+          <label class="label py-0"><span class="label-text text-xs">User</span></label>
+          <input type="text" name="user" value="<%= filters.user %>" class="input input-sm input-bordered" placeholder="username" style="width:120px" />
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary gap-1 self-end">
+          <i class="fa-solid fa-filter"></i> Filter
+        </button>
+        <a href="/audit" class="btn btn-sm btn-ghost self-end">Clear</a>
+      </div>
+    </div>
+  </form>
+
+  <!-- Table -->
+  <div class="card bg-base-100 border border-base-200 shadow">
+    <div class="card-body p-0">
+      <div class="overflow-x-auto">
+        <table class="table table-sm table-zebra">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>User</th>
+              <th>Action</th>
+              <th>Category</th>
+              <th>Result</th>
+              <th>Method</th>
+              <th>URL</th>
+              <th>Status</th>
+              <th>IP</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (logs.length === 0) { %>
+            <tr>
+              <td colspan="10" class="text-center py-12 text-base-content/40">
+                <i class="fa-solid fa-inbox text-4xl block mb-3"></i>
+                No audit logs found
+              </td>
+            </tr>
+            <% } %>
+            <% logs.forEach(log => { %>
+            <tr class="hover cursor-pointer" onclick="this.querySelector('details')?.toggleAttribute('open')">
+              <td class="text-xs whitespace-nowrap text-base-content/60">
+                <%= new Date(log.timestamp).toLocaleString() %>
+              </td>
+              <td>
+                <div class="flex items-center gap-1">
+                  <div class="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs">
+                    <i class="fa-solid fa-user" style="font-size:8px"></i>
+                  </div>
+                  <span class="text-xs font-mono"><%= log.user || 'anon' %></span>
+                </div>
+              </td>
+              <td>
+                <details class="text-xs">
+                  <summary class="cursor-pointer font-mono text-primary"><%= log.action %></summary>
+                  <% if (log.details && Object.keys(log.details).length) { %>
+                  <pre class="text-xs bg-base-200 rounded p-2 mt-1 max-h-40 overflow-auto"><%= JSON.stringify(log.details, null, 2) %></pre>
+                  <% } %>
+                  <% if (log.errorMsg) { %>
+                  <p class="text-error text-xs mt-1"><%= log.errorMsg %></p>
+                  <% } %>
+                </details>
+              </td>
+              <td><span class="badge badge-xs badge-ghost"><%= log.category %></span></td>
+              <td>
+                <% const resultClass = log.result === 'success' ? 'badge-success' : log.result === 'warning' ? 'badge-warning' : 'badge-error'; %>
+                <span class="badge badge-xs <%= resultClass %>"><%= log.result %></span>
+              </td>
+              <td><code class="text-xs"><%= log.method || '' %></code></td>
+              <td class="text-xs text-base-content/60 max-w-[200px] truncate" title="<%= log.url %>"><%= log.url || '' %></td>
+              <td>
+                <% const sc = log.statusCode; const scClass = sc >= 500 ? 'text-error' : sc >= 400 ? 'text-warning' : 'text-success'; %>
+                <code class="text-xs <%= scClass %>"><%= sc || '' %></code>
+              </td>
+              <td class="text-xs text-base-content/50 font-mono"><%= log.ip || '' %></td>
+              <td class="text-xs text-base-content/50"><%= log.duration ? log.duration + 'ms' : '' %></td>
+            </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Pagination -->
+      <% if (pages > 1) { %>
+      <div class="flex justify-center gap-2 p-4 border-t border-base-200">
+        <% for (let p = 1; p <= pages; p++) { %>
+          <% const params = new URLSearchParams({...filters, page: p}).toString(); %>
+          <a href="/audit?<%= params %>"
+            class="btn btn-xs <%- currentPage === p ? 'btn-primary' : 'btn-ghost' %>">
+            <%= p %>
+          </a>
+        <% } %>
+      </div>
+      <% } %>
+    </div>
+  </div>
+</div>

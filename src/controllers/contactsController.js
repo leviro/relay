@@ -1,7 +1,6 @@
 /**
- * Contacts Controller
- *
- * Handles contact management requests
+ * Contacts Controller — async edition
+ * All contactsService calls are now async (MongoDB)
  */
 
 import contactsService from "../services/contacts.js";
@@ -13,15 +12,14 @@ const logger = createLogger("contacts-controller");
 
 export const renderContactsPage = async (req, res) => {
   try {
-    const contacts = contactsService.getContacts({ limit: 1000 }); // Show all for now
-    const groups = contactsService.getGroups();
-
+    const contacts = await contactsService.getContacts({ limit: 1000 });
+    const groups = await contactsService.getGroups();
     res.render("contacts/index", {
       title: "Contacts Manager",
       contacts,
       groups,
       user: req.user,
-      path: "/contacts", // For active menu highlighting
+      path: "/contacts",
     });
   } catch (error) {
     logger.error({ err: error }, "Error rendering contacts page");
@@ -33,29 +31,23 @@ export const renderContactsPage = async (req, res) => {
 };
 
 export const create = async (req, res) => {
-  // Check if this is a JSON request
   const isJsonRequest =
     req.xhr ||
     req.headers.accept?.includes("json") ||
     req.headers["content-type"]?.includes("application/json");
-
   try {
     const { name, phone_number, notes } = req.body;
-    const contact = contactsService.createContact({
+    const contact = await contactsService.createContact({
       name,
       phone_number,
       notes,
     });
-
-    if (isJsonRequest) {
-      return res.json({ success: true, data: contact });
-    }
+    if (isJsonRequest) return res.json({ success: true, data: contact });
     res.redirect("/contacts");
   } catch (error) {
     logger.error({ err: error }, "Error creating contact");
-    if (isJsonRequest) {
+    if (isJsonRequest)
       return res.status(400).json({ success: false, error: error.message });
-    }
     res.status(400).send(error.message);
   }
 };
@@ -64,13 +56,11 @@ export const update = async (req, res) => {
   try {
     const { id } = req.params;
     const { name, phone_number, notes } = req.body;
-
-    const contact = contactsService.updateContact(id, {
+    const contact = await contactsService.updateContact(id, {
       name,
       phone_number,
       notes,
     });
-
     res.json({ success: true, data: contact });
   } catch (error) {
     logger.error({ err: error }, "Error updating contact");
@@ -80,8 +70,7 @@ export const update = async (req, res) => {
 
 export const remove = async (req, res) => {
   try {
-    const { id } = req.params;
-    contactsService.deleteContact(id);
+    await contactsService.deleteContact(req.params.id);
     res.json({ success: true });
   } catch (error) {
     logger.error({ err: error }, "Error deleting contact");
@@ -89,14 +78,9 @@ export const remove = async (req, res) => {
   }
 };
 
-// ==========================
-// Validation & Utils
-// ==========================
-
 export const validateSingle = async (req, res) => {
   try {
-    const { id } = req.params;
-    const result = await contactsService.validateContact(id);
+    const result = await contactsService.validateContact(req.params.id);
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error({ err: error }, "Error validating contact");
@@ -124,40 +108,26 @@ export const getChannels = async (req, res) => {
   }
 };
 
-// ==========================
-// File Upload
-// ==========================
-
 export const upload = async (req, res) => {
   const filePath = req.file?.path;
   try {
-    if (!req.file) {
+    if (!req.file)
       return res
         .status(400)
         .json({ success: false, error: "No file uploaded" });
-    }
-
     const result = await contactsService.importContactsFromFile(filePath);
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error({ err: error }, "Error uploading contacts");
     res.status(500).json({ success: false, error: error.message });
   } finally {
-    // Always cleanup the uploaded file after processing
-    if (filePath) {
-      cleanupFile(filePath);
-    }
+    if (filePath) cleanupFile(filePath);
   }
 };
 
-// ==========================
-// Groups Management
-// ==========================
-
 export const createGroup = async (req, res) => {
   try {
-    const { name } = req.body;
-    const group = contactsService.createGroup(name);
+    const group = await contactsService.createGroup(req.body.name);
     res.json({ success: true, data: group });
   } catch (error) {
     res.status(400).json({ success: false, error: error.message });
@@ -166,8 +136,7 @@ export const createGroup = async (req, res) => {
 
 export const deleteGroup = async (req, res) => {
   try {
-    const { id } = req.params;
-    contactsService.deleteGroup(id);
+    await contactsService.deleteGroup(req.params.id);
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -176,8 +145,7 @@ export const deleteGroup = async (req, res) => {
 
 export const getGroupMembers = async (req, res) => {
   try {
-    const { id } = req.params;
-    const members = contactsService.getGroupMembers(id);
+    const members = await contactsService.getGroupMembers(req.params.id);
     res.json({ success: true, data: { members } });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -186,14 +154,10 @@ export const getGroupMembers = async (req, res) => {
 
 export const addMembers = async (req, res) => {
   try {
-    const { id } = req.params;
     const { contactIds } = req.body;
-
-    if (!Array.isArray(contactIds)) {
+    if (!Array.isArray(contactIds))
       throw new Error("contactIds must be an array");
-    }
-
-    contactsService.addGroupMembers(id, contactIds);
+    await contactsService.addGroupMembers(req.params.id, contactIds);
     res.json({ success: true });
   } catch (error) {
     res.status(400).json({ success: false, error: error.message });
@@ -202,8 +166,10 @@ export const addMembers = async (req, res) => {
 
 export const removeMember = async (req, res) => {
   try {
-    const { id, contactId } = req.params;
-    contactsService.removeGroupMember(id, contactId);
+    await contactsService.removeGroupMember(
+      req.params.id,
+      req.params.contactId,
+    );
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });

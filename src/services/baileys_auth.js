@@ -1,61 +1,64 @@
 /**
- * Baileys SQLite Auth Adapter
- *
- * Implements AuthenticationState interface using SQLite
+ * Baileys MongoDB Auth Adapter
+ * Replaces useSQLiteAuthState with a MongoDB-backed implementation
+ * Stores credentials as key-value pairs in the 'baileysauth' collection
  */
-
+import mongoose from "mongoose";
 import { BufferJSON, initAuthCreds, proto } from "@whiskeysockets/baileys";
 import { createLogger } from "../lib/logger.js";
 
 const logger = createLogger("baileys-auth");
 
+// Simple key-value store model for Baileys auth state
+const BaileysAuthSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true },
+    value: { type: String, required: true },
+  },
+  { timestamps: false },
+);
+
+// Avoid re-compiling model on hot-reload
+const BaileysAuth =
+  mongoose.models.BaileysAuth ||
+  mongoose.model("BaileysAuth", BaileysAuthSchema);
+
+const readData = async (key) => {
+  try {
+    const row = await BaileysAuth.findOne({ key }).lean();
+    if (row) return JSON.parse(row.value, BufferJSON.reviver);
+  } catch (err) {
+    logger.error({ err }, `Failed to read auth data for key ${key}`);
+  }
+  return null;
+};
+
+const writeData = async (key, data) => {
+  try {
+    await BaileysAuth.findOneAndUpdate(
+      { key },
+      { value: JSON.stringify(data, BufferJSON.replacer) },
+      { upsert: true },
+    );
+  } catch (err) {
+    logger.error({ err }, `Failed to write auth data for key ${key}`);
+  }
+};
+
+const removeData = async (key) => {
+  try {
+    await BaileysAuth.deleteOne({ key });
+  } catch (err) {
+    logger.error({ err }, `Failed to delete auth data for key ${key}`);
+  }
+};
+
 /**
- * SQLite Auth State Adapter
- *
- * @param {import('better-sqlite3').Database} db
- * @returns {Promise<{ state: import('@whiskeysockets/baileys').AuthenticationState, saveCreds: () => Promise<void> }>}
+ * MongoDB Auth State for Baileys
+ * Drop-in replacement for useSQLiteAuthState — no parameters needed
  */
-export async function useSQLiteAuthState(db) {
-  // Prepare statements
-  const readStmt = db.prepare("SELECT value FROM baileys_auth WHERE key = ?");
-  const writeStmt = db.prepare(
-    "INSERT OR REPLACE INTO baileys_auth (key, value) VALUES (?, ?)"
-  );
-  const deleteStmt = db.prepare("DELETE FROM baileys_auth WHERE key = ?");
-
-  // Helper to read JSON data
-  const readData = (key) => {
-    try {
-      const row = readStmt.get(key);
-      if (row) {
-        return JSON.parse(row.value, BufferJSON.reviver);
-      }
-    } catch (error) {
-      logger.error({ err: error }, `Failed to read auth data for key ${key}`);
-    }
-    return null;
-  };
-
-  // Helper to write JSON data
-  const writeData = (key, data) => {
-    try {
-      writeStmt.run(key, JSON.stringify(data, BufferJSON.replacer));
-    } catch (error) {
-      logger.error({ err: error }, `Failed to write auth data for key ${key}`);
-    }
-  };
-
-  // Helper to delete data
-  const removeData = (key) => {
-    try {
-      deleteStmt.run(key);
-    } catch (error) {
-      logger.error({ err: error }, `Failed to delete auth data for key ${key}`);
-    }
-  };
-
-  // Load or initialize credentials
-  const creds = readData("creds") || initAuthCreds();
+export async function useMongoDBAuthState() {
+  const creds = (await readData("creds")) || initAuthCreds();
 
   return {
     state: {
@@ -64,8 +67,7 @@ export async function useSQLiteAuthState(db) {
         get: async (type, ids) => {
           const data = {};
           for (const id of ids) {
-            const key = `${type}-${id}`;
-            const value = readData(key);
+            const value = await readData(`${type}-${id}`);
             if (type === "app-state-sync-key" && value) {
               data[id] = proto.Message.AppStateSyncKeyData.fromObject(value);
             } else if (value) {
@@ -75,15 +77,13 @@ export async function useSQLiteAuthState(db) {
           return data;
         },
         set: async (data) => {
-          const tasks = [];
           for (const type in data) {
             for (const id in data[type]) {
-              const key = `${type}-${id}`;
               const value = data[type][id];
               if (value) {
-                writeData(key, value);
+                await writeData(`${type}-${id}`, value);
               } else {
-                removeData(key);
+                await removeData(`${type}-${id}`);
               }
             }
           }
@@ -91,7 +91,10 @@ export async function useSQLiteAuthState(db) {
       },
     },
     saveCreds: async () => {
-      writeData("creds", creds);
+      await writeData("creds", creds);
     },
   };
 }
+
+// Keep backward-compat name
+export const useSQLiteAuthState = useMongoDBAuthState;
