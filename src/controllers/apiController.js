@@ -164,7 +164,7 @@ export async function deleteMessage(req, res) {
  */
 export async function listTemplates(req, res) {
   try {
-    const templates = templatesService.getAllTemplates();
+    const templates = await templatesService.getAllTemplates();
     res.apiSuccess(templates);
   } catch (error) {
     res.apiError(ApiErrorCodes.INTERNAL_ERROR, error.message);
@@ -283,13 +283,11 @@ export async function createApiToken(req, res) {
 
     // We need verifyPassword service
     const { verifyPassword } = await import("../services/auth.js");
-    const { getDb } = await import("../database/index.js");
-    const db = getDb();
-    const user = db
-      .prepare("SELECT * FROM admin_users WHERE id = ?")
-      .get(req.user.userId);
+    const { AdminUser } = await import("../models/AdminUser.js");
+    
+    const user = await AdminUser.findById(req.user.userId).lean();
 
-    if (!user || !(await verifyPassword(password, user.password_hash))) {
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return res.apiError(ApiErrorCodes.UNAUTHORIZED, "Invalid password", 401);
     }
 

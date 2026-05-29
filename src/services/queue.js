@@ -107,7 +107,7 @@ export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
     .lean();
 
   // Enrich with contact names
-  const waContacts = getContacts();
+  const waContacts = await getContacts();
   return Promise.all(
     docs.map(async (job) => {
       const norm = _normalize(job);

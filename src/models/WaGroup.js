@@ -20,5 +20,4 @@ const WaGroupSchema = new Schema(
   },
   { timestamps: { updatedAt: "lastUpdated", createdAt: false } },
 );
-WaGroupSchema.index({ jid: 1 });
 export const WaGroup = model("WaGroup", WaGroupSchema);

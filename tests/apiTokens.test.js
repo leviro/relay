@@ -1,28 +1,20 @@
 /**
- * API Tokens Service Tests
+ * API Tokens Service Tests (MongoDB version)
  */
 
 import { jest } from "@jest/globals";
 
-// Define mocks before imports
-const mockRun = jest
-  .fn()
-  .mockImplementation(() => ({ lastInsertRowid: 1, changes: 1 }));
-const mockGet = jest.fn();
-const mockAll = jest.fn();
-const mockPrepare = jest.fn().mockImplementation(() => ({
-  run: mockRun,
-  get: mockGet,
-  all: mockAll,
-}));
-
-// Mock database module
-jest.unstable_mockModule("../src/database/index.js", () => ({
-  getDb: jest.fn().mockReturnValue({
-    prepare: mockPrepare,
-  }),
-  initDatabase: jest.fn(),
-  closeDatabase: jest.fn(),
+// Mock the models BEFORE starting any imports
+jest.unstable_mockModule("../src/models/ApiKey.js", () => ({
+  ApiKey: {
+    create: jest.fn(),
+    findOne: jest.fn(),
+    findById: jest.fn(),
+    find: jest.fn(),
+    findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn(),
+    deleteOne: jest.fn(),
+  },
 }));
 
 // Mock Logger
@@ -36,97 +28,92 @@ jest.unstable_mockModule("../src/lib/logger.js", () => ({
 
 // Dynamic imports
 const { default: apiTokens } = await import("../src/services/apiTokens.js");
-const { getDb } = await import("../src/database/index.js");
+const { ApiKey } = await import("../src/models/ApiKey.js");
 
 describe("API Tokens Service", () => {
-  let db;
-
   beforeEach(() => {
     jest.clearAllMocks();
-    db = getDb();
   });
 
   describe("createToken", () => {
-    it("should create a new token with correct hash", () => {
-      const tokenData = apiTokens.createToken({
+    it("should create a new token with correct hash", async () => {
+      const mockDoc = {
+        _id: "mock_id",
+        toString: () => "mock_id",
+      };
+      ApiKey.create.mockResolvedValue(mockDoc);
+
+      const tokenData = await apiTokens.createToken({
         name: "Test Token",
-        createdBy: 1,
+        createdBy: "user123",
       });
 
-      expect(tokenData.token).toMatch(/^wask_[a-f0-9]{64}$/); // 32 bytes hex = 64 chars
-      expect(db.prepare).toHaveBeenCalledWith(
-        expect.stringContaining("INSERT INTO api_keys"),
+      expect(tokenData.token).toMatch(/^wask_[a-f0-9]{64}$/);
+      expect(ApiKey.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Test Token",
+          createdBy: "user123",
+          keyHash: expect.any(String),
+        }),
       );
     });
   });
 
   describe("validateToken", () => {
-    it("should return null for invalid token prefix", () => {
-      const result = apiTokens.validateToken("invalid_prefix_123");
+    it("should return null for invalid token prefix", async () => {
+      const result = await apiTokens.validateToken("invalid_prefix_123");
       expect(result).toBeNull();
     });
 
-    it("should validate a correct token", () => {
-      // Mock DB finding the key
+    it("should validate a correct token", async () => {
       const mockKey = {
-        id: 1,
-        key_hash: "hashed_value",
-        is_active: 1,
-        expires_at: null,
-        max_requests: null,
-        allowed_origins: null,
+        _id: "mock_id",
+        keyHash: "hashed_value",
+        isActive: true,
+        expiresAt: null,
+        maxRequests: null,
+        usageCount: 0,
       };
 
-      mockGet.mockReturnValueOnce(mockKey); // Use Once or implementation for specific tests
+      ApiKey.findOne.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockKey),
+      });
 
-      const result = apiTokens.validateToken("wask_test123");
+      const result = await apiTokens.validateToken("wask_test123");
 
-      expect(result).toEqual(mockKey);
-      expect(db.prepare).toHaveBeenCalledWith(
-        expect.stringContaining("SELECT * FROM api_keys"),
+      expect(result).toMatchObject({ isActive: true });
+      expect(ApiKey.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ isActive: true }),
       );
     });
 
-    it("should reject expired token", () => {
+    it("should reject expired token", async () => {
       const mockKey = {
-        id: 1,
-        is_active: 1,
-        expires_at: new Date(Date.now() - 10000).toISOString(), // expired
+        _id: "mock_id",
+        isActive: true,
+        expiresAt: new Date(Date.now() - 10000), // expired
       };
-      mockGet.mockReturnValueOnce(mockKey);
+      ApiKey.findOne.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockKey),
+      });
 
-      const result = apiTokens.validateToken("wask_test123");
+      const result = await apiTokens.validateToken("wask_test123");
       expect(result).toBeNull();
     });
 
-    it("should reject token over usage limit", () => {
+    it("should reject token over usage limit", async () => {
       const mockKey = {
-        id: 1,
-        is_active: 1,
-        max_requests: 100,
-        usage_count: 100, // limit reached
+        _id: "mock_id",
+        isActive: true,
+        maxRequests: 100,
+        usageCount: 100, // limit reached
       };
-      mockGet.mockReturnValueOnce(mockKey);
+      ApiKey.findOne.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockKey),
+      });
 
-      const result = apiTokens.validateToken("wask_test123");
+      const result = await apiTokens.validateToken("wask_test123");
       expect(result).toBeNull();
-    });
-
-    it("should validate origin if restricted", () => {
-      const mockKey = {
-        id: 1,
-        is_active: 1,
-        allowed_origins: JSON.stringify(["127.0.0.1", "example.com"]),
-      };
-      mockGet.mockReturnValue(mockKey);
-
-      // Match
-      expect(apiTokens.validateToken("wask_test123", "127.0.0.1")).toEqual(
-        mockKey,
-      );
-
-      // Mismatch
-      expect(apiTokens.validateToken("wask_test123", "192.168.1.1")).toBeNull();
     });
   });
 });

@@ -9,7 +9,6 @@ function sessionManager(initialState) {
     loading: false,
     message: null,
     messageType: "success",
-    ws: null,
     sync: initialState.sync || {
       isSyncing: false,
       progress: 0,
@@ -18,9 +17,14 @@ function sessionManager(initialState) {
       messagesCount: 0,
       isComplete: false,
     },
+    _socketHandlers: null,
 
     init() {
-      this.connectWebSocket();
+      this.bindSocket();
+    },
+
+    destroy() {
+      this.unbindSocket();
     },
 
     get statusBadgeClass() {
@@ -39,44 +43,48 @@ function sessionManager(initialState) {
       return "fa-solid fa-circle-xmark";
     },
 
-    connectWebSocket() {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      this.ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    bindSocket() {
+      // Real-time updates arrive via Socket.io (window.socket is set up in
+      // the page layout). The API server bridges Redis Pub/Sub channels
+      // 'wa:session', 'wa:qr', 'wa:sync:progress' from the worker.
+      if (!window.socket) {
+        console.warn("session-manager: window.socket is not initialized");
+        return;
+      }
 
-      this.ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-
-        // Always update state for init, session, and status events
-        if (
-          data.event === "init" ||
-          data.event === "session" ||
-          data.event === "status"
-        ) {
-          this.state = { ...this.state, ...data.data };
-          // Also update sync state if included
-          if (data.data.sync) {
-            this.sync = data.data.sync;
-          }
-        }
-
-        // Handle sync progress updates
-        if (data.event === "sync") {
-          this.sync = data.data;
-        }
-
-        // Handle QR code - check if qr event OR if status is "qr" with qr data
-        if (
-          data.event === "qr" ||
-          (data.data.status === "qr" && data.data.qr)
-        ) {
-          this.qrCode = data.data.qr;
-          this.state.status = "qr";
+      const onSession = (data) => {
+        if (!data) return;
+        this.state = { ...this.state, ...data };
+        if (data.sync) this.sync = data.sync;
+        if (data.status && data.status !== "qr") {
+          this.qrCode = null;
         }
       };
 
-      this.ws.onclose = () => {
-        setTimeout(() => this.connectWebSocket(), 3000);
+      const onQr = (data) => {
+        if (!data) return;
+        this.qrCode = data.qr || null;
+        this.state.status = "qr";
       };
+
+      const onSync = (data) => {
+        if (data) this.sync = data;
+      };
+
+      window.socket.on("wa:session", onSession);
+      window.socket.on("wa:qr", onQr);
+      window.socket.on("wa:sync:progress", onSync);
+
+      this._socketHandlers = { onSession, onQr, onSync };
+    },
+
+    unbindSocket() {
+      if (!window.socket || !this._socketHandlers) return;
+      const { onSession, onQr, onSync } = this._socketHandlers;
+      window.socket.off("wa:session", onSession);
+      window.socket.off("wa:qr", onQr);
+      window.socket.off("wa:sync:progress", onSync);
+      this._socketHandlers = null;
     },
 
     async connect() {

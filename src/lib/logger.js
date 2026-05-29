@@ -141,25 +141,35 @@ function errorSerializer(err) {
 
   const serialized = {
     type: isError ? err.constructor?.name || "Error" : "Object",
-    message:
-      err.message || (isError ? undefined : JSON.stringify(err, null, 2)),
+    message: err.message,
     stack: err.stack,
   };
 
   // Include all enumerable properties
-  for (const key of Object.keys(err)) {
-    if (!(key in serialized)) {
+  for (const key of Object.getOwnPropertyNames(err)) {
+    if (key !== "constructor" && !(key in serialized)) {
       serialized[key] = err[key];
     }
   }
 
-  // If it's a plain object without message or stack, stringify the whole thing
-  if (!serialized.message && !serialized.stack && !isError) {
-    try {
-      serialized.raw = JSON.stringify(err, null, 2);
-    } catch {
-      serialized.raw = String(err);
+  // If message is missing, try to generate one
+  if (!serialized.message) {
+    if (isError) {
+      serialized.message = "An unknown error occurred";
+    } else {
+      // For plain objects, show content summary
+      const keys = Object.keys(err);
+      if (keys.length === 0) {
+        serialized.message = "Empty error object";
+      } else {
+        serialized.message = `Error object with keys: ${keys.join(", ")}`;
+      }
     }
+  }
+
+  // Ensure message is not stringified JSON in a weird way
+  if (serialized.message === "{}") {
+    serialized.message = "Empty error object (stringified)";
   }
 
   // Redact sensitive data from error

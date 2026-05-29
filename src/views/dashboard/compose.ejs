@@ -163,10 +163,11 @@
                   >
                     <option value="">Select a contact...</option>
                     <% contacts.forEach(contact => { %>
-                    <option value="<%= contact.jid %>" 
-                      data-name="<%= contact.name || contact.phone_number %>"
+                    <% const contactLabel = contact.name || contact.notify || contact.phoneNumber || (contact.jid ? contact.jid.split('@')[0] : ''); %>
+                    <option value="<%= contact.jid %>"
+                      data-name="<%= contactLabel %>"
                       >
-                      <%= contact.name || contact.phone_number %>
+                      <%= contactLabel %>
                     </option>
                     <% }) %>
                   </select>
@@ -237,8 +238,8 @@
                   >
                     <option value="" data-name="">Select a contact...</option>
                     <% localContacts.forEach(contact => { %>
-                    <option value="<%= contact.phone_number %>" data-name="<%= contact.name %>">
-                      <%= contact.name %> (<%= contact.phone_number %>)
+                    <option value="<%= contact.phoneNumber %>" data-name="<%= contact.name %>">
+                      <%= contact.name %> (<%= contact.phoneNumber %>)
                     </option>
                     <% }) %>
                   </select>
@@ -359,23 +360,17 @@
                     <option value="">Select a channel...</option>
                     <% channels.forEach(channel => { %>
                     <option value="<%= channel.jid %>" data-name="<%= channel.name %>">
-                      <%= channel.name %><% if (channel.subscriber_count) { %> (<%= new Intl.NumberFormat().format(channel.subscriber_count) %> subs)<% } %>
+                      <%= channel.name %><% if (channel.subscriberCount) { %> (<%= new Intl.NumberFormat().format(channel.subscriberCount) %> subs)<% } %>
                     </option>
                     <% }) %>
                   </select>
-                  <!-- Channel Media Warning -->
-                  <div role="alert" class="alert alert-warning mt-3 text-sm">
-                    <i class="fa-solid fa-triangle-exclamation"></i>
+                  <!-- Channel Media Note -->
+                  <div role="alert" class="alert alert-info mt-3 text-sm">
+                    <i class="fa-solid fa-circle-info"></i>
                     <div>
-                      <span class="font-semibold">Media Limitation:</span>
+                      <span class="font-semibold">Channel Posting:</span>
                       <span
-                        >Sending images/videos to channels may not work due to a
-                        <a
-                          href="https://github.com/WhiskeySockets/Baileys/issues/2199"
-                          target="_blank"
-                          class="link link-primary"
-                          >known library issue</a
-                        >. Text messages work fine.</span
+                        >Channels accept <strong>text, image, video, audio, and albums</strong>. Documents are not supported by WhatsApp channels.</span
                       >
                     </div>
                   </div>
@@ -608,18 +603,18 @@
                 <i class="fa-solid fa-music"></i>
                 Audio
               </button>
-              <!-- Document button - hidden for status since not supported -->
+              <!-- Document button - hidden for status (not supported) and channel (WhatsApp doesn't allow docs in channels) -->
               <button
                 type="button"
                 class="btn btn-sm gap-2 transition-all duration-200"
                 :class="messageType === 'document' ? 'btn-neutral' : 'btn-ghost'"
                 @click="messageType = 'document'; clearAllMedia()"
-                x-show="targetType !== 'status'"
+                x-show="targetType !== 'status' && targetType !== 'channel'"
               >
                 <i class="fa-solid fa-file-alt"></i>
                 Document
               </button>
-              <!-- Album: send multiple images as a grouped gallery msg -->
+              <!-- Album: send multiple images/videos as a grouped gallery msg -->
               <button
                 type="button"
                 class="btn btn-sm gap-2 transition-all duration-200"

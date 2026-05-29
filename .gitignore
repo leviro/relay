@@ -25,3 +25,6 @@ src/public/output.css
 
 # package-lock.json
 package-lock.json
+
+# Local MCP server config (developer-specific, contains absolute paths)
+.mcp.json

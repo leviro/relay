@@ -23,7 +23,6 @@ const ContactSchema = new Schema(
   { timestamps: true },
 );
 
-ContactSchema.index({ phoneNumber: 1 });
 ContactSchema.index({ validated: 1 });
 
 export const Contact = model("Contact", ContactSchema);

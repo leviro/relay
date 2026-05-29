@@ -66,7 +66,7 @@ export async function getUpcomingScheduled(limit = 10) {
     .limit(limit)
     .lean();
 
-  const waContacts = getContacts();
+  const waContacts = await getContacts();
 
   return Promise.all(
     jobs.map(async (job) => {

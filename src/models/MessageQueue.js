@@ -45,7 +45,6 @@ const MessageQueueSchema = new Schema(
 
 MessageQueueSchema.index({ status: 1 });
 MessageQueueSchema.index({ scheduleAt: 1 });
-MessageQueueSchema.index({ jobId: 1 });
 MessageQueueSchema.index({ statusDeleted: 1 });
 
 export const MessageQueue = model("MessageQueue", MessageQueueSchema);

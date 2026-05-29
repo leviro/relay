@@ -17,6 +17,4 @@ const AdminUserSchema = new Schema(
   { timestamps: true },
 );
 
-AdminUserSchema.index({ username: 1 });
-
 export const AdminUser = model("AdminUser", AdminUserSchema);

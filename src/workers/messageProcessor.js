@@ -27,7 +27,7 @@ export async function processMessageJob(job, sock, publisher) {
     sendDocumentMessage,
     sendMediaAlbum,
     isConnected,
-  } = await import("./whatsapp.js");
+  } = await import("../services/whatsapp.js");
 
   if (!isConnected()) {
     throw new Error("WhatsApp is not connected — job will retry");

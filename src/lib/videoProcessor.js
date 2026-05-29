@@ -10,7 +10,7 @@ import { createLogger } from "./logger.js";
 
 const logger = createLogger("video-processor");
 
-// WhatsApp status video limit in seconds
+// WhatsApp status video limit in seconds.
 const STATUS_VIDEO_MAX_DURATION = 90;
 
 /**

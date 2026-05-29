@@ -93,6 +93,14 @@ export async function listTokens() {
   return tokens.map((t) => ({
     ...t,
     id: t._id.toString(),
+    key_prefix: t.keyPrefix,
+    created_at: t.createdAt,
+    expires_at: t.expiresAt,
+    max_requests: t.maxRequests,
+    usage_count: t.usageCount,
+    rate_limit: t.rateLimit,
+    is_active: t.isActive,
+    last_used: t.lastUsed,
     allowed_origins: t.allowedOrigins,
   }));
 }

@@ -8,7 +8,7 @@
  * - Syncs with Baileys socket events
  */
 
-import { getDb } from "../database/index.js";
+import { WaContact } from "../models/WaContact.js";
 import { createLogger } from "../lib/logger.js";
 
 const logger = createLogger("contacts-store");
@@ -23,16 +23,15 @@ let cacheLoaded = false;
  * Load contacts from database into memory cache
  * Called once on connection to hydrate the cache
  */
-export function loadContactsFromDb() {
+export async function loadContactsFromDb() {
   if (cacheLoaded) return;
 
   try {
-    const db = getDb();
-    const contacts = db
-      .prepare(
-        "SELECT jid FROM contacts WHERE jid LIKE '%@s.whatsapp.net' ORDER BY jid",
-      )
-      .all();
+    const contacts = await WaContact.find({
+      jid: { $regex: "@s.whatsapp.net$" },
+    })
+      .sort({ jid: 1 })
+      .lean();
 
     contactsCache = new Set(contacts.map((c) => c.jid));
     cacheLoaded = true;
@@ -101,7 +100,7 @@ export function clearContactsCache() {
  */
 export function bindStoreToSocket(ev) {
   // Load existing contacts from database first
-  loadContactsFromDb();
+  loadContactsFromDb().catch(() => {});
 
   // Listen for initial contacts set (first connection)
   ev.on("contacts.set", ({ contacts }) => {

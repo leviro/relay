@@ -71,6 +71,20 @@ function composeForm() {
         if (this.targetType !== "label") {
           this.labelChats = [];
         }
+        // Channels do not accept documents (WhatsApp limitation)
+        if (this.targetType === "channel" && this.messageType === "document") {
+          this.messageType = "text";
+          this.clearAllMedia();
+        }
+        // Status doesn't accept documents or albums — reset if needed
+        if (
+          this.targetType === "status" &&
+          ["document", "album"].includes(this.messageType)
+        ) {
+          this.messageType = "text";
+          this.sendAsAlbum = false;
+          this.clearAllMedia();
+        }
       });
 
       // Watch for custom number changes
@@ -282,6 +296,8 @@ function composeForm() {
         audio: "audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a",
         document:
           "application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
+        album:
+          "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime",
       };
       return types[this.messageType] || "";
     },

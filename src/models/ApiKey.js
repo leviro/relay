@@ -23,7 +23,6 @@ const ApiKeySchema = new Schema(
   { timestamps: true },
 );
 
-ApiKeySchema.index({ keyHash: 1 });
 ApiKeySchema.index({ isActive: 1 });
 
 export const ApiKey = model("ApiKey", ApiKeySchema);

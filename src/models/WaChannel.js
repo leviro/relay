@@ -19,5 +19,4 @@ const WaChannelSchema = new Schema(
   },
   { timestamps: { createdAt: "createdAt", updatedAt: "lastUpdated" } },
 );
-WaChannelSchema.index({ jid: 1 });
 export const WaChannel = model("WaChannel", WaChannelSchema);

@@ -17,5 +17,4 @@ const WaContactSchema = new Schema(
   },
   { timestamps: { updatedAt: "lastUpdated", createdAt: false } },
 );
-WaContactSchema.index({ jid: 1 });
 export const WaContact = model("WaContact", WaContactSchema);

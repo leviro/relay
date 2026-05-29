@@ -4,7 +4,7 @@
  * Stores credentials as key-value pairs in the 'baileysauth' collection
  */
 import mongoose from "mongoose";
-import { BufferJSON, initAuthCreds, proto } from "@whiskeysockets/baileys";
+import { BufferJSON, initAuthCreds, proto } from "@itsliaaa/baileys";
 import { createLogger } from "../lib/logger.js";
 
 const logger = createLogger("baileys-auth");
@@ -94,6 +94,22 @@ export async function useMongoDBAuthState() {
       await writeData("creds", creds);
     },
   };
+}
+
+/**
+ * Wipe all stored Baileys credentials and signal keys.
+ * Used by deleteSession() so that the next connect starts cold (fresh QR)
+ * instead of trying to resume a revoked session and getting 401.
+ */
+export async function clearAuthState() {
+  try {
+    const { deletedCount } = await BaileysAuth.deleteMany({});
+    logger.info(`Cleared ${deletedCount} Baileys auth records`);
+    return deletedCount;
+  } catch (err) {
+    logger.error({ err }, "Failed to clear Baileys auth state");
+    throw err;
+  }
 }
 
 // Keep backward-compat name

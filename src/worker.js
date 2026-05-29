@@ -15,7 +15,7 @@ import { connectMongoDB } from "./config/mongoose.js";
 import { redisConnection, createRedisPubSub } from "./config/redis.js";
 import { createLogger, logger } from "./lib/logger.js";
 import { processMessageJob } from "./workers/messageProcessor.js";
-import { CHANNELS } from "./events/channels.js";
+import { CHANNELS, COMMANDS } from "./events/channels.js";
 
 const workerLogger = createLogger("worker");
 
@@ -35,31 +35,56 @@ async function startWorker() {
 
     // 3. Initialize Baileys socket
     const { initWhatsApp } = await import("./services/whatsapp.js");
-    // Worker uses its own pseudo-wss object that publishes to Redis
-    const redisBroadcast = {
-      clients: {
-        forEach: () => {}, // No-op — worker doesn't have websocket clients
-        has: () => false,
-      },
-    };
 
-    // Create a publisher-backed broadcaster for whatsapp.js
+    // Worker has no WS clients — broadcasts are forwarded via Redis Pub/Sub
+    // and re-emitted on Socket.io by the API server.
+    const eventToChannel = {
+      session: CHANNELS.SESSION_UPDATE,
+      sync: CHANNELS.SYNC_PROGRESS,
+      qr: CHANNELS.QR_UPDATE,
+    };
     const redisBroadcaster = {
       publish: (event, data) => {
-        if (event === "session") {
-          publisher
-            .publish(CHANNELS.SESSION_UPDATE, JSON.stringify(data))
-            .catch(() => {});
-        } else if (event === "sync") {
-          publisher
-            .publish(CHANNELS.SYNC_PROGRESS, JSON.stringify(data))
-            .catch(() => {});
-        }
+        const channel = eventToChannel[event];
+        if (!channel) return;
+        publisher.publish(channel, JSON.stringify(data)).catch(() => {});
       },
     };
 
     sock = await initWhatsApp(redisBroadcaster);
     workerLogger.info("Baileys socket initialized");
+
+    // 3b. Subscribe to API → Worker command channels
+    const cmdSub = createRedisPubSub();
+    await cmdSub.subscribe(...Object.values(COMMANDS));
+    cmdSub.on("message", async (channel) => {
+      try {
+        const { startConnection, deleteSession, refreshData } = await import(
+          "./services/whatsapp.js"
+        );
+
+        switch (channel) {
+          case COMMANDS.CONNECT:
+            workerLogger.info("Received CONNECT command from API");
+            await startConnection(true);
+            break;
+          case COMMANDS.LOGOUT:
+            workerLogger.info("Received LOGOUT command from API");
+            await deleteSession();
+            break;
+          case COMMANDS.REFRESH:
+            workerLogger.info("Received REFRESH command from API");
+            await refreshData();
+            break;
+        }
+      } catch (err) {
+        workerLogger.error(
+          { err, channel },
+          "Failed to handle command from API",
+        );
+      }
+    });
+    workerLogger.info("Subscribed to API command channels");
 
     // 4. Start BullMQ worker
     const worker = new Worker(

@@ -12,8 +12,8 @@ import makeWASocket, {
   isJidBroadcast,
   jidNormalizedUser,
   delay,
-} from "@whiskeysockets/baileys";
-import { executeWMexQuery } from "@whiskeysockets/baileys/lib/Socket/mex.js";
+} from "@itsliaaa/baileys";
+import { executeWMexQuery } from "@itsliaaa/baileys/lib/Socket/mex.js";
 import pino from "pino";
 import fs from "fs";
 import path from "path";
@@ -21,8 +21,7 @@ import QRCode from "qrcode";
 
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
-import { getDb } from "../database/index.js";
-import { useSQLiteAuthState } from "./baileys_auth.js";
+import { useMongoDBAuthState, clearAuthState } from "./baileys_auth.js";
 import {
   handleConnectionFailure,
   resetRetryState,
@@ -30,6 +29,13 @@ import {
 } from "./retry.js";
 import { notifyConnectionRestored } from "./telegram.js";
 import { bindStoreToSocket, getContactJidsFromCache } from "./contactsStore.js";
+
+// Models
+import { WaSession } from "../models/WaSession.js";
+import { WaContact } from "../models/WaContact.js";
+import { WaGroup } from "../models/WaGroup.js";
+import { WaChannel } from "../models/WaChannel.js";
+import { AuditLog } from "../models/AuditLog.js";
 
 const logger = createLogger("whatsapp");
 
@@ -73,12 +79,7 @@ function getStatusJidListFromStore() {
 
   // Fallback to database if cache is empty (shouldn't happen but just in case)
   if (contactJids.length <= 1) {
-    const dbContacts = getContacts();
-    for (const contact of dbContacts) {
-      if (contact.jid && !contactJids.includes(contact.jid)) {
-        contactJids.push(contact.jid);
-      }
-    }
+    logger.warn("getStatusJidListFromStore: cache is empty, this is unexpected");
   }
 
   logger.info(
@@ -90,6 +91,25 @@ function getStatusJidListFromStore() {
 // Flag to track if connection was manually started from UI
 let isManualStart = false;
 
+// ──────────────────────────────────────────────────────────────────────
+// Newsletter (channel) media — known upstream limitation
+// ──────────────────────────────────────────────────────────────────────
+// In Baileys 7.0.0-rc13 the newsletter send path is incomplete: the
+// outgoing stanza in messages-send.js:478-493 omits the `mediatype` attr
+// (extraAttrs is set but never spread into the newsletter branch), and
+// the raw upload in messages.js:99-130 skips jpegThumbnail generation.
+// We attempted external fixes — explicit `mediatype` via sock.relayMessage
+// and pre-generated thumbnails — and discovered they make things worse:
+// with both applied, WhatsApp's server silently drops the message
+// entirely (no caption either). Without them, the rc13 default at least
+// delivers the caption as text on the channel.
+//
+// The actual fix lives inside Baileys (likely additional <media>/<thumb>
+// binary child nodes alongside the plaintext content) and is tracked in
+// open upstream issues. Until that lands we route channel media through
+// the standard sock.sendMessage path so captions still arrive, and the
+// compose UI carries an explicit warning.
+
 /**
  * Get current connection state
  */
@@ -99,6 +119,22 @@ export function getConnectionState() {
     retry: getRetryState(),
     sync: syncState,
   };
+}
+
+/**
+ * Overwrite the in-memory connection state. Used by the API process in
+ * split mode, where Baileys runs in the worker and the state is mirrored
+ * here from Redis Pub/Sub events and the WaSession MongoDB doc.
+ */
+export function setConnectionState(partial = {}) {
+  connectionState = { ...connectionState, ...partial };
+}
+
+/**
+ * Overwrite the in-memory sync state (same purpose as setConnectionState).
+ */
+export function setSyncState(partial = {}) {
+  syncState = { ...syncState, ...partial };
 }
 
 /**
@@ -182,67 +218,56 @@ async function fetchChannelsFromWA(sock) {
 /**
  * Save channels
  */
+/**
+ * Save channels
+ */
 async function saveChannels(channels) {
-  const db = getDb();
+  if (!channels || channels.length === 0) return;
 
-  const stmt = db.prepare(`
-    INSERT INTO channels_list (
-      jid, name, role, subscriber_count, is_verified, invite_code, image, description, is_muted, created_at
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(jid) DO UPDATE SET
-      name = excluded.name,
-      role = excluded.role,
-      subscriber_count = COALESCE(excluded.subscriber_count, subscriber_count), 
-      is_verified = excluded.is_verified,
-      invite_code = excluded.invite_code,
-      image = COALESCE(excluded.image, image),
-      description = COALESCE(excluded.description, description),
-      is_muted = excluded.is_muted
-  `);
+  const results = [];
+  for (const channel of channels) {
+    try {
+      const jid = channel.id || channel.jid;
+      if (!jid) continue;
 
-  const insertMany = db.transaction((items) => {
-    for (const channel of items) {
-      try {
-        const jid = channel.id || channel.jid;
-        if (!jid) continue;
+      const metadata = channel.thread_metadata || {};
+      const viewerMeta = channel.viewer_metadata || {};
 
-        const metadata = channel.thread_metadata || {};
-        const viewerMeta = channel.viewer_metadata || {};
+      const name = metadata.name?.text || "Unknown Channel";
+      const role = viewerMeta.role || "MEMBER";
+      const subscriberCount = channel.subscriber_count || 0;
+      const isVerified = metadata.verification === "VERIFIED";
+      const inviteCode = metadata.invite || null;
+      const description = metadata.description?.text || null;
+      const isMuted = viewerMeta.mute === "ON";
+      const image = metadata.preview?.direct_path || null;
 
-        const name = metadata.name?.text || "Unknown Channel";
-        const role = viewerMeta.role || "MEMBER";
-        const subscriberCount = channel.subscriber_count || 0;
-        const isVerified = metadata.verification === "VERIFIED" ? 1 : 0;
-        const inviteCode = metadata.invite || null;
-        const description = metadata.description?.text || null;
-        const isMuted = viewerMeta.mute === "ON" ? 1 : 0;
+      const updateData = {
+        name,
+        role,
+        isVerified,
+        inviteCode,
+        isMuted,
+        lastUpdated: new Date(),
+      };
 
-        // Get preview image URL
-        const image = metadata.preview?.direct_path || null;
+      if (subscriberCount) updateData.subscriberCount = subscriberCount;
+      if (image) updateData.image = image;
+      if (description) updateData.description = description;
 
-        stmt.run(
-          jid,
-          name,
-          role,
-          subscriberCount,
-          isVerified,
-          inviteCode,
-          image,
-          description,
-          isMuted,
-        );
-      } catch (error) {
-        logger.error({ err: error }, `Failed to update channel ${channel.id}`);
-      }
+      results.push(
+        WaChannel.findOneAndUpdate({ jid }, updateData, { upsert: true }),
+      );
+    } catch (error) {
+      logger.error({ err: error }, `Failed to process channel ${channel.id}`);
     }
-  });
+  }
 
   try {
-    insertMany(channels);
+    await Promise.all(results);
     logger.info(`Successfully updated ${channels.length} channels.`);
   } catch (err) {
-    logger.error({ err: err }, "Transaction failed");
+    logger.error({ err }, "Failed to save channels to MongoDB");
   }
 }
 
@@ -266,6 +291,14 @@ export function isConnected() {
 function broadcast(event, data) {
   if (!wss) return;
 
+  // Worker mode: route through Redis Pub/Sub adapter
+  if (typeof wss.publish === "function") {
+    wss.publish(event, data);
+    return;
+  }
+
+  // Single-process mode: write to raw WS clients
+  if (!wss.clients) return;
   const message = JSON.stringify({ event, data });
   wss.clients.forEach((client) => {
     if (client.readyState === 1) {
@@ -278,29 +311,22 @@ function broadcast(event, data) {
 /**
  * Update session status in database
  */
-function updateSessionInDb(status, phoneNumber = null, name = null) {
+/**
+ * Update session status in database
+ */
+async function updateSessionInDb(status, phoneNumber = null, name = null) {
   try {
-    const db = getDb();
-    const existing = db
-      .prepare("SELECT * FROM wa_sessions WHERE session_id = ?")
-      .get("default");
+    const updateData = {
+      status,
+      lastUpdated: new Date(),
+    };
 
-    if (existing) {
-      db.prepare(
-        `
-        UPDATE wa_sessions
-        SET status = ?, phone_number = COALESCE(?, phone_number), name = COALESCE(?, name), updated_at = CURRENT_TIMESTAMP
-        WHERE session_id = ?
-      `,
-      ).run(status, phoneNumber, name, "default");
-    } else {
-      db.prepare(
-        `
-        INSERT INTO wa_sessions (session_id, status, phone_number, name)
-        VALUES (?, ?, ?, ?)
-      `,
-      ).run("default", status, phoneNumber, name);
-    }
+    if (phoneNumber) updateData.phoneNumber = phoneNumber;
+    if (name) updateData.name = name;
+
+    await WaSession.findOneAndUpdate({ sessionId: "default" }, updateData, {
+      upsert: true,
+    });
   } catch (error) {
     logger.error({ err: error }, "Failed to update session in database");
   }
@@ -340,11 +366,18 @@ export async function deleteSession() {
 
   // Delete session from database
   try {
-    const db = getDb();
-    db.prepare("DELETE FROM baileys_auth").run();
+    await WaSession.deleteOne({ sessionId: "default" });
     logger.info("Session data deleted from database");
   } catch (error) {
     logger.error({ err: error }, "Failed to delete session data");
+  }
+
+  // Wipe Baileys credentials and signal keys so the next connect starts cold
+  // (otherwise startConnection() reloads the revoked creds and gets 401).
+  try {
+    await clearAuthState();
+  } catch (error) {
+    logger.error({ err: error }, "Failed to clear Baileys auth state");
   }
 
   // Update state
@@ -366,7 +399,7 @@ export async function deleteSession() {
     isComplete: false,
   };
 
-  updateSessionInDb("logged_out");
+  await updateSessionInDb("logged_out");
   broadcast("session", { status: "logged_out", sync: syncState });
 
   return true;
@@ -377,7 +410,7 @@ export async function deleteSession() {
  */
 async function isSessionValid() {
   try {
-    const { state } = await useSQLiteAuthState(getDb());
+  const { state } = await useMongoDBAuthState();
     // me.id is the ONLY reliable indicator - it's set after a real successful connection
     // signedIdentityKey is created by initAuthCreds() even for new databases
     // registered flag doesn't persist correctly
@@ -429,7 +462,7 @@ export async function startConnection(manual = true) {
   logger.info("Starting WhatsApp connection...");
 
   // Get auth state
-  const { state, saveCreds } = await useSQLiteAuthState(getDb());
+  const { state, saveCreds } = await useMongoDBAuthState();
 
   // Get latest Baileys version
   const { version, isLatest } = await fetchLatestBaileysVersion();
@@ -481,7 +514,7 @@ export async function startConnection(manual = true) {
         broadcast("qr", { raw: qr });
       }
 
-      updateSessionInDb("awaiting_qr");
+      await updateSessionInDb("awaiting_qr");
     }
 
     // Handle connection state
@@ -501,7 +534,7 @@ export async function startConnection(manual = true) {
         error: lastDisconnect?.error?.message,
       });
 
-      updateSessionInDb("disconnected");
+      await updateSessionInDb("disconnected");
 
       if (shouldReconnect) {
         // Only retry if connection was manually started from UI
@@ -531,7 +564,7 @@ export async function startConnection(manual = true) {
       logger.info("Connecting to WhatsApp...");
       connectionState.status = "connecting";
       broadcast("session", { status: "connecting" });
-      updateSessionInDb("connecting");
+      await updateSessionInDb("connecting");
     } else if (connection === "open") {
       logger.info("Connected to WhatsApp!");
 
@@ -565,7 +598,7 @@ export async function startConnection(manual = true) {
         sync: syncState, // Include sync state
       });
 
-      updateSessionInDb(
+      await updateSessionInDb(
         "connected",
         connectionState.phoneNumber,
         connectionState.name,
@@ -768,114 +801,102 @@ async function syncContactsAndGroups() {
 /**
  * Update contacts in database
  */
-function updateContacts(contacts) {
+/**
+ * Update contacts in database
+ */
+async function updateContacts(contacts) {
   if (!contacts || contacts.length === 0) return;
 
-  const db = getDb();
-  const stmt = db.prepare(`
-    INSERT INTO contacts (jid, lid, name, phone_number, notify, status, img_url)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(jid) DO UPDATE SET
-      lid = COALESCE(excluded.lid, lid),
-      name = COALESCE(excluded.name, name),
-      phone_number = COALESCE(excluded.phone_number, phone_number),
-      notify = COALESCE(excluded.notify, notify),
-      status = COALESCE(excluded.status, status),
-      img_url = COALESCE(excluded.img_url, img_url),
-      last_updated = CURRENT_TIMESTAMP
-  `);
-
+  const results = [];
   for (const contact of contacts) {
     try {
       const jid = contact.id || contact.jid;
       if (!jid) continue;
 
-      stmt.run(
-        jid,
-        contact.lid || null,
-        contact.name || contact.verifiedName || null,
-        contact.phoneNumber || jid.split("@")[0],
-        contact.notify || null,
-        contact.status || null,
-        contact.imgUrl || null,
+      results.push(
+        WaContact.findOneAndUpdate(
+          { jid },
+          {
+            lid: contact.lid || null,
+            name: contact.name || contact.verifiedName || null,
+            phoneNumber: contact.phoneNumber || jid.split("@")[0],
+            notify: contact.notify || null,
+            status: contact.status || null,
+            imgUrl: contact.imgUrl || null,
+            lastUpdated: new Date(),
+          },
+          { upsert: true },
+        ),
       );
     } catch (error) {
       logger.error({ err: error }, `Failed to update contact ${contact.id}`);
     }
   }
 
-  logger.info(`Updated ${contacts.length} contacts`);
+  await Promise.all(results);
+  logger.info(`Updated ${contacts.length} contacts in MongoDB`);
 }
 
 /**
  * Update groups in database
+/**
+ * Update groups in database
  */
-function updateGroups(groups) {
+async function updateGroups(groups) {
   if (!groups || groups.length === 0) return;
 
-  const db = getDb();
-  const stmt = db.prepare(`
-    INSERT INTO groups (jid, name, subject, description, owner, creation_time, participants_count, is_announce, is_restrict, user_is_admin, can_send)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(jid) DO UPDATE SET
-      name = COALESCE(excluded.name, name),
-      subject = COALESCE(excluded.subject, subject),
-      description = COALESCE(excluded.description, description),
-      owner = COALESCE(excluded.owner, owner),
-      participants_count = COALESCE(excluded.participants_count, participants_count),
-      is_announce = COALESCE(excluded.is_announce, is_announce),
-      is_restrict = COALESCE(excluded.is_restrict, is_restrict),
-      user_is_admin = COALESCE(excluded.user_is_admin, user_is_admin),
-      can_send = COALESCE(excluded.can_send, can_send),
-      last_updated = CURRENT_TIMESTAMP
-  `);
-
-  // Get current user's JID to check admin status
   const myJid = sock?.user?.id;
   const myNumber = myJid?.split(":")[0] || myJid?.split("@")[0];
 
+  const results = [];
   for (const group of groups) {
     try {
       const jid = group.id;
       if (!jid) continue;
 
-      const isAnnounce = group.announce ? 1 : 0;
-      const isRestrict = group.restrict ? 1 : 0;
+      const isAnnounce = group.announce || false;
+      const isRestrict = group.restrict || false;
 
       // Check if user is admin in this group
-      let userIsAdmin = 0;
+      let userIsAdmin = false;
       if (group.participants && myNumber) {
         const me = group.participants.find((p) => {
           const pNumber = p.id?.split(":")[0] || p.id?.split("@")[0];
           return pNumber === myNumber;
         });
         if (me && (me.admin === "admin" || me.admin === "superadmin")) {
-          userIsAdmin = 1;
+          userIsAdmin = true;
         }
       }
 
       // Can send = not announce-only OR user is admin
-      const canSend = !isAnnounce || userIsAdmin ? 1 : 0;
+      const canSend = !isAnnounce || userIsAdmin;
 
-      stmt.run(
-        jid,
-        group.name || group.subject || null,
-        group.subject || null,
-        group.desc || group.description || null,
-        group.owner || group.ownerPn || null,
-        group.creation || null,
-        group.participants?.length || 0,
-        isAnnounce,
-        isRestrict,
-        userIsAdmin,
-        canSend,
+      results.push(
+        WaGroup.findOneAndUpdate(
+          { jid },
+          {
+            name: group.name || group.subject || null,
+            subject: group.subject || null,
+            description: group.desc || group.description || null,
+            owner: group.owner || group.ownerPn || null,
+            creationTime: group.creation || null,
+            participantsCount: group.participants?.length || 0,
+            isAnnounce,
+            isRestrict,
+            userIsAdmin,
+            canSend,
+            lastUpdated: new Date(),
+          },
+          { upsert: true },
+        ),
       );
     } catch (error) {
       logger.error({ err: error }, `Failed to update group ${group.id}`);
     }
   }
-
-  logger.info(`Updated ${groups.length} groups`);
+  await Promise.all(results);
+  logger.info(`Updated ${groups.length} groups in MongoDB`);
 }
 
 /**
@@ -883,15 +904,14 @@ function updateGroups(groups) {
  */
 function logEvent(eventType, metadata, level = "info") {
   try {
-    const db = getDb();
-    db.prepare(
-      `
-      INSERT INTO logs (event_type, level, metadata)
-      VALUES (?, ?, ?)
-    `,
-    ).run(eventType, level, JSON.stringify(metadata));
-  } catch (error) {
-    logger.error({ err: error }, "Failed to log event");
+    writeAudit({
+      action: `wa.${eventType}`,
+      category: "system",
+      details: metadata,
+      result: level === "error" ? "failure" : "success",
+    }).catch(() => {});
+  } catch (err) {
+    logger.error({ err }, "Failed to log event");
   }
 }
 
@@ -986,7 +1006,7 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
 
   let actualVideoPath = videoPath;
 
-  // For status broadcast, trim video to 90 seconds if needed
+  // For status broadcast, trim video to WhatsApp's 90s status cap.
   if (jid === "status@broadcast") {
     const { trimVideoForStatus } = await import("../lib/videoProcessor.js");
     actualVideoPath = await trimVideoForStatus(videoPath, 90);
@@ -1031,40 +1051,81 @@ export async function sendVideoMessage(jid, videoPath, caption = "") {
 }
 
 /**
- * Send multiple images as a grouped album (WhatsApp gallery)
- * @param {string}   jid        - Recipient JID
- * @param {string[]} imagePaths - Array of absolute file paths
- * @param {string}   caption    - Caption on the first image
+ * Send multiple images and/or videos as a grouped album (WhatsApp gallery).
+ *
+ * Uses the Baileys 7.x album protocol: a parent `albumMessage` carrying
+ * `expectedImageCount` / `expectedVideoCount`, followed by one child media
+ * message per item that references the parent via `albumParentKey`.
+ *
+ * @param {string}   jid        - Recipient JID (individual, group, channel, status)
+ * @param {string[]} mediaPaths - Absolute file paths, images and/or videos
+ * @param {string}   caption    - Caption attached to the first child
  */
-export async function sendMediaAlbum(jid, imagePaths, caption = "") {
+const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
+const VIDEO_EXTS = new Set([".mp4", ".mkv", ".avi", ".mov", ".webm"]);
+const IMAGE_MIME = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+const VIDEO_MIME = {
+  ".mp4": "video/mp4",
+  ".mkv": "video/x-matroska",
+  ".avi": "video/x-msvideo",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+};
+
+export async function sendMediaAlbum(jid, mediaPaths, caption = "") {
   if (!isConnected()) {
     throw new Error("WhatsApp is not connected");
   }
-
-  if (!imagePaths || imagePaths.length === 0) {
-    throw new Error("At least one image path is required for an album");
+  if (!mediaPaths || mediaPaths.length === 0) {
+    throw new Error("At least one media path is required for an album");
+  }
+  if (mediaPaths.length < 2) {
+    // @itsliaaa/baileys requires a minimum of 2 media items for an album
+    throw new Error("Album requires at least 2 image/video items");
   }
 
-  // Build album messages array
-  const messages = imagePaths.map((p, i) => {
+  // Build the array shape the fork expects. The fork's sock.sendMessage
+  // iterates this array and emits parent + children automatically,
+  // anchoring children via messageContextInfo.messageAssociation.
+  const items = mediaPaths.map((p, i) => {
     const ext = path.extname(p).toLowerCase();
-    const mimetypeMap = {
-      ".jpg": "image/jpeg",
-      ".jpeg": "image/jpeg",
-      ".png": "image/png",
-      ".gif": "image/gif",
-      ".webp": "image/webp",
-    };
-    return {
-      image: { url: p },
-      caption: i === 0 ? caption : "", // Caption only on first image
-      mimetype: mimetypeMap[ext] || "image/jpeg",
-    };
+    const childCaption = i === 0 && caption ? caption : undefined;
+    if (IMAGE_EXTS.has(ext)) {
+      return {
+        image: { url: p },
+        mimetype: IMAGE_MIME[ext],
+        caption: childCaption,
+      };
+    }
+    if (VIDEO_EXTS.has(ext)) {
+      return {
+        video: { url: p },
+        mimetype: VIDEO_MIME[ext],
+        caption: childCaption,
+      };
+    }
+    throw new Error(`Album supports only images and videos — got ${ext}`);
   });
 
-  // Baileys grouped album message
-  const result = await sock.sendMessage(jid, { album: messages });
-  logger.info(`Album (${imagePaths.length} images) sent to ${jid}`);
+  // 500 ms between children is a safe balance for albums (small intentional
+  // batches). Fork default is 1500 ms which is unnecessarily slow here. For
+  // larger broadcast loops (campaigns), use 1500 ms+ via callers instead.
+  const result = await sock.sendMessage(
+    jid,
+    { album: items },
+    { delayMs: 500 },
+  );
+  const imageCount = items.filter((m) => m.image).length;
+  const videoCount = items.filter((m) => m.video).length;
+  logger.info(
+    `Album (${imageCount} images, ${videoCount} videos) sent to ${jid}`,
+  );
   return result;
 }
 
@@ -1139,7 +1200,11 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
     seconds, // Duration - must be integer
   };
 
-  // For status broadcast, add statusJidList
+  // For status broadcast, add statusJidList and a backgroundColor so the
+  // recipient client renders the audio-status bubble. Without
+  // backgroundColor the fork (and upstream Baileys) skips computing
+  // backgroundArgb on the audioMessage proto, and the status entry never
+  // appears for recipients (see Utils/messages.js:167).
   let sendOptions = {};
   if (isStatus) {
     const statusJidList = getStatusJidListFromStore();
@@ -1148,6 +1213,7 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
     }
     sendOptions.statusJidList = statusJidList;
     sendOptions.broadcast = true;
+    sendOptions.backgroundColor = "#000000";
     logger.info(`Sending audio status to ${statusJidList.length} contacts`);
   }
 
@@ -1284,25 +1350,22 @@ export async function isOnWhatsApp(jid) {
 /**
  * Get all contacts from database
  */
-export function getContacts() {
-  const db = getDb();
-  return db.prepare("SELECT * FROM contacts ORDER BY name ASC").all();
+export async function getContacts() {
+  return WaContact.find({}).sort({ name: 1 }).lean();
 }
 
 /**
  * Get all groups from database
  */
-export function getGroups() {
-  const db = getDb();
-  return db.prepare("SELECT * FROM groups ORDER BY name ASC").all();
+export async function getGroups() {
+  return WaGroup.find({}).sort({ name: 1 }).lean();
 }
 
 /**
  * Get all channels from database
  */
-export function getChannels() {
-  const db = getDb();
-  return db.prepare("SELECT * FROM channels_list ORDER BY name ASC").all();
+export async function getChannels() {
+  return WaChannel.find({}).sort({ name: 1 }).lean();
 }
 
 /**
@@ -1314,10 +1377,15 @@ export async function refreshData() {
   }
 
   await syncContactsAndGroups();
+  const [contacts, groups, channels] = await Promise.all([
+    getContacts(),
+    getGroups(),
+    getChannels(),
+  ]);
   return {
-    contacts: getContacts().length,
-    groups: getGroups().length,
-    channels: getChannels().length,
+    contacts: contacts.length,
+    groups: groups.length,
+    channels: channels.length,
   };
 }
 

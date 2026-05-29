@@ -82,10 +82,10 @@ export const upload = multer({
 /**
  * GET / - Dashboard home
  */
-export function showDashboard(req, res) {
+export async function showDashboard(req, res) {
   const state = getConnectionState();
-  const stats = getQueueStats();
-  const upcoming = getUpcomingScheduled(5);
+  const stats = await getQueueStats();
+  const upcoming = await getUpcomingScheduled(5);
 
   res.render("dashboard/index", {
     title: "Dashboard - WhatsApp Scheduler",
@@ -116,14 +116,14 @@ export function showSession(req, res) {
  */
 export async function showCompose(req, res) {
   // WhatsApp Data
-  const allContacts = getContacts();
-  const allGroups = getGroups();
-  const channelsList = getChannels();
+  const allContacts = await getContacts();
+  const allGroups = await getGroups();
+  const channelsList = await getChannels();
 
   // Local Data from services
-  const localContacts = contactsService.getContacts();
-  const contactGroups = contactsService.getGroups();
-  const templates = templatesService.getAllTemplates();
+  const localContacts = await contactsService.getContacts();
+  const contactGroups = await contactsService.getGroups();
+  const templates = await templatesService.getAllTemplates();
 
   const state = getConnectionState();
 
@@ -148,7 +148,7 @@ export async function showCompose(req, res) {
   });
 
   // Filter groups to only those where user can send messages
-  const groups = allGroups.filter((group) => group.can_send === 1);
+  const groups = allGroups.filter((group) => group.canSend !== false);
 
   // Filter channels to only those where user is ADMIN or OWNER (can post)
   const channels = channelsList.filter(
@@ -228,7 +228,7 @@ export async function handleCompose(req, res) {
       const { createCampaignFromLocalGroup } =
         await import("../services/campaign.js");
       const groupId = parseInt(target.replace("lg_", ""));
-      const members = contactsService.getGroupContactPhones(groupId);
+      const members = await contactsService.getGroupContactPhones(groupId);
       if (members.length === 0)
         return sendError(res, "Selected group has no members", 400);
       const campaign = await createCampaignFromLocalGroup(
@@ -284,7 +284,7 @@ export async function handleCompose(req, res) {
       const mediaPaths = req.files ? req.files.map((f) => f.path) : [];
       if (mediaPaths.length === 0)
         return sendValidationError(res, [
-          "At least one image required for album",
+          "At least one image or video is required for album",
         ]);
       const { addAlbumJob } = await import("../queues/messageQueue.js");
       const delayMs = scheduleAt
@@ -330,19 +330,44 @@ export async function handleCompose(req, res) {
         ).toISOString();
       }
 
-      const job = addJob({
-        jid: normalizedJid,
-        type: messageType,
-        text: messageType === "text" ? text : null,
-        mediaPath,
-        caption: ["image", "video"].includes(messageType)
-          ? caption || text
-          : null,
-        scheduleAt: jobScheduleAt,
-        recurrence: fileIndex === 0 ? recurrence : null,
-        ptt,
-      });
-      jobs.push(job);
+      const delayMs = jobScheduleAt
+        ? Math.max(0, new Date(jobScheduleAt).getTime() - Date.now())
+        : 0;
+
+      // Enqueue via BullMQ so the worker picks it up. Recurrence is not yet
+      // ported to BullMQ — if set, log a warning and proceed as one-shot.
+      if (fileIndex === 0 && recurrence) {
+        logger.warn(
+          `Recurrence "${recurrence}" requested but not supported on BullMQ — sending once`,
+        );
+      }
+
+      const { addTextJob, addMediaJob } = await import(
+        "../queues/messageQueue.js"
+      );
+
+      let job;
+      if (messageType === "text") {
+        job = await addTextJob({
+          jid: normalizedJid,
+          text,
+          source: "dashboard",
+          delayMs,
+        });
+      } else {
+        job = await addMediaJob({
+          jid: normalizedJid,
+          type: messageType,
+          mediaPath,
+          caption: ["image", "video"].includes(messageType)
+            ? caption || text
+            : null,
+          ptt,
+          source: "dashboard",
+          delayMs,
+        });
+      }
+      jobs.push({ job_id: job.id, jid: normalizedJid, type: messageType });
     }
 
     if (jobs.length === 0) return sendError(res, "No valid targets found", 400);
@@ -442,16 +467,16 @@ export async function validateRecipient(req, res) {
 /**
  * GET /queue - Message queue page
  */
-export function showQueue(req, res) {
+export async function showQueue(req, res) {
   const { status, page = 1, limit = 20 } = req.query;
   const offset = (page - 1) * limit;
 
-  const jobs = getJobs({
+  const jobs = await getJobs({
     status: status || null,
     limit: parseInt(limit, 10),
     offset,
   });
-  const stats = getQueueStats();
+  const stats = await getQueueStats();
 
   res.render("dashboard/queue", {
     title: "Message Queue - WhatsApp Scheduler",
@@ -467,9 +492,9 @@ export function showQueue(req, res) {
 /**
  * POST /queue/:jobId/cancel - Cancel a job
  */
-export function handleCancelJob(req, res) {
+export async function handleCancelJob(req, res) {
   try {
-    cancelJob(req.params.jobId);
+    await cancelJob(req.params.jobId);
     return sendSuccess(res, null, "Job cancelled successfully");
   } catch (error) {
     logger.error({ err: error }, "Cancel job error");
@@ -480,9 +505,9 @@ export function handleCancelJob(req, res) {
 /**
  * DELETE /queue/:jobId - Delete a job
  */
-export function handleDeleteJob(req, res) {
+export async function handleDeleteJob(req, res) {
   try {
-    const deleted = deleteJob(req.params.jobId);
+    const deleted = await deleteJob(req.params.jobId);
 
     if (!deleted) {
       return sendError(res, "Job not found", 404);
@@ -506,7 +531,7 @@ export async function handleRescheduleJob(req, res) {
       return sendValidationError(res, ["Schedule time is required"]);
     }
 
-    const job = rescheduleMessage(req.params.jobId, scheduleAt);
+    const job = await rescheduleMessage(req.params.jobId, scheduleAt);
     return sendSuccess(res, { job }, "Job rescheduled successfully");
   } catch (error) {
     logger.error({ err: error }, "Reschedule job error");
@@ -519,7 +544,7 @@ export async function handleRescheduleJob(req, res) {
  */
 export async function handleDeleteStatus(req, res) {
   try {
-    const job = getJob(req.params.jobId);
+    const job = await getJob(req.params.jobId);
 
     if (!job) {
       return sendError(res, "Job not found", 404);
@@ -555,7 +580,7 @@ export async function handleDeleteStatus(req, res) {
     await deleteMessage(job.jid, messageKey);
 
     // Mark the job as status deleted in the database
-    markStatusDeleted(req.params.jobId);
+    await markStatusDeleted(req.params.jobId);
 
     logger.info(`Status deleted for job ${req.params.jobId}`);
     return sendSuccess(res, null, "Status deleted successfully");
@@ -568,9 +593,9 @@ export async function handleDeleteStatus(req, res) {
 /**
  * GET /scheduled - Scheduled messages page
  */
-export function showScheduled(req, res) {
-  const upcoming = getUpcomingScheduled(50);
-  const countByDate = getScheduledCountByDate();
+export async function showScheduled(req, res) {
+  const upcoming = await getUpcomingScheduled(50);
+  const countByDate = await getScheduledCountByDate();
 
   res.render("dashboard/scheduled", {
     title: "Scheduled Messages - WhatsApp Scheduler",
@@ -635,10 +660,10 @@ export async function showLogs(req, res) {
 /**
  * GET /logs/:filename/download - Download a log file
  */
-export function downloadLogFile(req, res) {
+export async function downloadLogFile(req, res) {
   try {
     const { filename } = req.params;
-    const filePath = logsService.getLogFilePath(filename);
+    const filePath = await logsService.getLogFilePath(filename);
 
     if (!filePath) {
       return sendError(res, "Log file not found", 404);
@@ -654,10 +679,10 @@ export function downloadLogFile(req, res) {
 /**
  * DELETE /logs/:filename - Delete a log file
  */
-export function deleteLogFile(req, res) {
+export async function deleteLogFile(req, res) {
   try {
     const { filename } = req.params;
-    const deleted = logsService.deleteLogFile(filename);
+    const deleted = await logsService.deleteLogFile(filename);
 
     if (!deleted) {
       return sendError(res, "Log file not found", 404);
@@ -709,8 +734,8 @@ export async function showSettings(req, res) {
 /**
  * GET /api-access - API Access management page
  */
-export function showApiAccess(req, res) {
-  const tokens = apiTokens.listTokens();
+export async function showApiAccess(req, res) {
+  const tokens = await apiTokens.listTokens();
 
   res.render("api_access/index", {
     title: "API Access - WhatsApp Scheduler",

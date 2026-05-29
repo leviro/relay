@@ -16,7 +16,12 @@ import { createRedisPubSub } from "./config/redis.js";
 import { CHANNELS } from "./events/channels.js";
 import { ensureAdminExists } from "./services/auth.js";
 import { initWebSocket } from "./websocket/index.js";
-import { initWhatsApp } from "./services/whatsapp.js";
+import {
+  initWhatsApp,
+  setConnectionState,
+  setSyncState,
+} from "./services/whatsapp.js";
+import { WaSession } from "./models/WaSession.js";
 import { startScheduler } from "./services/scheduler.js";
 import { startQueueProcessor } from "./services/queue.js";
 import { logger } from "./lib/logger.js";
@@ -243,7 +248,28 @@ async function start() {
     });
     logger.info("Socket.io initialized");
 
-    // Bridge Redis Pub/Sub events to Socket.io
+    // In split mode, seed the API's in-memory state from the WaSession doc
+    // (the worker keeps it up to date) so the first page render shows the
+    // real status instead of "disconnected".
+    if (process.env.WORKER_MODE === "separate") {
+      try {
+        const session = await WaSession.findOne({ sessionId: "default" }).lean();
+        if (session) {
+          setConnectionState({
+            status: session.status || "disconnected",
+            phoneNumber: session.phoneNumber || null,
+            name: session.name || null,
+            lastConnected: session.updatedAt
+              ? new Date(session.updatedAt).toISOString()
+              : null,
+          });
+        }
+      } catch (seedErr) {
+        logger.warn({ err: seedErr }, "Failed to seed session state from MongoDB");
+      }
+    }
+
+    // Bridge Redis Pub/Sub events to Socket.io and mirror state locally
     try {
       const sub = createRedisPubSub();
       await sub.subscribe(...Object.values(CHANNELS));
@@ -251,6 +277,17 @@ async function start() {
         try {
           const data = JSON.parse(message);
           io.emit(channel, data); // Broadcast to all connected browsers
+
+          // Mirror session/sync updates into the API's in-memory state so
+          // server-side renders (e.g. /session, /compose) see fresh data.
+          if (channel === CHANNELS.SESSION_UPDATE) {
+            setConnectionState(data);
+            if (data && data.sync) setSyncState(data.sync);
+          } else if (channel === CHANNELS.SYNC_PROGRESS) {
+            setSyncState(data);
+          } else if (channel === CHANNELS.QR_UPDATE) {
+            setConnectionState({ status: "qr", qr: data?.qr || null });
+          }
         } catch {
           /* ignore parse errors */
         }
@@ -300,15 +337,22 @@ process.on("SIGTERM", async () => {
 });
 
 process.on("uncaughtException", (error) => {
-  logger.error({ err: error }, "Uncaught exception");
-  process.exit(1);
+  logger.fatal({ err: error }, "Uncaught exception — application crashing");
+  // Give logger time to flush before exiting
+  setTimeout(() => process.exit(1), 500);
 });
 
 process.on("unhandledRejection", (reason, promise) => {
+  console.log(reason);
   logger.error(
-    { err: reason, promise: String(promise) },
-    "Unhandled rejection",
+    {
+      err: reason,
+      promise: typeof promise === "object" ? "Promise" : promise,
+    },
+    "Unhandled rejection detected",
   );
+  // Optional: In some critical apps you might want to exit, but here we'll just log
+  // process.exit(1);
 });
 
 // Start the application
