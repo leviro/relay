@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { requireAuth, loginRateLimiter } from "../middleware/auth.js";
-import { validateBody, schemas } from "../middleware/validation.js";
 import * as authController from "../controllers/authController.js";
+import { loginRateLimiter, requireAuth } from "../middleware/auth.js";
+import { schemas, validateBody } from "../middleware/validation.js";
 
 const router = Router();
 
@@ -10,10 +10,10 @@ router.get("/login", authController.showLoginPage);
 
 // POST /auth/login - Process login
 router.post(
-  "/login",
-  loginRateLimiter,
-  validateBody(schemas.login),
-  authController.processLogin
+	"/login",
+	loginRateLimiter,
+	validateBody(schemas.login),
+	authController.processLogin,
 );
 
 // GET /auth/logout - Logout (redirect)
@@ -24,17 +24,17 @@ router.get("/me", requireAuth, authController.getCurrentUser);
 
 // POST /auth/change-password - Change password
 router.post(
-  "/change-password",
-  requireAuth,
-  validateBody(schemas.changePassword),
-  authController.handleChangePassword
+	"/change-password",
+	requireAuth,
+	validateBody(schemas.changePassword),
+	authController.handleChangePassword,
 );
 
 // POST /auth/change-username - Change username
 router.post(
-  "/change-username",
-  requireAuth,
-  authController.handleChangeUsername
+	"/change-username",
+	requireAuth,
+	authController.handleChangeUsername,
 );
 
 export default router;

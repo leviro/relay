@@ -1,0 +1,17 @@
+# Never send these to a third-party model provider.
+# Secrets
+.env
+.env.*
+.mcp.json
+
+# WhatsApp session data, user uploads, audit logs
+data/
+uploads/
+logs/
+
+# Noise
+node_modules/
+package-lock.json
+src/public/output.css
+docs/build/
+docs/.docusaurus/

@@ -1,0 +1,449 @@
+import { useEffect, useRef, useState } from "react";
+
+import DashboardLayout from "../components/DashboardLayout.jsx";
+import { api } from "../lib/api.js";
+
+function PasswordInput({ label, value, onChange, minLength, placeholder }) {
+	const [show, setShow] = useState(false);
+
+	return (
+		<div className="form-control mt-4">
+			<label className="label">
+				<span className="label-text flex items-center gap-2">
+					<i className="fa-solid fa-lock text-base-content/50" />
+					{label}
+				</span>
+			</label>
+			<div className="relative">
+				<input
+					type={show ? "text" : "password"}
+					className="input input-bordered w-full pr-10"
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+					minLength={minLength}
+					placeholder={placeholder}
+					required
+				/>
+				<button
+					type="button"
+					className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
+					onClick={() => setShow(!show)}
+					aria-label={show ? "Hide password" : "Show password"}
+				>
+					<i className={`fa-regular ${show ? "fa-eye-slash" : "fa-eye"}`} />
+				</button>
+			</div>
+			{minLength && (
+				<label className="label">
+					<span className="label-text-alt text-base-content/50">
+						Minimum {minLength} characters
+					</span>
+				</label>
+			)}
+		</div>
+	);
+}
+
+function Result({ result }) {
+	if (!result) return null;
+	return (
+		<div
+			className={`alert mt-4 animate-fade-in-up ${result.success ? "alert-success" : "alert-error"}`}
+		>
+			<i
+				className={`fa-solid ${result.success ? "fa-circle-check" : "fa-circle-xmark"}`}
+			/>
+			<span>{result.message}</span>
+		</div>
+	);
+}
+
+function Status({ icon, label, value, mono }) {
+	return (
+		<div className="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg">
+			<i className={`fa-solid ${icon} text-primary w-5`} />
+			<span className="text-base-content/70">{label}</span>
+			<span
+				className={`font-medium ml-auto text-right break-all ${mono ? "font-mono" : ""}`}
+			>
+				{value}
+			</span>
+		</div>
+	);
+}
+
+const ABOUT_FACTS = [
+	{
+		label: "Version",
+		icon: "fa-solid fa-code-branch text-primary",
+		value: "1.0.0",
+	},
+	{
+		label: "Baileys",
+		icon: "fa-brands fa-whatsapp text-success",
+		value: "v7.x",
+	},
+	{
+		label: "Framework",
+		icon: "fa-brands fa-node-js text-lime-500",
+		value: "Express",
+	},
+	{
+		label: "Database",
+		icon: "fa-solid fa-database text-info",
+		value: "MongoDB",
+	},
+];
+
+function About() {
+	return (
+		<section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+			<div className="card-body">
+				<h2 className="card-title gap-2">
+					<i className="fa-solid fa-circle-info text-primary" />
+					About WhatsApp Scheduler
+				</h2>
+				<p className="text-base-content/70 mt-4">
+					WhatsApp Scheduler is a production-ready messaging system built with
+					Baileys v7. It provides a secure admin panel for managing WhatsApp
+					sessions and scheduling messages.
+				</p>
+				<div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+					{ABOUT_FACTS.map((fact) => (
+						<div
+							key={fact.label}
+							className="stat bg-base-200/50 rounded-lg p-4"
+						>
+							<div className="stat-title text-xs">{fact.label}</div>
+							<div className="stat-value text-lg flex items-center gap-2">
+								<i className={fact.icon} />
+								{fact.value}
+							</div>
+						</div>
+					))}
+				</div>
+				<p className="text-sm text-base-content/60 mt-4 text-center">
+					🔒 This system is self-hosted. Your WhatsApp session and data never
+					leave your server.
+				</p>
+			</div>
+		</section>
+	);
+}
+
+export default function Settings() {
+	const usernameModal = useRef(null);
+	const [user, setUser] = useState({ username: "" });
+	const [security, setSecurity] = useState({});
+	const [current, setCurrent] = useState("");
+	const [next, setNext] = useState("");
+	const [confirm, setConfirm] = useState("");
+	const [passwordResult, setPasswordResult] = useState(null);
+	const [loading, setLoading] = useState(false);
+	const [newUsername, setNewUsername] = useState("");
+	const [usernamePassword, setUsernamePassword] = useState("");
+	const [usernameResult, setUsernameResult] = useState(null);
+	const [usernameLoading, setUsernameLoading] = useState(false);
+
+	useEffect(() => {
+		api("/settings")
+			.then((response) => response.json())
+			.then((result) => {
+				if (!result.success) throw new Error(result.error);
+				setUser(result.data.user);
+				setSecurity(result.data.securityStatus);
+			})
+			.catch((err) =>
+				setPasswordResult({ success: false, message: err.message }),
+			);
+	}, []);
+
+	async function changePassword(event) {
+		event.preventDefault();
+		if (next !== confirm) {
+			setPasswordResult({ success: false, message: "Passwords do not match" });
+			return;
+		}
+		if (next.length < 8) {
+			setPasswordResult({
+				success: false,
+				message: "Password must be at least 8 characters",
+			});
+			return;
+		}
+
+		setLoading(true);
+		try {
+			const response = await api("/auth/change-password", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ currentPassword: current, newPassword: next }),
+			});
+			const data = await response.json();
+			setPasswordResult({
+				success: data.success,
+				message: data.success ? data.message : data.error,
+			});
+			if (data.success) {
+				setCurrent("");
+				setNext("");
+				setConfirm("");
+				window.setTimeout(() => {
+					window.location.href = "/auth/login";
+				}, 2000);
+			}
+		} catch {
+			setPasswordResult({ success: false, message: "An error occurred" });
+		} finally {
+			setLoading(false);
+		}
+	}
+
+	async function changeUsername(event) {
+		event.preventDefault();
+		if (newUsername.length < 3) {
+			setUsernameResult({
+				success: false,
+				message: "Username must be at least 3 characters",
+			});
+			return;
+		}
+
+		setUsernameLoading(true);
+		try {
+			const response = await api("/auth/change-username", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					newUsername,
+					currentPassword: usernamePassword,
+				}),
+			});
+			const data = await response.json();
+			setUsernameResult({
+				success: data.success,
+				message: data.success ? data.message : data.error,
+			});
+			if (data.success)
+				window.setTimeout(() => {
+					window.location.href = "/auth/login";
+				}, 2000);
+		} catch {
+			setUsernameResult({ success: false, message: "An error occurred" });
+		} finally {
+			setUsernameLoading(false);
+		}
+	}
+
+	const passwordChangedDays = security.passwordChangedAt
+		? Math.floor((Date.now() - new Date(security.passwordChangedAt)) / 864e5)
+		: null;
+	const passwordChangedLabel =
+		passwordChangedDays === null
+			? "Never"
+			: passwordChangedDays === 0
+				? "Today"
+				: passwordChangedDays === 1
+					? "Yesterday"
+					: `${passwordChangedDays} days ago`;
+
+	return (
+		<DashboardLayout>
+			<div className="container mx-auto px-4 py-8">
+				<div className="mb-8">
+					<h1 className="text-3xl font-bold flex items-center gap-3">
+						<i className="fa-solid fa-gear text-primary" />
+						Settings
+					</h1>
+					<p className="text-base-content/60 mt-1">
+						Manage your account and preferences
+					</p>
+				</div>
+
+				<div className="flex flex-col gap-8">
+					<section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+						<div className="card-body lg:grid lg:grid-cols-2 gap-8">
+							<div>
+								<h2 className="card-title gap-2 mb-2">
+									<i className="fa-solid fa-user-circle text-info" />
+									Account Information
+								</h2>
+								<div className="flex items-center gap-4 p-4 bg-base-200/50 rounded-lg">
+									<div className="avatar placeholder">
+										<div className="bg-primary flex items-center justify-center text-primary-content rounded-full w-12">
+											<span className="text-xl">
+												{user.username?.charAt(0).toUpperCase()}
+											</span>
+										</div>
+									</div>
+									<div className="flex-1 min-w-0">
+										<p className="font-semibold flex items-center gap-2">
+											<span className="truncate">{user.username}</span>
+											<button
+												className="btn btn-xs btn-ghost btn-circle text-primary shrink-0"
+												title="Change Username"
+												onClick={() => {
+													setNewUsername("");
+													setUsernamePassword("");
+													setUsernameResult(null);
+													usernameModal.current?.showModal();
+												}}
+											>
+												<i className="fa-solid fa-pen" />
+											</button>
+										</p>
+										<p className="text-sm text-base-content/60">
+											Administrator
+										</p>
+									</div>
+								</div>
+
+								<div className="mt-6">
+									<h3 className="font-semibold flex items-center gap-2 mb-3">
+										<i className="fa-solid fa-shield-halved text-success" />
+										Security Status
+									</h3>
+									<div className="space-y-3 text-sm">
+										<Status
+											icon="fa-clock"
+											label="Last login:"
+											value={
+												security.lastLogin
+													? new Date(security.lastLogin).toLocaleString()
+													: "Never"
+											}
+										/>
+										<Status
+											icon="fa-globe"
+											label="Last login IP:"
+											value={security.lastLoginIp || "N/A"}
+											mono
+										/>
+										<Status
+											icon="fa-key"
+											label="Password changed:"
+											value={passwordChangedLabel}
+										/>
+										<div className="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg">
+											<i className="fa-solid fa-desktop text-success w-5" />
+											<span className="text-base-content/70">
+												Active sessions:
+											</span>
+											<span className="badge badge-success badge-sm ml-auto">
+												{security.activeSessions || 0}
+											</span>
+										</div>
+									</div>
+								</div>
+							</div>
+
+							<div>
+								<h2 className="card-title gap-2">
+									<i className="fa-solid fa-key text-warning" />
+									Change Password
+								</h2>
+								<form className="mt-4" onSubmit={changePassword}>
+									<PasswordInput
+										label="Current Password"
+										value={current}
+										onChange={setCurrent}
+									/>
+									<PasswordInput
+										label="New Password"
+										value={next}
+										onChange={setNext}
+										minLength={8}
+									/>
+									<PasswordInput
+										label="Confirm New Password"
+										value={confirm}
+										onChange={setConfirm}
+									/>
+									<div className="form-control mt-6">
+										<button
+											type="submit"
+											className="btn btn-primary gap-2"
+											disabled={loading}
+										>
+											{loading ? (
+												<span className="loading loading-spinner" />
+											) : (
+												<>
+													<i className="fa-solid fa-check" />
+													Change Password
+												</>
+											)}
+										</button>
+									</div>
+								</form>
+								<Result result={passwordResult} />
+							</div>
+						</div>
+					</section>
+
+					<About />
+				</div>
+
+				<dialog
+					ref={usernameModal}
+					className="modal modal-bottom sm:modal-middle"
+				>
+					<div className="modal-box">
+						<h3 className="font-bold text-lg flex items-center gap-2">
+							<i className="fa-solid fa-user-pen text-primary" />
+							Change Username
+						</h3>
+						<p className="py-4 text-sm text-base-content/70">
+							Enter your new username and confirm with your password. You will
+							need to login again after changing.
+						</p>
+						<form onSubmit={changeUsername}>
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text">New Username</span>
+								</label>
+								<input
+									type="text"
+									className="input input-bordered w-full"
+									value={newUsername}
+									onChange={(event) => setNewUsername(event.target.value)}
+									minLength="3"
+									required
+								/>
+							</div>
+							<PasswordInput
+								label="Current Password"
+								value={usernamePassword}
+								onChange={setUsernamePassword}
+								placeholder="Confirm with password"
+							/>
+							<Result result={usernameResult} />
+							<div className="modal-action">
+								<button
+									type="button"
+									className="btn"
+									onClick={() => usernameModal.current?.close()}
+								>
+									Cancel
+								</button>
+								<button
+									type="submit"
+									className="btn btn-primary"
+									disabled={usernameLoading}
+								>
+									{usernameLoading && (
+										<span className="loading loading-spinner loading-xs" />
+									)}
+									Save Changes
+								</button>
+							</div>
+						</form>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+			</div>
+		</DashboardLayout>
+	);
+}

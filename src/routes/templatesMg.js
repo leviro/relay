@@ -3,24 +3,24 @@
  */
 
 import { Router } from "express";
-import { requireAuth } from "../middleware/auth.js";
 import * as ctrl from "../controllers/templatesMgController.js";
+import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
 
 // GET /api/templates — list
 router.get("/", requireAuth, async (req, res) => {
-  const { getTemplates } = await import("../services/templatesService.js");
-  const templates = await getTemplates();
-  res.json({ success: true, data: { templates } });
+	const { getTemplates } = await import("../services/templatesService.js");
+	const templates = await getTemplates();
+	res.json({ success: true, data: { templates } });
 });
 
 // POST /api/templates — create
 router.post(
-  "/",
-  requireAuth,
-  ctrl.uploadTemplateFiles.single("media"),
-  ctrl.handleCreateTemplate,
+	"/",
+	requireAuth,
+	ctrl.uploadTemplateFiles.single("media"),
+	ctrl.handleCreateTemplate,
 );
 
 // PUT /api/templates/:id — update
@@ -37,10 +37,10 @@ router.post("/:id/preview", requireAuth, ctrl.handlePreviewTemplate);
 
 // POST /api/templates/:id/bulk-send — upload Excel + queue campaign
 router.post(
-  "/:id/bulk-send",
-  requireAuth,
-  ctrl.uploadTemplateFiles.single("excel"),
-  ctrl.handleBulkSend,
+	"/:id/bulk-send",
+	requireAuth,
+	ctrl.uploadTemplateFiles.single("excel"),
+	ctrl.handleBulkSend,
 );
 
 export default router;

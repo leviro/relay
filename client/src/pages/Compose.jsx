@@ -1,0 +1,1623 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+
+import DashboardLayout from "../components/DashboardLayout.jsx";
+import { api, apiJson } from "../lib/api.js";
+
+const TARGET_OPTIONS = [
+	{ id: "contact", label: "WA Contact", icon: "fa-solid fa-user" },
+	{
+		id: "local_contact",
+		label: "Local Contact",
+		icon: "fa-solid fa-address-book",
+	},
+	{ id: "group", label: "WA Group", icon: "fa-solid fa-users" },
+	{
+		id: "contact_group",
+		label: "Local Group",
+		icon: "fa-solid fa-folder-open",
+	},
+	{ id: "label", label: "Label", icon: "fa-solid fa-tag" },
+	{ id: "channel", label: "Channel", icon: "fa-solid fa-bullhorn" },
+	{ id: "status", label: "My Status", icon: "fa-solid fa-circle-dot" },
+	{ id: "custom", label: "Manual", icon: "fa-solid fa-phone" },
+	{ id: "jid", label: "Custom JID", icon: "fa-solid fa-code" },
+];
+
+const ACCEPT_TYPES = {
+	image: "image/jpeg,image/png,image/gif,image/webp",
+	video: "video/mp4,video/webm,video/quicktime",
+	audio: "audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a",
+	document:
+		"application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
+	album:
+		"image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime",
+};
+
+function formatFileSize(bytes) {
+	if (bytes === 0) return "0 B";
+	const k = 1024;
+	const sizes = ["B", "KB", "MB", "GB", "TB"];
+	const i = Math.floor(Math.log(bytes) / Math.log(k));
+	return `${parseFloat((bytes / k ** i).toFixed(2))} ${sizes[i]}`;
+}
+
+function formatDuration(seconds) {
+	const mins = Math.floor(seconds / 60);
+	const secs = Math.floor(seconds % 60);
+	return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function minDateTime() {
+	const now = new Date();
+	const offset = now.getTimezoneOffset() * 60000;
+	return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function defaultScheduleTime() {
+	const date = new Date();
+	date.setHours(date.getHours() + 1);
+	date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5);
+	date.setSeconds(0);
+	return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+		.toISOString()
+		.slice(0, 16);
+}
+
+export default function Compose() {
+	const [pageData, setPageData] = useState(null);
+	const [error, setError] = useState(null);
+
+	const [targetType, setTargetType] = useState("contact");
+	const [target, setTarget] = useState("");
+	const [targetName, setTargetName] = useState("");
+	const [customNumber, setCustomNumber] = useState("");
+	const [customJid, setCustomJid] = useState("");
+	const [isPhoneValid, setIsPhoneValid] = useState(true);
+
+	const [messageType, setMessageType] = useState("text");
+	const [text, setText] = useState("");
+	const [mediaFiles, setMediaFiles] = useState([]); // [{file, preview}]
+	const [caption, setCaption] = useState("");
+	const [ptt, setPtt] = useState(false);
+
+	const [isScheduled, setIsScheduled] = useState(false);
+	const [scheduleAt, setScheduleAt] = useState("");
+	const [recurrence, setRecurrence] = useState("");
+
+	const [loading, setLoading] = useState(false);
+	const [viewingMedia, setViewingMedia] = useState(null);
+
+	const [audioPlaying, setAudioPlaying] = useState(null);
+	const [audioProgress, setAudioProgress] = useState({});
+	const [audioDuration, setAudioDuration] = useState({});
+	const audioElementRef = useRef(null);
+
+	const [labelChats, setLabelChats] = useState([]);
+
+	const phoneInputRef = useRef(null);
+	const phoneInputInstanceRef = useRef(null);
+
+	useEffect(() => {
+		async function load() {
+			try {
+				const data = await apiJson("/compose");
+				setPageData(data);
+			} catch (err) {
+				setError(err.message || "Failed to load compose page");
+			}
+		}
+		load();
+	}, []);
+
+	// Reset dependent state when target type changes (mirrors old $watch("targetType"))
+	useEffect(() => {
+		if (targetType !== "custom") destroyPhoneInput();
+		if (targetType !== "label") setLabelChats([]);
+		if (targetType === "channel" && messageType === "document") {
+			setMessageType("text");
+			clearAllMedia();
+		}
+		if (
+			targetType === "status" &&
+			["document", "album"].includes(messageType)
+		) {
+			setMessageType("text");
+			clearAllMedia();
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [targetType]);
+
+	useEffect(() => {
+		if (targetType === "label" && target) loadLabelChats(target);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [target, targetType]);
+
+	function initPhoneInput() {
+		if (
+			phoneInputInstanceRef.current ||
+			!phoneInputRef.current ||
+			!window.intlTelInput
+		)
+			return;
+		const instance = window.intlTelInput(phoneInputRef.current, {
+			initialCountry: "auto",
+			geoIpLookup: (callback) => {
+				fetch("https://ipapi.co/json")
+					.then((res) => res.json())
+					.then((data) => callback(data.country_code))
+					.catch(() => callback("EG"));
+			},
+			utilsScript:
+				"https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/js/utils.js",
+			separateDialCode: true,
+			nationalMode: false,
+			formatOnDisplay: true,
+			placeholderNumberType: "MOBILE",
+			preferredCountries: ["eg", "sa", "ae", "us", "gb"],
+			containerClass: "w-full",
+			dropdownContainer: document.body,
+		});
+		phoneInputInstanceRef.current = instance;
+		phoneInputRef.current.addEventListener("countrychange", () =>
+			setIsPhoneValid(true),
+		);
+	}
+
+	function destroyPhoneInput() {
+		phoneInputInstanceRef.current?.destroy();
+		phoneInputInstanceRef.current = null;
+	}
+
+	function getFullPhoneNumber() {
+		return phoneInputInstanceRef.current
+			? phoneInputInstanceRef.current.getNumber()
+			: customNumber;
+	}
+
+	function validatePhone() {
+		if (phoneInputInstanceRef.current && customNumber) {
+			setIsPhoneValid(phoneInputInstanceRef.current.isValidNumber());
+		} else {
+			setIsPhoneValid(!!customNumber);
+		}
+	}
+
+	async function loadLabelChats(labelId) {
+		if (!labelId) return setLabelChats([]);
+		try {
+			setLabelChats([]);
+			const data = await apiJson(
+				`/compose/label-chats?labelId=${encodeURIComponent(labelId)}`,
+			);
+			setLabelChats(data.chats || []);
+		} catch {
+			setLabelChats([]);
+		}
+	}
+
+	function setMsgType(type) {
+		setMessageType(type);
+		if (type === "text") clearAllMedia();
+	}
+
+	function clearAllMedia() {
+		stopAudioPreview();
+		setAudioProgress({});
+		setAudioDuration({});
+		setMediaFiles((current) => {
+			current.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
+			return [];
+		});
+		setCaption("");
+	}
+
+	function removeMedia(index) {
+		if (audioPlaying === index) stopAudioPreview();
+		setMediaFiles((current) => {
+			const file = current[index];
+			if (file?.preview) URL.revokeObjectURL(file.preview);
+			return current.filter((_, i) => i !== index);
+		});
+		setAudioProgress((p) => {
+			const next = { ...p };
+			delete next[index];
+			return next;
+		});
+		setAudioDuration((d) => {
+			const next = { ...d };
+			delete next[index];
+			return next;
+		});
+	}
+
+	function viewMedia(file, type) {
+		setViewingMedia({ type, src: file.preview });
+	}
+
+	function toggleAudioPreview(file, idx) {
+		if (audioPlaying === idx && audioElementRef.current) {
+			audioElementRef.current.pause();
+			setAudioPlaying(null);
+			return;
+		}
+		stopAudioPreview();
+		const audio = new Audio(file.preview);
+		audioElementRef.current = audio;
+		setAudioPlaying(idx);
+		audio.addEventListener("timeupdate", () => {
+			if (audio.duration) {
+				setAudioProgress((p) => ({
+					...p,
+					[idx]: (audio.currentTime / audio.duration) * 100,
+				}));
+				setAudioDuration((d) => ({ ...d, [idx]: audio.currentTime }));
+			}
+		});
+		audio.addEventListener("ended", () => {
+			setAudioPlaying(null);
+			setAudioProgress((p) => ({ ...p, [idx]: 0 }));
+			setAudioDuration((d) => ({ ...d, [idx]: 0 }));
+		});
+		audio.play();
+	}
+
+	function stopAudioPreview() {
+		audioElementRef.current?.pause();
+		audioElementRef.current = null;
+		setAudioPlaying(null);
+	}
+
+	function loadTemplate(template) {
+		setMessageType(template.type);
+		if (template.type === "text") setText(template.content);
+		else setCaption(template.content);
+	}
+
+	function handleFileChange(event) {
+		const files = Array.from(event.target.files);
+		const additions = files.map((file) => ({
+			file,
+			preview: ["image", "video", "audio"].includes(messageType)
+				? URL.createObjectURL(file)
+				: null,
+		}));
+		setMediaFiles((current) => [...current, ...additions]);
+		event.target.value = "";
+	}
+
+	const hasContent =
+		messageType === "text" ? text.length > 0 : mediaFiles.length > 0;
+	const acceptTypes = ACCEPT_TYPES[messageType] || "";
+
+	const displayTargetName = (() => {
+		if (targetName)
+			return targetName.length > 20
+				? `${targetName.slice(0, 20)}…`
+				: targetName;
+		if (!target) return "—";
+		const base = target.split("@")[0];
+		return base.length > 20 ? `${base.slice(0, 20)}…` : base;
+	})();
+
+	const isValid = (() => {
+		let hasTarget = false;
+		if (
+			[
+				"contact",
+				"group",
+				"channel",
+				"local_contact",
+				"contact_group",
+				"label",
+			].includes(targetType)
+		) {
+			hasTarget = !!target;
+		} else if (targetType === "custom") {
+			hasTarget = !!customNumber && isPhoneValid;
+		} else if (targetType === "jid") {
+			hasTarget = !!customJid;
+		} else if (targetType === "status") {
+			hasTarget = true;
+		}
+		if (!hasTarget) return false;
+		if (messageType === "text" && !text) return false;
+		if (messageType !== "text" && mediaFiles.length === 0) return false;
+		if (isScheduled && !scheduleAt) return false;
+		return true;
+	})();
+
+	async function submit(event) {
+		event.preventDefault();
+		setLoading(true);
+		const formData = new FormData();
+		formData.append("targetType", targetType);
+		if (targetType === "custom")
+			formData.append("target", getFullPhoneNumber());
+		else if (targetType === "jid") formData.append("target", customJid);
+		else if (targetType === "status")
+			formData.append("target", "status@broadcast");
+		else formData.append("target", target);
+
+		formData.append("messageType", messageType);
+		formData.append("text", text);
+		formData.append("caption", caption);
+		formData.append("ptt", ptt);
+		mediaFiles.forEach((f) => formData.append("media", f.file));
+		if (isScheduled && scheduleAt) {
+			formData.append("scheduleAt", new Date(scheduleAt).toISOString());
+			if (recurrence) formData.append("recurrence", recurrence);
+		}
+
+		try {
+			const response = await api("/compose", {
+				method: "POST",
+				body: formData,
+			});
+			const data = await response.json();
+			if (data.success) {
+				setError(null);
+				window.setTimeout(() => window.location.reload(), 2000);
+			} else {
+				setError(data.error || "Failed to send message");
+			}
+		} catch {
+			setError("Network error");
+		} finally {
+			setLoading(false);
+		}
+	}
+
+	if (!pageData) {
+		return (
+			<DashboardLayout>
+				<div className="container mx-auto px-4 py-8">
+					{error ? (
+						<div className="alert alert-error">
+							<span>{error}</span>
+						</div>
+					) : (
+						<span className="loading loading-spinner loading-lg" />
+					)}
+				</div>
+			</DashboardLayout>
+		);
+	}
+
+	const {
+		contacts,
+		groups,
+		channels,
+		localContacts,
+		contactGroups,
+		templates,
+		labels,
+		connectionState,
+	} = pageData;
+
+	return (
+		<DashboardLayout>
+			<div className="container mx-auto px-4 py-8 max-w-7xl">
+				<div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+					<div>
+						<h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+							<i className="fa-solid fa-pen-to-square text-primary" />
+							New Broadcast
+						</h1>
+						<p className="text-base-content/60 mt-1">
+							Compose and schedule your WhatsApp campaigns.
+						</p>
+					</div>
+					{connectionState?.status !== "connected" ? (
+						<div
+							role="alert"
+							className="alert alert-warning max-w-md shadow-lg"
+						>
+							<i className="fa-solid fa-triangle-exclamation text-xl" />
+							<div>
+								<h3 className="font-bold">Device Disconnected!</h3>
+								<div className="text-xs">
+									Messages will be queued until reconnection.
+								</div>
+							</div>
+							<Link to="/session" className="btn btn-sm btn-ghost gap-2">
+								<i className="fa-solid fa-plug" />
+								Connect
+							</Link>
+						</div>
+					) : (
+						<div className="badge badge-success gap-2 p-3 font-semibold text-white">
+							<div className="w-2 h-2 rounded-full bg-white animate-pulse" />
+							Online
+						</div>
+					)}
+				</div>
+
+				{error && (
+					<div className="alert alert-error mb-6">
+						<span>{error}</span>
+					</div>
+				)}
+
+				<div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+					<div className="lg:col-span-7 xl:col-span-8 space-y-6">
+						<form onSubmit={submit}>
+							<div className="card bg-base-100 shadow-xl border border-base-200 card-hover animate-fade-in-up">
+								<div className="card-body">
+									<h2 className="card-title text-sm uppercase tracking-wide opacity-70 mb-4 flex items-center gap-2">
+										<i className="fa-solid fa-users text-primary" />
+										1. Select Recipient
+									</h2>
+									<div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">
+										{TARGET_OPTIONS.map((type) => (
+											<button
+												type="button"
+												key={type.id}
+												onClick={() => {
+													setTargetType(type.id);
+													setTarget("");
+												}}
+												className={`btn h-auto py-3 px-2 flex-col gap-2 relative min-h-[5rem] transition-all duration-200 ${targetType === type.id ? "btn-primary" : "btn-outline border-base-300 hover:bg-base-200 hover:border-base-300 text-base-content"}`}
+											>
+												<i className={`${type.icon} text-xl`} />
+												<span className="text-xs font-normal">
+													{type.label}
+												</span>
+												{targetType === type.id && (
+													<div className="absolute top-2 right-2 text-primary-content">
+														<i className="fa-solid fa-circle-check" />
+													</div>
+												)}
+											</button>
+										))}
+									</div>
+
+									<div className="mt-6 p-4 bg-base-200/50 rounded-lg overflow-visible">
+										<div className="relative min-h-[80px]">
+											{targetType === "contact" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-user text-primary" />
+															WhatsApp Contact
+														</span>
+													</label>
+													<select
+														className="select select-bordered w-full"
+														value={target}
+														onChange={(event) => {
+															setTarget(event.target.value);
+															setTargetName(
+																event.target.options[event.target.selectedIndex]
+																	.dataset.name || "",
+															);
+														}}
+													>
+														<option value="">Select a contact...</option>
+														{contacts.map((contact) => {
+															const label =
+																contact.name ||
+																contact.notify ||
+																contact.phoneNumber ||
+																(contact.jid ? contact.jid.split("@")[0] : "");
+															return (
+																<option
+																	key={contact.jid}
+																	value={contact.jid}
+																	data-name={label}
+																>
+																	{label}
+																</option>
+															);
+														})}
+													</select>
+												</div>
+											)}
+
+											{targetType === "group" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-users text-primary" />
+															WhatsApp Group
+														</span>
+													</label>
+													<select
+														className="select select-bordered w-full"
+														value={target}
+														onChange={(event) => {
+															setTarget(event.target.value);
+															setTargetName(
+																event.target.options[event.target.selectedIndex]
+																	.dataset.name || "",
+															);
+														}}
+													>
+														<option value="" data-name="">
+															Select a group...
+														</option>
+														{groups.map((group) => (
+															<option
+																key={group.jid}
+																value={group.jid}
+																data-name={group.name || group.subject}
+															>
+																{group.name || group.subject}
+															</option>
+														))}
+													</select>
+												</div>
+											)}
+
+											{targetType === "local_contact" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-address-book text-primary" />
+															Local Contact
+														</span>
+													</label>
+													<select
+														className="select select-bordered w-full"
+														value={target}
+														onChange={(event) => {
+															setTarget(event.target.value);
+															setTargetName(
+																event.target.options[event.target.selectedIndex]
+																	.dataset.name || "",
+															);
+														}}
+													>
+														<option value="" data-name="">
+															Select a contact...
+														</option>
+														{localContacts.map((contact) => (
+															<option
+																key={contact._id}
+																value={contact.phoneNumber}
+																data-name={contact.name}
+															>
+																{contact.name} ({contact.phoneNumber})
+															</option>
+														))}
+													</select>
+													<div className="label">
+														<Link
+															to="/contacts"
+															className="label-text-alt link link-primary gap-1"
+														>
+															<i className="fa-solid fa-gear" />
+															Manage Contacts
+														</Link>
+													</div>
+												</div>
+											)}
+
+											{targetType === "contact_group" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-folder-open text-primary" />
+															Local Group
+														</span>
+													</label>
+													<select
+														className="select select-bordered w-full"
+														value={target}
+														onChange={(event) => {
+															setTarget(event.target.value);
+															setTargetName(
+																event.target.options[event.target.selectedIndex]
+																	.dataset.name || "",
+															);
+														}}
+													>
+														<option value="" data-name="">
+															Select a group...
+														</option>
+														{contactGroups.map((group) => (
+															<option
+																key={group.id}
+																value={`lg_${group.id}`}
+																data-name={group.name}
+															>
+																{group.name}
+															</option>
+														))}
+													</select>
+												</div>
+											)}
+
+											{targetType === "custom" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-phone text-primary" />
+															Phone Number
+														</span>
+													</label>
+													<div className="flex gap-2">
+														<div className="flex-1">
+															<input
+																type="tel"
+																ref={(el) => {
+																	phoneInputRef.current = el;
+																	if (el) initPhoneInput();
+																}}
+																className="input input-bordered w-full pl-10"
+																placeholder="Enter phone number"
+																value={customNumber}
+																onBlur={validatePhone}
+																onChange={(event) => {
+																	setCustomNumber(event.target.value);
+																	validatePhone();
+																}}
+															/>
+														</div>
+													</div>
+													<label className="label">
+														<span className="label-text-alt opacity-70 text-wrap text-center">
+															Select your country, then enter the number.
+														</span>
+														{!isPhoneValid && customNumber && (
+															<span className="text-error text-xs">
+																Invalid format
+															</span>
+														)}
+													</label>
+												</div>
+											)}
+
+											{targetType === "channel" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-bullhorn text-primary" />
+															Channel
+														</span>
+													</label>
+													<select
+														className="select select-bordered w-full"
+														value={target}
+														onChange={(event) => {
+															setTarget(event.target.value);
+															setTargetName(
+																event.target.options[event.target.selectedIndex]
+																	.dataset.name || "",
+															);
+														}}
+													>
+														<option value="">Select a channel...</option>
+														{channels.map((channel) => (
+															<option
+																key={channel.jid}
+																value={channel.jid}
+																data-name={channel.name}
+															>
+																{channel.name}
+																{channel.subscriberCount
+																	? ` (${new Intl.NumberFormat().format(channel.subscriberCount)} subs)`
+																	: ""}
+															</option>
+														))}
+													</select>
+													<div
+														role="alert"
+														className="alert alert-info mt-3 text-sm"
+													>
+														<i className="fa-solid fa-circle-info" />
+														<div>
+															<span className="font-semibold">
+																Channel Posting:
+															</span>{" "}
+															<span>
+																Channels accept{" "}
+																<strong>
+																	text, image, video, audio, and albums
+																</strong>
+																. Documents are not supported by WhatsApp
+																channels.
+															</span>
+														</div>
+													</div>
+												</div>
+											)}
+
+											{targetType === "jid" && (
+												<div className="form-control">
+													<div
+														role="alert"
+														className="alert alert-error mb-3 text-sm"
+													>
+														<i className="fa-solid fa-skull-crossbones" />
+														<div>
+															<span className="font-bold">
+																⚠️ Developers Only!
+															</span>
+															<p className="text-xs mt-1">
+																This feature is for advanced users who
+																understand WhatsApp JID formats. Incorrect JIDs
+																may cause errors or unexpected behavior.
+															</p>
+														</div>
+													</div>
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-code text-primary" />
+															Custom JID
+														</span>
+													</label>
+													<div className="flex gap-2">
+														<input
+															type="text"
+															className="input input-bordered w-full font-mono flex-1"
+															placeholder="e.g. 201000000000@s.whatsapp.net"
+															value={customJid}
+															onChange={(event) =>
+																setCustomJid(event.target.value)
+															}
+														/>
+													</div>
+													<label className="label">
+														<span className="label-text-alt opacity-70 text-wrap text-center">
+															Valid formats:{" "}
+															<code className="text-xs">
+																number@s.whatsapp.net
+															</code>
+															, <code className="text-xs">groupid@g.us</code>,{" "}
+															<code className="text-xs">
+																newsletter@newsletter
+															</code>
+														</span>
+													</label>
+												</div>
+											)}
+
+											{targetType === "status" && (
+												<div className="alert alert-info gap-2">
+													<i className="fa-solid fa-circle-info" />
+													Selected: My Status
+												</div>
+											)}
+
+											{targetType === "label" && (
+												<div className="form-control">
+													<label className="label">
+														<span className="label-text font-medium flex items-center gap-2">
+															<i className="fa-solid fa-tag text-primary" />
+															WhatsApp Label
+														</span>
+													</label>
+													<select
+														className="select select-bordered w-full"
+														value={target}
+														onChange={(event) => setTarget(event.target.value)}
+													>
+														<option value="">Select a label...</option>
+														{(labels || []).map((label) => (
+															<option key={label.waId} value={label.waId}>
+																{label.name}
+															</option>
+														))}
+													</select>
+													{labelChats.length > 0 && (
+														<div className="mt-3">
+															<p className="text-xs text-base-content/60 mb-2">
+																<i className="fa-solid fa-users text-primary" />{" "}
+																{labelChats.length} chats will receive this
+																message (auto-campaign)
+															</p>
+															<div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+																{labelChats.map((c) => (
+																	<span
+																		key={c.jid}
+																		className="badge badge-sm badge-ghost"
+																	>
+																		{c.name || c.jid}
+																	</span>
+																))}
+															</div>
+														</div>
+													)}
+													{target && labelChats.length === 0 && (
+														<p className="text-xs text-base-content/50 mt-1">
+															<i className="fa-solid fa-spinner fa-spin" />{" "}
+															Loading chats...
+														</p>
+													)}
+													<div
+														role="alert"
+														className="alert alert-info mt-3 text-xs"
+													>
+														<i className="fa-solid fa-shield-halved" />
+														Sending to a label auto-creates a campaign with
+														random delays to reduce ban risk.
+													</div>
+												</div>
+											)}
+										</div>
+									</div>
+								</div>
+							</div>
+
+							<div className="card bg-base-100 shadow-xl border border-base-200 mt-6 card-hover animate-fade-in-up">
+								<div className="card-body">
+									<div className="flex flex-col sm:flex-row justify-between items-center mb-4">
+										<h2 className="card-title text-sm uppercase tracking-wide opacity-70 flex items-center gap-2">
+											<i className="fa-solid fa-message text-primary" />
+											2. Message Content
+										</h2>
+										<div className="dropdown dropdown-end">
+											<div
+												tabIndex={0}
+												role="button"
+												className="btn btn-sm btn-ghost gap-2"
+											>
+												<i className="fa-solid fa-file-lines" />
+												Load Template
+											</div>
+											<ul
+												tabIndex={0}
+												className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200"
+											>
+												{templates.length === 0 ? (
+													<li>
+														<a className="disabled opacity-50">
+															No templates found
+														</a>
+													</li>
+												) : (
+													templates.map((template) => (
+														<li key={template._id}>
+															<a
+																onClick={() => loadTemplate(template)}
+																className="gap-2"
+															>
+																<i className="fa-solid fa-file-alt text-primary" />
+																{template.title}
+															</a>
+														</li>
+													))
+												)}
+												<div className="divider my-1" />
+												<li>
+													<Link
+														to="/templates"
+														className="text-primary text-xs justify-center gap-1"
+													>
+														<i className="fa-solid fa-gear" />
+														Manage Templates
+													</Link>
+												</li>
+											</ul>
+										</div>
+									</div>
+
+									<div
+										role="tablist"
+										className="tabs tabs-boxed bg-base-200 p-1 mb-4"
+									>
+										<a
+											role="tab"
+											className={`tab transition-all duration-300 gap-2 ${messageType === "text" ? "tab-active bg-white shadow-sm text-primary" : ""}`}
+											onClick={() => setMsgType("text")}
+										>
+											<i className="fa-solid fa-font" />
+											Text
+										</a>
+										<a
+											role="tab"
+											className={`tab transition-all duration-300 gap-2 ${["image", "video", "audio", "document"].includes(messageType) ? "tab-active bg-white shadow-sm text-primary" : ""}`}
+											onClick={() => setMsgType("image")}
+										>
+											<i className="fa-solid fa-photo-film" />
+											Media
+										</a>
+									</div>
+
+									{["image", "video", "audio", "document"].includes(
+										messageType,
+									) && (
+										<div className="flex gap-2 mb-4 flex-wrap">
+											<button
+												type="button"
+												className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "image" ? "btn-neutral" : "btn-ghost"}`}
+												onClick={() => {
+													setMessageType("image");
+													clearAllMedia();
+												}}
+											>
+												<i className="fa-solid fa-image" />
+												Image
+											</button>
+											<button
+												type="button"
+												className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "video" ? "btn-neutral" : "btn-ghost"}`}
+												onClick={() => {
+													setMessageType("video");
+													clearAllMedia();
+												}}
+											>
+												<i className="fa-solid fa-video" />
+												Video
+											</button>
+											<button
+												type="button"
+												className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "audio" ? "btn-neutral" : "btn-ghost"}`}
+												onClick={() => {
+													setMessageType("audio");
+													clearAllMedia();
+												}}
+											>
+												<i className="fa-solid fa-music" />
+												Audio
+											</button>
+											{targetType !== "status" && targetType !== "channel" && (
+												<button
+													type="button"
+													className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "document" ? "btn-neutral" : "btn-ghost"}`}
+													onClick={() => {
+														setMessageType("document");
+														clearAllMedia();
+													}}
+												>
+													<i className="fa-solid fa-file-alt" />
+													Document
+												</button>
+											)}
+											{targetType !== "status" && (
+												<button
+													type="button"
+													className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "album" ? "btn-neutral" : "btn-ghost"}`}
+													onClick={() => {
+														setMessageType("album");
+														clearAllMedia();
+													}}
+												>
+													<i className="fa-solid fa-images" />
+													Album
+												</button>
+											)}
+										</div>
+									)}
+
+									<div className="relative min-h-[200px]">
+										{messageType === "text" ? (
+											<div>
+												<textarea
+													className="textarea textarea-bordered w-full h-48 text-lg leading-relaxed"
+													placeholder="Type your message here..."
+													value={text}
+													onChange={(event) => setText(event.target.value)}
+												/>
+												<div className="flex justify-between items-center mt-2 px-1">
+													<div
+														className="tooltip"
+														data-tip="Add bold: *text*, Italic: _text_, Mono: ```text```"
+													>
+														<i className="fa-solid fa-circle-question text-base-content/50 hover:text-primary cursor-help" />
+													</div>
+													<span className="text-xs opacity-50">
+														{text.length} chars
+													</span>
+												</div>
+											</div>
+										) : (
+											<div>
+												{mediaFiles.length > 0 && (
+													<div className="mb-4 space-y-2">
+														<div className="flex items-center justify-between">
+															<span className="text-sm font-medium flex items-center gap-2">
+																<i className="fa-solid fa-paperclip text-primary" />
+																Attached Files ({mediaFiles.length})
+															</span>
+															<button
+																type="button"
+																onClick={clearAllMedia}
+																className="btn btn-ghost btn-xs text-error gap-1"
+															>
+																<i className="fa-solid fa-trash" />
+																Clear All
+															</button>
+														</div>
+														<div
+															className={`grid gap-2 ${mediaFiles.length > 1 ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4" : "grid-cols-1 max-w-28"}`}
+														>
+															{mediaFiles.map((f, index) => (
+																<div
+																	key={index}
+																	className={`relative group rounded-lg overflow-hidden bg-base-200 ${mediaFiles.length > 1 ? "aspect-square" : ["image", "video"].includes(messageType) ? "aspect-video" : "aspect-square"}`}
+																>
+																	{messageType === "image" && (
+																		<img
+																			src={f.preview}
+																			className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
+																			onClick={() => viewMedia(f, "image")}
+																		/>
+																	)}
+																	{messageType === "video" && (
+																		<div
+																			className="w-full h-full flex items-center justify-center bg-black relative cursor-pointer"
+																			onClick={() => viewMedia(f, "video")}
+																		>
+																			<video
+																				src={f.preview}
+																				className="w-full h-full object-contain"
+																			/>
+																			<div className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/40 transition-colors">
+																				<i className="fa-solid fa-play text-white text-2xl" />
+																			</div>
+																		</div>
+																	)}
+																	{messageType === "audio" && (
+																		<div className="w-full h-full flex flex-col items-center justify-center p-2">
+																			<i className="fa-solid fa-music text-3xl text-primary mb-2" />
+																			<span className="text-xs text-center truncate w-full">
+																				{f.file.name}
+																			</span>
+																		</div>
+																	)}
+																	{messageType === "document" && (
+																		<div className="w-full h-full flex flex-col items-center justify-center p-2">
+																			<i className="fa-solid fa-file-alt text-3xl text-primary mb-2" />
+																			<span className="text-xs text-center truncate w-full">
+																				{f.file.name}
+																			</span>
+																		</div>
+																	)}
+																	<button
+																		type="button"
+																		onClick={(event) => {
+																			event.stopPropagation();
+																			removeMedia(index);
+																		}}
+																		className="absolute top-1 right-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+																	>
+																		<i className="fa-solid fa-xmark" />
+																	</button>
+																</div>
+															))}
+														</div>
+													</div>
+												)}
+
+												<div className="border-2 border-dashed border-base-300 rounded-xl p-6 text-center hover:border-primary hover:bg-base-200/30 transition-all cursor-pointer relative group">
+													<input
+														type="file"
+														className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+														accept={acceptTypes}
+														onChange={handleFileChange}
+														multiple
+													/>
+													<div className="flex flex-col items-center gap-2">
+														<div className="w-12 h-12 rounded-full bg-base-200 group-hover:bg-primary/10 group-hover:text-primary flex items-center justify-center transition-colors">
+															<i className="fa-solid fa-cloud-arrow-up text-2xl" />
+														</div>
+														<p className="font-medium">
+															{mediaFiles.length === 0
+																? "Click to upload"
+																: "Add more"}{" "}
+															{messageType}s
+														</p>
+														<p className="text-xs opacity-50">
+															You can select multiple files
+														</p>
+													</div>
+												</div>
+
+												{["image", "video", "document"].includes(
+													messageType,
+												) && (
+													<div className="mt-4">
+														<label className="label">
+															<span className="label-text flex items-center gap-2">
+																<i className="fa-solid fa-closed-captioning text-base-content/50" />
+																Caption
+															</span>
+														</label>
+														<textarea
+															className="textarea textarea-bordered w-full h-20"
+															placeholder="Add a caption..."
+															value={caption}
+															onChange={(event) =>
+																setCaption(event.target.value)
+															}
+														/>
+													</div>
+												)}
+
+												{messageType === "audio" && targetType !== "status" && (
+													<div className="form-control mt-4">
+														<label className="label cursor-pointer justify-start gap-3 p-3 border rounded-lg bg-base-100 w-fit">
+															<input
+																type="checkbox"
+																className="toggle toggle-success"
+																checked={ptt}
+																onChange={(event) =>
+																	setPtt(event.target.checked)
+																}
+															/>
+															<span className="label-text flex items-center gap-2">
+																<i className="fa-solid fa-microphone" />
+																Send as Voice Note
+															</span>
+														</label>
+													</div>
+												)}
+
+												{messageType === "audio" && targetType === "status" && (
+													<div className="alert alert-warning mt-4">
+														<i className="fa-solid fa-microphone" />
+														<div>
+															<span className="font-semibold">
+																Status Audio Restrictions:
+															</span>{" "}
+															<span>
+																Audio will be sent as voice note. Maximum
+																duration: 60 seconds.
+															</span>
+														</div>
+													</div>
+												)}
+											</div>
+										)}
+									</div>
+								</div>
+							</div>
+
+							<div className="card bg-base-100 shadow-xl mt-6 card-hover animate-fade-in-up">
+								<div className="card-body gap-4">
+									<div className="flex items-center justify-between">
+										<label className="label cursor-pointer p-0 gap-2">
+											<input
+												type="checkbox"
+												className="toggle toggle-primary toggle-sm"
+												checked={isScheduled}
+												onChange={(event) => {
+													setIsScheduled(event.target.checked);
+													if (event.target.checked && !scheduleAt)
+														setScheduleAt(defaultScheduleTime());
+												}}
+											/>
+											<span className="font-semibold flex items-center gap-2">
+												<i className="fa-solid fa-clock" />
+												Schedule Later
+											</span>
+										</label>
+									</div>
+
+									{isScheduled && (
+										<div className="space-y-4 rounded-lg bg-base-200/50 p-4">
+											<div className="form-control">
+												<label className="label">
+													<span className="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2">
+														<i className="fa-solid fa-calendar-day" />
+														Start Time
+													</span>
+												</label>
+												<input
+													type="datetime-local"
+													className="input input-bordered w-full"
+													value={scheduleAt}
+													min={minDateTime()}
+													onChange={(event) =>
+														setScheduleAt(event.target.value)
+													}
+												/>
+											</div>
+											<div className="form-control">
+												<label className="label">
+													<span className="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2">
+														<i className="fa-solid fa-repeat" />
+														Recurrence
+													</span>
+												</label>
+												<select
+													className="select select-bordered w-full"
+													value={recurrence}
+													onChange={(event) =>
+														setRecurrence(event.target.value)
+													}
+												>
+													<option value="">One-time only</option>
+													<option value="daily">Daily</option>
+													<option value="weekly">Weekly</option>
+													<option value="monthly">Monthly</option>
+													<option value="yearly">Yearly</option>
+												</select>
+												{recurrence && (
+													<label className="label">
+														<span className="label-text-alt text-info flex items-center gap-1">
+															<i className="fa-solid fa-circle-info" />
+															Next run will be based on the start time interval.
+														</span>
+													</label>
+												)}
+											</div>
+										</div>
+									)}
+
+									<div className="divider my-0" />
+
+									<button
+										type="submit"
+										className="btn btn-primary w-full shadow-lg h-12 text-lg gap-2 hover-lift"
+										disabled={loading || !isValid}
+									>
+										{!loading ? (
+											<span className="flex items-center gap-2">
+												<span>
+													{isScheduled ? "Schedule Message" : "Send Now"}
+												</span>
+												<i className="fa-solid fa-paper-plane" />
+											</span>
+										) : (
+											<span className="loading loading-spinner" />
+										)}
+									</button>
+								</div>
+							</div>
+						</form>
+					</div>
+
+					<div className="lg:col-span-5 xl:col-span-4 sticky top-24 hidden lg:block">
+						<h2 className="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ml-1 flex items-center gap-2">
+							<i className="fa-solid fa-eye text-primary" />
+							Live Preview
+						</h2>
+						<div className="mockup-phone rounded-xl! border-primary shadow-2xl">
+							<div className="display h-full w-full">
+								<div className="artboard h-full artboard-demo phone-1 whatsapp-bg justify-start pt-12 px-2 relative overflow-hidden">
+									{targetType !== "status" && (
+										<div className="absolute top-0 left-0 w-full bg-[#075e54] h-14 flex items-center px-3 gap-2 text-white z-10 shadow-md">
+											<div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs">
+												<i
+													className={`fa-solid ${["group", "contact_group"].includes(targetType) ? "fa-users" : targetType === "channel" ? "fa-bullhorn" : "fa-user"}`}
+												/>
+											</div>
+											<div className="flex-1">
+												<div className="font-bold text-sm">
+													{displayTargetName}
+												</div>
+												<div className="text-[10px] opacity-80">
+													{targetType === "channel"
+														? "12.5K followers"
+														: "Online"}
+												</div>
+											</div>
+											<div className="flex gap-2 opacity-60 text-sm">
+												<i className="fa-solid fa-video" />
+												<i className="fa-solid fa-phone" />
+											</div>
+										</div>
+									)}
+
+									{targetType === "status" && (
+										<div className="absolute inset-0 z-20 bg-black flex flex-col items-center justify-center">
+											{messageType === "text" && (
+												<div className="w-full h-full flex items-center justify-center p-8 text-center bg-black">
+													<div className="font-sans text-xl font-bold text-white break-words">
+														{text || "Type a status..."}
+													</div>
+												</div>
+											)}
+											{messageType !== "text" && mediaFiles[0] && (
+												<div className="w-full h-full relative flex items-center justify-center bg-black">
+													{messageType === "image" && (
+														<img
+															src={mediaFiles[0].preview}
+															className="w-full h-full object-contain"
+														/>
+													)}
+													{messageType === "video" && (
+														<video
+															src={mediaFiles[0].preview}
+															className="w-full h-full object-contain"
+														/>
+													)}
+													{caption && (
+														<div className="absolute bottom-10 left-0 w-full p-2 text-center">
+															<span className="bg-black/50 text-white px-2 py-1 rounded text-sm">
+																{caption}
+															</span>
+														</div>
+													)}
+												</div>
+											)}
+											{messageType !== "text" && mediaFiles.length === 0 && (
+												<div className="text-white/50 flex flex-col items-center">
+													<i className="fa-solid fa-circle-notch fa-spin text-2xl mb-2" />
+													<span>Waiting for media...</span>
+												</div>
+											)}
+										</div>
+									)}
+
+									{targetType !== "status" && (
+										<div className="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
+											<div className="flex justify-center my-2">
+												<span className="bg-[#e1f3fb] text-[10px] px-2 py-0.5 rounded shadow-sm text-gray-600">
+													Today
+												</span>
+											</div>
+
+											{hasContent ? (
+												<div className="space-y-1">
+													{messageType === "text" && (
+														<div className="chat chat-end w-full">
+															<div className="chat-bubble chat-bubble-success bg-[#d9fdd3] text-gray-800 shadow-sm max-w-[85%] break-words text-sm border border-black/5">
+																<div className="whitespace-pre-wrap">
+																	{text}
+																</div>
+																<div className="text-[9px] text-right mt-0.5 opacity-60 flex justify-end gap-1 items-center">
+																	<span>
+																		{new Date().toLocaleTimeString([], {
+																			hour: "2-digit",
+																			minute: "2-digit",
+																		})}
+																	</span>
+																	<i className="fa-solid fa-check-double text-blue-500" />
+																</div>
+															</div>
+														</div>
+													)}
+
+													{messageType !== "text" &&
+														mediaFiles.slice(0, 4).map((f, idx) => (
+															<div key={idx} className="chat chat-end w-full">
+																<div
+																	className={`chat-bubble chat-bubble-success bg-[#d9fdd3] p-1 shadow-sm max-w-[75%] border border-black/5 flex flex-col gap-1 ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
+																>
+																	{messageType === "image" && (
+																		<div
+																			className="relative cursor-pointer group"
+																			onClick={() => viewMedia(f, "image")}
+																		>
+																			<img
+																				src={f.preview}
+																				className="rounded max-h-48 w-full object-cover border border-black/5"
+																			/>
+																			<div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded" />
+																		</div>
+																	)}
+																	{messageType === "video" && (
+																		<div
+																			className="relative rounded overflow-hidden bg-black cursor-pointer group"
+																			onClick={() => viewMedia(f, "video")}
+																		>
+																			<div className="w-full h-32 flex items-center justify-center bg-black/20">
+																				<video
+																					src={f.preview}
+																					className="w-full h-full object-cover"
+																				/>
+																			</div>
+																			<div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/40 transition-colors">
+																				<i className="fa-solid fa-play text-white/80 text-xl" />
+																			</div>
+																		</div>
+																	)}
+																	{messageType === "audio" && (
+																		<div className="flex items-center gap-2 px-2 py-2 min-w-[200px]">
+																			{ptt ? (
+																				<div className="w-10 h-10 rounded-full bg-[#25D366]/20 flex items-center justify-center text-[#25D366]">
+																					<i className="fa-solid fa-microphone" />
+																				</div>
+																			) : (
+																				<button
+																					type="button"
+																					onClick={(event) => {
+																						event.stopPropagation();
+																						toggleAudioPreview(f, idx);
+																					}}
+																					className="w-10 h-10 rounded-full bg-[#fbbc05]/20 flex items-center justify-center text-[#dfa500] hover:bg-[#fbbc05]/30 transition-colors cursor-pointer border-none"
+																				>
+																					<i
+																						className={`fa-solid ${audioPlaying === idx ? "fa-pause" : "fa-play"}`}
+																					/>
+																				</button>
+																			)}
+																			<div className="flex-1">
+																				<div className="relative h-1 bg-gray-400/30 rounded-full w-full mb-1">
+																					<div
+																						className="absolute top-0 left-0 h-full bg-[#25D366] rounded-full transition-all"
+																						style={{
+																							width: `${audioProgress[idx] || 0}%`,
+																						}}
+																					/>
+																					{ptt && (
+																						<button
+																							type="button"
+																							onClick={(event) => {
+																								event.stopPropagation();
+																								toggleAudioPreview(f, idx);
+																							}}
+																							className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#25D366] flex items-center justify-center cursor-pointer border-none shadow-sm"
+																							style={{
+																								left: `${audioProgress[idx] || 0}%`,
+																							}}
+																						>
+																							<i
+																								className={`fa-solid text-white text-[8px] ${audioPlaying === idx ? "fa-pause" : "fa-play"}`}
+																							/>
+																						</button>
+																					)}
+																				</div>
+																				<span className="text-[10px] opacity-60 flex justify-between">
+																					<span>
+																						{ptt ? "Voice Note" : f.file.name}
+																					</span>
+																					<span>
+																						{audioPlaying === idx
+																							? formatDuration(
+																									audioDuration[idx] || 0,
+																								)
+																							: formatFileSize(f.file.size)}
+																					</span>
+																				</span>
+																			</div>
+																		</div>
+																	)}
+																	{messageType === "document" && (
+																		<div className="bg-white/40 p-3 rounded-lg flex items-center gap-3 min-w-[220px]">
+																			<div className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-sm">
+																				<i
+																					className={`fa-solid ${f.file.type.includes("pdf") ? "fa-file-pdf text-red-500" : "fa-file-word text-blue-500"} text-xl`}
+																				/>
+																			</div>
+																			<div className="flex-1 min-w-0">
+																				<div className="text-sm font-medium text-gray-800 truncate">
+																					{f.file.name}
+																				</div>
+																				<div className="text-[10px] text-gray-500 flex items-center gap-1">
+																					<span>
+																						{formatFileSize(f.file.size)}
+																					</span>
+																					<span>•</span>
+																					<span className="uppercase">
+																						{f.file.name.split(".").pop()}
+																					</span>
+																				</div>
+																			</div>
+																		</div>
+																	)}
+																	{caption &&
+																		["image", "video", "document"].includes(
+																			messageType,
+																		) && (
+																			<div className="px-1 pb-1 pt-1">
+																				<div className="text-sm text-gray-800 whitespace-pre-wrap break-words">
+																					{caption}
+																				</div>
+																			</div>
+																		)}
+																	<div
+																		className={`text-[9px] text-right opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 right-2 text-white drop-shadow-md" : ""}`}
+																	>
+																		<span>
+																			{new Date().toLocaleTimeString([], {
+																				hour: "2-digit",
+																				minute: "2-digit",
+																			})}
+																		</span>
+																		<i
+																			className={`fa-solid fa-check-double text-blue-500 ${["image", "video"].includes(messageType) && !caption ? "text-white" : ""}`}
+																		/>
+																	</div>
+																</div>
+															</div>
+														))}
+
+													{mediaFiles.length > 4 && (
+														<div className="chat chat-end w-full">
+															<div className="chat-bubble bg-base-300 text-base-content/60 text-xs">
+																+{mediaFiles.length - 4} more files
+															</div>
+														</div>
+													)}
+												</div>
+											) : (
+												<div className="flex-1 flex items-center justify-center text-gray-400 text-sm">
+													<div className="text-center opacity-50">
+														<i className="fa-solid fa-message text-2xl mb-2" />
+														<p>Start typing to preview</p>
+													</div>
+												</div>
+											)}
+										</div>
+									)}
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				{viewingMedia && (
+					<div
+						onKeyDown={(event) =>
+							event.key === "Escape" && setViewingMedia(null)
+						}
+						style={{
+							position: "fixed",
+							top: 0,
+							left: 0,
+							right: 0,
+							bottom: 0,
+							zIndex: 9999,
+							background: "#000",
+							overflow: "hidden",
+						}}
+					>
+						<button
+							onClick={() => setViewingMedia(null)}
+							style={{
+								position: "absolute",
+								top: 16,
+								right: 16,
+								zIndex: 10000,
+								width: 40,
+								height: 40,
+								borderRadius: "50%",
+								background: "rgba(255,255,255,0.1)",
+								border: "none",
+								cursor: "pointer",
+								display: "flex",
+								alignItems: "center",
+								justifyContent: "center",
+							}}
+						>
+							<i
+								className="fa-solid fa-xmark"
+								style={{ color: "#fff", fontSize: 20 }}
+							/>
+						</button>
+						<div
+							onClick={() => setViewingMedia(null)}
+							style={{
+								position: "absolute",
+								top: 0,
+								left: 0,
+								right: 0,
+								bottom: 0,
+								display: "flex",
+								alignItems: "center",
+								justifyContent: "center",
+								padding: 20,
+							}}
+						>
+							{viewingMedia.type === "image" && (
+								<img
+									src={viewingMedia.src}
+									onClick={(event) => event.stopPropagation()}
+									style={{
+										maxWidth: "100%",
+										maxHeight: "100%",
+										width: "auto",
+										height: "auto",
+										objectFit: "contain",
+										display: "block",
+									}}
+								/>
+							)}
+							{viewingMedia.type === "video" && (
+								<video
+									src={viewingMedia.src}
+									controls
+									autoPlay
+									onClick={(event) => event.stopPropagation()}
+									style={{
+										maxWidth: "100%",
+										maxHeight: "100%",
+										width: "auto",
+										height: "auto",
+										objectFit: "contain",
+										display: "block",
+									}}
+								/>
+							)}
+						</div>
+					</div>
+				)}
+			</div>
+		</DashboardLayout>
+	);
+}

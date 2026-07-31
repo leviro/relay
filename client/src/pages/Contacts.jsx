@@ -1,0 +1,1362 @@
+import { useEffect, useRef, useState } from "react";
+
+import DashboardLayout from "../components/DashboardLayout.jsx";
+import ToastHost, { useToast } from "../components/Toast.jsx";
+import { api, apiJson } from "../lib/api.js";
+
+function contactId(contact) {
+	return contact.id || contact._id;
+}
+function contactPhone(contact) {
+	return contact.phone_number || contact.phoneNumber || "";
+}
+
+function ValidationBadge({ validated }) {
+	if (validated === 1) {
+		return (
+			<span className="badge badge-success gap-1">
+				<i className="fa-brands fa-whatsapp text-xs" />
+				On WhatsApp
+			</span>
+		);
+	}
+	if (validated === 2) {
+		return (
+			<span className="badge badge-warning gap-1">
+				<i className="fa-solid fa-user-slash text-xs" />
+				Not on WhatsApp
+			</span>
+		);
+	}
+	if (validated === 3) {
+		return (
+			<span className="badge badge-error gap-1">
+				<i className="fa-solid fa-triangle-exclamation text-xs" />
+				Invalid Number
+			</span>
+		);
+	}
+	return (
+		<span className="badge badge-ghost gap-1">
+			<i className="fa-solid fa-circle-question text-xs" />
+			Not Validated
+		</span>
+	);
+}
+
+function getTimeGreeting() {
+	const hour = new Date().getHours();
+	if (hour < 12) return "Good morning";
+	if (hour < 18) return "Good afternoon";
+	return "Good evening";
+}
+
+export default function Contacts() {
+	const contactModal = useRef(null);
+	const groupModal = useRef(null);
+	const membersModal = useRef(null);
+	const editModal = useRef(null);
+	const uploadResultModal = useRef(null);
+	const channelModal = useRef(null);
+	const wsRef = useRef(null);
+
+	const [contacts, setContacts] = useState([]);
+	const [groups, setGroups] = useState([]);
+	const [channels, setChannels] = useState([]);
+	const [curTab, setCurTab] = useState("contacts");
+	const [loadingChannels, setLoadingChannels] = useState(false);
+	const [search, setSearch] = useState("");
+	const [selectedGroup, setSelectedGroup] = useState(null);
+	const { toasts, notify, dismiss } = useToast();
+	const [error, setError] = useState(null);
+
+	const [newContact, setNewContact] = useState({
+		name: "",
+		phone_number: "",
+		notes: "",
+	});
+	const [creatingContact, setCreatingContact] = useState(false);
+
+	const [editForm, setEditForm] = useState({
+		id: null,
+		name: "",
+		phone_number: "",
+		notes: "",
+	});
+	const [updating, setUpdating] = useState(false);
+
+	const [newGroupName, setNewGroupName] = useState("");
+
+	const [currentGroupId, setCurrentGroupId] = useState(null);
+	const [currentGroupMembers, setCurrentGroupMembers] = useState([]);
+	const [memberSearch, setMemberSearch] = useState("");
+
+	const [selectedChannel, setSelectedChannel] = useState(null);
+
+	const [validating, setValidating] = useState(false);
+	const [validatingId, setValidatingId] = useState(null);
+	const [validationProgress, setValidationProgress] = useState({
+		current: 0,
+		total: 0,
+		active: false,
+	});
+
+	const [uploadResult, setUploadResult] = useState({
+		inserted: 0,
+		skipped: 0,
+		invalidFormat: 0,
+		errors: [],
+	});
+
+	useEffect(() => {
+		async function load() {
+			try {
+				const data = await apiJson("/contacts");
+				setContacts(data.contacts || []);
+				setGroups(data.groups || []);
+			} catch (err) {
+				setError(err.message || "Failed to load contacts");
+			}
+		}
+		load();
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
+		function connect() {
+			const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+			const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+			wsRef.current = ws;
+			ws.onmessage = (event) => {
+				const { event: evt, data } = JSON.parse(event.data);
+				handleWebSocketEvent(evt, data);
+			};
+			ws.onclose = () => {
+				if (!cancelled) window.setTimeout(connect, 3000);
+			};
+		}
+		connect();
+		return () => {
+			cancelled = true;
+			wsRef.current?.close();
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+
+	function handleWebSocketEvent(evt, data) {
+		if (evt === "contact_validated") {
+			setContacts((current) =>
+				current.map((c) =>
+					contactId(c) === data.id ? { ...c, validated: data.validated } : c,
+				),
+			);
+		} else if (evt === "validation_started") {
+			setValidationProgress({ current: 0, total: data.total, active: true });
+		} else if (evt === "validation_progress") {
+			setValidationProgress((p) => ({ ...p, current: data.current }));
+		} else if (evt === "validation_complete") {
+			setValidationProgress((p) => ({ ...p, active: false }));
+			notify(
+				`Validated: ${data.onWhatsApp} on WhatsApp, ${data.notOnWhatsApp} not found`,
+				"success",
+			);
+		}
+	}
+
+	function triggerValidation(contactIds) {
+		if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+			notify("WebSocket not connected", "error");
+			return;
+		}
+		wsRef.current.send(
+			JSON.stringify({ event: "validate_contacts", data: { contactIds } }),
+		);
+	}
+
+	function filterContact(contact) {
+		if (!search) return true;
+		const q = search.toLowerCase();
+		return (
+			contact.name.toLowerCase().includes(q) ||
+			contactPhone(contact).includes(q)
+		);
+	}
+
+	function openContactModal() {
+		setNewContact({ name: "", phone_number: "", notes: "" });
+		contactModal.current?.showModal();
+	}
+
+	async function createContact(event) {
+		event.preventDefault();
+		if (!newContact.name || !newContact.phone_number) {
+			notify("Name and phone number are required", "error");
+			return;
+		}
+		setCreatingContact(true);
+		try {
+			const response = await api("/contacts", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(newContact),
+			});
+			const data = await response.json();
+			if (data.success) {
+				setContacts((current) => [data.data, ...current]);
+				contactModal.current?.close();
+				notify("Contact created! Validating...", "success");
+				triggerValidation([contactId(data.data)]);
+			} else {
+				notify(data.error || "Failed to create contact", "error");
+			}
+		} catch {
+			notify("Error creating contact", "error");
+		} finally {
+			setCreatingContact(false);
+		}
+	}
+
+	async function fetchChannels() {
+		setCurTab("channels");
+		if (channels.length > 0) return;
+		setLoadingChannels(true);
+		try {
+			const data = await apiJson("/contacts/channels");
+			setChannels(data.channels || []);
+		} catch {
+			notify("Failed to load channels", "error");
+		} finally {
+			setLoadingChannels(false);
+		}
+	}
+
+	async function handleFileUpload(event) {
+		const file = event.target.files[0];
+		if (!file) return;
+		const formData = new FormData();
+		formData.append("file", file);
+		try {
+			notify("Uploading contacts...", "info");
+			const response = await api("/contacts/upload", {
+				method: "POST",
+				body: formData,
+			});
+			const data = await response.json();
+			if (data.success) {
+				setUploadResult(data.data);
+				uploadResultModal.current?.showModal();
+				if (data.data.insertedIds?.length > 0) {
+					notify(
+						`Validating ${data.data.insertedIds.length} new contacts...`,
+						"info",
+					);
+					triggerValidation(data.data.insertedIds);
+				}
+			} else {
+				notify(data.error || "Upload failed", "error");
+			}
+		} catch {
+			notify("Error uploading file", "error");
+		} finally {
+			event.target.value = "";
+		}
+	}
+
+	async function validateAll() {
+		if (validating) return;
+		setValidating(true);
+		try {
+			notify("Validating contacts...", "info");
+			const response = await api("/contacts/validate-batch", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({}),
+			});
+			const data = await response.json();
+			if (data.success) {
+				notify(
+					`Validated: ${data.data.onWhatsApp} on WhatsApp, ${data.data.notOnWhatsApp} not found`,
+					"success",
+				);
+			} else {
+				notify(data.error || "Validation failed", "error");
+			}
+		} catch {
+			notify("Validation error", "error");
+		} finally {
+			setValidating(false);
+		}
+	}
+
+	async function validateSingle(id) {
+		if (validatingId === id) return;
+		setValidatingId(id);
+		try {
+			const response = await api(`/contacts/${id}/validate`, {
+				method: "POST",
+			});
+			const data = await response.json();
+			if (data.success) {
+				notify(
+					`Contact: ${data.data.exists ? "On WhatsApp" : "Not found"}`,
+					data.data.exists ? "success" : "warning",
+				);
+			} else {
+				notify(data.error || "Validation failed", "error");
+			}
+		} catch {
+			notify("Validation error", "error");
+		} finally {
+			setValidatingId(null);
+		}
+	}
+
+	function openEditModal(contact) {
+		setEditForm({
+			id: contactId(contact),
+			name: contact.name,
+			phone_number: contactPhone(contact),
+			notes: contact.notes || "",
+		});
+		editModal.current?.showModal();
+	}
+
+	async function updateContact(event) {
+		event.preventDefault();
+		if (updating) return;
+		setUpdating(true);
+		try {
+			const response = await api(`/contacts/${editForm.id}`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					name: editForm.name,
+					phone_number: editForm.phone_number,
+					notes: editForm.notes,
+				}),
+			});
+			const data = await response.json();
+			if (data.success) {
+				setContacts((current) =>
+					current.map((c) =>
+						contactId(c) === editForm.id ? { ...c, ...data.data } : c,
+					),
+				);
+				notify("Contact updated", "success");
+				editModal.current?.close();
+			} else {
+				notify(data.error || "Update failed", "error");
+			}
+		} catch {
+			notify("Error updating contact", "error");
+		} finally {
+			setUpdating(false);
+		}
+	}
+
+	async function deleteContact(id) {
+		if (!window.confirm("Are you sure you want to delete this contact?"))
+			return;
+		try {
+			const response = await api(`/contacts/${id}`, { method: "DELETE" });
+			if (response.ok) {
+				setContacts((current) => current.filter((c) => contactId(c) !== id));
+				notify("Contact deleted successfully", "success");
+			} else {
+				notify("Failed to delete contact", "error");
+			}
+		} catch {
+			notify("Error deleting contact", "error");
+		}
+	}
+
+	async function createGroup() {
+		if (!newGroupName) return;
+		try {
+			const response = await api("/contacts/groups", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ name: newGroupName }),
+			});
+			const data = await response.json();
+			if (data.success) {
+				setGroups((current) => [...current, data.data]);
+				groupModal.current?.close();
+				notify("Group created successfully", "success");
+			} else {
+				notify(data.error, "error");
+			}
+		} catch {
+			notify("Error creating group", "error");
+		}
+	}
+
+	async function deleteGroup(id) {
+		if (!window.confirm("Delete this group? Contacts will remain safe."))
+			return;
+		try {
+			const response = await api(`/contacts/groups/${id}`, {
+				method: "DELETE",
+			});
+			if (response.ok) {
+				setGroups((current) => current.filter((g) => g.id !== id));
+				if (selectedGroup === id) setSelectedGroup(null);
+				notify("Group deleted successfully", "success");
+			}
+		} catch {
+			notify("Error deleting group", "error");
+		}
+	}
+
+	async function manageGroupMembers(groupId) {
+		setCurrentGroupId(groupId);
+		setCurrentGroupMembers([]);
+		membersModal.current?.showModal();
+		try {
+			const data = await apiJson(`/contacts/groups/${groupId}/members`);
+			setCurrentGroupMembers(data.members || []);
+		} catch (err) {
+			notify(err.message || "Failed to load group members", "error");
+		}
+	}
+
+	function availableContacts() {
+		return contacts.filter((c) => {
+			const isMember = currentGroupMembers.some(
+				(m) => contactId(m) === contactId(c),
+			);
+			const matchesSearch =
+				!memberSearch ||
+				c.name.toLowerCase().includes(memberSearch.toLowerCase());
+			return !isMember && matchesSearch;
+		});
+	}
+
+	async function addMember(cId) {
+		const contact = contacts.find((c) => contactId(c) === cId);
+		setCurrentGroupMembers((current) => [...current, contact]);
+		try {
+			await api(`/contacts/groups/${currentGroupId}/members`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ contactIds: [cId] }),
+			});
+			notify("Member added", "success");
+		} catch {
+			notify("Failed to add member", "error");
+			setCurrentGroupMembers((current) =>
+				current.filter((m) => contactId(m) !== cId),
+			);
+		}
+	}
+
+	async function removeMember(cId) {
+		const member = currentGroupMembers.find((m) => contactId(m) === cId);
+		setCurrentGroupMembers((current) =>
+			current.filter((m) => contactId(m) !== cId),
+		);
+		try {
+			await api(`/contacts/groups/${currentGroupId}/members/${cId}`, {
+				method: "DELETE",
+			});
+			notify("Member removed", "info");
+		} catch {
+			notify("Failed to remove member", "error");
+			setCurrentGroupMembers((current) => [...current, member]);
+		}
+	}
+
+	return (
+		<DashboardLayout>
+			<div className="container mx-auto px-4 py-8">
+				{error && (
+					<div className="alert alert-error mb-6">
+						<i className="fa-solid fa-circle-xmark" />
+						<span>{error}</span>
+						<button
+							className="btn btn-sm btn-ghost"
+							onClick={() => setError(null)}
+						>
+							<i className="fa-solid fa-xmark" />
+						</button>
+					</div>
+				)}
+
+				<div className="flex flex-col xl:flex-row gap-6">
+					<div className="w-full xl:w-1/4 space-y-4">
+						<div className="card bg-base-100 shadow-xl animate-fade-in-up">
+							<div className="card-body p-4">
+								<div className="flex justify-between items-center mb-4">
+									<h2 className="card-title text-lg gap-2">
+										<i className="fa-solid fa-folder text-primary" />
+										Groups
+									</h2>
+									<button
+										className="btn btn-sm btn-circle btn-ghost"
+										onClick={() => {
+											setNewGroupName("");
+											groupModal.current?.showModal();
+										}}
+									>
+										<i className="fa-solid fa-plus" />
+									</button>
+								</div>
+
+								<ul className="menu bg-base-200 w-full rounded-box gap-2">
+									<li>
+										<a
+											onClick={() => setSelectedGroup(null)}
+											className={`gap-2 ${selectedGroup === null ? "menu-active" : ""}`}
+										>
+											<i className="fa-solid fa-users" />
+											<span className="flex-1">All Contacts</span>
+											<span className="badge badge-sm">{contacts.length}</span>
+										</a>
+									</li>
+									{groups.map((group) => (
+										<li key={group.id} className="pl-6">
+											<div
+												className={`flex items-center gap-2 w-full relative ${selectedGroup === group.id ? "menu-active" : ""}`}
+											>
+												<a
+													onClick={() => setSelectedGroup(group.id)}
+													className="gap-2 flex-1 flex items-center"
+												>
+													<i className="fa-solid fa-folder-open" />
+													<span className="flex-1 truncate">{group.name}</span>
+													<span className="badge badge-sm">
+														{group.member_count}
+													</span>
+												</a>
+												<div className="dropdown dropdown-left sm:dropdown-end relative">
+													<div
+														tabIndex={0}
+														role="button"
+														className="btn btn-ghost btn-xs btn-circle"
+													>
+														<i className="fa-solid fa-ellipsis-vertical" />
+													</div>
+													<ul
+														tabIndex={0}
+														className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-44 border border-base-200"
+													>
+														<li>
+															<a
+																onClick={() => manageGroupMembers(group.id)}
+																className="text-info gap-2"
+															>
+																<i className="fa-solid fa-users-gear" />
+																Manage Members
+															</a>
+														</li>
+														<li>
+															<a
+																onClick={() => deleteGroup(group.id)}
+																className="text-error gap-2"
+															>
+																<i className="fa-solid fa-trash" />
+																Delete
+															</a>
+														</li>
+													</ul>
+												</div>
+											</div>
+										</li>
+									))}
+								</ul>
+							</div>
+						</div>
+					</div>
+
+					<div className="w-full xl:w-3/4">
+						<div className="card bg-base-100 shadow-xl animate-fade-in-up">
+							<div className="card-body">
+								<div className="flex flex-col w-full justify-between items-center gap-4 mb-6">
+									<div>
+										<h2 className="card-title text-2xl gap-2">
+											<i
+												className={`fa-solid ${curTab === "contacts" ? "fa-address-book text-primary" : "fa-bullhorn text-secondary"}`}
+											/>
+											<span>
+												{curTab === "contacts" ? "Contacts" : "Channels"}
+											</span>
+										</h2>
+										<p className="text-sm text-base-content/70">
+											{getTimeGreeting()}
+										</p>
+									</div>
+
+									<div className="flex flex-col gap-4 w-full items-center">
+										<div className="tabs tabs-boxed">
+											<a
+												className={`tab ${curTab === "contacts" ? "tab-active" : ""}`}
+												onClick={() => setCurTab("contacts")}
+											>
+												Contacts
+											</a>
+											<a
+												className={`tab ${curTab === "channels" ? "tab-active" : ""}`}
+												onClick={fetchChannels}
+											>
+												Channels
+											</a>
+										</div>
+										{curTab === "contacts" && (
+											<div className="flex flex-col gap-2 flex-wrap justify-end w-full">
+												<div className="form-control w-full sm:w-auto relative">
+													<i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-base-content/50" />
+													<input
+														type="text"
+														value={search}
+														onChange={(event) => setSearch(event.target.value)}
+														placeholder="Search contacts..."
+														className="input input-bordered w-full pl-10"
+													/>
+												</div>
+												<div className="flex justify-center items-center gap-2">
+													<div className="dropdown dropdown-top flex-1 w-full">
+														<div
+															tabIndex={0}
+															role="button"
+															className="btn btn-outline gap-2 w-full"
+														>
+															<i className="fa-solid fa-file-import" />
+															<span className="hidden sm:inline">Import</span>
+														</div>
+														<ul
+															tabIndex={0}
+															className="dropdown-content flex-1 w-full z-10 menu p-2 shadow-lg bg-base-100 rounded-box border border-base-200"
+														>
+															<li>
+																<label className="gap-2 cursor-pointer">
+																	<i className="fa-solid fa-file-csv text-success" />
+																	Upload CSV/Excel
+																	<input
+																		type="file"
+																		accept=".csv,.xlsx,.xls"
+																		className="hidden"
+																		onChange={handleFileUpload}
+																	/>
+																</label>
+															</li>
+															<li>
+																<a
+																	href="/templates/contacts-template.csv"
+																	download
+																	className="gap-2"
+																>
+																	<i className="fa-solid fa-download text-info" />
+																	Download Template
+																</a>
+															</li>
+														</ul>
+													</div>
+													<button
+														className="btn btn-outline btn-info gap-2 flex-1"
+														onClick={validateAll}
+														disabled={validating || validationProgress.active}
+													>
+														<i
+															className={`fa-solid fa-check-double ${validating || validationProgress.active ? "animate-spin" : ""}`}
+														/>
+														<span className="hidden sm:inline">
+															{validating || validationProgress.active
+																? "Validating..."
+																: "Validate All"}
+														</span>
+													</button>
+													<button
+														className="btn btn-primary gap-2 flex-1"
+														onClick={openContactModal}
+													>
+														<i className="fa-solid fa-plus" />
+														<span className="hidden sm:inline">
+															Add Contact
+														</span>
+													</button>
+												</div>
+											</div>
+										)}
+									</div>
+
+									{validationProgress.active && (
+										<div className="w-full mb-4">
+											<div className="flex items-center gap-3 p-3 bg-info/10 rounded-lg">
+												<span className="loading loading-spinner loading-sm text-info" />
+												<div className="flex-1">
+													<div className="flex justify-between text-sm mb-1">
+														<span className="font-medium">
+															Validating contacts...
+														</span>
+														<span>
+															{validationProgress.current}/
+															{validationProgress.total}
+														</span>
+													</div>
+													<progress
+														className="progress progress-info w-full"
+														value={validationProgress.current}
+														max={validationProgress.total}
+													/>
+												</div>
+											</div>
+										</div>
+									)}
+
+									{curTab === "contacts" && (
+										<div className="overflow-x-auto w-full">
+											<table className="table table-zebra w-full">
+												<thead>
+													<tr>
+														<th>Name</th>
+														<th>Phone</th>
+														<th className="hidden sm:table-cell">Status</th>
+														<th className="hidden md:table-cell">Notes</th>
+														<th className="text-right">Actions</th>
+													</tr>
+												</thead>
+												<tbody>
+													{contacts.filter(filterContact).map((contact) => (
+														<tr key={contactId(contact)} className="hover">
+															<td className="font-bold flex items-center gap-2 max-w-[180px] truncate">
+																<div className="avatar placeholder">
+																	<div className="bg-primary text-primary-content rounded-full w-8 flex items-center justify-center">
+																		<span className="text-xs">
+																			{contact.name.charAt(0).toUpperCase()}
+																		</span>
+																	</div>
+																</div>
+																{contact.name}
+															</td>
+															<td className="font-mono text-sm">
+																{contactPhone(contact)}
+															</td>
+															<td className="hidden sm:table-cell max-w-[180px] truncate">
+																<ValidationBadge
+																	validated={contact.validated}
+																/>
+															</td>
+															<td className="text-sm hidden md:table-cell max-w-[250px] truncate">
+																{contact.notes || "-"}
+															</td>
+															<td className="text-right">
+																<div className="flex gap-1 justify-end">
+																	<button
+																		className="btn btn-ghost btn-sm btn-square text-info"
+																		onClick={() =>
+																			validateSingle(contactId(contact))
+																		}
+																		disabled={
+																			validatingId === contactId(contact)
+																		}
+																		title="Validate on WhatsApp"
+																	>
+																		<i
+																			className={`fa-solid fa-circle-check ${validatingId === contactId(contact) ? "animate-spin" : ""}`}
+																		/>
+																	</button>
+																	<button
+																		className="btn btn-ghost btn-sm btn-square text-warning"
+																		onClick={() => openEditModal(contact)}
+																		title="Edit contact"
+																	>
+																		<i className="fa-solid fa-pen" />
+																	</button>
+																	<button
+																		className="btn btn-ghost btn-sm btn-square text-error"
+																		onClick={() =>
+																			deleteContact(contactId(contact))
+																		}
+																		title="Delete contact"
+																	>
+																		<i className="fa-solid fa-trash" />
+																	</button>
+																</div>
+															</td>
+														</tr>
+													))}
+													{contacts.length === 0 && (
+														<tr>
+															<td
+																colSpan="5"
+																className="text-center py-8 opacity-50"
+															>
+																<i className="fa-solid fa-user-plus text-4xl mb-4 opacity-30 block" />
+																No contacts found. Add one to get started!
+															</td>
+														</tr>
+													)}
+												</tbody>
+											</table>
+										</div>
+									)}
+
+									{curTab === "channels" && (
+										<div className="w-full">
+											{loadingChannels ? (
+												<div className="p-8 text-center text-base-content/50">
+													<span className="loading loading-spinner loading-lg" />
+													<p className="mt-2">Loading channels...</p>
+												</div>
+											) : (
+												<div>
+													<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+														{channels.map((channel) => (
+															<div
+																key={channel.jid}
+																className="card bg-base-200 hover:bg-base-300 transition-colors cursor-pointer border border-base-content/5"
+																onClick={() => {
+																	setSelectedChannel(channel);
+																	channelModal.current?.showModal();
+																}}
+															>
+																<div className="card-body p-4 flex-row gap-4 items-center">
+																	<div
+																		className={`avatar ${channel.image ? "" : "placeholder"}`}
+																	>
+																		<div className="w-12 h-12 rounded-full bg-neutral text-neutral-content">
+																			<span className="text-xl flex items-center justify-center h-full">
+																				{channel.name?.charAt(0) || "?"}
+																			</span>
+																		</div>
+																	</div>
+																	<div className="flex-1 min-w-0">
+																		<div className="flex items-center gap-2">
+																			<h3 className="font-bold text-lg truncate">
+																				{channel.name}
+																			</h3>
+																			{channel.is_verified && (
+																				<i className="fa-solid fa-circle-check text-success text-xs" />
+																			)}
+																		</div>
+																		<div className="flex gap-2 text-xs opacity-70">
+																			<span className="badge badge-sm badge-outline">
+																				{channel.role}
+																			</span>
+																			{channel.subscriber_count > 0 && (
+																				<span>
+																					{new Intl.NumberFormat().format(
+																						channel.subscriber_count,
+																					)}{" "}
+																					subs
+																				</span>
+																			)}
+																		</div>
+																	</div>
+																	<div>
+																		<i className="fa-solid fa-chevron-right opacity-30" />
+																	</div>
+																</div>
+															</div>
+														))}
+													</div>
+													{channels.length === 0 && (
+														<div className="text-center py-12 opacity-50">
+															<i className="fa-solid fa-bullhorn text-4xl mb-4 opacity-30 block" />
+															No owned/admin channels found
+														</div>
+													)}
+												</div>
+											)}
+										</div>
+									)}
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<dialog ref={contactModal} className="modal">
+					<div className="modal-box">
+						<h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+							<i className="fa-solid fa-user-plus text-primary" />
+							Add New Contact
+						</h3>
+						<form onSubmit={createContact} className="space-y-4">
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text flex items-center gap-2">
+										<i className="fa-solid fa-user text-base-content/50" />
+										Name
+									</span>
+								</label>
+								<input
+									type="text"
+									value={newContact.name}
+									onChange={(event) =>
+										setNewContact({ ...newContact, name: event.target.value })
+									}
+									className="input input-bordered w-full"
+									required
+								/>
+							</div>
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text flex items-center gap-2">
+										<i className="fa-solid fa-phone text-base-content/50" />
+										Phone Number (with country code)
+									</span>
+								</label>
+								<input
+									type="text"
+									value={newContact.phone_number}
+									onChange={(event) =>
+										setNewContact({
+											...newContact,
+											phone_number: event.target.value,
+										})
+									}
+									className="input input-bordered w-full"
+									placeholder="e.g. 201012345678"
+									required
+								/>
+							</div>
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text flex items-center gap-2">
+										<i className="fa-solid fa-sticky-note text-base-content/50" />
+										Notes
+									</span>
+								</label>
+								<textarea
+									value={newContact.notes}
+									onChange={(event) =>
+										setNewContact({ ...newContact, notes: event.target.value })
+									}
+									className="textarea textarea-bordered h-24"
+								/>
+							</div>
+							<div className="modal-action">
+								<button
+									type="button"
+									className="btn"
+									onClick={() => contactModal.current?.close()}
+								>
+									Cancel
+								</button>
+								<button
+									type="submit"
+									className="btn btn-primary gap-2"
+									disabled={creatingContact}
+								>
+									<i
+										className={`fa-solid ${creatingContact ? "fa-spinner animate-spin" : "fa-check"}`}
+									/>
+									<span>
+										{creatingContact ? "Creating..." : "Save Contact"}
+									</span>
+								</button>
+							</div>
+						</form>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+
+				<dialog ref={groupModal} className="modal">
+					<div className="modal-box">
+						<h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+							<i className="fa-solid fa-folder-plus text-primary" />
+							Create New Group
+						</h3>
+						<div className="form-control w-full">
+							<label className="label">
+								<span className="label-text flex items-center gap-2">
+									<i className="fa-solid fa-tag text-base-content/50" />
+									Group Name
+								</span>
+							</label>
+							<input
+								type="text"
+								value={newGroupName}
+								onChange={(event) => setNewGroupName(event.target.value)}
+								className="input input-bordered w-full"
+							/>
+						</div>
+						<div className="modal-action">
+							<button
+								className="btn"
+								onClick={() => groupModal.current?.close()}
+							>
+								Cancel
+							</button>
+							<button className="btn btn-primary gap-2" onClick={createGroup}>
+								<i className="fa-solid fa-check" />
+								Create
+							</button>
+						</div>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+
+				<dialog ref={membersModal} className="modal">
+					<div className="modal-box w-11/12 max-w-3xl">
+						<h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+							<i className="fa-solid fa-users-gear text-primary" />
+							Manage Group Members
+						</h3>
+						<div className="flex gap-4 h-96">
+							<div className="flex-1 flex flex-col border rounded-lg p-2">
+								<h4 className="font-bold text-sm mb-2 text-center text-base-content/70 flex items-center justify-center gap-2">
+									<i className="fa-solid fa-users" />
+									Available Contacts
+								</h4>
+								<input
+									type="text"
+									value={memberSearch}
+									onChange={(event) => setMemberSearch(event.target.value)}
+									placeholder="Search..."
+									className="input input-sm input-bordered mb-2 w-full"
+								/>
+								<div className="overflow-y-auto flex-1 space-y-1">
+									{availableContacts().map((contact) => (
+										<div
+											key={contactId(contact)}
+											className="flex justify-between items-center p-2 hover:bg-base-200 rounded cursor-pointer group"
+											onClick={() => addMember(contactId(contact))}
+										>
+											<span className="text-sm">{contact.name}</span>
+											<span className="btn btn-xs btn-ghost btn-circle text-success opacity-0 group-hover:opacity-100">
+												<i className="fa-solid fa-plus" />
+											</span>
+										</div>
+									))}
+								</div>
+							</div>
+							<div className="flex-1 flex flex-col border rounded-lg p-2 bg-base-200/50">
+								<h4 className="font-bold text-sm mb-2 text-center text-base-content/70 flex items-center justify-center gap-2">
+									<i className="fa-solid fa-user-group" />
+									Current Members
+								</h4>
+								<div className="overflow-y-auto flex-1 space-y-1">
+									{currentGroupMembers.map((member) => (
+										<div
+											key={contactId(member)}
+											className="flex justify-between items-center p-2 bg-base-100 rounded shadow-sm"
+										>
+											<span className="text-sm">{member.name}</span>
+											<button
+												className="btn btn-xs btn-ghost btn-circle text-error"
+												onClick={() => removeMember(contactId(member))}
+											>
+												<i className="fa-solid fa-xmark" />
+											</button>
+										</div>
+									))}
+									{currentGroupMembers.length === 0 && (
+										<div className="text-center text-xs opacity-50 mt-10">
+											<i className="fa-solid fa-users-slash text-2xl mb-2 opacity-30 block" />
+											No members yet
+										</div>
+									)}
+								</div>
+							</div>
+						</div>
+						<div className="modal-action">
+							<button
+								className="btn"
+								onClick={() => membersModal.current?.close()}
+							>
+								Done
+							</button>
+						</div>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+
+				<dialog ref={editModal} className="modal">
+					<div className="modal-box">
+						<h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+							<i className="fa-solid fa-user-pen text-warning" />
+							Edit Contact
+						</h3>
+						<form onSubmit={updateContact} className="space-y-4">
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text flex items-center gap-2">
+										<i className="fa-solid fa-user text-base-content/50" />
+										Name
+									</span>
+								</label>
+								<input
+									type="text"
+									value={editForm.name}
+									onChange={(event) =>
+										setEditForm({ ...editForm, name: event.target.value })
+									}
+									className="input input-bordered w-full"
+									required
+								/>
+							</div>
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text flex items-center gap-2">
+										<i className="fa-solid fa-phone text-base-content/50" />
+										Phone Number (with country code)
+									</span>
+								</label>
+								<input
+									type="text"
+									value={editForm.phone_number}
+									onChange={(event) =>
+										setEditForm({
+											...editForm,
+											phone_number: event.target.value,
+										})
+									}
+									className="input input-bordered w-full"
+									placeholder="e.g. 201012345678"
+									required
+								/>
+							</div>
+							<div className="form-control">
+								<label className="label">
+									<span className="label-text flex items-center gap-2">
+										<i className="fa-solid fa-sticky-note text-base-content/50" />
+										Notes
+									</span>
+								</label>
+								<textarea
+									value={editForm.notes}
+									onChange={(event) =>
+										setEditForm({ ...editForm, notes: event.target.value })
+									}
+									className="textarea textarea-bordered h-24"
+								/>
+							</div>
+							<div className="modal-action">
+								<button
+									type="button"
+									className="btn"
+									onClick={() => editModal.current?.close()}
+								>
+									Cancel
+								</button>
+								<button
+									type="submit"
+									className="btn btn-warning gap-2"
+									disabled={updating}
+								>
+									<i
+										className={`fa-solid fa-check ${updating ? "animate-spin" : ""}`}
+									/>
+									<span>{updating ? "Saving..." : "Save Changes"}</span>
+								</button>
+							</div>
+						</form>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+
+				<dialog ref={uploadResultModal} className="modal">
+					<div className="modal-box">
+						<h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+							<i className="fa-solid fa-file-import text-success" />
+							Import Results
+						</h3>
+						<div className="space-y-3">
+							<div className="stats stats-vertical w-full shadow">
+								<div className="stat">
+									<div className="stat-title">Inserted</div>
+									<div className="stat-value text-success">
+										{uploadResult.inserted}
+									</div>
+								</div>
+								<div className="stat">
+									<div className="stat-title">Skipped (duplicates)</div>
+									<div className="stat-value text-warning">
+										{uploadResult.skipped}
+									</div>
+								</div>
+								<div className="stat">
+									<div className="stat-title">Invalid Format</div>
+									<div className="stat-value text-error">
+										{uploadResult.invalidFormat}
+									</div>
+								</div>
+							</div>
+							{uploadResult.errors?.length > 0 && (
+								<div className="alert alert-warning">
+									<div>
+										<h4 className="font-bold">Errors:</h4>
+										<ul className="text-xs mt-1 list-disc list-inside">
+											{uploadResult.errors.slice(0, 5).map((err, i) => (
+												<li key={i}>
+													{err.name
+														? `${err.name}: ${err.error}`
+														: `Row ${err.row}: ${err.reason}`}
+												</li>
+											))}
+										</ul>
+									</div>
+								</div>
+							)}
+						</div>
+						<div className="modal-action">
+							<button
+								className="btn btn-primary"
+								onClick={() => {
+									uploadResultModal.current?.close();
+									window.location.reload();
+								}}
+							>
+								Done
+							</button>
+						</div>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+
+				<dialog ref={channelModal} className="modal">
+					<div className="modal-box max-w-lg">
+						<h3 className="font-bold text-lg mb-4 flex items-center gap-2">
+							<i className="fa-solid fa-bullhorn text-primary" />
+							Channel Details
+						</h3>
+						{selectedChannel && (
+							<div className="py-2 space-y-4">
+								<div className="flex items-center gap-4 p-4 bg-base-200 rounded-lg">
+									<div
+										className={`avatar ${selectedChannel.image ? "" : "placeholder"}`}
+									>
+										<div className="w-16 h-16 rounded-full bg-neutral text-neutral-content">
+											<span className="text-2xl flex items-center justify-center h-full">
+												{selectedChannel.name?.charAt(0) || "?"}
+											</span>
+										</div>
+									</div>
+									<div className="flex-1">
+										<div className="flex items-center gap-2">
+											<h3 className="font-bold text-xl">
+												{selectedChannel.name}
+											</h3>
+											{selectedChannel.is_verified && (
+												<i className="fa-solid fa-circle-check text-success" />
+											)}
+										</div>
+										<div className="flex flex-wrap gap-2 mt-1">
+											<span className="badge badge-primary">
+												{selectedChannel.role}
+											</span>
+											{selectedChannel.subscriber_count > 0 && (
+												<span className="badge badge-ghost">
+													{new Intl.NumberFormat().format(
+														selectedChannel.subscriber_count,
+													)}{" "}
+													subscribers
+												</span>
+											)}
+											{selectedChannel.is_muted && (
+												<span className="badge badge-warning gap-1">
+													<i className="fa-solid fa-bell-slash text-xs" />
+													Muted
+												</span>
+											)}
+										</div>
+									</div>
+								</div>
+								{selectedChannel.description && (
+									<div className="p-3 bg-base-200 rounded-lg">
+										<div className="text-xs uppercase opacity-50 mb-2">
+											Description
+										</div>
+										<p className="text-sm whitespace-pre-wrap">
+											{selectedChannel.description}
+										</p>
+									</div>
+								)}
+								<div className="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+									<i className="fa-solid fa-fingerprint text-info" />
+									<div className="flex-1 min-w-0">
+										<div className="text-xs uppercase opacity-50">
+											Channel ID
+										</div>
+										<span className="font-mono text-sm break-all">
+											{selectedChannel.jid}
+										</span>
+									</div>
+								</div>
+								{selectedChannel.invite_code && (
+									<div className="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+										<i className="fa-solid fa-link text-success" />
+										<div className="flex-1 min-w-0">
+											<div className="text-xs uppercase opacity-50">
+												Invite Link
+											</div>
+											<a
+												href={`https://whatsapp.com/channel/${selectedChannel.invite_code}`}
+												target="_blank"
+												rel="noreferrer"
+												className="link link-primary text-sm break-all"
+											>
+												{`whatsapp.com/channel/${selectedChannel.invite_code}`}
+											</a>
+										</div>
+										<button
+											className="btn btn-sm btn-ghost btn-square"
+											onClick={() => {
+												navigator.clipboard.writeText(
+													`https://whatsapp.com/channel/${selectedChannel.invite_code}`,
+												);
+												notify("Link copied!", "success");
+											}}
+										>
+											<i className="fa-solid fa-copy" />
+										</button>
+									</div>
+								)}
+								{selectedChannel.created_at && (
+									<div className="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+										<i className="fa-solid fa-calendar-plus text-warning" />
+										<div>
+											<div className="text-xs uppercase opacity-50">
+												Added to DB
+											</div>
+											<span className="text-sm">
+												{new Date(selectedChannel.created_at).toLocaleString()}
+											</span>
+										</div>
+									</div>
+								)}
+							</div>
+						)}
+						<div className="modal-action">
+							{selectedChannel?.invite_code && (
+								<a
+									href={`https://whatsapp.com/channel/${selectedChannel.invite_code}`}
+									target="_blank"
+									rel="noreferrer"
+									className="btn btn-success gap-2"
+								>
+									<i className="fa-brands fa-whatsapp" />
+									Open in WhatsApp
+								</a>
+							)}
+							<button
+								className="btn btn-ghost gap-2"
+								onClick={() => channelModal.current?.close()}
+							>
+								<i className="fa-solid fa-xmark" />
+								Close
+							</button>
+						</div>
+					</div>
+					<form method="dialog" className="modal-backdrop">
+						<button>close</button>
+					</form>
+				</dialog>
+
+				<ToastHost toasts={toasts} onDismiss={dismiss} />
+			</div>
+		</DashboardLayout>
+	);
+}

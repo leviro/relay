@@ -3,6 +3,7 @@
  */
 
 import { jest } from "@jest/globals";
+
 // Set test environment variables
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "test-jwt-secret-for-testing-purposes-32chars";

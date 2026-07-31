@@ -5,8 +5,8 @@
  */
 
 import { Router } from "express";
-import { requireAuth } from "../middleware/auth.js";
 import * as calendarController from "../controllers/calendarController.js";
+import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
 

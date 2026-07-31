@@ -8,8 +8,8 @@
  * - Syncs with Baileys socket events
  */
 
-import { WaContact } from "../models/WaContact.js";
 import { createLogger } from "../lib/logger.js";
+import { WaContact } from "../models/WaContact.js";
 
 const logger = createLogger("contacts-store");
 
@@ -24,22 +24,22 @@ let cacheLoaded = false;
  * Called once on connection to hydrate the cache
  */
 export async function loadContactsFromDb() {
-  if (cacheLoaded) return;
+	if (cacheLoaded) return;
 
-  try {
-    const contacts = await WaContact.find({
-      jid: { $regex: "@s.whatsapp.net$" },
-    })
-      .sort({ jid: 1 })
-      .lean();
+	try {
+		const contacts = await WaContact.find({
+			jid: { $regex: "@s.whatsapp.net$" },
+		})
+			.sort({ jid: 1 })
+			.lean();
 
-    contactsCache = new Set(contacts.map((c) => c.jid));
-    cacheLoaded = true;
+		contactsCache = new Set(contacts.map((c) => c.jid));
+		cacheLoaded = true;
 
-    logger.info(`Loaded ${contactsCache.size} contacts into memory cache`);
-  } catch (error) {
-    logger.error({ err: error }, "Failed to load contacts from database");
-  }
+		logger.info(`Loaded ${contactsCache.size} contacts into memory cache`);
+	} catch (error) {
+		logger.error({ err: error }, "Failed to load contacts from database");
+	}
 }
 
 /**
@@ -47,25 +47,25 @@ export async function loadContactsFromDb() {
  * @param {Array} contacts - Array of contact objects with jid/id property
  */
 export function addContactsToCache(contacts) {
-  if (!contacts || contacts.length === 0) return;
+	if (!contacts || contacts.length === 0) return;
 
-  let addedCount = 0;
-  for (const contact of contacts) {
-    const jid = contact.jid || contact.id;
-    // Only add individual WhatsApp contacts
-    if (jid && jid.endsWith("@s.whatsapp.net") && !jid.startsWith("0")) {
-      if (!contactsCache.has(jid)) {
-        contactsCache.add(jid);
-        addedCount++;
-      }
-    }
-  }
+	let addedCount = 0;
+	for (const contact of contacts) {
+		const jid = contact.jid || contact.id;
+		// Only add individual WhatsApp contacts
+		if (jid && jid.endsWith("@s.whatsapp.net") && !jid.startsWith("0")) {
+			if (!contactsCache.has(jid)) {
+				contactsCache.add(jid);
+				addedCount++;
+			}
+		}
+	}
 
-  if (addedCount > 0) {
-    logger.debug(
-      `Added ${addedCount} new contacts to cache (total: ${contactsCache.size})`,
-    );
-  }
+	if (addedCount > 0) {
+		logger.debug(
+			`Added ${addedCount} new contacts to cache (total: ${contactsCache.size})`,
+		);
+	}
 }
 
 /**
@@ -73,7 +73,7 @@ export function addContactsToCache(contacts) {
  * @returns {string[]} Array of contact JIDs
  */
 export function getContactJidsFromCache() {
-  return Array.from(contactsCache);
+	return Array.from(contactsCache);
 }
 
 /**
@@ -81,16 +81,16 @@ export function getContactJidsFromCache() {
  * @returns {number} Number of contacts in cache
  */
 export function getContactsCacheSize() {
-  return contactsCache.size;
+	return contactsCache.size;
 }
 
 /**
  * Clear the in-memory cache (for testing or cleanup)
  */
 export function clearContactsCache() {
-  contactsCache.clear();
-  cacheLoaded = false;
-  logger.info("Contacts cache cleared");
+	contactsCache.clear();
+	cacheLoaded = false;
+	logger.info("Contacts cache cleared");
 }
 
 /**
@@ -99,36 +99,36 @@ export function clearContactsCache() {
  * @param {Object} ev - Baileys socket event emitter (sock.ev)
  */
 export function bindStoreToSocket(ev) {
-  // Load existing contacts from database first
-  loadContactsFromDb().catch(() => {});
+	// Load existing contacts from database first
+	loadContactsFromDb().catch(() => {});
 
-  // Listen for initial contacts set (first connection)
-  ev.on("contacts.set", ({ contacts }) => {
-    logger.info(`contacts.set: Received ${contacts.length} contacts`);
-    addContactsToCache(contacts);
-  });
+	// Listen for initial contacts set (first connection)
+	ev.on("contacts.set", ({ contacts }) => {
+		logger.info(`contacts.set: Received ${contacts.length} contacts`);
+		addContactsToCache(contacts);
+	});
 
-  // Listen for contacts update
-  ev.on("contacts.update", (contacts) => {
-    addContactsToCache(contacts);
-  });
+	// Listen for contacts update
+	ev.on("contacts.update", (contacts) => {
+		addContactsToCache(contacts);
+	});
 
-  // Listen for messaging history sync (captures contacts from chat history)
-  ev.on("messaging-history.set", ({ contacts }) => {
-    if (contacts && contacts.length > 0) {
-      logger.info(`messaging-history.set: Adding ${contacts.length} contacts`);
-      addContactsToCache(contacts);
-    }
-  });
+	// Listen for messaging history sync (captures contacts from chat history)
+	ev.on("messaging-history.set", ({ contacts }) => {
+		if (contacts && contacts.length > 0) {
+			logger.info(`messaging-history.set: Adding ${contacts.length} contacts`);
+			addContactsToCache(contacts);
+		}
+	});
 
-  logger.info("Contacts store bound to socket events");
+	logger.info("Contacts store bound to socket events");
 }
 
 export default {
-  loadContactsFromDb,
-  addContactsToCache,
-  getContactJidsFromCache,
-  getContactsCacheSize,
-  clearContactsCache,
-  bindStoreToSocket,
+	loadContactsFromDb,
+	addContactsToCache,
+	getContactJidsFromCache,
+	getContactsCacheSize,
+	clearContactsCache,
+	bindStoreToSocket,
 };

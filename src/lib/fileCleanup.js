@@ -15,19 +15,19 @@ const logger = createLogger("file-cleanup");
  * @returns {boolean} - True if deleted successfully, false otherwise
  */
 export function cleanupFile(filePath) {
-  if (!filePath) return false;
+	if (!filePath) return false;
 
-  try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-      logger.debug({ filePath }, "File cleaned up successfully");
-      return true;
-    }
-    return false;
-  } catch (error) {
-    logger.warn({ err: error, filePath }, "Failed to cleanup file");
-    return false;
-  }
+	try {
+		if (fs.existsSync(filePath)) {
+			fs.unlinkSync(filePath);
+			logger.debug({ filePath }, "File cleaned up successfully");
+			return true;
+		}
+		return false;
+	} catch (error) {
+		logger.warn({ err: error, filePath }, "Failed to cleanup file");
+		return false;
+	}
 }
 
 /**
@@ -36,13 +36,13 @@ export function cleanupFile(filePath) {
  * @returns {number} - Number of files successfully deleted
  */
 export function cleanupFiles(filePaths) {
-  if (!Array.isArray(filePaths)) return 0;
+	if (!Array.isArray(filePaths)) return 0;
 
-  let count = 0;
-  for (const filePath of filePaths) {
-    if (cleanupFile(filePath)) count++;
-  }
-  return count;
+	let count = 0;
+	for (const filePath of filePaths) {
+		if (cleanupFile(filePath)) count++;
+	}
+	return count;
 }
 
 export default { cleanupFile, cleanupFiles };
