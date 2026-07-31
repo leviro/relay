@@ -1,5 +1,5 @@
 {
-	"permissions": {
-		"allow": ["Bash(git commit -m ' *)"]
-	}
+  "permissions": {
+    "allow": ["Bash(git commit -m ' *)"]
+  }
 }

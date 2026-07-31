@@ -7,18 +7,18 @@ import mongoose from "mongoose";
 const { Schema, model } = mongoose;
 
 const WaSessionSchema = new Schema(
-	{
-		sessionId: { type: String, default: "default", unique: true },
-		status: {
-			type: String,
-			default: "disconnected",
-			enum: ["disconnected", "connecting", "connected", "qr"],
-		},
-		phoneNumber: { type: String },
-		name: { type: String },
-		data: { type: Schema.Types.Mixed },
-	},
-	{ timestamps: true },
+  {
+    sessionId: { type: String, default: "default", unique: true },
+    status: {
+      type: String,
+      default: "disconnected",
+      enum: ["disconnected", "connecting", "connected", "qr"],
+    },
+    phoneNumber: { type: String },
+    name: { type: String },
+    data: { type: Schema.Types.Mixed },
+  },
+  { timestamps: true },
 );
 
 export const WaSession = model("WaSession", WaSessionSchema);

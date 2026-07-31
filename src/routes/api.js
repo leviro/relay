@@ -17,21 +17,21 @@ export const tokenRoutes = express.Router();
 
 // Configure multer for file uploads
 const storage = multer.diskStorage({
-	destination: (_req, _file, cb) => {
-		cb(null, "uploads/");
-	},
-	filename: (_req, file, cb) => {
-		const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-		cb(
-			null,
-			`${file.fieldname}-${uniqueSuffix}${path.extname(file.originalname)}`,
-		);
-	},
+  destination: (_req, _file, cb) => {
+    cb(null, "uploads/");
+  },
+  filename: (_req, file, cb) => {
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(
+      null,
+      `${file.fieldname}-${uniqueSuffix}${path.extname(file.originalname)}`,
+    );
+  },
 });
 
 const upload = multer({
-	storage: storage,
-	limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
+  storage: storage,
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
 });
 
 // Apply standard response helper to all API routes
@@ -44,16 +44,16 @@ tokenRoutes.use(apiResponse);
 
 // Messages
 router.post(
-	"/messages/send",
-	requireApiKey,
-	upload.single("media"),
-	apiController.sendMessage,
+  "/messages/send",
+  requireApiKey,
+  upload.single("media"),
+  apiController.sendMessage,
 );
 
 router.post(
-	"/messages/schedule",
-	requireApiKey,
-	apiController.sendMessage, // Same controller handles scheduleAt
+  "/messages/schedule",
+  requireApiKey,
+  apiController.sendMessage, // Same controller handles scheduleAt
 );
 
 router.get("/messages/:jobId", requireApiKey, apiController.getMessage);
@@ -73,9 +73,9 @@ tokenRoutes.get("/tokens/:id", requireAuth, apiController.getApiToken);
 tokenRoutes.post("/tokens", requireAuth, apiController.createApiToken);
 tokenRoutes.patch("/tokens/:id", requireAuth, apiController.updateApiToken);
 tokenRoutes.post(
-	"/tokens/:id/regenerate",
-	requireAuth,
-	apiController.regenerateApiToken,
+  "/tokens/:id/regenerate",
+  requireAuth,
+  apiController.regenerateApiToken,
 );
 tokenRoutes.delete("/tokens/:id", requireAuth, apiController.deleteApiToken);
 

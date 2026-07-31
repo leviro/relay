@@ -29,11 +29,11 @@ export const SUPPORTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
  * Allowed MIME types for uploaded files
  */
 export const ALLOWED_MIME_TYPES = [
-	"text/csv",
-	"application/vnd.ms-excel",
-	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-	"application/csv",
-	"text/plain", // Some systems report CSV as text/plain
+  "text/csv",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/csv",
+  "text/plain", // Some systems report CSV as text/plain
 ];
 
 /**
@@ -42,8 +42,8 @@ export const ALLOWED_MIME_TYPES = [
  * @returns {boolean} Whether the extension is supported
  */
 export function isSupportedFile(filename) {
-	const ext = path.extname(filename).toLowerCase();
-	return SUPPORTED_EXTENSIONS.includes(ext);
+  const ext = path.extname(filename).toLowerCase();
+  return SUPPORTED_EXTENSIONS.includes(ext);
 }
 
 /**
@@ -52,22 +52,22 @@ export function isSupportedFile(filename) {
  * @returns {boolean} Whether the path is safe
  */
 export function validateFilePath(filePath) {
-	try {
-		const absolutePath = path.resolve(filePath);
+  try {
+    const absolutePath = path.resolve(filePath);
 
-		// Check if path is within uploads directory
-		if (!absolutePath.startsWith(UPLOADS_DIR)) {
-			logger.error(
-				`Path traversal attempt detected: ${filePath} resolves to ${absolutePath}`,
-			);
-			return false;
-		}
+    // Check if path is within uploads directory
+    if (!absolutePath.startsWith(UPLOADS_DIR)) {
+      logger.error(
+        `Path traversal attempt detected: ${filePath} resolves to ${absolutePath}`,
+      );
+      return false;
+    }
 
-		return true;
-	} catch (error) {
-		logger.error({ err: error }, `Error validating file path ${filePath}`);
-		return false;
-	}
+    return true;
+  } catch (error) {
+    logger.error({ err: error }, `Error validating file path ${filePath}`);
+    return false;
+  }
 }
 
 /**
@@ -76,75 +76,75 @@ export function validateFilePath(filePath) {
  * @returns {Promise<boolean>} Whether the MIME type is valid
  */
 export async function validateMimeType(filePath) {
-	try {
-		const ext = path.extname(filePath).toLowerCase();
-		const fileType = await fileTypeFromFile(filePath);
+  try {
+    const ext = path.extname(filePath).toLowerCase();
+    const fileType = await fileTypeFromFile(filePath);
 
-		// If file-type can't detect it (common with CSV and old Excel files)
-		if (!fileType) {
-			// For CSV files, validate content
-			if (ext === ".csv") {
-				try {
-					const buffer = fs.readFileSync(filePath, {
-						encoding: "utf8",
-						flag: "r",
-					});
-					const sample = buffer.substring(0, 2000);
+    // If file-type can't detect it (common with CSV and old Excel files)
+    if (!fileType) {
+      // For CSV files, validate content
+      if (ext === ".csv") {
+        try {
+          const buffer = fs.readFileSync(filePath, {
+            encoding: "utf8",
+            flag: "r",
+          });
+          const sample = buffer.substring(0, 2000);
 
-					// Check if it looks like CSV (printable text with delimiters)
-					const isTextLike = /^[\x20-\x7E\r\n\t,;"']+$/.test(sample);
-					if (isTextLike && (sample.includes(",") || sample.includes(";"))) {
-						logger.info(`File validated as CSV: ${path.basename(filePath)}`);
-						return true;
-					}
-				} catch (e) {
-					logger.error({ err: e }, "Error reading CSV file");
-					return false;
-				}
-			}
+          // Check if it looks like CSV (printable text with delimiters)
+          const isTextLike = /^[\x20-\x7E\r\n\t,;"']+$/.test(sample);
+          if (isTextLike && (sample.includes(",") || sample.includes(";"))) {
+            logger.info(`File validated as CSV: ${path.basename(filePath)}`);
+            return true;
+          }
+        } catch (e) {
+          logger.error({ err: e }, "Error reading CSV file");
+          return false;
+        }
+      }
 
-			// For .xls and .xlsx files, try to parse with xlsx library as validation
-			if (ext === ".xls" || ext === ".xlsx") {
-				try {
-					const workbook = xlsx.readFile(filePath, { sheetRows: 1 });
-					if (workbook?.SheetNames && workbook.SheetNames.length > 0) {
-						logger.info(`File validated as Excel: ${path.basename(filePath)}`);
-						return true;
-					}
-				} catch (e) {
-					logger.warn(`File failed Excel validation: ${e.message}`);
-					return false;
-				}
-			}
+      // For .xls and .xlsx files, try to parse with xlsx library as validation
+      if (ext === ".xls" || ext === ".xlsx") {
+        try {
+          const workbook = xlsx.readFile(filePath, { sheetRows: 1 });
+          if (workbook?.SheetNames && workbook.SheetNames.length > 0) {
+            logger.info(`File validated as Excel: ${path.basename(filePath)}`);
+            return true;
+          }
+        } catch (e) {
+          logger.warn(`File failed Excel validation: ${e.message}`);
+          return false;
+        }
+      }
 
-			logger.warn(
-				`Could not validate file type for: ${path.basename(filePath)}`,
-			);
-			return false;
-		}
+      logger.warn(
+        `Could not validate file type for: ${path.basename(filePath)}`,
+      );
+      return false;
+    }
 
-		// If MIME type is detected, check if it's allowed
-		const isAllowed = ALLOWED_MIME_TYPES.includes(fileType.mime);
+    // If MIME type is detected, check if it's allowed
+    const isAllowed = ALLOWED_MIME_TYPES.includes(fileType.mime);
 
-		if (!isAllowed) {
-			logger.warn(
-				`Invalid MIME type detected: ${fileType.mime} for file ${path.basename(
-					filePath,
-				)}`,
-			);
-			return false;
-		}
+    if (!isAllowed) {
+      logger.warn(
+        `Invalid MIME type detected: ${fileType.mime} for file ${path.basename(
+          filePath,
+        )}`,
+      );
+      return false;
+    }
 
-		logger.info(
-			`File MIME type validated: ${fileType.mime} for ${path.basename(
-				filePath,
-			)}`,
-		);
-		return true;
-	} catch (error) {
-		logger.error({ err: error }, `Error validating MIME type for ${filePath}`);
-		return false;
-	}
+    logger.info(
+      `File MIME type validated: ${fileType.mime} for ${path.basename(
+        filePath,
+      )}`,
+    );
+    return true;
+  } catch (error) {
+    logger.error({ err: error }, `Error validating MIME type for ${filePath}`);
+    return false;
+  }
 }
 
 /**
@@ -153,46 +153,46 @@ export async function validateMimeType(filePath) {
  * @returns {Object[]} Array of row objects
  */
 export async function parseFile(filePath) {
-	if (!fs.existsSync(filePath)) {
-		throw new Error(`File not found: ${filePath}`);
-	}
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`File not found: ${filePath}`);
+  }
 
-	// Validate path to prevent traversal attacks
-	if (!validateFilePath(filePath)) {
-		throw new Error("Invalid file path");
-	}
+  // Validate path to prevent traversal attacks
+  if (!validateFilePath(filePath)) {
+    throw new Error("Invalid file path");
+  }
 
-	const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(filePath).toLowerCase();
 
-	if (!SUPPORTED_EXTENSIONS.includes(ext)) {
-		throw new Error(`Unsupported file type: ${ext}`);
-	}
+  if (!SUPPORTED_EXTENSIONS.includes(ext)) {
+    throw new Error(`Unsupported file type: ${ext}`);
+  }
 
-	// Validate MIME type before parsing
-	const isValidMime = await validateMimeType(filePath);
-	if (!isValidMime) {
-		throw new Error(
-			"Invalid file type. File does not match expected format for CSV/Excel files.",
-		);
-	}
+  // Validate MIME type before parsing
+  const isValidMime = await validateMimeType(filePath);
+  if (!isValidMime) {
+    throw new Error(
+      "Invalid file type. File does not match expected format for CSV/Excel files.",
+    );
+  }
 
-	try {
-		const workbook = xlsx.readFile(filePath);
-		const sheetName = workbook.SheetNames[0];
+  try {
+    const workbook = xlsx.readFile(filePath);
+    const sheetName = workbook.SheetNames[0];
 
-		if (!sheetName) {
-			throw new Error("No sheets found in file");
-		}
+    if (!sheetName) {
+      throw new Error("No sheets found in file");
+    }
 
-		const sheet = workbook.Sheets[sheetName];
-		const rows = xlsx.utils.sheet_to_json(sheet);
+    const sheet = workbook.Sheets[sheetName];
+    const rows = xlsx.utils.sheet_to_json(sheet);
 
-		logger.info(`Parsed ${rows.length} rows from ${path.basename(filePath)}`);
-		return rows;
-	} catch (error) {
-		logger.error({ err: error }, `Failed to parse file ${filePath}`);
-		throw new Error(`Failed to parse file: ${error.message}`);
-	}
+    logger.info(`Parsed ${rows.length} rows from ${path.basename(filePath)}`);
+    return rows;
+  } catch (error) {
+    logger.error({ err: error }, `Failed to parse file ${filePath}`);
+    throw new Error(`Failed to parse file: ${error.message}`);
+  }
 }
 
 /**
@@ -201,11 +201,11 @@ export async function parseFile(filePath) {
  * @returns {Object} Row with normalized keys
  */
 export function normalizeRowKeys(row) {
-	const normalized = {};
-	for (const key of Object.keys(row)) {
-		normalized[key.toLowerCase().trim()] = row[key];
-	}
-	return normalized;
+  const normalized = {};
+  for (const key of Object.keys(row)) {
+    normalized[key.toLowerCase().trim()] = row[key];
+  }
+  return normalized;
 }
 
 /**
@@ -215,65 +215,65 @@ export function normalizeRowKeys(row) {
  * @returns {Object} Extracted contact data with validation status
  */
 export function extractContactFromRow(row, defaultRegion = "EG") {
-	const normalized = normalizeRowKeys(row);
+  const normalized = normalizeRowKeys(row);
 
-	// Try to get name from various possible column names
-	const name =
-		normalized.name ||
-		normalized["full name"] ||
-		normalized.fullname ||
-		normalized["contact name"] ||
-		normalized.اسم ||
-		normalized.الاسم;
+  // Try to get name from various possible column names
+  const name =
+    normalized.name ||
+    normalized["full name"] ||
+    normalized.fullname ||
+    normalized["contact name"] ||
+    normalized.اسم ||
+    normalized.الاسم;
 
-	// Try to get phone from various possible column names
-	const phone =
-		normalized.phone ||
-		normalized["phone number"] ||
-		normalized.mobile ||
-		normalized.tel ||
-		normalized.telephone ||
-		normalized["رقم الهاتف"] ||
-		normalized.الهاتف ||
-		normalized.الجوال;
+  // Try to get phone from various possible column names
+  const phone =
+    normalized.phone ||
+    normalized["phone number"] ||
+    normalized.mobile ||
+    normalized.tel ||
+    normalized.telephone ||
+    normalized["رقم الهاتف"] ||
+    normalized.الهاتف ||
+    normalized.الجوال;
 
-	// Get optional notes
-	const notes =
-		normalized.notes ||
-		normalized.note ||
-		normalized.comments ||
-		normalized.ملاحظات ||
-		"";
+  // Get optional notes
+  const notes =
+    normalized.notes ||
+    normalized.note ||
+    normalized.comments ||
+    normalized.ملاحظات ||
+    "";
 
-	if (!name || !phone) {
-		return {
-			valid: false,
-			reason: "Missing required fields (name or phone)",
-		};
-	}
+  if (!name || !phone) {
+    return {
+      valid: false,
+      reason: "Missing required fields (name or phone)",
+    };
+  }
 
-	// Clean and validate phone number using google-libphonenumber
-	const rawPhone = String(phone).replace(/[^\d+]/g, "");
-	const parsed = parsePhoneNumber(rawPhone, defaultRegion);
+  // Clean and validate phone number using google-libphonenumber
+  const rawPhone = String(phone).replace(/[^\d+]/g, "");
+  const parsed = parsePhoneNumber(rawPhone, defaultRegion);
 
-	if (!parsed.valid) {
-		return {
-			valid: false,
-			reason: parsed.reason || "Invalid phone number",
-			name: String(name).trim(),
-			phone_number: rawPhone,
-		};
-	}
+  if (!parsed.valid) {
+    return {
+      valid: false,
+      reason: parsed.reason || "Invalid phone number",
+      name: String(name).trim(),
+      phone_number: rawPhone,
+    };
+  }
 
-	// Use E164 format (without +) for storage
-	const formattedPhone = parsed.e164.replace("+", "");
+  // Use E164 format (without +) for storage
+  const formattedPhone = parsed.e164.replace("+", "");
 
-	return {
-		valid: true,
-		name: String(name).trim(),
-		phone_number: formattedPhone,
-		notes: String(notes).trim(),
-	};
+  return {
+    valid: true,
+    name: String(name).trim(),
+    phone_number: formattedPhone,
+    notes: String(notes).trim(),
+  };
 }
 
 /**
@@ -283,39 +283,39 @@ export function extractContactFromRow(row, defaultRegion = "EG") {
  * @returns {Object} Result with contacts and errors
  */
 export async function parseContactsFile(filePath, defaultRegion = "EG") {
-	const rows = await parseFile(filePath);
+  const rows = await parseFile(filePath);
 
-	const result = {
-		contacts: [],
-		errors: [],
-		totalRows: rows.length,
-	};
+  const result = {
+    contacts: [],
+    errors: [],
+    totalRows: rows.length,
+  };
 
-	rows.forEach((row, index) => {
-		const contact = extractContactFromRow(row, defaultRegion);
+  rows.forEach((row, index) => {
+    const contact = extractContactFromRow(row, defaultRegion);
 
-		if (contact.valid) {
-			result.contacts.push({
-				name: contact.name,
-				phone_number: contact.phone_number,
-				notes: contact.notes,
-			});
-		} else {
-			result.errors.push({
-				row: index + 2, // +2 for header row and 0-indexing
-				reason: contact.reason,
-				name: contact.name || null,
-				phone: contact.phone_number || null,
-				data: row,
-			});
-		}
-	});
+    if (contact.valid) {
+      result.contacts.push({
+        name: contact.name,
+        phone_number: contact.phone_number,
+        notes: contact.notes,
+      });
+    } else {
+      result.errors.push({
+        row: index + 2, // +2 for header row and 0-indexing
+        reason: contact.reason,
+        name: contact.name || null,
+        phone: contact.phone_number || null,
+        data: row,
+      });
+    }
+  });
 
-	logger.info(
-		`Extracted ${result.contacts.length} valid contacts, ${result.errors.length} errors`,
-	);
+  logger.info(
+    `Extracted ${result.contacts.length} valid contacts, ${result.errors.length} errors`,
+  );
 
-	return result;
+  return result;
 }
 
 /**
@@ -323,25 +323,25 @@ export async function parseContactsFile(filePath, defaultRegion = "EG") {
  * @param {string} filePath - Path to the file to delete
  */
 export function deleteFile(filePath) {
-	try {
-		if (fs.existsSync(filePath)) {
-			fs.unlinkSync(filePath);
-			logger.info(`Deleted file: ${path.basename(filePath)}`);
-		}
-	} catch (error) {
-		logger.warn(`Failed to delete file ${filePath}:`, error.message);
-	}
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+      logger.info(`Deleted file: ${path.basename(filePath)}`);
+    }
+  } catch (error) {
+    logger.warn(`Failed to delete file ${filePath}:`, error.message);
+  }
 }
 
 export default {
-	SUPPORTED_EXTENSIONS,
-	ALLOWED_MIME_TYPES,
-	isSupportedFile,
-	validateFilePath,
-	validateMimeType,
-	parseFile,
-	normalizeRowKeys,
-	extractContactFromRow,
-	parseContactsFile,
-	deleteFile,
+  SUPPORTED_EXTENSIONS,
+  ALLOWED_MIME_TYPES,
+  isSupportedFile,
+  validateFilePath,
+  validateMimeType,
+  parseFile,
+  normalizeRowKeys,
+  extractContactFromRow,
+  parseContactsFile,
+  deleteFile,
 };

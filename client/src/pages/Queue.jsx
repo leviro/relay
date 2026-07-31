@@ -7,539 +7,539 @@ import { api } from "../lib/api.js";
 import socket from "../lib/socket.js";
 
 const FILTERS = [
-	"all",
-	"pending",
-	"scheduled",
-	"processing",
-	"completed",
-	"failed",
+  "all",
+  "pending",
+  "scheduled",
+  "processing",
+  "completed",
+  "failed",
 ];
 const FILTER_ICONS = {
-	all: "fa-list",
-	pending: "fa-clock",
-	scheduled: "fa-calendar-check",
-	processing: "fa-spinner",
-	completed: "fa-check",
-	failed: "fa-xmark",
+  all: "fa-list",
+  pending: "fa-clock",
+  scheduled: "fa-calendar-check",
+  processing: "fa-spinner",
+  completed: "fa-check",
+  failed: "fa-xmark",
 };
 const TYPE_ICONS = {
-	text: "fa-message",
-	image: "fa-image",
-	video: "fa-video",
-	audio: "fa-music",
+  text: "fa-message",
+  image: "fa-image",
+  video: "fa-video",
+  audio: "fa-music",
 };
 const STATUS_CLASSES = {
-	completed: "badge-success",
-	failed: "badge-error",
-	pending: "badge-primary",
-	scheduled: "badge-warning",
-	processing: "badge-info",
-	cancelled: "badge-neutral",
+  completed: "badge-success",
+  failed: "badge-error",
+  pending: "badge-primary",
+  scheduled: "badge-warning",
+  processing: "badge-info",
+  cancelled: "badge-neutral",
 };
 const PAGE_SIZE = 20;
 const STATS = [
-	{
-		key: "pending",
-		label: "Pending",
-		icon: "fa-clock-rotate-left",
-		color: "text-primary",
-	},
-	{
-		key: "processing",
-		label: "Processing",
-		icon: "fa-spinner",
-		color: "text-warning",
-	},
-	{
-		key: "completed",
-		label: "Completed",
-		icon: "fa-circle-check",
-		color: "text-success",
-	},
-	{
-		key: "failed",
-		label: "Failed",
-		icon: "fa-circle-xmark",
-		color: "text-error",
-	},
+  {
+    key: "pending",
+    label: "Pending",
+    icon: "fa-clock-rotate-left",
+    color: "text-primary",
+  },
+  {
+    key: "processing",
+    label: "Processing",
+    icon: "fa-spinner",
+    color: "text-warning",
+  },
+  {
+    key: "completed",
+    label: "Completed",
+    icon: "fa-circle-check",
+    color: "text-success",
+  },
+  {
+    key: "failed",
+    label: "Failed",
+    icon: "fa-circle-xmark",
+    color: "text-error",
+  },
 ];
 
 function localDateTimeValue(date) {
-	return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-		.toISOString()
-		.slice(0, 16);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
 }
 
 export default function Queue() {
-	const [searchParams, setSearchParams] = useSearchParams();
-	const modal = useRef(null);
-	const [data, setData] = useState({
-		jobs: [],
-		stats: {},
-		currentPage: 1,
-		currentStatus: "all",
-	});
-	const [error, setError] = useState(null);
-	const [menuId, setMenuId] = useState(null);
-	const [selectedJobId, setSelectedJobId] = useState(null);
-	const [rescheduleDate, setRescheduleDate] = useState("");
-	const { toasts, notify, dismiss } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const modal = useRef(null);
+  const [data, setData] = useState({
+    jobs: [],
+    stats: {},
+    currentPage: 1,
+    currentStatus: "all",
+  });
+  const [error, setError] = useState(null);
+  const [menuId, setMenuId] = useState(null);
+  const [selectedJobId, setSelectedJobId] = useState(null);
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const { toasts, notify, dismiss } = useToast();
 
-	const status = searchParams.get("status") || "all";
-	const page = Number(searchParams.get("page") || 1);
+  const status = searchParams.get("status") || "all";
+  const page = Number(searchParams.get("page") || 1);
 
-	const loadQueue = useCallback(async () => {
-		try {
-			const query = new URLSearchParams({ page: String(page) });
-			if (status !== "all") query.set("status", status);
-			const response = await api(`/queue?${query}`);
-			const result = await response.json();
-			if (!result.success)
-				throw new Error(result.error || "Failed to load queue");
-			setData(result.data);
-			setError(null);
-		} catch (loadError) {
-			setError(loadError.message);
-		}
-	}, [page, status]);
+  const loadQueue = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({ page: String(page) });
+      if (status !== "all") query.set("status", status);
+      const response = await api(`/queue?${query}`);
+      const result = await response.json();
+      if (!result.success)
+        throw new Error(result.error || "Failed to load queue");
+      setData(result.data);
+      setError(null);
+    } catch (loadError) {
+      setError(loadError.message);
+    }
+  }, [page, status]);
 
-	useEffect(() => {
-		loadQueue();
-		const refresh = () => loadQueue();
-		socket.connect();
-		socket.on("wa:job:completed", refresh);
-		socket.on("wa:job:failed", refresh);
-		return () => {
-			socket.off("wa:job:completed", refresh);
-			socket.off("wa:job:failed", refresh);
-		};
-	}, [loadQueue]);
+  useEffect(() => {
+    loadQueue();
+    const refresh = () => loadQueue();
+    socket.connect();
+    socket.on("wa:job:completed", refresh);
+    socket.on("wa:job:failed", refresh);
+    return () => {
+      socket.off("wa:job:completed", refresh);
+      socket.off("wa:job:failed", refresh);
+    };
+  }, [loadQueue]);
 
-	// Close the row action menu on any outside click.
-	useEffect(() => {
-		if (menuId === null) return;
-		const close = () => setMenuId(null);
-		window.addEventListener("click", close);
-		return () => window.removeEventListener("click", close);
-	}, [menuId]);
+  // Close the row action menu on any outside click.
+  useEffect(() => {
+    if (menuId === null) return;
+    const close = () => setMenuId(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [menuId]);
 
-	function setFilter(nextStatus) {
-		setSearchParams(nextStatus === "all" ? {} : { status: nextStatus });
-	}
+  function setFilter(nextStatus) {
+    setSearchParams(nextStatus === "all" ? {} : { status: nextStatus });
+  }
 
-	function setPage(nextPage) {
-		const params = {};
-		if (status !== "all") params.status = status;
-		if (nextPage > 1) params.page = String(nextPage);
-		setSearchParams(params);
-	}
+  function setPage(nextPage) {
+    const params = {};
+    if (status !== "all") params.status = status;
+    if (nextPage > 1) params.page = String(nextPage);
+    setSearchParams(params);
+  }
 
-	async function mutate(path, options, successMessage) {
-		setMenuId(null);
-		try {
-			const response = await api(path, options);
-			const result = await response.json();
-			if (!result.success) throw new Error(result.error || "Request failed");
-			setError(null);
-			await loadQueue();
-			if (successMessage) notify(successMessage, "success");
-		} catch (mutationError) {
-			setError(mutationError.message);
-			notify(mutationError.message, "error");
-		}
-	}
+  async function mutate(path, options, successMessage) {
+    setMenuId(null);
+    try {
+      const response = await api(path, options);
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error || "Request failed");
+      setError(null);
+      await loadQueue();
+      if (successMessage) notify(successMessage, "success");
+    } catch (mutationError) {
+      setError(mutationError.message);
+      notify(mutationError.message, "error");
+    }
+  }
 
-	function openReschedule(jobId) {
-		setMenuId(null);
-		setSelectedJobId(jobId);
-		setRescheduleDate(localDateTimeValue(new Date()));
-		modal.current?.showModal();
-	}
+  function openReschedule(jobId) {
+    setMenuId(null);
+    setSelectedJobId(jobId);
+    setRescheduleDate(localDateTimeValue(new Date()));
+    modal.current?.showModal();
+  }
 
-	function submitReschedule() {
-		if (!rescheduleDate) {
-			notify("Please select a date and time", "error");
-			return;
-		}
-		modal.current?.close();
-		mutate(
-			`/queue/${selectedJobId}/reschedule`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					scheduleAt: new Date(rescheduleDate).toISOString(),
-				}),
-			},
-			"Job rescheduled successfully",
-		);
-	}
+  function submitReschedule() {
+    if (!rescheduleDate) {
+      notify("Please select a date and time", "error");
+      return;
+    }
+    modal.current?.close();
+    mutate(
+      `/queue/${selectedJobId}/reschedule`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scheduleAt: new Date(rescheduleDate).toISOString(),
+        }),
+      },
+      "Job rescheduled successfully",
+    );
+  }
 
-	function canDeleteStatus(job) {
-		return (
-			job.jid === "status@broadcast" &&
-			job.message_key &&
-			job.status === "completed" &&
-			!job.status_deleted &&
-			(Date.now() - new Date(job.created_at).getTime()) / 36e5 <= 24
-		);
-	}
+  function canDeleteStatus(job) {
+    return (
+      job.jid === "status@broadcast" &&
+      job.message_key &&
+      job.status === "completed" &&
+      !job.status_deleted &&
+      (Date.now() - new Date(job.created_at).getTime()) / 36e5 <= 24
+    );
+  }
 
-	return (
-		<DashboardLayout>
-			<div className="container mx-auto px-4 py-8 flex flex-col flex-1">
-				<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-					<div>
-						<h1 className="text-3xl font-bold flex items-center gap-3">
-							<i className="fa-solid fa-list-check text-primary" />
-							Message Queue
-						</h1>
-						<p className="text-base-content/60 mt-1">
-							Manage and monitor your message jobs
-						</p>
-					</div>
-					<Link
-						to="/compose"
-						className="btn btn-primary gap-2 w-full sm:w-auto"
-					>
-						<i className="fa-solid fa-plus" />
-						Compose New
-					</Link>
-				</div>
+  return (
+    <DashboardLayout>
+      <div className="container mx-auto px-4 py-8 flex flex-col flex-1">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+          <div>
+            <h1 className="text-3xl font-bold flex items-center gap-3">
+              <i className="fa-solid fa-list-check text-primary" />
+              Message Queue
+            </h1>
+            <p className="text-base-content/60 mt-1">
+              Manage and monitor your message jobs
+            </p>
+          </div>
+          <Link
+            to="/compose"
+            className="btn btn-primary gap-2 w-full sm:w-auto"
+          >
+            <i className="fa-solid fa-plus" />
+            Compose New
+          </Link>
+        </div>
 
-				<div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-					{STATS.map((stat) => (
-						<div
-							key={stat.key}
-							className="stat bg-base-100 rounded-box shadow-md p-4"
-						>
-							<div className={`stat-figure ${stat.color}`}>
-								<i className={`fa-solid ${stat.icon} text-2xl`} />
-							</div>
-							<div className="stat-title text-xs">{stat.label}</div>
-							<div className={`stat-value ${stat.color} text-2xl`}>
-								{data.stats[stat.key] || 0}
-							</div>
-						</div>
-					))}
-				</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+          {STATS.map((stat) => (
+            <div
+              key={stat.key}
+              className="stat bg-base-100 rounded-box shadow-md p-4"
+            >
+              <div className={`stat-figure ${stat.color}`}>
+                <i className={`fa-solid ${stat.icon} text-2xl`} />
+              </div>
+              <div className="stat-title text-xs">{stat.label}</div>
+              <div className={`stat-value ${stat.color} text-2xl`}>
+                {data.stats[stat.key] || 0}
+              </div>
+            </div>
+          ))}
+        </div>
 
-				<div className="flex flex-wrap gap-2 mb-6">
-					{FILTERS.map((filter) => (
-						<button
-							type="button"
-							key={filter}
-							className={`btn btn-sm gap-2 ${status === filter ? "btn-primary" : "btn-ghost"}`}
-							onClick={() => setFilter(filter)}
-						>
-							<i className={`fa-solid ${FILTER_ICONS[filter]}`} />
-							{filter[0].toUpperCase() + filter.slice(1)}
-						</button>
-					))}
-				</div>
+        <div className="flex flex-wrap gap-2 mb-6">
+          {FILTERS.map((filter) => (
+            <button
+              type="button"
+              key={filter}
+              className={`btn btn-sm gap-2 ${status === filter ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => setFilter(filter)}
+            >
+              <i className={`fa-solid ${FILTER_ICONS[filter]}`} />
+              {filter[0].toUpperCase() + filter.slice(1)}
+            </button>
+          ))}
+        </div>
 
-				{error && (
-					<div className="alert alert-error mb-6">
-						<i className="fa-solid fa-circle-xmark" />
-						<span>{error}</span>
-						<button
-							type="button"
-							className="btn btn-sm btn-ghost"
-							onClick={() => setError(null)}
-						>
-							<i className="fa-solid fa-xmark" />
-						</button>
-					</div>
-				)}
+        {error && (
+          <div className="alert alert-error mb-6">
+            <i className="fa-solid fa-circle-xmark" />
+            <span>{error}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setError(null)}
+            >
+              <i className="fa-solid fa-xmark" />
+            </button>
+          </div>
+        )}
 
-				<div className="card flex flex-col flex-1 bg-base-100 shadow-xl animate-fade-in-up">
-					<div className="card-body flex flex-col p-0 gap-0">
-						{data.jobs.length > 0 ? (
-							<>
-								<div className="flex-1 overflow-x-auto px-2 sm:px-6">
-									<table className="table table-zebra w-full">
-										<thead>
-											<tr>
-												<th className="hidden md:table-cell">Job ID</th>
-												<th>To</th>
-												<th>Type</th>
-												<th className="hidden lg:table-cell">Source</th>
-												<th>Status</th>
-												<th className="hidden lg:table-cell">Attempts</th>
-												<th className="hidden md:table-cell">Created</th>
-												<th className="text-right">Actions</th>
-											</tr>
-										</thead>
-										<tbody>
-											{data.jobs.map((job) => (
-												<JobRow
-													key={job.job_id}
-													job={job}
-													menuOpen={menuId === job.job_id}
-													onMenu={(event) => {
-														event.stopPropagation();
-														setMenuId(
-															menuId === job.job_id ? null : job.job_id,
-														);
-													}}
-													onCancel={() =>
-														window.confirm(
-															"Are you sure you want to cancel this job?",
-														) &&
-														mutate(
-															`/queue/${job.job_id}/cancel`,
-															{ method: "POST" },
-															"Job cancelled successfully",
-														)
-													}
-													onDelete={() =>
-														window.confirm(
-															"Are you sure you want to delete this job?",
-														) &&
-														mutate(
-															`/queue/${job.job_id}`,
-															{ method: "DELETE" },
-															"Job deleted successfully",
-														)
-													}
-													onStatusDelete={() =>
-														window.confirm(
-															"Are you sure you want to delete this status from WhatsApp? This will remove it for all viewers.",
-														) &&
-														mutate(
-															`/queue/${job.job_id}/status`,
-															{ method: "DELETE" },
-															"Status deleted from WhatsApp successfully",
-														)
-													}
-													onReschedule={() => openReschedule(job.job_id)}
-													showStatusDelete={canDeleteStatus(job)}
-												/>
-											))}
-										</tbody>
-									</table>
-								</div>
-								<div className="flex justify-center py-4 border-t border-base-200">
-									<div className="join">
-										{data.currentPage > 1 && (
-											<button
-												type="button"
-												className="join-item btn"
-												onClick={() => setPage(data.currentPage - 1)}
-											>
-												Previous
-											</button>
-										)}
-										<button
-											type="button"
-											className="join-item btn btn-disabled"
-										>
-											Page {data.currentPage}
-										</button>
-										{data.jobs.length === PAGE_SIZE && (
-											<button
-												type="button"
-												className="join-item btn"
-												onClick={() => setPage(data.currentPage + 1)}
-											>
-												Next
-											</button>
-										)}
-									</div>
-								</div>
-							</>
-						) : (
-							<div className="text-center py-12 text-base-content/60">
-								<i className="fa-solid fa-inbox text-6xl mb-4 opacity-30" />
-								<p className="text-xl">No messages in queue</p>
-								<Link to="/compose" className="btn btn-primary mt-4 gap-2">
-									<i className="fa-solid fa-pen-to-square" />
-									Send a message
-								</Link>
-							</div>
-						)}
-					</div>
-				</div>
+        <div className="card flex flex-col flex-1 bg-base-100 shadow-xl animate-fade-in-up">
+          <div className="card-body flex flex-col p-0 gap-0">
+            {data.jobs.length > 0 ? (
+              <>
+                <div className="flex-1 overflow-x-auto px-2 sm:px-6">
+                  <table className="table table-zebra w-full">
+                    <thead>
+                      <tr>
+                        <th className="hidden md:table-cell">Job ID</th>
+                        <th>To</th>
+                        <th>Type</th>
+                        <th className="hidden lg:table-cell">Source</th>
+                        <th>Status</th>
+                        <th className="hidden lg:table-cell">Attempts</th>
+                        <th className="hidden md:table-cell">Created</th>
+                        <th className="text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.jobs.map((job) => (
+                        <JobRow
+                          key={job.job_id}
+                          job={job}
+                          menuOpen={menuId === job.job_id}
+                          onMenu={(event) => {
+                            event.stopPropagation();
+                            setMenuId(
+                              menuId === job.job_id ? null : job.job_id,
+                            );
+                          }}
+                          onCancel={() =>
+                            window.confirm(
+                              "Are you sure you want to cancel this job?",
+                            ) &&
+                            mutate(
+                              `/queue/${job.job_id}/cancel`,
+                              { method: "POST" },
+                              "Job cancelled successfully",
+                            )
+                          }
+                          onDelete={() =>
+                            window.confirm(
+                              "Are you sure you want to delete this job?",
+                            ) &&
+                            mutate(
+                              `/queue/${job.job_id}`,
+                              { method: "DELETE" },
+                              "Job deleted successfully",
+                            )
+                          }
+                          onStatusDelete={() =>
+                            window.confirm(
+                              "Are you sure you want to delete this status from WhatsApp? This will remove it for all viewers.",
+                            ) &&
+                            mutate(
+                              `/queue/${job.job_id}/status`,
+                              { method: "DELETE" },
+                              "Status deleted from WhatsApp successfully",
+                            )
+                          }
+                          onReschedule={() => openReschedule(job.job_id)}
+                          showStatusDelete={canDeleteStatus(job)}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex justify-center py-4 border-t border-base-200">
+                  <div className="join">
+                    {data.currentPage > 1 && (
+                      <button
+                        type="button"
+                        className="join-item btn"
+                        onClick={() => setPage(data.currentPage - 1)}
+                      >
+                        Previous
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="join-item btn btn-disabled"
+                    >
+                      Page {data.currentPage}
+                    </button>
+                    {data.jobs.length === PAGE_SIZE && (
+                      <button
+                        type="button"
+                        className="join-item btn"
+                        onClick={() => setPage(data.currentPage + 1)}
+                      >
+                        Next
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="text-center py-12 text-base-content/60">
+                <i className="fa-solid fa-inbox text-6xl mb-4 opacity-30" />
+                <p className="text-xl">No messages in queue</p>
+                <Link to="/compose" className="btn btn-primary mt-4 gap-2">
+                  <i className="fa-solid fa-pen-to-square" />
+                  Send a message
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
 
-				<dialog ref={modal} className="modal modal-bottom sm:modal-middle">
-					<div className="modal-box">
-						<h3 className="font-bold text-lg flex items-center gap-2">
-							<i className="fa-solid fa-calendar-pen text-primary" />
-							Reschedule Message
-						</h3>
-						<div className="form-control mt-4">
-							<label htmlFor="new-schedule-time" className="label">
-								<span className="label-text">New Schedule Time</span>
-							</label>
-							<input
-								id="new-schedule-time"
-								type="datetime-local"
-								className="input input-bordered"
-								value={rescheduleDate}
-								min={localDateTimeValue(new Date())}
-								onChange={(event) => setRescheduleDate(event.target.value)}
-							/>
-						</div>
-						<div className="modal-action">
-							<button
-								type="button"
-								className="btn"
-								onClick={() => modal.current?.close()}
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								className="btn btn-primary gap-2"
-								onClick={submitReschedule}
-							>
-								<i className="fa-solid fa-check" />
-								Reschedule
-							</button>
-						</div>
-					</div>
-					<form method="dialog" className="modal-backdrop">
-						<button type="button">close</button>
-					</form>
-				</dialog>
+        <dialog ref={modal} className="modal modal-bottom sm:modal-middle">
+          <div className="modal-box">
+            <h3 className="font-bold text-lg flex items-center gap-2">
+              <i className="fa-solid fa-calendar-pen text-primary" />
+              Reschedule Message
+            </h3>
+            <div className="form-control mt-4">
+              <label htmlFor="new-schedule-time" className="label">
+                <span className="label-text">New Schedule Time</span>
+              </label>
+              <input
+                id="new-schedule-time"
+                type="datetime-local"
+                className="input input-bordered"
+                value={rescheduleDate}
+                min={localDateTimeValue(new Date())}
+                onChange={(event) => setRescheduleDate(event.target.value)}
+              />
+            </div>
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => modal.current?.close()}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary gap-2"
+                onClick={submitReschedule}
+              >
+                <i className="fa-solid fa-check" />
+                Reschedule
+              </button>
+            </div>
+          </div>
+          <form method="dialog" className="modal-backdrop">
+            <button type="button">close</button>
+          </form>
+        </dialog>
 
-				<ToastHost toasts={toasts} onDismiss={dismiss} />
-			</div>
-		</DashboardLayout>
-	);
+        <ToastHost toasts={toasts} onDismiss={dismiss} />
+      </div>
+    </DashboardLayout>
+  );
 }
 
 function JobRow({
-	job,
-	menuOpen,
-	onMenu,
-	onCancel,
-	onDelete,
-	onStatusDelete,
-	onReschedule,
-	showStatusDelete,
+  job,
+  menuOpen,
+  onMenu,
+  onCancel,
+  onDelete,
+  onStatusDelete,
+  onReschedule,
+  showStatusDelete,
 }) {
-	return (
-		<>
-			<tr className="hover">
-				<td className="hidden md:table-cell font-mono text-xs">
-					<span className="badge badge-ghost">
-						{job.job_id.substring(0, 8)}...
-					</span>
-				</td>
-				<td className="max-w-[160px] sm:max-w-[200px] truncate font-mono text-sm">
-					<div className="flex flex-col gap-1">
-						<span className="truncate">{job.recipient_name || "Unknown"}</span>
-						<span className="text-xs text-base-content/60">
-							{job.recipient_phone}
-						</span>
-					</div>
-				</td>
-				<td>
-					<span className="badge badge-outline gap-1">
-						<i className={`fa-solid ${TYPE_ICONS[job.type] || "fa-file"}`} />
-						{job.type}
-					</span>
-				</td>
-				<td className="hidden lg:table-cell">
-					{job.source === "api" ? (
-						<span className="badge badge-info badge-sm gap-1">
-							<i className="fa-solid fa-code" /> API
-						</span>
-					) : (
-						<span className="badge badge-ghost badge-sm gap-1">
-							<i className="fa-solid fa-desktop" /> Dashboard
-						</span>
-					)}
-				</td>
-				<td>
-					<div className="flex items-center gap-2">
-						<span className={`badge gap-1 ${STATUS_CLASSES[job.status] || ""}`}>
-							{job.status}
-						</span>
-						{job.status_deleted && (
-							<span
-								className="badge badge-warning gap-1"
-								title="Status deleted from WhatsApp"
-							>
-								<i className="fa-solid fa-eye-slash text-xs" />
-								deleted
-							</span>
-						)}
-					</div>
-				</td>
-				<td className="hidden lg:table-cell">
-					{job.attempts}/{job.max_attempts}
-				</td>
-				<td className="hidden md:table-cell text-sm max-w-[200px] truncate">
-					{new Date(job.created_at).toLocaleString()}
-				</td>
-				<td className="text-right">
-					<div
-						className={`dropdown dropdown-end${menuOpen ? " dropdown-open" : ""}`}
-					>
-						<button
-							type="button"
-							className="btn btn-ghost btn-sm"
-							onClick={onMenu}
-						>
-							<i className="fa-solid fa-ellipsis-vertical" />
-						</button>
-						<ul className="dropdown-content z-50 menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200">
-							{["pending", "scheduled"].includes(job.status) && (
-								<>
-									<li>
-										<button type="button" className="gap-2" onClick={onCancel}>
-											<i className="fa-solid fa-ban text-warning" />
-											Cancel
-										</button>
-									</li>
-									<li>
-										<button
-											type="button"
-											className="gap-2"
-											onClick={onReschedule}
-										>
-											<i className="fa-solid fa-calendar-pen text-info" />
-											Reschedule
-										</button>
-									</li>
-								</>
-							)}
-							{showStatusDelete && (
-								<li>
-									<button
-										type="button"
-										className="gap-2 text-warning"
-										onClick={onStatusDelete}
-									>
-										<i className="fa-solid fa-eye-slash" />
-										Delete Status
-									</button>
-								</li>
-							)}
-							<li>
-								<button
-									type="button"
-									className="gap-2 text-error"
-									onClick={onDelete}
-								>
-									<i className="fa-solid fa-trash" />
-									Delete
-								</button>
-							</li>
-						</ul>
-					</div>
-				</td>
-			</tr>
-			{job.last_error && (
-				<tr>
-					<td colSpan="8" className="text-error text-xs bg-error/10 py-2">
-						<i className="fa-solid fa-triangle-exclamation mr-2" />
-						Error: {job.last_error}
-					</td>
-				</tr>
-			)}
-		</>
-	);
+  return (
+    <>
+      <tr className="hover">
+        <td className="hidden md:table-cell font-mono text-xs">
+          <span className="badge badge-ghost">
+            {job.job_id.substring(0, 8)}...
+          </span>
+        </td>
+        <td className="max-w-[160px] sm:max-w-[200px] truncate font-mono text-sm">
+          <div className="flex flex-col gap-1">
+            <span className="truncate">{job.recipient_name || "Unknown"}</span>
+            <span className="text-xs text-base-content/60">
+              {job.recipient_phone}
+            </span>
+          </div>
+        </td>
+        <td>
+          <span className="badge badge-outline gap-1">
+            <i className={`fa-solid ${TYPE_ICONS[job.type] || "fa-file"}`} />
+            {job.type}
+          </span>
+        </td>
+        <td className="hidden lg:table-cell">
+          {job.source === "api" ? (
+            <span className="badge badge-info badge-sm gap-1">
+              <i className="fa-solid fa-code" /> API
+            </span>
+          ) : (
+            <span className="badge badge-ghost badge-sm gap-1">
+              <i className="fa-solid fa-desktop" /> Dashboard
+            </span>
+          )}
+        </td>
+        <td>
+          <div className="flex items-center gap-2">
+            <span className={`badge gap-1 ${STATUS_CLASSES[job.status] || ""}`}>
+              {job.status}
+            </span>
+            {job.status_deleted && (
+              <span
+                className="badge badge-warning gap-1"
+                title="Status deleted from WhatsApp"
+              >
+                <i className="fa-solid fa-eye-slash text-xs" />
+                deleted
+              </span>
+            )}
+          </div>
+        </td>
+        <td className="hidden lg:table-cell">
+          {job.attempts}/{job.max_attempts}
+        </td>
+        <td className="hidden md:table-cell text-sm max-w-[200px] truncate">
+          {new Date(job.created_at).toLocaleString()}
+        </td>
+        <td className="text-right">
+          <div
+            className={`dropdown dropdown-end${menuOpen ? " dropdown-open" : ""}`}
+          >
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onMenu}
+            >
+              <i className="fa-solid fa-ellipsis-vertical" />
+            </button>
+            <ul className="dropdown-content z-50 menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200">
+              {["pending", "scheduled"].includes(job.status) && (
+                <>
+                  <li>
+                    <button type="button" className="gap-2" onClick={onCancel}>
+                      <i className="fa-solid fa-ban text-warning" />
+                      Cancel
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className="gap-2"
+                      onClick={onReschedule}
+                    >
+                      <i className="fa-solid fa-calendar-pen text-info" />
+                      Reschedule
+                    </button>
+                  </li>
+                </>
+              )}
+              {showStatusDelete && (
+                <li>
+                  <button
+                    type="button"
+                    className="gap-2 text-warning"
+                    onClick={onStatusDelete}
+                  >
+                    <i className="fa-solid fa-eye-slash" />
+                    Delete Status
+                  </button>
+                </li>
+              )}
+              <li>
+                <button
+                  type="button"
+                  className="gap-2 text-error"
+                  onClick={onDelete}
+                >
+                  <i className="fa-solid fa-trash" />
+                  Delete
+                </button>
+              </li>
+            </ul>
+          </div>
+        </td>
+      </tr>
+      {job.last_error && (
+        <tr>
+          <td colSpan="8" className="text-error text-xs bg-error/10 py-2">
+            <i className="fa-solid fa-triangle-exclamation mr-2" />
+            Error: {job.last_error}
+          </td>
+        </tr>
+      )}
+    </>
+  );
 }

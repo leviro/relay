@@ -10,29 +10,29 @@ const logger = createLogger("mongoose");
 let isConnected = false;
 
 export async function connectMongoDB() {
-	if (isConnected) return;
+  if (isConnected) return;
 
-	const uri =
-		process.env.MONGODB_URI || "mongodb://localhost:27017/wa-scheduler";
+  const uri =
+    process.env.MONGODB_URI || "mongodb://localhost:27017/wa-scheduler";
 
-	mongoose.connection.on("connected", () => {
-		isConnected = true;
-		logger.info("MongoDB connected");
-	});
-	mongoose.connection.on("error", (err) =>
-		logger.error({ err }, "MongoDB error"),
-	);
-	mongoose.connection.on("disconnected", () => {
-		isConnected = false;
-		logger.warn("MongoDB disconnected");
-	});
+  mongoose.connection.on("connected", () => {
+    isConnected = true;
+    logger.info("MongoDB connected");
+  });
+  mongoose.connection.on("error", (err) =>
+    logger.error({ err }, "MongoDB error"),
+  );
+  mongoose.connection.on("disconnected", () => {
+    isConnected = false;
+    logger.warn("MongoDB disconnected");
+  });
 
-	await mongoose.connect(uri, {
-		serverSelectionTimeoutMS: 5000,
-		socketTimeoutMS: 45000,
-	});
+  await mongoose.connect(uri, {
+    serverSelectionTimeoutMS: 5000,
+    socketTimeoutMS: 45000,
+  });
 }
 
 export function getMongooseConnection() {
-	return mongoose.connection;
+  return mongoose.connection;
 }

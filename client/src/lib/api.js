@@ -1,42 +1,42 @@
 const INTERNAL_HEADER = { "X-Requested-With": "wa-scheduler-spa" };
 
 function readCookie(name) {
-	const prefix = `${name}=`;
-	return (
-		document.cookie
-			.split("; ")
-			.find((cookie) => cookie.startsWith(prefix))
-			?.slice(prefix.length) || ""
-	);
+  const prefix = `${name}=`;
+  return (
+    document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith(prefix))
+      ?.slice(prefix.length) || ""
+  );
 }
 
 async function getCsrfToken() {
-	const existing = readCookie("XSRF-TOKEN");
-	if (existing) return decodeURIComponent(existing);
-	await fetch("/api/auth/csrf", {
-		credentials: "same-origin",
-		headers: INTERNAL_HEADER,
-	});
-	return decodeURIComponent(readCookie("XSRF-TOKEN"));
+  const existing = readCookie("XSRF-TOKEN");
+  if (existing) return decodeURIComponent(existing);
+  await fetch("/api/auth/csrf", {
+    credentials: "same-origin",
+    headers: INTERNAL_HEADER,
+  });
+  return decodeURIComponent(readCookie("XSRF-TOKEN"));
 }
 
 export async function api(url, options = {}) {
-	const method = options.method?.toUpperCase() || "GET";
-	const headers = new Headers(options.headers);
-	const endpoint = url.startsWith("/api/") ? url : `/api${url}`;
-	const isExternal = endpoint.startsWith("/api/v1/");
+  const method = options.method?.toUpperCase() || "GET";
+  const headers = new Headers(options.headers);
+  const endpoint = url.startsWith("/api/") ? url : `/api${url}`;
+  const isExternal = endpoint.startsWith("/api/v1/");
 
-	if (!isExternal)
-		headers.set("X-Requested-With", INTERNAL_HEADER["X-Requested-With"]);
-	if (method !== "GET" && method !== "HEAD" && !isExternal) {
-		headers.set("X-CSRF-Token", await getCsrfToken());
-	}
+  if (!isExternal)
+    headers.set("X-Requested-With", INTERNAL_HEADER["X-Requested-With"]);
+  if (method !== "GET" && method !== "HEAD" && !isExternal) {
+    headers.set("X-CSRF-Token", await getCsrfToken());
+  }
 
-	return fetch(endpoint, {
-		...options,
-		credentials: "same-origin",
-		headers,
-	});
+  return fetch(endpoint, {
+    ...options,
+    credentials: "same-origin",
+    headers,
+  });
 }
 
 /**
@@ -45,14 +45,14 @@ export async function api(url, options = {}) {
  * on a 401 instead of leaving the caller to render a stuck/broken page.
  */
 export async function apiJson(url, options = {}) {
-	const response = await api(url, options);
+  const response = await api(url, options);
 
-	if (response.status === 401) {
-		window.location.href = "/auth/login";
-		throw new Error("Not authenticated");
-	}
+  if (response.status === 401) {
+    window.location.href = "/auth/login";
+    throw new Error("Not authenticated");
+  }
 
-	const data = await response.json();
-	if (!data.success) throw new Error(data.error || "Request failed");
-	return data.data;
+  const data = await response.json();
+  if (!data.success) throw new Error(data.error || "Request failed");
+  return data.data;
 }

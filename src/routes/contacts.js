@@ -15,32 +15,32 @@ const router = express.Router();
 
 // File upload configuration
 const storage = multer.diskStorage({
-	destination: (_req, _file, cb) => {
-		// Ensure uploads directory exists (should be created by app init, but safety first)
-		cb(null, config.uploadsDir);
-	},
-	filename: (_req, file, cb) => {
-		const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-		cb(
-			null,
-			`contacts-import-${uniqueSuffix}${path.extname(file.originalname)}`,
-		);
-	},
+  destination: (_req, _file, cb) => {
+    // Ensure uploads directory exists (should be created by app init, but safety first)
+    cb(null, config.uploadsDir);
+  },
+  filename: (_req, file, cb) => {
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(
+      null,
+      `contacts-import-${uniqueSuffix}${path.extname(file.originalname)}`,
+    );
+  },
 });
 
 const upload = multer({
-	storage: storage,
-	limits: { fileSize: config.upload.maxFileSize }, // 50MB from config
-	fileFilter: (_req, file, cb) => {
-		// Basic CSV/Excel check
-		const allowed = [".csv", ".xlsx", ".xls"];
-		const ext = path.extname(file.originalname).toLowerCase();
-		if (allowed.includes(ext)) {
-			cb(null, true);
-		} else {
-			cb(new Error("Invalid file type. Only CSV and Excel files are allowed."));
-		}
-	},
+  storage: storage,
+  limits: { fileSize: config.upload.maxFileSize }, // 50MB from config
+  fileFilter: (_req, file, cb) => {
+    // Basic CSV/Excel check
+    const allowed = [".csv", ".xlsx", ".xls"];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowed.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Invalid file type. Only CSV and Excel files are allowed."));
+    }
+  },
 });
 
 router.use(requireAuth);
@@ -67,8 +67,8 @@ router.delete("/groups/:id", contactsController.deleteGroup);
 router.get("/groups/:id/members", contactsController.getGroupMembers);
 router.post("/groups/:id/members", contactsController.addMembers);
 router.delete(
-	"/groups/:id/members/:contactId",
-	contactsController.removeMember,
+  "/groups/:id/members/:contactId",
+  contactsController.removeMember,
 );
 
 export default router;

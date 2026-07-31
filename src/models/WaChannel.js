@@ -7,17 +7,17 @@ import mongoose from "mongoose";
 
 const { Schema, model } = mongoose;
 const WaChannelSchema = new Schema(
-	{
-		jid: { type: String, required: true, unique: true },
-		name: { type: String },
-		description: { type: String },
-		subscriberCount: { type: Number, default: 0 },
-		role: { type: String },
-		isVerified: { type: Boolean, default: false },
-		inviteCode: { type: String },
-		image: { type: String },
-		isMuted: { type: Boolean, default: false },
-	},
-	{ timestamps: { createdAt: "createdAt", updatedAt: "lastUpdated" } },
+  {
+    jid: { type: String, required: true, unique: true },
+    name: { type: String },
+    description: { type: String },
+    subscriberCount: { type: Number, default: 0 },
+    role: { type: String },
+    isVerified: { type: Boolean, default: false },
+    inviteCode: { type: String },
+    image: { type: String },
+    isMuted: { type: Boolean, default: false },
+  },
+  { timestamps: { createdAt: "createdAt", updatedAt: "lastUpdated" } },
 );
 export const WaChannel = model("WaChannel", WaChannelSchema);

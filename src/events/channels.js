@@ -4,26 +4,26 @@
  */
 
 export const CHANNELS = {
-	// Worker → API: WhatsApp session state changed
-	SESSION_UPDATE: "wa:session",
+  // Worker → API: WhatsApp session state changed
+  SESSION_UPDATE: "wa:session",
 
-	// Worker → API: New QR code available for pairing
-	QR_UPDATE: "wa:qr",
+  // Worker → API: New QR code available for pairing
+  QR_UPDATE: "wa:qr",
 
-	// Worker → API: A WA label was created/updated/synced
-	LABEL_SYNCED: "wa:label:synced",
+  // Worker → API: A WA label was created/updated/synced
+  LABEL_SYNCED: "wa:label:synced",
 
-	// Worker → API: A single message job completed
-	JOB_COMPLETED: "wa:job:completed",
+  // Worker → API: A single message job completed
+  JOB_COMPLETED: "wa:job:completed",
 
-	// Worker → API: A single message job failed
-	JOB_FAILED: "wa:job:failed",
+  // Worker → API: A single message job failed
+  JOB_FAILED: "wa:job:failed",
 
-	// Worker → API: Campaign recipient progress update
-	CAMPAIGN_PROGRESS: "wa:campaign:progress",
+  // Worker → API: Campaign recipient progress update
+  CAMPAIGN_PROGRESS: "wa:campaign:progress",
 
-	// Worker → API: Sync progress (contacts/groups)
-	SYNC_PROGRESS: "wa:sync:progress",
+  // Worker → API: Sync progress (contacts/groups)
+  SYNC_PROGRESS: "wa:sync:progress",
 };
 
 /**
@@ -31,7 +31,7 @@ export const CHANNELS = {
  * subscribes. Each message body is a JSON object (may be empty `{}`).
  */
 export const COMMANDS = {
-	CONNECT: "wa:cmd:connect",
-	LOGOUT: "wa:cmd:logout",
-	REFRESH: "wa:cmd:refresh",
+  CONNECT: "wa:cmd:connect",
+  LOGOUT: "wa:cmd:logout",
+  REFRESH: "wa:cmd:refresh",
 };

@@ -22,17 +22,17 @@ router.get("/compose", requireAuth, dashboardController.showCompose);
 
 // GET /compose/validate - Validate a phone number or JID
 router.get(
-	"/compose/validate",
-	requireAuth,
-	dashboardController.validateRecipient,
+  "/compose/validate",
+  requireAuth,
+  dashboardController.validateRecipient,
 );
 
 // POST /compose - Send/schedule message
 router.post(
-	"/compose",
-	requireAuth,
-	dashboardController.upload.array("media", 10),
-	dashboardController.handleCompose,
+  "/compose",
+  requireAuth,
+  dashboardController.upload.array("media", 10),
+  dashboardController.handleCompose,
 );
 
 // GET /queue - Message queue page
@@ -40,30 +40,30 @@ router.get("/queue", requireAuth, dashboardController.showQueue);
 
 // POST /queue/:jobId/cancel - Cancel a job
 router.post(
-	"/queue/:jobId/cancel",
-	requireAuth,
-	dashboardController.handleCancelJob,
+  "/queue/:jobId/cancel",
+  requireAuth,
+  dashboardController.handleCancelJob,
 );
 
 // DELETE /queue/:jobId - Delete a job
 router.delete(
-	"/queue/:jobId",
-	requireAuth,
-	dashboardController.handleDeleteJob,
+  "/queue/:jobId",
+  requireAuth,
+  dashboardController.handleDeleteJob,
 );
 
 // POST /queue/:jobId/reschedule - Reschedule a job
 router.post(
-	"/queue/:jobId/reschedule",
-	requireAuth,
-	dashboardController.handleRescheduleJob,
+  "/queue/:jobId/reschedule",
+  requireAuth,
+  dashboardController.handleRescheduleJob,
 );
 
 // DELETE /queue/:jobId/status - Delete a status message from WhatsApp
 router.delete(
-	"/queue/:jobId/status",
-	requireAuth,
-	dashboardController.handleDeleteStatus,
+  "/queue/:jobId/status",
+  requireAuth,
+  dashboardController.handleDeleteStatus,
 );
 
 // GET /scheduled - Scheduled messages page
@@ -74,16 +74,16 @@ router.get("/logs", requireAuth, dashboardController.showLogs);
 
 // GET /logs/:filename/download - Download a log file
 router.get(
-	"/logs/:filename/download",
-	requireAuth,
-	dashboardController.downloadLogFile,
+  "/logs/:filename/download",
+  requireAuth,
+  dashboardController.downloadLogFile,
 );
 
 // DELETE /logs/:filename - Delete a log file
 router.delete(
-	"/logs/:filename",
-	requireAuth,
-	dashboardController.deleteLogFile,
+  "/logs/:filename",
+  requireAuth,
+  dashboardController.deleteLogFile,
 );
 
 // GET /api-access - API Access management page
@@ -100,26 +100,26 @@ router.get("/audit.json", requireAuth, getAuditLogs);
 // GET /compose/label-chats?labelId=xxx
 // Returns the WhatsApp chats associated with a label (for compose form preview)
 router.get("/compose/label-chats", requireAuth, async (req, res) => {
-	try {
-		const { labelId } = req.query;
-		if (!labelId)
-			return res.json({ success: false, message: "labelId required" });
-		const { Label } = await import("../models/Label.js");
-		const label = await Label.findOne({ waId: labelId }).lean();
-		if (!label)
-			return res.json({ success: true, data: { label: null, chats: [] } });
-		// Try to get display names from WA contacts/groups
-		const { getContactName, getGroupName } = await import(
-			"../services/whatsapp.js"
-		).catch(() => ({}));
-		const chats = (label.associatedJids || []).map((jid) => ({
-			jid,
-			name: (getGroupName?.(jid) || getContactName?.(jid) || jid).toString(),
-		}));
-		return res.json({ success: true, data: { label, chats } });
-	} catch (err) {
-		return res.json({ success: false, message: err.message });
-	}
+  try {
+    const { labelId } = req.query;
+    if (!labelId)
+      return res.json({ success: false, message: "labelId required" });
+    const { Label } = await import("../models/Label.js");
+    const label = await Label.findOne({ waId: labelId }).lean();
+    if (!label)
+      return res.json({ success: true, data: { label: null, chats: [] } });
+    // Try to get display names from WA contacts/groups
+    const { getContactName, getGroupName } = await import(
+      "../services/whatsapp.js"
+    ).catch(() => ({}));
+    const chats = (label.associatedJids || []).map((jid) => ({
+      jid,
+      name: (getGroupName?.(jid) || getContactName?.(jid) || jid).toString(),
+    }));
+    return res.json({ success: true, data: { label, chats } });
+  } catch (err) {
+    return res.json({ success: false, message: err.message });
+  }
 });
 
 export default router;

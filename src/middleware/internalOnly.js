@@ -8,13 +8,13 @@ const INTERNAL_HEADER_VALUE = "wa-scheduler-spa";
  * X-API-Key-authenticated surface and is left untouched.
  */
 export function internalOnly(req, res, next) {
-	if (req.path.startsWith("/v1/")) return next();
+  if (req.path.startsWith("/v1/")) return next();
 
-	if (req.get(INTERNAL_HEADER) !== INTERNAL_HEADER_VALUE) {
-		return res
-			.status(404)
-			.json({ success: false, error: "Endpoint not found" });
-	}
+  if (req.get(INTERNAL_HEADER) !== INTERNAL_HEADER_VALUE) {
+    return res
+      .status(404)
+      .json({ success: false, error: "Endpoint not found" });
+  }
 
-	next();
+  next();
 }
