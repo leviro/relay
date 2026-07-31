@@ -3,9 +3,9 @@
  * Converts audio files to OGG Opus format for WhatsApp compatibility
  */
 
-import { spawn } from "child_process";
-import fs from "fs";
-import path from "path";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { createLogger } from "./logger.js";
 
 const logger = createLogger("audio-converter");
@@ -22,7 +22,7 @@ export async function convertToOpus(inputPath) {
 	}
 
 	// Get file extension
-	const ext = path.extname(inputPath).toLowerCase();
+	const _ext = path.extname(inputPath).toLowerCase();
 
 	// Create output path with .opus extension (WhatsApp prefers .opus over .ogg)
 	const outputPath = inputPath.replace(/\.[^.]+$/, "_converted.opus");

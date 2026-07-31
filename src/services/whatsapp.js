@@ -4,6 +4,8 @@
  * Core WhatsApp connection and messaging using Baileys v7
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import makeWASocket, {
 	DisconnectReason,
 	delay,
@@ -13,21 +15,15 @@ import makeWASocket, {
 	generateThumbnail,
 	generateWAMessage,
 	getAudioDuration,
-	isJidBroadcast,
-	isJidGroup,
 	isJidNewsletter,
 	jidNormalizedUser,
 	makeCacheableSignalKeyStore,
 } from "baileys";
 import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
-import fs from "fs";
-import path from "path";
 import pino from "pino";
 import QRCode from "qrcode";
 
-import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
-import { AuditLog } from "../models/AuditLog.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
 import { WaGroup } from "../models/WaGroup.js";
@@ -1434,7 +1430,7 @@ export async function sendAudioMessage(jid, audioPath, ptt = false) {
 			if (fs.existsSync(convertedPath)) {
 				try {
 					fs.unlinkSync(convertedPath);
-				} catch (e) {
+				} catch (_e) {
 					/* ignore */
 				}
 			}
@@ -1584,7 +1580,7 @@ export function normalizeJid(jid) {
 		return jid.replace("+", "");
 	}
 
-	return jid + "@s.whatsapp.net";
+	return `${jid}@s.whatsapp.net`;
 }
 
 /**

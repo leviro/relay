@@ -75,7 +75,7 @@ export const validateSingle = async (req, res) => {
 	}
 };
 
-export const validateBatch = async (req, res) => {
+export const validateBatch = async (_req, res) => {
 	try {
 		const result = await contactsService.batchValidateContacts();
 		res.json({ success: true, data: result });
@@ -85,7 +85,7 @@ export const validateBatch = async (req, res) => {
 	}
 };
 
-export const getChannels = async (req, res) => {
+export const getChannels = async (_req, res) => {
 	try {
 		const channels = await whatsappService.getChannels();
 		res.json({ success: true, data: { channels } });

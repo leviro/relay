@@ -8,11 +8,11 @@
  * - File and console output
  */
 
-import crypto from "crypto";
-import fs from "fs";
-import path from "path";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import pino from "pino";
-import { fileURLToPath } from "url";
 import { config } from "./config.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -190,7 +190,7 @@ function reqSerializer(req) {
 		headers: redactSensitiveData({
 			"user-agent": req.headers?.["user-agent"],
 			"content-type": req.headers?.["content-type"],
-			accept: req.headers?.["accept"],
+			accept: req.headers?.accept,
 		}),
 		remoteAddress: req.ip || req.socket?.remoteAddress,
 		remotePort: req.socket?.remotePort,

@@ -48,7 +48,7 @@ export function requireAuth(req, res, next) {
 /**
  * Middleware for optional authentication (sets req.user if authenticated)
  */
-export function optionalAuth(req, res, next) {
+export function optionalAuth(req, _res, next) {
 	let token = req.cookies?.auth_token;
 
 	if (!token) {
@@ -84,7 +84,7 @@ export const loginRateLimiter = rateLimit({
 		// Use IP + username for more granular limiting
 		return `${req.ip}:${req.body?.username || "unknown"}`;
 	},
-	handler: (req, res, next, options) => {
+	handler: (req, res, _next, options) => {
 		logger.warn(`Login rate limit exceeded for ${req.ip}`);
 		res.status(429).json(options.message);
 	},
@@ -102,7 +102,7 @@ export const apiRateLimiter = rateLimit({
 	},
 	standardHeaders: true,
 	legacyHeaders: false,
-	handler: (req, res, next, options) => {
+	handler: (req, res, _next, options) => {
 		logger.warn(`API rate limit exceeded for ${req.ip}`);
 		res.status(429).json(options.message);
 	},

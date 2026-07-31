@@ -4,7 +4,7 @@
  * Safely deletes uploaded files after processing
  */
 
-import fs from "fs";
+import fs from "node:fs";
 import { createLogger } from "./logger.js";
 
 const logger = createLogger("file-cleanup");

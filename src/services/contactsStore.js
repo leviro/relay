@@ -53,7 +53,7 @@ export function addContactsToCache(contacts) {
 	for (const contact of contacts) {
 		const jid = contact.jid || contact.id;
 		// Only add individual WhatsApp contacts
-		if (jid && jid.endsWith("@s.whatsapp.net") && !jid.startsWith("0")) {
+		if (jid?.endsWith("@s.whatsapp.net") && !jid.startsWith("0")) {
 			if (!contactsCache.has(jid)) {
 				contactsCache.add(jid);
 				addedCount++;

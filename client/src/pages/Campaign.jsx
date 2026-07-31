@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -42,7 +42,7 @@ export default function Campaign() {
 	const [warning, setWarning] = useState(null);
 	const [submitting, setSubmitting] = useState(false);
 
-	async function load() {
+	const load = useCallback(async () => {
 		try {
 			const result = await apiJson("/campaign");
 			setData({
@@ -55,7 +55,7 @@ export default function Campaign() {
 		} catch (err) {
 			setError(err.message);
 		}
-	}
+	}, []);
 
 	useEffect(() => {
 		load();
@@ -80,7 +80,7 @@ export default function Campaign() {
 		socket.connect();
 		socket.on("wa:campaign:progress", onProgress);
 		return () => socket.off("wa:campaign:progress", onProgress);
-	}, []);
+	}, [load]);
 
 	const isSelected = (jid) =>
 		form.recipients.some((recipient) => recipient.jid === jid);
@@ -213,6 +213,7 @@ export default function Campaign() {
 						</p>
 					</div>
 					<button
+						type="button"
 						className="btn btn-primary gap-2 w-full md:w-auto"
 						onClick={openModal}
 					>
@@ -226,6 +227,7 @@ export default function Campaign() {
 						<i className="fa-solid fa-circle-xmark" />
 						<span>{error}</span>
 						<button
+							type="button"
 							className="btn btn-sm btn-ghost"
 							onClick={() => setError(null)}
 						>
@@ -336,6 +338,7 @@ export default function Campaign() {
 													<div className="flex gap-1">
 														{campaign.status === "draft" && (
 															<button
+																type="button"
 																className="btn btn-xs btn-success gap-1"
 																onClick={() =>
 																	queueCampaign(campaign._id).catch((err) =>
@@ -351,6 +354,7 @@ export default function Campaign() {
 															campaign.status,
 														) && (
 															<button
+																type="button"
 																className="btn btn-xs btn-ghost text-error"
 																onClick={() => deleteCampaign(campaign._id)}
 															>
@@ -386,13 +390,14 @@ export default function Campaign() {
 							/>
 
 							<div>
-								<label className="label">
+								<label htmlFor="recipients" className="label">
 									<span className="label-text font-medium">Recipients *</span>
 									<span className="label-text-alt">
 										{form.recipients.length} selected
 									</span>
 								</label>
 								<input
+									id="recipients"
 									className="input input-bordered input-sm w-full"
 									placeholder="Search contacts, groups..."
 									value={search}
@@ -507,10 +512,11 @@ export default function Campaign() {
 
 							<div className="grid grid-cols-2 gap-4">
 								<div className="form-control">
-									<label className="label py-0">
+									<label htmlFor="min-delay-s" className="label py-0">
 										<span className="label-text text-xs">Min delay (s)</span>
 									</label>
 									<input
+										id="min-delay-s"
 										type="number"
 										min="0"
 										className="input input-bordered"
@@ -521,10 +527,11 @@ export default function Campaign() {
 									/>
 								</div>
 								<div className="form-control">
-									<label className="label py-0">
+									<label htmlFor="max-delay-s" className="label py-0">
 										<span className="label-text text-xs">Max delay (s)</span>
 									</label>
 									<input
+										id="max-delay-s"
 										type="number"
 										min="0"
 										className="input input-bordered"
@@ -537,12 +544,13 @@ export default function Campaign() {
 							</div>
 
 							<div className="form-control">
-								<label className="label py-0">
+								<label htmlFor="field" className="label py-0">
 									<span className="label-text text-xs">
 										Scheduled start (optional)
 									</span>
 								</label>
 								<input
+									id="field"
 									type="datetime-local"
 									className="input input-bordered w-full"
 									value={form.scheduledStartTime}
@@ -600,7 +608,7 @@ export default function Campaign() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 			</div>

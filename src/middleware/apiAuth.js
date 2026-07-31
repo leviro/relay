@@ -4,7 +4,6 @@
  * Validates API keys and enforces limits
  */
 
-import { logger } from "../lib/logger.js";
 import { incrementTokenUsage, validateToken } from "../services/apiTokens.js";
 import { ApiErrorCodes } from "./apiResponse.js";
 

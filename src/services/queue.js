@@ -125,7 +125,7 @@ export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
 				const local = await Contact.findOne({
 					$or: [
 						{ phoneNumber },
-						{ phoneNumber: { $regex: phoneNumber + "$" } },
+						{ phoneNumber: { $regex: `${phoneNumber}$` } },
 					],
 				}).lean();
 				if (local?.name) contactName = local.name;

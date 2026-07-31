@@ -4,10 +4,10 @@
  * Manage message templates
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { Router } from "express";
-import fs from "fs";
 import multer from "multer";
-import path from "path";
 import * as templatesController from "../controllers/templatesController.js";
 import { config } from "../lib/config.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -22,19 +22,19 @@ if (!fs.existsSync(templatesUploadDir)) {
 
 // File upload configuration for templates
 const storage = multer.diskStorage({
-	destination: (req, file, cb) => {
+	destination: (_req, _file, cb) => {
 		cb(null, templatesUploadDir);
 	},
-	filename: (req, file, cb) => {
-		const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-		cb(null, "template-" + uniqueSuffix + path.extname(file.originalname));
+	filename: (_req, file, cb) => {
+		const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+		cb(null, `template-${uniqueSuffix}${path.extname(file.originalname)}`);
 	},
 });
 
 const upload = multer({
 	storage: storage,
 	limits: { fileSize: config.upload.maxFileSize },
-	fileFilter: (req, file, cb) => {
+	fileFilter: (_req, file, cb) => {
 		// Allow images, videos, audio, and documents
 		const allowedMimes = [
 			"image/jpeg",

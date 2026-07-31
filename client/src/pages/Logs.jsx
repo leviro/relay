@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
@@ -64,7 +64,7 @@ function SystemLogsTab() {
 	const [error, setError] = useState(null);
 	const query = search.toString();
 
-	async function load() {
+	const load = useCallback(async () => {
 		try {
 			const response = await api(`/logs${query ? `?${query}` : ""}`);
 			const result = await response.json();
@@ -75,12 +75,11 @@ function SystemLogsTab() {
 		} catch (err) {
 			setError(err.message);
 		}
-	}
+	}, [query]);
 
 	useEffect(() => {
 		load();
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [query]);
+	}, [load]);
 
 	function update(values) {
 		const next = new URLSearchParams();
@@ -153,6 +152,7 @@ function SystemLogsTab() {
 										>
 											<td className="font-mono max-w-[140px] sm:max-w-[180px] truncate">
 												<button
+													type="button"
 													className="link link-primary"
 													onClick={() => update({ file: file.name, page: "1" })}
 												>
@@ -173,6 +173,7 @@ function SystemLogsTab() {
 													<i className="fa-solid fa-download" />
 												</a>
 												<button
+													type="button"
 													className="btn btn-xs btn-ghost text-error"
 													title="Delete"
 													onClick={() => remove(file.name)}
@@ -202,6 +203,7 @@ function SystemLogsTab() {
 				<div className="flex w-full overflow-x-auto py-1 justify-start items-center gap-2">
 					{LEVELS.map((level) => (
 						<button
+							type="button"
 							key={level}
 							className={`btn btn-sm gap-2 shrink-0 ${data.currentLevel === level ? (level === "all" ? "btn-primary" : level === "fatal" ? "btn-error btn-outline" : LEVEL_BADGE[level]) : "btn-ghost"}`}
 							onClick={() => update({ level, page: "1" })}
@@ -216,6 +218,7 @@ function SystemLogsTab() {
 					<div className="join">
 						{[100, 250, 500].map((limit) => (
 							<button
+								type="button"
 								key={limit}
 								className={`join-item btn btn-xs ${data.currentLimit === limit ? "btn-active" : ""}`}
 								onClick={() => update({ limit: String(limit), page: "1" })}
@@ -301,6 +304,7 @@ function SystemLogsTab() {
 									<div className="join">
 										{data.currentPage > 1 && (
 											<button
+												type="button"
 												className="join-item btn"
 												onClick={() =>
 													update({ page: String(data.currentPage - 1) })
@@ -309,11 +313,15 @@ function SystemLogsTab() {
 												<i className="fa-solid fa-chevron-left" />
 											</button>
 										)}
-										<button className="join-item btn btn-disabled">
+										<button
+											type="button"
+											className="join-item btn btn-disabled"
+										>
 											Page {data.currentPage} of {pages}
 										</button>
 										{data.currentPage < pages && (
 											<button
+												type="button"
 												className="join-item btn"
 												onClick={() =>
 													update({ page: String(data.currentPage + 1) })
@@ -362,7 +370,7 @@ function AuditLogTab() {
 	});
 	const [error, setError] = useState(null);
 
-	async function load(page, appliedFilters) {
+	const load = useCallback(async (page, appliedFilters) => {
 		try {
 			const params = new URLSearchParams({
 				...appliedFilters,
@@ -377,11 +385,11 @@ function AuditLogTab() {
 		} catch (err) {
 			setError(err.message || "Failed to load audit log");
 		}
-	}
+	}, []);
 
 	useEffect(() => {
 		load(1, { q: "", category: "", result: "", user: "" });
-	}, []);
+	}, [load]);
 
 	function submitFilters(event) {
 		event.preventDefault();
@@ -402,6 +410,7 @@ function AuditLogTab() {
 					<strong>{total.toLocaleString()}</strong> entries.
 				</p>
 				<button
+					type="button"
 					className="btn btn-ghost btn-sm gap-1 shrink-0"
 					onClick={() => load(currentPage, filters)}
 				>
@@ -422,10 +431,11 @@ function AuditLogTab() {
 				<div className="card-body p-4">
 					<div className="flex flex-wrap gap-3 items-end">
 						<div className="form-control flex-1 min-w-[160px]">
-							<label className="label py-0">
+							<label htmlFor="search" className="label py-0">
 								<span className="label-text text-xs">Search</span>
 							</label>
 							<input
+								id="search"
 								type="text"
 								value={form.q}
 								onChange={(event) =>
@@ -436,10 +446,11 @@ function AuditLogTab() {
 							/>
 						</div>
 						<div className="form-control">
-							<label className="label py-0">
+							<label htmlFor="category" className="label py-0">
 								<span className="label-text text-xs">Category</span>
 							</label>
 							<select
+								id="category"
 								value={form.category}
 								onChange={(event) =>
 									setForm({ ...form, category: event.target.value })
@@ -455,10 +466,11 @@ function AuditLogTab() {
 							</select>
 						</div>
 						<div className="form-control">
-							<label className="label py-0">
+							<label htmlFor="result" className="label py-0">
 								<span className="label-text text-xs">Result</span>
 							</label>
 							<select
+								id="result"
 								value={form.result}
 								onChange={(event) =>
 									setForm({ ...form, result: event.target.value })
@@ -472,10 +484,11 @@ function AuditLogTab() {
 							</select>
 						</div>
 						<div className="form-control">
-							<label className="label py-0">
+							<label htmlFor="user" className="label py-0">
 								<span className="label-text text-xs">User</span>
 							</label>
 							<input
+								id="user"
 								type="text"
 								value={form.user}
 								onChange={(event) =>
@@ -611,6 +624,7 @@ function AuditLogTab() {
 						<div className="flex justify-center gap-2 p-4 border-t border-base-200 flex-wrap">
 							{Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
 								<button
+									type="button"
 									key={p}
 									className={`btn btn-xs ${currentPage === p ? "btn-primary" : "btn-ghost"}`}
 									onClick={() => load(p, filters)}
@@ -643,20 +657,24 @@ export default function Logs() {
 						</p>
 					</div>
 					<div role="tablist" className="tabs tabs-boxed w-fit">
-						<a
+						<button
+							type="button"
 							role="tab"
+							aria-selected={tab === "system"}
 							className={`tab gap-2 ${tab === "system" ? "tab-active" : ""}`}
 							onClick={() => setTab("system")}
 						>
 							<i className="fa-solid fa-server" /> System
-						</a>
-						<a
+						</button>
+						<button
+							type="button"
 							role="tab"
+							aria-selected={tab === "audit"}
 							className={`tab gap-2 ${tab === "audit" ? "tab-active" : ""}`}
 							onClick={() => setTab("audit")}
 						>
 							<i className="fa-solid fa-clipboard-list" /> Audit
-						</a>
+						</button>
 					</div>
 				</div>
 

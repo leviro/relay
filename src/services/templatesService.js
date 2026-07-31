@@ -1,10 +1,3 @@
-/**
- * Templates Service (MongoDB-backed)
- * Handles variable substitution, Excel bulk parsing, CRUD
- */
-
-import fs from "fs";
-import path from "path";
 import xlsx from "xlsx";
 import { createLogger } from "../lib/logger.js";
 import { Template } from "../models/Template.js";

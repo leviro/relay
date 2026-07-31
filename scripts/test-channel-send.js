@@ -24,6 +24,9 @@
  */
 
 import "dotenv/config";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import makeWASocket, {
 	fetchLatestBaileysVersion,
 	generateMessageIDV2,
@@ -31,10 +34,7 @@ import makeWASocket, {
 	isJidNewsletter,
 	makeCacheableSignalKeyStore,
 } from "baileys";
-import fs from "fs";
-import path from "path";
 import pino from "pino";
-import { fileURLToPath } from "url";
 
 import { connectMongoDB } from "../src/config/mongoose.js";
 import { useMongoDBAuthState } from "../src/services/baileys_auth.js";
@@ -75,7 +75,7 @@ function detectKind(p) {
 	if (IMAGE_EXTS.has(ext))
 		return {
 			kind: "image",
-			mimetype: "image/" + ext.slice(1).replace("jpg", "jpeg"),
+			mimetype: `image/${ext.slice(1).replace("jpg", "jpeg")}`,
 		};
 	if (VIDEO_EXTS.has(ext)) return { kind: "video", mimetype: "video/mp4" };
 	if (AUDIO_EXTS.has(ext)) return { kind: "audio", mimetype: "audio/mpeg" };
@@ -229,7 +229,7 @@ async function main() {
 			fullMsg.message.audioMessage;
 		if (inner) {
 			console.log("[B] inner media fields:", {
-				url: inner.url?.slice(0, 80) + "...",
+				url: `${inner.url?.slice(0, 80)}...`,
 				directPath: inner.directPath,
 				fileSha256: inner.fileSha256 ? "<Buffer>" : null,
 				fileLength: inner.fileLength?.toString?.() || inner.fileLength,

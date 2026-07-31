@@ -2,7 +2,6 @@
  * Retry System Tests
  */
 
-import { jest } from "@jest/globals";
 import {
 	calculateDelay,
 	getRetryState,

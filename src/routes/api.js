@@ -4,9 +4,9 @@
  * /api/v1 endpoints
  */
 
+import path from "node:path";
 import express from "express";
 import multer from "multer";
-import path from "path";
 import apiController from "../controllers/apiController.js";
 import { requireApiKey } from "../middleware/apiAuth.js";
 import { apiResponse } from "../middleware/apiResponse.js";
@@ -17,14 +17,14 @@ export const tokenRoutes = express.Router();
 
 // Configure multer for file uploads
 const storage = multer.diskStorage({
-	destination: (req, file, cb) => {
+	destination: (_req, _file, cb) => {
 		cb(null, "uploads/");
 	},
-	filename: (req, file, cb) => {
-		const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+	filename: (_req, file, cb) => {
+		const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
 		cb(
 			null,
-			file.fieldname + "-" + uniqueSuffix + path.extname(file.originalname),
+			`${file.fieldname}-${uniqueSuffix}${path.extname(file.originalname)}`,
 		);
 	},
 });

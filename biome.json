@@ -6,7 +6,16 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"ignoreUnknown": false
+		"ignoreUnknown": false,
+		"includes": [
+			"**",
+			"!public/app",
+			"!public/css/output.css",
+			"!docs",
+			"!data",
+			"!logs",
+			"!uploads"
+		]
 	},
 	"formatter": {
 		"enabled": true,
@@ -15,12 +24,21 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"preset": "recommended"
+			"preset": "recommended",
+			"a11y": {
+				"useMediaCaption": "off",
+				"useSemanticElements": "off"
+			}
 		}
 	},
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "double"
+		}
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
 		}
 	},
 	"assist": {
@@ -30,5 +48,18 @@
 				"organizeImports": "on"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["src/**", "scripts/**", "tests/**"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"useHookAtTopLevel": "off",
+						"useExhaustiveDependencies": "off"
+					}
+				}
+			}
+		}
+	]
 }

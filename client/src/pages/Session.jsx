@@ -77,7 +77,7 @@ export default function Session() {
 			socket.off("wa:qr", onQr);
 			socket.off("wa:sync:progress", onSync);
 		};
-	}, []);
+	}, [notify]);
 
 	async function perform(action, failure) {
 		setLoading(true);
@@ -208,6 +208,7 @@ export default function Session() {
 							<div className="card-actions justify-end mt-6">
 								{["disconnected", "logged_out"].includes(state.status) && (
 									<button
+										type="button"
 										className="btn btn-primary gap-2"
 										onClick={() =>
 											perform("/session/connect", "Failed to connect")
@@ -226,6 +227,7 @@ export default function Session() {
 								)}
 								{state.status === "connected" && (
 									<button
+										type="button"
 										className="btn btn-error gap-2"
 										onClick={() =>
 											window.confirm(
@@ -245,6 +247,7 @@ export default function Session() {
 									</button>
 								)}
 								<button
+									type="button"
 									className="btn btn-ghost gap-2"
 									onClick={() =>
 										perform("/session/refresh", "Failed to refresh data")

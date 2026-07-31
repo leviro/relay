@@ -3,7 +3,7 @@
  * Replaces the SQLite message_templates table with SimpleTemplate model
  */
 
-import fs from "fs";
+import fs from "node:fs";
 import { createLogger } from "../lib/logger.js";
 import { SimpleTemplate } from "../models/SimpleTemplate.js";
 

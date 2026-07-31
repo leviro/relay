@@ -4,9 +4,9 @@
  * Routes for contact management
  */
 
+import path from "node:path";
 import express from "express";
 import multer from "multer";
-import path from "path";
 import * as contactsController from "../controllers/contactsController.js";
 import { config } from "../lib/config.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -15,15 +15,15 @@ const router = express.Router();
 
 // File upload configuration
 const storage = multer.diskStorage({
-	destination: (req, file, cb) => {
+	destination: (_req, _file, cb) => {
 		// Ensure uploads directory exists (should be created by app init, but safety first)
 		cb(null, config.uploadsDir);
 	},
-	filename: (req, file, cb) => {
-		const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+	filename: (_req, file, cb) => {
+		const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
 		cb(
 			null,
-			"contacts-import-" + uniqueSuffix + path.extname(file.originalname),
+			`contacts-import-${uniqueSuffix}${path.extname(file.originalname)}`,
 		);
 	},
 });
@@ -31,7 +31,7 @@ const storage = multer.diskStorage({
 const upload = multer({
 	storage: storage,
 	limits: { fileSize: config.upload.maxFileSize }, // 50MB from config
-	fileFilter: (req, file, cb) => {
+	fileFilter: (_req, file, cb) => {
 		// Basic CSV/Excel check
 		const allowed = [".csv", ".xlsx", ".xls"];
 		const ext = path.extname(file.originalname).toLowerCase();

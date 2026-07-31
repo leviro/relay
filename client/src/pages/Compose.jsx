@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
@@ -110,7 +110,11 @@ export default function Compose() {
 		load();
 	}, []);
 
-	// Reset dependent state when target type changes (mirrors old $watch("targetType"))
+	// Reset dependent state when target type changes (mirrors old $watch("targetType")).
+	// Deliberately keyed on targetType alone: the helpers only touch refs and
+	// functional setState, and including their (per-render) identities would
+	// re-run this on every render.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
 	useEffect(() => {
 		if (targetType !== "custom") destroyPhoneInput();
 		if (targetType !== "label") setLabelChats([]);
@@ -125,12 +129,10 @@ export default function Compose() {
 			setMessageType("text");
 			clearAllMedia();
 		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [targetType]);
 
 	useEffect(() => {
 		if (targetType === "label" && target) loadLabelChats(target);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [target, targetType]);
 
 	function initPhoneInput() {
@@ -206,7 +208,9 @@ export default function Compose() {
 		setAudioProgress({});
 		setAudioDuration({});
 		setMediaFiles((current) => {
-			current.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
+			for (const f of current) {
+				if (f.preview) URL.revokeObjectURL(f.preview);
+			}
 			return [];
 		});
 		setCaption("");
@@ -277,6 +281,9 @@ export default function Compose() {
 	function handleFileChange(event) {
 		const files = Array.from(event.target.files);
 		const additions = files.map((file) => ({
+			// Stable identity so React keys survive removal/reordering — the
+			// list is keyed on this, while removeMedia still works by index.
+			uid: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
 			file,
 			preview: ["image", "video", "audio"].includes(messageType)
 				? URL.createObjectURL(file)
@@ -343,7 +350,9 @@ export default function Compose() {
 		formData.append("text", text);
 		formData.append("caption", caption);
 		formData.append("ptt", ptt);
-		mediaFiles.forEach((f) => formData.append("media", f.file));
+		for (const f of mediaFiles) {
+			formData.append("media", f.file);
+		}
 		if (isScheduled && scheduleAt) {
 			formData.append("scheduleAt", new Date(scheduleAt).toISOString());
 			if (recurrence) formData.append("recurrence", recurrence);
@@ -476,13 +485,14 @@ export default function Compose() {
 										<div className="relative min-h-[80px]">
 											{targetType === "contact" && (
 												<div className="form-control">
-													<label className="label">
+													<label htmlFor="field-9" className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-user text-primary" />
 															WhatsApp Contact
 														</span>
 													</label>
 													<select
+														id="field-9"
 														className="select select-bordered w-full"
 														value={target}
 														onChange={(event) => {
@@ -516,13 +526,14 @@ export default function Compose() {
 
 											{targetType === "group" && (
 												<div className="form-control">
-													<label className="label">
+													<label htmlFor="field-8" className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-users text-primary" />
 															WhatsApp Group
 														</span>
 													</label>
 													<select
+														id="field-8"
 														className="select select-bordered w-full"
 														value={target}
 														onChange={(event) => {
@@ -551,13 +562,14 @@ export default function Compose() {
 
 											{targetType === "local_contact" && (
 												<div className="form-control">
-													<label className="label">
+													<label htmlFor="field-7" className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-address-book text-primary" />
 															Local Contact
 														</span>
 													</label>
 													<select
+														id="field-7"
 														className="select select-bordered w-full"
 														value={target}
 														onChange={(event) => {
@@ -595,13 +607,14 @@ export default function Compose() {
 
 											{targetType === "contact_group" && (
 												<div className="form-control">
-													<label className="label">
+													<label htmlFor="field-6" className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-folder-open text-primary" />
 															Local Group
 														</span>
 													</label>
 													<select
+														id="field-6"
 														className="select select-bordered w-full"
 														value={target}
 														onChange={(event) => {
@@ -630,12 +643,12 @@ export default function Compose() {
 
 											{targetType === "custom" && (
 												<div className="form-control">
-													<label className="label">
+													<div className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-phone text-primary" />
 															Phone Number
 														</span>
-													</label>
+													</div>
 													<div className="flex gap-2">
 														<div className="flex-1">
 															<input
@@ -655,7 +668,7 @@ export default function Compose() {
 															/>
 														</div>
 													</div>
-													<label className="label">
+													<div className="label">
 														<span className="label-text-alt opacity-70 text-wrap text-center">
 															Select your country, then enter the number.
 														</span>
@@ -664,19 +677,20 @@ export default function Compose() {
 																Invalid format
 															</span>
 														)}
-													</label>
+													</div>
 												</div>
 											)}
 
 											{targetType === "channel" && (
 												<div className="form-control">
-													<label className="label">
+													<label htmlFor="field-5" className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-bullhorn text-primary" />
 															Channel
 														</span>
 													</label>
 													<select
+														id="field-5"
 														className="select select-bordered w-full"
 														value={target}
 														onChange={(event) => {
@@ -741,12 +755,12 @@ export default function Compose() {
 															</p>
 														</div>
 													</div>
-													<label className="label">
+													<div className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-code text-primary" />
 															Custom JID
 														</span>
-													</label>
+													</div>
 													<div className="flex gap-2">
 														<input
 															type="text"
@@ -758,7 +772,7 @@ export default function Compose() {
 															}
 														/>
 													</div>
-													<label className="label">
+													<div className="label">
 														<span className="label-text-alt opacity-70 text-wrap text-center">
 															Valid formats:{" "}
 															<code className="text-xs">
@@ -769,7 +783,7 @@ export default function Compose() {
 																newsletter@newsletter
 															</code>
 														</span>
-													</label>
+													</div>
 												</div>
 											)}
 
@@ -782,13 +796,14 @@ export default function Compose() {
 
 											{targetType === "label" && (
 												<div className="form-control">
-													<label className="label">
+													<label htmlFor="field-4" className="label">
 														<span className="label-text font-medium flex items-center gap-2">
 															<i className="fa-solid fa-tag text-primary" />
 															WhatsApp Label
 														</span>
 													</label>
 													<select
+														id="field-4"
 														className="select select-bordered w-full"
 														value={target}
 														onChange={(event) => setTarget(event.target.value)}
@@ -856,26 +871,24 @@ export default function Compose() {
 												<i className="fa-solid fa-file-lines" />
 												Load Template
 											</div>
-											<ul
-												tabIndex={0}
-												className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200"
-											>
+											<ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200">
 												{templates.length === 0 ? (
 													<li>
-														<a className="disabled opacity-50">
+														<span className="disabled opacity-50">
 															No templates found
-														</a>
+														</span>
 													</li>
 												) : (
 													templates.map((template) => (
 														<li key={template._id}>
-															<a
+															<button
+																type="button"
 																onClick={() => loadTemplate(template)}
 																className="gap-2"
 															>
 																<i className="fa-solid fa-file-alt text-primary" />
 																{template.title}
-															</a>
+															</button>
 														</li>
 													))
 												)}
@@ -897,22 +910,24 @@ export default function Compose() {
 										role="tablist"
 										className="tabs tabs-boxed bg-base-200 p-1 mb-4"
 									>
-										<a
+										<button
+											type="button"
 											role="tab"
 											className={`tab transition-all duration-300 gap-2 ${messageType === "text" ? "tab-active bg-white shadow-sm text-primary" : ""}`}
 											onClick={() => setMsgType("text")}
 										>
 											<i className="fa-solid fa-font" />
 											Text
-										</a>
-										<a
+										</button>
+										<button
+											type="button"
 											role="tab"
 											className={`tab transition-all duration-300 gap-2 ${["image", "video", "audio", "document"].includes(messageType) ? "tab-active bg-white shadow-sm text-primary" : ""}`}
 											onClick={() => setMsgType("image")}
 										>
 											<i className="fa-solid fa-photo-film" />
 											Media
-										</a>
+										</button>
 									</div>
 
 									{["image", "video", "audio", "document"].includes(
@@ -1025,20 +1040,37 @@ export default function Compose() {
 														>
 															{mediaFiles.map((f, index) => (
 																<div
-																	key={index}
+																	key={f.uid}
 																	className={`relative group rounded-lg overflow-hidden bg-base-200 ${mediaFiles.length > 1 ? "aspect-square" : ["image", "video"].includes(messageType) ? "aspect-video" : "aspect-square"}`}
 																>
 																	{messageType === "image" && (
-																		<img
-																			src={f.preview}
-																			className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
+																		<button
+																			type="button"
+																			className="block w-full h-full"
 																			onClick={() => viewMedia(f, "image")}
-																		/>
+																		>
+																			<img
+																				src={f.preview}
+																				alt={f.file.name}
+																				className="w-full h-full object-cover"
+																			/>
+																		</button>
 																	)}
 																	{messageType === "video" && (
 																		<div
 																			className="w-full h-full flex items-center justify-center bg-black relative cursor-pointer"
 																			onClick={() => viewMedia(f, "video")}
+																			role="button"
+																			tabIndex={0}
+																			onKeyDown={(event) => {
+																				if (
+																					event.key === "Enter" ||
+																					event.key === " "
+																				) {
+																					event.preventDefault();
+																					event.currentTarget.click();
+																				}
+																			}}
 																		>
 																			<video
 																				src={f.preview}
@@ -1109,13 +1141,14 @@ export default function Compose() {
 													messageType,
 												) && (
 													<div className="mt-4">
-														<label className="label">
+														<label htmlFor="field-3" className="label">
 															<span className="label-text flex items-center gap-2">
 																<i className="fa-solid fa-closed-captioning text-base-content/50" />
 																Caption
 															</span>
 														</label>
 														<textarea
+															id="field-3"
 															className="textarea textarea-bordered w-full h-20"
 															placeholder="Add a caption..."
 															value={caption}
@@ -1189,13 +1222,14 @@ export default function Compose() {
 									{isScheduled && (
 										<div className="space-y-4 rounded-lg bg-base-200/50 p-4">
 											<div className="form-control">
-												<label className="label">
+												<label htmlFor="field-2" className="label">
 													<span className="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2">
 														<i className="fa-solid fa-calendar-day" />
 														Start Time
 													</span>
 												</label>
 												<input
+													id="field-2"
 													type="datetime-local"
 													className="input input-bordered w-full"
 													value={scheduleAt}
@@ -1206,13 +1240,14 @@ export default function Compose() {
 												/>
 											</div>
 											<div className="form-control">
-												<label className="label">
+												<label htmlFor="field" className="label">
 													<span className="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2">
 														<i className="fa-solid fa-repeat" />
 														Recurrence
 													</span>
 												</label>
 												<select
+													id="field"
 													className="select select-bordered w-full"
 													value={recurrence}
 													onChange={(event) =>
@@ -1226,12 +1261,12 @@ export default function Compose() {
 													<option value="yearly">Yearly</option>
 												</select>
 												{recurrence && (
-													<label className="label">
+													<div className="label">
 														<span className="label-text-alt text-info flex items-center gap-1">
 															<i className="fa-solid fa-circle-info" />
 															Next run will be based on the start time interval.
 														</span>
-													</label>
+													</div>
 												)}
 											</div>
 										</div>
@@ -1306,6 +1341,7 @@ export default function Compose() {
 													{messageType === "image" && (
 														<img
 															src={mediaFiles[0].preview}
+															alt="Status preview"
 															className="w-full h-full object-contain"
 														/>
 													)}
@@ -1364,7 +1400,7 @@ export default function Compose() {
 
 													{messageType !== "text" &&
 														mediaFiles.slice(0, 4).map((f, idx) => (
-															<div key={idx} className="chat chat-end w-full">
+															<div key={f.uid} className="chat chat-end w-full">
 																<div
 																	className={`chat-bubble chat-bubble-success bg-[#d9fdd3] p-1 shadow-sm max-w-[75%] border border-black/5 flex flex-col gap-1 ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
 																>
@@ -1372,9 +1408,21 @@ export default function Compose() {
 																		<div
 																			className="relative cursor-pointer group"
 																			onClick={() => viewMedia(f, "image")}
+																			role="button"
+																			tabIndex={0}
+																			onKeyDown={(event) => {
+																				if (
+																					event.key === "Enter" ||
+																					event.key === " "
+																				) {
+																					event.preventDefault();
+																					event.currentTarget.click();
+																				}
+																			}}
 																		>
 																			<img
 																				src={f.preview}
+																				alt={f.file.name}
 																				className="rounded max-h-48 w-full object-cover border border-black/5"
 																			/>
 																			<div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded" />
@@ -1384,6 +1432,17 @@ export default function Compose() {
 																		<div
 																			className="relative rounded overflow-hidden bg-black cursor-pointer group"
 																			onClick={() => viewMedia(f, "video")}
+																			role="button"
+																			tabIndex={0}
+																			onKeyDown={(event) => {
+																				if (
+																					event.key === "Enter" ||
+																					event.key === " "
+																				) {
+																					event.preventDefault();
+																					event.currentTarget.click();
+																				}
+																			}}
 																		>
 																			<div className="w-full h-32 flex items-center justify-center bg-black/20">
 																				<video
@@ -1533,6 +1592,10 @@ export default function Compose() {
 
 				{viewingMedia && (
 					<div
+						role="dialog"
+						aria-modal="true"
+						aria-label="Media preview"
+						tabIndex={-1}
 						onKeyDown={(event) =>
 							event.key === "Escape" && setViewingMedia(null)
 						}
@@ -1548,6 +1611,7 @@ export default function Compose() {
 						}}
 					>
 						<button
+							type="button"
 							onClick={() => setViewingMedia(null)}
 							style={{
 								position: "absolute",
@@ -1571,7 +1635,17 @@ export default function Compose() {
 							/>
 						</button>
 						<div
-							onClick={() => setViewingMedia(null)}
+							role="button"
+							tabIndex={0}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" || event.key === " ") {
+									event.preventDefault();
+									event.currentTarget.click();
+								}
+							}}
+							onClick={(event) =>
+								event.target === event.currentTarget && setViewingMedia(null)
+							}
 							style={{
 								position: "absolute",
 								top: 0,
@@ -1587,7 +1661,7 @@ export default function Compose() {
 							{viewingMedia.type === "image" && (
 								<img
 									src={viewingMedia.src}
-									onClick={(event) => event.stopPropagation()}
+									alt="Full size preview"
 									style={{
 										maxWidth: "100%",
 										maxHeight: "100%",
@@ -1603,7 +1677,6 @@ export default function Compose() {
 									src={viewingMedia.src}
 									controls
 									autoPlay
-									onClick={(event) => event.stopPropagation()}
 									style={{
 										maxWidth: "100%",
 										maxHeight: "100%",

@@ -9,7 +9,7 @@ import { Contact } from "../models/Contact.js";
 import { MessageQueue } from "../models/MessageQueue.js";
 import { WaContact } from "../models/WaContact.js";
 
-const logger = createLogger("calendar-service");
+const _logger = createLogger("calendar-service");
 
 /**
  * Get all scheduled jobs as calendar events
@@ -39,7 +39,7 @@ export async function getCalendarEvents() {
 				const localContact = await Contact.findOne({
 					$or: [
 						{ phoneNumber: phoneOrGroup },
-						{ phoneNumber: { $regex: phoneOrGroup + "$" } },
+						{ phoneNumber: { $regex: `${phoneOrGroup}$` } },
 					],
 				}).lean();
 				if (localContact?.name) {

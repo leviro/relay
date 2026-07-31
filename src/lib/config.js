@@ -4,8 +4,8 @@
  * Centralized configuration management with environment variable validation
  */
 
-import path from "path";
-import { fileURLToPath } from "url";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 const __filename = fileURLToPath(import.meta.url);

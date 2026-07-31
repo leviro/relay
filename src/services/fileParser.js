@@ -4,13 +4,13 @@
  * Parses CSV and Excel files for contact import
  */
 
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { fileTypeFromFile } from "file-type";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import xlsx from "xlsx";
 import { createLogger } from "../lib/logger.js";
-import { formatToE164, parsePhoneNumber } from "./validation.js";
+import { parsePhoneNumber } from "./validation.js";
 
 const logger = createLogger("file-parser");
 
@@ -107,11 +107,7 @@ export async function validateMimeType(filePath) {
 			if (ext === ".xls" || ext === ".xlsx") {
 				try {
 					const workbook = xlsx.readFile(filePath, { sheetRows: 1 });
-					if (
-						workbook &&
-						workbook.SheetNames &&
-						workbook.SheetNames.length > 0
-					) {
+					if (workbook?.SheetNames && workbook.SheetNames.length > 0) {
 						logger.info(`File validated as Excel: ${path.basename(filePath)}`);
 						return true;
 					}
@@ -223,30 +219,30 @@ export function extractContactFromRow(row, defaultRegion = "EG") {
 
 	// Try to get name from various possible column names
 	const name =
-		normalized["name"] ||
+		normalized.name ||
 		normalized["full name"] ||
-		normalized["fullname"] ||
+		normalized.fullname ||
 		normalized["contact name"] ||
-		normalized["اسم"] ||
-		normalized["الاسم"];
+		normalized.اسم ||
+		normalized.الاسم;
 
 	// Try to get phone from various possible column names
 	const phone =
-		normalized["phone"] ||
+		normalized.phone ||
 		normalized["phone number"] ||
-		normalized["mobile"] ||
-		normalized["tel"] ||
-		normalized["telephone"] ||
+		normalized.mobile ||
+		normalized.tel ||
+		normalized.telephone ||
 		normalized["رقم الهاتف"] ||
-		normalized["الهاتف"] ||
-		normalized["الجوال"];
+		normalized.الهاتف ||
+		normalized.الجوال;
 
 	// Get optional notes
 	const notes =
-		normalized["notes"] ||
-		normalized["note"] ||
-		normalized["comments"] ||
-		normalized["ملاحظات"] ||
+		normalized.notes ||
+		normalized.note ||
+		normalized.comments ||
+		normalized.ملاحظات ||
 		"";
 
 	if (!name || !phone) {

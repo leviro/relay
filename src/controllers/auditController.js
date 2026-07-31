@@ -19,7 +19,7 @@ export async function showAuditLog(req, res) {
 		} = req.query;
 
 		const limit = 50;
-		const skip = (parseInt(page) - 1) * limit;
+		const skip = (parseInt(page, 10) - 1) * limit;
 
 		const filter = {};
 		if (category) filter.category = category;
@@ -48,7 +48,7 @@ export async function showAuditLog(req, res) {
 				logs,
 				total,
 				pages: Math.ceil(total / limit),
-				currentPage: parseInt(page),
+				currentPage: parseInt(page, 10),
 				filters: { category, result, user, q },
 				categories: [
 					"auth",
@@ -81,7 +81,7 @@ export async function getAuditLogs(req, res) {
 		const logs = await AuditLog.find(filter)
 			.sort({ timestamp: -1 })
 			.skip((page - 1) * limit)
-			.limit(parseInt(limit))
+			.limit(parseInt(limit, 10))
 			.lean();
 
 		res.json({

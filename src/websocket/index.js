@@ -4,9 +4,9 @@
  * Real-time communication for QR code display and session status
  */
 
+import { parse as parseUrl } from "node:url";
 import { parse as parseCookie } from "cookie";
 import QRCode from "qrcode";
-import { parse as parseUrl } from "url";
 import { WebSocketServer } from "ws";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
@@ -151,13 +151,14 @@ export function initWebSocket(server) {
 
 	// Heartbeat interval to detect dead connections
 	const heartbeatInterval = setInterval(() => {
-		wss.clients.forEach((ws) => {
+		for (const ws of wss.clients) {
 			if (ws.isAlive === false) {
-				return ws.terminate();
+				ws.terminate();
+				continue;
 			}
 			ws.isAlive = false;
 			ws.ping();
-		});
+		}
 	}, 30000);
 
 	wss.on("close", () => {

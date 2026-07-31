@@ -3,9 +3,9 @@
  * Trims videos for WhatsApp status (max 90 seconds)
  */
 
-import { spawn } from "child_process";
-import fs from "fs";
-import path from "path";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { createLogger } from "./logger.js";
 
 const logger = createLogger("video-processor");
@@ -92,7 +92,7 @@ export async function trimVideoForStatus(
 
 	logger.info(`Trimming video from ${duration}s to ${maxDuration}s`);
 
-	return new Promise((resolve, reject) => {
+	return new Promise((resolve, _reject) => {
 		// FFmpeg command to trim video
 		// -t: Duration to process
 		// -c copy: Copy streams without re-encoding (faster)

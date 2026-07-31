@@ -29,7 +29,7 @@ function scrub(obj, maxDepth = 2) {
 		} else {
 			// Truncate very long strings
 			out[k] =
-				typeof v === "string" && v.length > 500 ? v.slice(0, 500) + "…" : v;
+				typeof v === "string" && v.length > 500 ? `${v.slice(0, 500)}…` : v;
 		}
 	}
 	return out;

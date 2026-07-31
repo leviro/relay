@@ -4,12 +4,11 @@
  * Handles dashboard-related HTTP requests
  */
 
-import fs from "fs";
+import fs from "node:fs";
+import path from "node:path";
 import multer from "multer";
-import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import { config } from "../lib/config.js";
-import { cleanupFiles } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
 import {
 	sendError,
@@ -20,7 +19,6 @@ import apiTokens from "../services/apiTokens.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
 import {
-	addJob,
 	cancelJob,
 	deleteJob,
 	getJob,
@@ -49,14 +47,14 @@ const logger = createLogger("dashboard-controller");
 
 // Configure multer for file uploads
 const storage = multer.diskStorage({
-	destination: (req, file, cb) => {
+	destination: (_req, _file, cb) => {
 		const uploadDir = config.uploadsDir;
 		if (!fs.existsSync(uploadDir)) {
 			fs.mkdirSync(uploadDir, { recursive: true, mode: 0o700 });
 		}
 		cb(null, uploadDir);
 	},
-	filename: (req, file, cb) => {
+	filename: (_req, file, cb) => {
 		const uniqueName = `${uuidv4()}${path.extname(file.originalname)}`;
 		cb(null, uniqueName);
 	},
@@ -67,7 +65,7 @@ export const upload = multer({
 	limits: {
 		fileSize: config.upload.maxFileSize,
 	},
-	fileFilter: (req, file, cb) => {
+	fileFilter: (_req, file, cb) => {
 		if (config.upload.allowedMimeTypes.includes(file.mimetype)) {
 			cb(null, true);
 		} else {
@@ -167,7 +165,6 @@ export async function handleCompose(req, res) {
 		const {
 			targetType,
 			target,
-			customNumber,
 			messageType,
 			text,
 			caption,
@@ -218,7 +215,7 @@ export async function handleCompose(req, res) {
 			const { createCampaignFromLocalGroup } = await import(
 				"../services/campaign.js"
 			);
-			const groupId = parseInt(target.replace("lg_", ""));
+			const groupId = parseInt(target.replace("lg_", ""), 10);
 			const members = await contactsService.getGroupContactPhones(groupId);
 			if (members.length === 0)
 				return sendError(res, "Selected group has no members", 400);

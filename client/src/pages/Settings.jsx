@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { api } from "../lib/api.js";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
 	const [show, setShow] = useState(false);
+	const fieldId = useId();
 
 	return (
 		<div className="form-control mt-4">
-			<label className="label">
+			<label htmlFor={fieldId} className="label">
 				<span className="label-text flex items-center gap-2">
 					<i className="fa-solid fa-lock text-base-content/50" />
 					{label}
@@ -16,6 +17,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
 			</label>
 			<div className="relative">
 				<input
+					id={fieldId}
 					type={show ? "text" : "password"}
 					className="input input-bordered w-full pr-10"
 					value={value}
@@ -34,11 +36,11 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
 				</button>
 			</div>
 			{minLength && (
-				<label className="label">
+				<div className="label">
 					<span className="label-text-alt text-base-content/50">
 						Minimum {minLength} characters
 					</span>
-				</label>
+				</div>
 			)}
 		</div>
 	);
@@ -280,6 +282,7 @@ export default function Settings() {
 										<p className="font-semibold flex items-center gap-2">
 											<span className="truncate">{user.username}</span>
 											<button
+												type="button"
 												className="btn btn-xs btn-ghost btn-circle text-primary shrink-0"
 												title="Change Username"
 												onClick={() => {
@@ -399,10 +402,11 @@ export default function Settings() {
 						</p>
 						<form onSubmit={changeUsername}>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="new-username" className="label">
 									<span className="label-text">New Username</span>
 								</label>
 								<input
+									id="new-username"
 									type="text"
 									className="input input-bordered w-full"
 									value={newUsername}
@@ -440,7 +444,7 @@ export default function Settings() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 			</div>

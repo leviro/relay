@@ -3,7 +3,7 @@
  * Replaces local_contacts + local_groups SQLite tables with Contact & ContactGroup models
  */
 
-import fs from "fs";
+import fs from "node:fs";
 import { createLogger } from "../lib/logger.js";
 import { Contact } from "../models/Contact.js";
 import { ContactGroup } from "../models/ContactGroup.js";

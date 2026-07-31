@@ -3,9 +3,9 @@
  * Handles CRUD, variable extraction, and Excel bulk send
  */
 
-import fs from "fs";
+import fs from "node:fs";
+import path from "node:path";
 import multer from "multer";
-import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
@@ -14,7 +14,6 @@ import {
 	sendSuccess,
 	sendValidationError,
 } from "../lib/responseHelpers.js";
-import { Campaign } from "../models/Campaign.js";
 import { queueCampaign } from "../services/campaign.js";
 import {
 	applyVariables,
@@ -32,12 +31,12 @@ const logger = createLogger("templates-controller-mongo");
 
 // Multer for Excel/media uploads
 const storage = multer.diskStorage({
-	destination: (req, file, cb) => {
+	destination: (_req, _file, cb) => {
 		const dir = config.uploadsDir;
 		if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 		cb(null, dir);
 	},
-	filename: (req, file, cb) =>
+	filename: (_req, file, cb) =>
 		cb(null, `${uuidv4()}${path.extname(file.originalname)}`),
 });
 export const uploadTemplateFiles = multer({

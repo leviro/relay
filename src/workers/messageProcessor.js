@@ -15,7 +15,7 @@ const logger = createLogger("message-processor");
  * @param {Object} sock - Baileys socket instance
  * @param {import('ioredis').Redis} publisher - Redis for pub/sub
  */
-export async function processMessageJob(job, sock, publisher) {
+export async function processMessageJob(job, _sock, publisher) {
 	const { name, data, id: bullmqJobId } = job;
 
 	// Lazy import to avoid circular deps

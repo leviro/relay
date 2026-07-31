@@ -2,7 +2,6 @@
  * Validation Tests
  */
 
-import { jest } from "@jest/globals";
 import { sanitizeHtml, schemas } from "../src/middleware/validation.js";
 
 describe("Validation Schemas", () => {

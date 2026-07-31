@@ -14,12 +14,12 @@ import { Worker } from "bullmq";
 import { connectMongoDB } from "./config/mongoose.js";
 import { createRedisPubSub, redisConnection } from "./config/redis.js";
 import { CHANNELS, COMMANDS } from "./events/channels.js";
-import { createLogger, logger } from "./lib/logger.js";
+import { createLogger } from "./lib/logger.js";
 import { processMessageJob } from "./workers/messageProcessor.js";
 
 const workerLogger = createLogger("worker");
 
-let sock = null;
+let _sock = null;
 let publisher = null;
 
 async function startWorker() {
@@ -51,7 +51,7 @@ async function startWorker() {
 			},
 		};
 
-		sock = await initWhatsApp(redisBroadcaster);
+		_sock = await initWhatsApp(redisBroadcaster);
 		workerLogger.info("Baileys socket initialized");
 
 		// 3b. Subscribe to API → Worker command channels

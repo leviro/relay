@@ -14,17 +14,17 @@
  */
 
 import "dotenv/config";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import makeWASocket, {
 	encodeNewsletterMessage,
 	fetchLatestBaileysVersion,
 	generateMessageIDV2,
 	makeCacheableSignalKeyStore,
 } from "baileys";
-import crypto from "crypto";
-import fs from "fs";
-import path from "path";
 import pino from "pino";
-import { fileURLToPath } from "url";
 
 import { connectMongoDB } from "../src/config/mongoose.js";
 import { useMongoDBAuthState } from "../src/services/baileys_auth.js";

@@ -9,7 +9,7 @@ import { requireAuth } from "../middleware/auth.js";
 const router = Router();
 
 // GET /api/templates — list
-router.get("/", requireAuth, async (req, res) => {
+router.get("/", requireAuth, async (_req, res) => {
 	const { getTemplates } = await import("../services/templatesService.js");
 	const templates = await getTemplates();
 	res.json({ success: true, data: { templates } });

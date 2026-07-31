@@ -2,7 +2,6 @@
  * Authentication Tests
  */
 
-import { jest } from "@jest/globals";
 import {
 	generateToken,
 	hashPassword,

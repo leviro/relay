@@ -12,7 +12,7 @@
  */
 
 import "dotenv/config";
-import fs from "fs";
+import fs from "node:fs";
 
 import { connectMongoDB } from "../src/config/mongoose.js";
 import {

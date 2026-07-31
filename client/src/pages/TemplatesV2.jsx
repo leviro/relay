@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
@@ -30,7 +30,7 @@ export default function TemplatesV2() {
 	const [error, setError] = useState(null);
 	const [busy, setBusy] = useState(false);
 
-	async function load() {
+	const load = useCallback(async () => {
 		try {
 			const data = await apiJson("/templates");
 			setTemplates(data.templates || []);
@@ -38,11 +38,11 @@ export default function TemplatesV2() {
 		} catch (err) {
 			setError(err.message);
 		}
-	}
+	}, []);
 
 	useEffect(() => {
 		load();
-	}, []);
+	}, [load]);
 
 	const detectedVars = [
 		...new Set(
@@ -159,6 +159,7 @@ export default function TemplatesV2() {
 						</p>
 					</div>
 					<button
+						type="button"
 						className="btn btn-primary gap-2 w-full sm:w-auto"
 						onClick={() => {
 							setForm(EMPTY_FORM);
@@ -176,6 +177,7 @@ export default function TemplatesV2() {
 						<i className="fa-solid fa-circle-xmark" />
 						<span>{error}</span>
 						<button
+							type="button"
 							className="btn btn-sm btn-ghost"
 							onClick={() => setError(null)}
 						>
@@ -218,6 +220,7 @@ export default function TemplatesV2() {
 								</div>
 								<div className="flex gap-1 mt-3 pt-3 border-t border-base-200">
 									<button
+										type="button"
 										className="btn btn-xs btn-ghost gap-1"
 										onClick={() => openPreview(template)}
 									>
@@ -225,6 +228,7 @@ export default function TemplatesV2() {
 										Preview
 									</button>
 									<button
+										type="button"
 										className="btn btn-xs btn-success gap-1"
 										onClick={() => openBulk(template)}
 									>
@@ -232,6 +236,7 @@ export default function TemplatesV2() {
 										Bulk Send
 									</button>
 									<button
+										type="button"
 										className="btn btn-xs btn-ghost text-error ml-auto"
 										onClick={() => remove(template._id)}
 									>
@@ -328,7 +333,7 @@ export default function TemplatesV2() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -377,7 +382,7 @@ export default function TemplatesV2() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -403,10 +408,11 @@ export default function TemplatesV2() {
 							/>
 							<div className="grid grid-cols-2 gap-3 my-3">
 								<div className="form-control">
-									<label className="label py-0">
+									<label htmlFor="min-delay-s" className="label py-0">
 										<span className="label-text text-xs">Min delay (s)</span>
 									</label>
 									<input
+										id="min-delay-s"
 										type="number"
 										min="0"
 										className="input input-bordered"
@@ -415,10 +421,11 @@ export default function TemplatesV2() {
 									/>
 								</div>
 								<div className="form-control">
-									<label className="label py-0">
+									<label htmlFor="max-delay-s" className="label py-0">
 										<span className="label-text text-xs">Max delay (s)</span>
 									</label>
 									<input
+										id="max-delay-s"
 										type="number"
 										min="0"
 										className="input input-bordered"
@@ -449,7 +456,7 @@ export default function TemplatesV2() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 			</div>

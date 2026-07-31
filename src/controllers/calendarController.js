@@ -20,7 +20,7 @@ export function showCalendar(req, res) {
 /**
  * GET /calendar/events - JSON events for calendar
  */
-export async function getEvents(req, res) {
+export async function getEvents(_req, res) {
 	try {
 		const events = await calendarService.getCalendarEvents();
 		// Return raw array for FullCalendar compatibility

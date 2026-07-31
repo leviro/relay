@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { api } from "../lib/api.js";
@@ -38,7 +38,7 @@ export default function Templates() {
 	const [submitting, setSubmitting] = useState(false);
 	const [menuId, setMenuId] = useState(null);
 
-	async function loadTemplates() {
+	const loadTemplates = useCallback(async () => {
 		setLoading(true);
 		try {
 			const response = await api("/api/simple-templates", {
@@ -53,11 +53,11 @@ export default function Templates() {
 		} finally {
 			setLoading(false);
 		}
-	}
+	}, []);
 
 	useEffect(() => {
 		loadTemplates();
-	}, []);
+	}, [loadTemplates]);
 
 	function openTemplateModal() {
 		setTitle("");
@@ -141,7 +141,11 @@ export default function Templates() {
 							Save frequent messages for quick access.
 						</p>
 					</div>
-					<button className="btn btn-primary gap-2" onClick={openTemplateModal}>
+					<button
+						type="button"
+						className="btn btn-primary gap-2"
+						onClick={openTemplateModal}
+					>
 						<i className="fa-solid fa-plus" />
 						New Template
 					</button>
@@ -161,6 +165,7 @@ export default function Templates() {
 								Create your first template to get started.
 							</p>
 							<button
+								type="button"
 								className="btn btn-primary mt-4 gap-2"
 								onClick={openTemplateModal}
 							>
@@ -200,6 +205,7 @@ export default function Templates() {
 										<ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-40 border border-base-200">
 											<li>
 												<button
+													type="button"
 													className="text-error gap-2"
 													onClick={() => deleteTemplate(template.id)}
 												>
@@ -220,6 +226,7 @@ export default function Templates() {
 										{new Date(template.created_at).toLocaleDateString()}
 									</span>
 									<button
+										type="button"
 										className="btn btn-sm btn-outline gap-2"
 										onClick={() =>
 											navigator.clipboard.writeText(template.content)
@@ -242,13 +249,14 @@ export default function Templates() {
 						</h3>
 						<form className="space-y-4" onSubmit={createTemplate}>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-3" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-heading text-base-content/50" />
 										Title
 									</span>
 								</label>
 								<input
+									id="field-3"
 									type="text"
 									className="input input-bordered w-full"
 									placeholder="e.g. Welcome Message"
@@ -258,13 +266,14 @@ export default function Templates() {
 								/>
 							</div>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-2" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-tag text-base-content/50" />
 										Message Type
 									</span>
 								</label>
 								<select
+									id="field-2"
 									className="select select-bordered w-full"
 									value={type}
 									onChange={(event) => setType(event.target.value)}
@@ -278,13 +287,14 @@ export default function Templates() {
 							</div>
 							{type !== "text" && (
 								<div className="form-control">
-									<label className="label">
+									<label htmlFor="field" className="label">
 										<span className="label-text flex items-center gap-2">
 											<i className="fa-solid fa-cloud-arrow-up text-base-content/50" />
 											Media File
 										</span>
 									</label>
 									<input
+										id="field"
 										type="file"
 										className="file-input file-input-bordered w-full"
 										accept={mediaAccept[type]}
@@ -292,11 +302,11 @@ export default function Templates() {
 											setMedia(event.target.files?.[0] || null)
 										}
 									/>
-									<label className="label">
+									<div className="label">
 										<span className="label-text-alt opacity-70">
 											{mediaHelp[type]}
 										</span>
-									</label>
+									</div>
 								</div>
 							)}
 							<div className="form-control">
@@ -395,7 +405,7 @@ export default function Templates() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 			</div>

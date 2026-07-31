@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
@@ -121,6 +121,29 @@ export default function Contacts() {
 		load();
 	}, []);
 
+	const handleWebSocketEvent = useCallback(
+		(evt, data) => {
+			if (evt === "contact_validated") {
+				setContacts((current) =>
+					current.map((c) =>
+						contactId(c) === data.id ? { ...c, validated: data.validated } : c,
+					),
+				);
+			} else if (evt === "validation_started") {
+				setValidationProgress({ current: 0, total: data.total, active: true });
+			} else if (evt === "validation_progress") {
+				setValidationProgress((p) => ({ ...p, current: data.current }));
+			} else if (evt === "validation_complete") {
+				setValidationProgress((p) => ({ ...p, active: false }));
+				notify(
+					`Validated: ${data.onWhatsApp} on WhatsApp, ${data.notOnWhatsApp} not found`,
+					"success",
+				);
+			}
+		},
+		[notify],
+	);
+
 	useEffect(() => {
 		let cancelled = false;
 		function connect() {
@@ -140,28 +163,7 @@ export default function Contacts() {
 			cancelled = true;
 			wsRef.current?.close();
 		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, []);
-
-	function handleWebSocketEvent(evt, data) {
-		if (evt === "contact_validated") {
-			setContacts((current) =>
-				current.map((c) =>
-					contactId(c) === data.id ? { ...c, validated: data.validated } : c,
-				),
-			);
-		} else if (evt === "validation_started") {
-			setValidationProgress({ current: 0, total: data.total, active: true });
-		} else if (evt === "validation_progress") {
-			setValidationProgress((p) => ({ ...p, current: data.current }));
-		} else if (evt === "validation_complete") {
-			setValidationProgress((p) => ({ ...p, active: false }));
-			notify(
-				`Validated: ${data.onWhatsApp} on WhatsApp, ${data.notOnWhatsApp} not found`,
-				"success",
-			);
-		}
-	}
+	}, [handleWebSocketEvent]);
 
 	function triggerValidation(contactIds) {
 		if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -474,6 +476,7 @@ export default function Contacts() {
 						<i className="fa-solid fa-circle-xmark" />
 						<span>{error}</span>
 						<button
+							type="button"
 							className="btn btn-sm btn-ghost"
 							onClick={() => setError(null)}
 						>
@@ -492,6 +495,7 @@ export default function Contacts() {
 										Groups
 									</h2>
 									<button
+										type="button"
 										className="btn btn-sm btn-circle btn-ghost"
 										onClick={() => {
 											setNewGroupName("");
@@ -504,21 +508,23 @@ export default function Contacts() {
 
 								<ul className="menu bg-base-200 w-full rounded-box gap-2">
 									<li>
-										<a
+										<button
+											type="button"
 											onClick={() => setSelectedGroup(null)}
 											className={`gap-2 ${selectedGroup === null ? "menu-active" : ""}`}
 										>
 											<i className="fa-solid fa-users" />
 											<span className="flex-1">All Contacts</span>
 											<span className="badge badge-sm">{contacts.length}</span>
-										</a>
+										</button>
 									</li>
 									{groups.map((group) => (
 										<li key={group.id} className="pl-6">
 											<div
 												className={`flex items-center gap-2 w-full relative ${selectedGroup === group.id ? "menu-active" : ""}`}
 											>
-												<a
+												<button
+													type="button"
 													onClick={() => setSelectedGroup(group.id)}
 													className="gap-2 flex-1 flex items-center"
 												>
@@ -527,7 +533,7 @@ export default function Contacts() {
 													<span className="badge badge-sm">
 														{group.member_count}
 													</span>
-												</a>
+												</button>
 												<div className="dropdown dropdown-left sm:dropdown-end relative">
 													<div
 														tabIndex={0}
@@ -536,27 +542,26 @@ export default function Contacts() {
 													>
 														<i className="fa-solid fa-ellipsis-vertical" />
 													</div>
-													<ul
-														tabIndex={0}
-														className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-44 border border-base-200"
-													>
+													<ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-44 border border-base-200">
 														<li>
-															<a
+															<button
+																type="button"
 																onClick={() => manageGroupMembers(group.id)}
 																className="text-info gap-2"
 															>
 																<i className="fa-solid fa-users-gear" />
 																Manage Members
-															</a>
+															</button>
 														</li>
 														<li>
-															<a
+															<button
+																type="button"
 																onClick={() => deleteGroup(group.id)}
 																className="text-error gap-2"
 															>
 																<i className="fa-solid fa-trash" />
 																Delete
-															</a>
+															</button>
 														</li>
 													</ul>
 												</div>
@@ -588,18 +593,20 @@ export default function Contacts() {
 
 									<div className="flex flex-col gap-4 w-full items-center">
 										<div className="tabs tabs-boxed">
-											<a
+											<button
+												type="button"
 												className={`tab ${curTab === "contacts" ? "tab-active" : ""}`}
 												onClick={() => setCurTab("contacts")}
 											>
 												Contacts
-											</a>
-											<a
+											</button>
+											<button
+												type="button"
 												className={`tab ${curTab === "channels" ? "tab-active" : ""}`}
 												onClick={fetchChannels}
 											>
 												Channels
-											</a>
+											</button>
 										</div>
 										{curTab === "contacts" && (
 											<div className="flex flex-col gap-2 flex-wrap justify-end w-full">
@@ -623,10 +630,7 @@ export default function Contacts() {
 															<i className="fa-solid fa-file-import" />
 															<span className="hidden sm:inline">Import</span>
 														</div>
-														<ul
-															tabIndex={0}
-															className="dropdown-content flex-1 w-full z-10 menu p-2 shadow-lg bg-base-100 rounded-box border border-base-200"
-														>
+														<ul className="dropdown-content flex-1 w-full z-10 menu p-2 shadow-lg bg-base-100 rounded-box border border-base-200">
 															<li>
 																<label className="gap-2 cursor-pointer">
 																	<i className="fa-solid fa-file-csv text-success" />
@@ -652,6 +656,7 @@ export default function Contacts() {
 														</ul>
 													</div>
 													<button
+														type="button"
 														className="btn btn-outline btn-info gap-2 flex-1"
 														onClick={validateAll}
 														disabled={validating || validationProgress.active}
@@ -666,6 +671,7 @@ export default function Contacts() {
 														</span>
 													</button>
 													<button
+														type="button"
 														className="btn btn-primary gap-2 flex-1"
 														onClick={openContactModal}
 													>
@@ -742,6 +748,7 @@ export default function Contacts() {
 															<td className="text-right">
 																<div className="flex gap-1 justify-end">
 																	<button
+																		type="button"
 																		className="btn btn-ghost btn-sm btn-square text-info"
 																		onClick={() =>
 																			validateSingle(contactId(contact))
@@ -756,6 +763,7 @@ export default function Contacts() {
 																		/>
 																	</button>
 																	<button
+																		type="button"
 																		className="btn btn-ghost btn-sm btn-square text-warning"
 																		onClick={() => openEditModal(contact)}
 																		title="Edit contact"
@@ -763,6 +771,7 @@ export default function Contacts() {
 																		<i className="fa-solid fa-pen" />
 																	</button>
 																	<button
+																		type="button"
 																		className="btn btn-ghost btn-sm btn-square text-error"
 																		onClick={() =>
 																			deleteContact(contactId(contact))
@@ -803,6 +812,17 @@ export default function Contacts() {
 													<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 														{channels.map((channel) => (
 															<div
+																role="button"
+																tabIndex={0}
+																onKeyDown={(event) => {
+																	if (
+																		event.key === "Enter" ||
+																		event.key === " "
+																	) {
+																		event.preventDefault();
+																		event.currentTarget.click();
+																	}
+																}}
 																key={channel.jid}
 																className="card bg-base-200 hover:bg-base-300 transition-colors cursor-pointer border border-base-content/5"
 																onClick={() => {
@@ -874,13 +894,14 @@ export default function Contacts() {
 						</h3>
 						<form onSubmit={createContact} className="space-y-4">
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-7" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-user text-base-content/50" />
 										Name
 									</span>
 								</label>
 								<input
+									id="field-7"
 									type="text"
 									value={newContact.name}
 									onChange={(event) =>
@@ -891,13 +912,14 @@ export default function Contacts() {
 								/>
 							</div>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-6" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-phone text-base-content/50" />
 										Phone Number (with country code)
 									</span>
 								</label>
 								<input
+									id="field-6"
 									type="text"
 									value={newContact.phone_number}
 									onChange={(event) =>
@@ -912,13 +934,14 @@ export default function Contacts() {
 								/>
 							</div>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-5" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-sticky-note text-base-content/50" />
 										Notes
 									</span>
 								</label>
 								<textarea
+									id="field-5"
 									value={newContact.notes}
 									onChange={(event) =>
 										setNewContact({ ...newContact, notes: event.target.value })
@@ -950,7 +973,7 @@ export default function Contacts() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -961,13 +984,14 @@ export default function Contacts() {
 							Create New Group
 						</h3>
 						<div className="form-control w-full">
-							<label className="label">
+							<label htmlFor="field-4" className="label">
 								<span className="label-text flex items-center gap-2">
 									<i className="fa-solid fa-tag text-base-content/50" />
 									Group Name
 								</span>
 							</label>
 							<input
+								id="field-4"
 								type="text"
 								value={newGroupName}
 								onChange={(event) => setNewGroupName(event.target.value)}
@@ -976,19 +1000,24 @@ export default function Contacts() {
 						</div>
 						<div className="modal-action">
 							<button
+								type="button"
 								className="btn"
 								onClick={() => groupModal.current?.close()}
 							>
 								Cancel
 							</button>
-							<button className="btn btn-primary gap-2" onClick={createGroup}>
+							<button
+								type="button"
+								className="btn btn-primary gap-2"
+								onClick={createGroup}
+							>
 								<i className="fa-solid fa-check" />
 								Create
 							</button>
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -1014,6 +1043,14 @@ export default function Contacts() {
 								<div className="overflow-y-auto flex-1 space-y-1">
 									{availableContacts().map((contact) => (
 										<div
+											role="button"
+											tabIndex={0}
+											onKeyDown={(event) => {
+												if (event.key === "Enter" || event.key === " ") {
+													event.preventDefault();
+													event.currentTarget.click();
+												}
+											}}
 											key={contactId(contact)}
 											className="flex justify-between items-center p-2 hover:bg-base-200 rounded cursor-pointer group"
 											onClick={() => addMember(contactId(contact))}
@@ -1039,6 +1076,7 @@ export default function Contacts() {
 										>
 											<span className="text-sm">{member.name}</span>
 											<button
+												type="button"
 												className="btn btn-xs btn-ghost btn-circle text-error"
 												onClick={() => removeMember(contactId(member))}
 											>
@@ -1057,6 +1095,7 @@ export default function Contacts() {
 						</div>
 						<div className="modal-action">
 							<button
+								type="button"
 								className="btn"
 								onClick={() => membersModal.current?.close()}
 							>
@@ -1065,7 +1104,7 @@ export default function Contacts() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -1077,13 +1116,14 @@ export default function Contacts() {
 						</h3>
 						<form onSubmit={updateContact} className="space-y-4">
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-3" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-user text-base-content/50" />
 										Name
 									</span>
 								</label>
 								<input
+									id="field-3"
 									type="text"
 									value={editForm.name}
 									onChange={(event) =>
@@ -1094,13 +1134,14 @@ export default function Contacts() {
 								/>
 							</div>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field-2" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-phone text-base-content/50" />
 										Phone Number (with country code)
 									</span>
 								</label>
 								<input
+									id="field-2"
 									type="text"
 									value={editForm.phone_number}
 									onChange={(event) =>
@@ -1115,13 +1156,14 @@ export default function Contacts() {
 								/>
 							</div>
 							<div className="form-control">
-								<label className="label">
+								<label htmlFor="field" className="label">
 									<span className="label-text flex items-center gap-2">
 										<i className="fa-solid fa-sticky-note text-base-content/50" />
 										Notes
 									</span>
 								</label>
 								<textarea
+									id="field"
 									value={editForm.notes}
 									onChange={(event) =>
 										setEditForm({ ...editForm, notes: event.target.value })
@@ -1151,7 +1193,7 @@ export default function Contacts() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -1201,6 +1243,7 @@ export default function Contacts() {
 						</div>
 						<div className="modal-action">
 							<button
+								type="button"
 								className="btn btn-primary"
 								onClick={() => {
 									uploadResultModal.current?.close();
@@ -1212,7 +1255,7 @@ export default function Contacts() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -1302,6 +1345,7 @@ export default function Contacts() {
 											</a>
 										</div>
 										<button
+											type="button"
 											className="btn btn-sm btn-ghost btn-square"
 											onClick={() => {
 												navigator.clipboard.writeText(
@@ -1342,6 +1386,7 @@ export default function Contacts() {
 								</a>
 							)}
 							<button
+								type="button"
 								className="btn btn-ghost gap-2"
 								onClick={() => channelModal.current?.close()}
 							>
@@ -1351,7 +1396,7 @@ export default function Contacts() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 

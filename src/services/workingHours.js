@@ -11,7 +11,7 @@ const logger = createLogger("working-hours");
 /**
  * Parse "HH:MM" into { hour, minute }
  */
-function parseTime(hour, minute) {
+function _parseTime(hour, minute) {
 	return { hour: parseInt(hour, 10), minute: parseInt(minute, 10) };
 }
 

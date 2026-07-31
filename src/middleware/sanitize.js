@@ -6,7 +6,7 @@
 
 import { createLogger } from "../lib/logger.js";
 
-const logger = createLogger("sanitize-middleware");
+const _logger = createLogger("sanitize-middleware");
 
 /**
  * HTML entities to escape
@@ -75,7 +75,7 @@ export function sanitizeBody(options = {}) {
 		...options,
 	};
 
-	return (req, res, next) => {
+	return (req, _res, next) => {
 		if (req.body && typeof req.body === "object") {
 			req.body = sanitizeObject(req.body, defaultOptions);
 		}
@@ -87,7 +87,7 @@ export function sanitizeBody(options = {}) {
  * Middleware to sanitize query parameters
  */
 export function sanitizeQuery(options = {}) {
-	return (req, res, next) => {
+	return (req, _res, next) => {
 		if (req.query && typeof req.query === "object") {
 			req.query = sanitizeObject(req.query, options);
 		}
@@ -99,7 +99,7 @@ export function sanitizeQuery(options = {}) {
  * Middleware to sanitize URL parameters
  */
 export function sanitizeParams(options = {}) {
-	return (req, res, next) => {
+	return (req, _res, next) => {
 		if (req.params && typeof req.params === "object") {
 			req.params = sanitizeObject(req.params, options);
 		}

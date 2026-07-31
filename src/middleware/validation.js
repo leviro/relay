@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { createLogger } from "../lib/logger.js";
 
-const logger = createLogger("validation");
+const _logger = createLogger("validation");
 
 /**
  * Validate request body against a Zod schema
@@ -170,7 +170,7 @@ export function sanitizeHtml(input) {
 /**
  * Middleware to sanitize all string inputs
  */
-export function sanitizeInputs(req, res, next) {
+export function sanitizeInputs(req, _res, next) {
 	const sanitizeObject = (obj) => {
 		if (!obj || typeof obj !== "object") return obj;
 

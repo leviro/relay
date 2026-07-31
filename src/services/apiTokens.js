@@ -3,7 +3,7 @@
  * Replaces the SQLite api_keys table with the ApiKey model
  */
 
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { createLogger } from "../lib/logger.js";
 import { ApiKey } from "../models/ApiKey.js";
 
@@ -60,7 +60,7 @@ export async function createToken({
 }
 
 export async function validateToken(token, origin = null) {
-	if (!token || !token.startsWith(TOKEN_PREFIX)) return null;
+	if (!token?.startsWith(TOKEN_PREFIX)) return null;
 	const hash = crypto.createHash("sha256").update(token).digest("hex");
 	const key = await ApiKey.findOne({ keyHash: hash, isActive: true }).lean();
 	if (!key) return null;

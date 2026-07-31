@@ -3,9 +3,9 @@
  * Handles campaign CRUD, queuing, and working hours validation
  */
 
-import fs from "fs";
+import fs from "node:fs";
+import path from "node:path";
 import multer from "multer";
-import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
@@ -23,23 +23,20 @@ import {
 	queueCampaign,
 } from "../services/campaign.js";
 import * as contactsService from "../services/contacts.js";
-import { getContacts, getGroups, normalizeJid } from "../services/whatsapp.js";
-import {
-	checkWorkingHours,
-	nextAvailableSlot,
-} from "../services/workingHours.js";
+import { getContacts, getGroups } from "../services/whatsapp.js";
+import { checkWorkingHours } from "../services/workingHours.js";
 
 const logger = createLogger("campaign-controller");
 
 // Multer for campaign media
 const storage = multer.diskStorage({
-	destination: (req, file, cb) => {
+	destination: (_req, _file, cb) => {
 		const dir = config.uploadsDir;
 		if (!fs.existsSync(dir))
 			fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 		cb(null, dir);
 	},
-	filename: (req, file, cb) =>
+	filename: (_req, file, cb) =>
 		cb(null, `${uuidv4()}${path.extname(file.originalname)}`),
 });
 export const uploadCampaign = multer({
@@ -54,7 +51,7 @@ export async function showCampaigns(req, res) {
 	try {
 		const { page = 1, status } = req.query;
 		const { campaigns, total, pages } = await getCampaigns({
-			page: parseInt(page),
+			page: parseInt(page, 10),
 			status,
 		});
 		const settings = await getSettings();
@@ -76,7 +73,7 @@ export async function showCampaigns(req, res) {
 				campaigns,
 				total,
 				pages,
-				currentPage: parseInt(page),
+				currentPage: parseInt(page, 10),
 				currentStatus: status || "all",
 				settings,
 				waGroups,
@@ -263,7 +260,7 @@ export async function handleDeleteCampaign(req, res) {
 /**
  * GET /api/v1/working-hours — Working hours settings for frontend pre-validation
  */
-export async function getWorkingHoursSettings(req, res) {
+export async function getWorkingHoursSettings(_req, res) {
 	try {
 		const settings = await getSettings();
 		return sendSuccess(res, { workingHours: settings.workingHours });

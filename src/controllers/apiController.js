@@ -4,11 +4,6 @@
  * Handles API endpoints for messages, templates, and tokens
  */
 
-import fs from "fs";
-import path from "path";
-import { v4 as uuidv4 } from "uuid";
-import { config } from "../lib/config.js";
-import { logger } from "../lib/logger.js";
 import { ApiErrorCodes } from "../middleware/apiResponse.js";
 import apiTokens from "../services/apiTokens.js";
 // checking import: import { addJob, getJob, cancelJob } from "../services/queue.js";
@@ -161,7 +156,7 @@ export async function deleteMessage(req, res) {
 /**
  * List Templates
  */
-export async function listTemplates(req, res) {
+export async function listTemplates(_req, res) {
 	try {
 		const templates = await templatesService.getAllTemplates();
 		res.apiSuccess(templates);
@@ -238,7 +233,7 @@ export async function sendTemplate(req, res) {
 // Internal Token Management (JWT Protected)
 // ==========================================
 
-export async function listApiTokens(req, res) {
+export async function listApiTokens(_req, res) {
 	try {
 		const tokens = await apiTokens.listTokens();
 		res.apiSuccess(tokens);

@@ -37,7 +37,7 @@ async function dispatchOrRun(commandChannel, localAction) {
 /**
  * GET /session/status - Get current session status
  */
-export function getStatus(req, res) {
+export function getStatus(_req, res) {
 	try {
 		const state = getConnectionState();
 		return sendSuccess(res, state);
@@ -50,7 +50,7 @@ export function getStatus(req, res) {
 /**
  * POST /session/connect - Start/reconnect session
  */
-export async function connect(req, res) {
+export async function connect(_req, res) {
 	try {
 		logger.info("Manual connection request from admin");
 		await dispatchOrRun(COMMANDS.CONNECT, () => startConnection());
@@ -64,7 +64,7 @@ export async function connect(req, res) {
 /**
  * POST /session/logout - Logout and delete session
  */
-export async function logout(req, res) {
+export async function logout(_req, res) {
 	try {
 		logger.info("Logout request from admin");
 		await dispatchOrRun(COMMANDS.LOGOUT, () => deleteSession());
@@ -78,7 +78,7 @@ export async function logout(req, res) {
 /**
  * POST /session/refresh - Refresh contacts and groups
  */
-export async function refresh(req, res) {
+export async function refresh(_req, res) {
 	try {
 		if (isSplitMode) {
 			await redisConnection.publish(COMMANDS.REFRESH, "{}");
@@ -95,7 +95,7 @@ export async function refresh(req, res) {
 /**
  * GET /session/contacts - Get all contacts
  */
-export async function getSessionContacts(req, res) {
+export async function getSessionContacts(_req, res) {
 	try {
 		const contacts = await getContacts();
 		return sendSuccess(res, contacts);
@@ -108,7 +108,7 @@ export async function getSessionContacts(req, res) {
 /**
  * GET /session/groups - Get all groups
  */
-export async function getSessionGroups(req, res) {
+export async function getSessionGroups(_req, res) {
 	try {
 		const groups = await getGroups();
 		return sendSuccess(res, groups);
@@ -121,7 +121,7 @@ export async function getSessionGroups(req, res) {
 /**
  * GET /session/channels - Get all channels
  */
-export async function getSessionChannels(req, res) {
+export async function getSessionChannels(_req, res) {
 	try {
 		const channels = await getChannels();
 		return sendSuccess(res, channels);

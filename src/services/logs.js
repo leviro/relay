@@ -4,9 +4,8 @@
  * Data access layer for system logs - reads from log files
  */
 
-import fs from "fs";
-import path from "path";
-import readline from "readline";
+import fs from "node:fs";
+import path from "node:path";
 import { createLogger, getLogsDir } from "../lib/logger.js";
 
 const logger = createLogger("logs-service");
@@ -87,7 +86,7 @@ function formatFileSize(bytes) {
 	const k = 1024;
 	const sizes = ["B", "KB", "MB", "GB"];
 	const i = Math.floor(Math.log(bytes) / Math.log(k));
-	return parseFloat((bytes / k ** i).toFixed(2)) + " " + sizes[i];
+	return `${parseFloat((bytes / k ** i).toFixed(2))} ${sizes[i]}`;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
@@ -88,7 +88,7 @@ export default function Queue() {
 	const status = searchParams.get("status") || "all";
 	const page = Number(searchParams.get("page") || 1);
 
-	async function loadQueue() {
+	const loadQueue = useCallback(async () => {
 		try {
 			const query = new URLSearchParams({ page: String(page) });
 			if (status !== "all") query.set("status", status);
@@ -101,7 +101,7 @@ export default function Queue() {
 		} catch (loadError) {
 			setError(loadError.message);
 		}
-	}
+	}, [page, status]);
 
 	useEffect(() => {
 		loadQueue();
@@ -113,8 +113,7 @@ export default function Queue() {
 			socket.off("wa:job:completed", refresh);
 			socket.off("wa:job:failed", refresh);
 		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [status, page]);
+	}, [loadQueue]);
 
 	// Close the row action menu on any outside click.
 	useEffect(() => {
@@ -228,6 +227,7 @@ export default function Queue() {
 				<div className="flex flex-wrap gap-2 mb-6">
 					{FILTERS.map((filter) => (
 						<button
+							type="button"
 							key={filter}
 							className={`btn btn-sm gap-2 ${status === filter ? "btn-primary" : "btn-ghost"}`}
 							onClick={() => setFilter(filter)}
@@ -243,6 +243,7 @@ export default function Queue() {
 						<i className="fa-solid fa-circle-xmark" />
 						<span>{error}</span>
 						<button
+							type="button"
 							className="btn btn-sm btn-ghost"
 							onClick={() => setError(null)}
 						>
@@ -322,17 +323,22 @@ export default function Queue() {
 									<div className="join">
 										{data.currentPage > 1 && (
 											<button
+												type="button"
 												className="join-item btn"
 												onClick={() => setPage(data.currentPage - 1)}
 											>
 												Previous
 											</button>
 										)}
-										<button className="join-item btn btn-disabled">
+										<button
+											type="button"
+											className="join-item btn btn-disabled"
+										>
 											Page {data.currentPage}
 										</button>
 										{data.jobs.length === PAGE_SIZE && (
 											<button
+												type="button"
 												className="join-item btn"
 												onClick={() => setPage(data.currentPage + 1)}
 											>
@@ -362,10 +368,11 @@ export default function Queue() {
 							Reschedule Message
 						</h3>
 						<div className="form-control mt-4">
-							<label className="label">
+							<label htmlFor="new-schedule-time" className="label">
 								<span className="label-text">New Schedule Time</span>
 							</label>
 							<input
+								id="new-schedule-time"
 								type="datetime-local"
 								className="input input-bordered"
 								value={rescheduleDate}
@@ -392,7 +399,7 @@ export default function Queue() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 
@@ -478,20 +485,21 @@ function JobRow({
 						>
 							<i className="fa-solid fa-ellipsis-vertical" />
 						</button>
-						<ul
-							className="dropdown-content z-50 menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200"
-							onClick={(event) => event.stopPropagation()}
-						>
+						<ul className="dropdown-content z-50 menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200">
 							{["pending", "scheduled"].includes(job.status) && (
 								<>
 									<li>
-										<button className="gap-2" onClick={onCancel}>
+										<button type="button" className="gap-2" onClick={onCancel}>
 											<i className="fa-solid fa-ban text-warning" />
 											Cancel
 										</button>
 									</li>
 									<li>
-										<button className="gap-2" onClick={onReschedule}>
+										<button
+											type="button"
+											className="gap-2"
+											onClick={onReschedule}
+										>
 											<i className="fa-solid fa-calendar-pen text-info" />
 											Reschedule
 										</button>
@@ -501,6 +509,7 @@ function JobRow({
 							{showStatusDelete && (
 								<li>
 									<button
+										type="button"
 										className="gap-2 text-warning"
 										onClick={onStatusDelete}
 									>
@@ -510,7 +519,11 @@ function JobRow({
 								</li>
 							)}
 							<li>
-								<button className="gap-2 text-error" onClick={onDelete}>
+								<button
+									type="button"
+									className="gap-2 text-error"
+									onClick={onDelete}
+								>
 									<i className="fa-solid fa-trash" />
 									Delete
 								</button>

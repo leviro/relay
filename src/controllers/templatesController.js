@@ -16,7 +16,7 @@ import * as templatesService from "../services/templates.js";
 
 const logger = createLogger("templates-controller");
 
-export async function showTemplates(req, res) {
+export async function showTemplates(_req, res) {
 	const templates = await templatesService.getAllTemplates();
 	return sendSuccess(res, { templates });
 }

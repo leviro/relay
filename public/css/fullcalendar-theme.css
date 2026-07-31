@@ -31,32 +31,32 @@
 /* Header Toolbar */
 .fc-header-toolbar {
 	gap: 1rem;
-	margin-bottom: 2rem !important;
+	margin-bottom: 2rem;
 	flex-wrap: wrap;
 }
 
 .fc-toolbar-title {
-	font-size: 1.5rem !important;
-	font-weight: 700 !important;
+	font-size: 1.5rem;
+	font-weight: 700;
 	color: var(--color-base-content);
 	letter-spacing: -0.025em;
 }
 
 /* Buttons */
 .fc-button {
-	border-radius: 0.5rem !important;
-	font-weight: 600 !important;
-	font-size: 0.875rem !important;
-	padding: 0.5rem 1rem !important;
+	border-radius: 0.5rem;
+	font-weight: 600;
+	font-size: 0.875rem;
+	padding: 0.5rem 1rem;
 	text-transform: capitalize;
 	letter-spacing: 0.01em;
-	transition: all 0.2s ease-in-out !important;
+	transition: all 0.2s ease-in-out;
 	box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
 }
 
 .fc-button:focus {
 	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--color-primary) 30%, transparent) !important;
+		color-mix(in srgb, var(--color-primary) 30%, transparent);
 }
 
 .fc-button-primary:not(:disabled).fc-button-active,
@@ -71,49 +71,49 @@
 
 .fc-prev-button,
 .fc-next-button {
-	padding: 0.4rem 0.8rem !important;
+	padding: 0.4rem 0.8rem;
 }
 
 /* Grid & Table */
 .fc-theme-standard td,
 .fc-theme-standard th {
-	border-color: var(--fc-border-color) !important;
+	border-color: var(--fc-border-color);
 }
 
 .fc-col-header-cell-cushion {
-	padding: 12px 0 !important;
+	padding: 12px 0;
 	font-size: 0.8rem;
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 	opacity: 0.7;
 	color: var(--color-base-content);
-	text-decoration: none !important;
+	text-decoration: none;
 }
 
 .fc-daygrid-day-number {
 	font-size: 0.9rem;
 	font-weight: 500;
-	padding: 8px 12px !important;
+	padding: 8px 12px;
 	color: var(--color-base-content);
 	opacity: 0.8;
-	text-decoration: none !important;
+	text-decoration: none;
 }
 
 .fc-daygrid-day.fc-day-today {
-	background-color: var(--fc-today-bg-color) !important;
+	background-color: var(--fc-today-bg-color);
 }
 
 /* Events */
 .fc-event {
 	cursor: pointer;
-	border-radius: 6px !important;
-	border: none !important;
+	border-radius: 6px;
+	border: none;
 	box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
 	transition:
 		transform 0.15s ease,
 		box-shadow 0.15s ease;
-	padding: 2px 4px !important;
-	margin: 1px 2px !important;
+	padding: 2px 4px;
+	margin: 1px 2px;
 }
 
 .fc-event:hover {
@@ -123,7 +123,7 @@
 }
 
 .fc-daygrid-event-dot {
-	border-color: currentColor !important;
+	border-color: currentColor;
 }
 
 .fc-event-time {
@@ -139,60 +139,60 @@
 
 /* Color Classes for Event Props */
 .bg-primary {
-	background-color: var(--color-primary) !important;
-	color: #fff !important;
+	background-color: var(--color-primary);
+	color: #fff;
 }
 
 .bg-secondary {
-	background-color: var(--color-secondary) !important;
-	color: #fff !important;
+	background-color: var(--color-secondary);
+	color: #fff;
 }
 
 .bg-accent {
-	background-color: var(--color-accent) !important;
-	color: var(--color-accent-content) !important;
+	background-color: var(--color-accent);
+	color: var(--color-accent-content);
 }
 
 .bg-success {
-	background-color: var(--color-success) !important;
-	color: #fff !important;
+	background-color: var(--color-success);
+	color: #fff;
 }
 
 .bg-error {
-	background-color: var(--color-error) !important;
-	color: #fff !important;
+	background-color: var(--color-error);
+	color: #fff;
 }
 
 .bg-warning {
-	background-color: var(--color-warning) !important;
-	color: var(--color-warning-content) !important;
+	background-color: var(--color-warning);
+	color: var(--color-warning-content);
 }
 
 .bg-info {
-	background-color: var(--color-info) !important;
-	color: #fff !important;
+	background-color: var(--color-info);
+	color: #fff;
 }
 
 /* Popover / More Link */
 .fc-popover {
-	border-color: var(--fc-border-color) !important;
-	border-radius: 0.75rem !important;
+	border-color: var(--fc-border-color);
+	border-radius: 0.75rem;
 	box-shadow:
 		0 10px 15px -3px rgba(0, 0, 0, 0.1),
-		0 4px 6px -2px rgba(0, 0, 0, 0.05) !important;
-	background-color: var(--color-base-100) !important;
-	z-index: 50 !important;
+		0 4px 6px -2px rgba(0, 0, 0, 0.05);
+	background-color: var(--color-base-100);
+	z-index: 50;
 }
 
 .fc-popover-header {
-	background: transparent !important;
-	padding: 0.75rem 1rem !important;
+	background: transparent;
+	padding: 0.75rem 1rem;
 	font-weight: 600;
 	color: var(--color-base-content);
 }
 
 .fc-popover-body {
-	padding: 0.5rem !important;
+	padding: 0.5rem;
 }
 
 .fc-more-link {
@@ -220,11 +220,11 @@
 	}
 
 	.fc-toolbar-title {
-		font-size: 1.25rem !important;
+		font-size: 1.25rem;
 	}
 
 	.fc-button {
-		font-size: 0.8rem !important;
-		padding: 0.4rem 0.8rem !important;
+		font-size: 0.8rem;
+		padding: 0.4rem 0.8rem;
 	}
 }

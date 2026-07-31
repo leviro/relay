@@ -1,14 +1,14 @@
 import "dotenv/config";
+import { createServer } from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import csrf from "@dr.pogodin/csurf";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import { createServer } from "http";
 import morgan from "morgan";
-import path from "path";
 import { Server as SocketIO } from "socket.io";
-import { fileURLToPath } from "url";
 
 import { connectMongoDB } from "./config/mongoose.js";
 import { createRedisPubSub } from "./config/redis.js";
@@ -151,7 +151,7 @@ app.use("/api", responseEnvelope);
 app.use("/api", internalOnly);
 
 // JSON API routes
-app.get("/api/auth/csrf", (req, res) => {
+app.get("/api/auth/csrf", (_req, res) => {
 	res.json({
 		success: true,
 		data: null,
@@ -169,16 +169,16 @@ app.use("/api/templates", templatesMgRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/api", dashboardRoutes);
 
-app.use("/api", (req, res) => {
+app.use("/api", (_req, res) => {
 	res.status(404).json({ success: false, error: "Endpoint not found" });
 });
 
-app.get("*", (req, res) => {
+app.get("*", (_req, res) => {
 	res.sendFile(path.join(__dirname, "../public/app/index.html"));
 });
 
 // Error handling middleware
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
 	// Ensure err is an Error instance for proper serialization
 	let error = err;
 	if (!(err instanceof Error)) {
@@ -284,7 +284,7 @@ async function start() {
 					// server-side renders (e.g. /session, /compose) see fresh data.
 					if (channel === CHANNELS.SESSION_UPDATE) {
 						setConnectionState(data);
-						if (data && data.sync) setSyncState(data.sync);
+						if (data?.sync) setSyncState(data.sync);
 					} else if (channel === CHANNELS.SYNC_PROGRESS) {
 						setSyncState(data);
 					} else if (channel === CHANNELS.QR_UPDATE) {

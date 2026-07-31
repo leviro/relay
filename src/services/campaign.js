@@ -7,13 +7,7 @@ import { createLogger } from "../lib/logger.js";
 import { Campaign } from "../models/Campaign.js";
 import { Label } from "../models/Label.js";
 import { getSettings } from "../models/Settings.js";
-import {
-	addAlbumJob,
-	addCampaignBatch,
-	addMediaJob,
-	addTextJob,
-	JobNames,
-} from "../queues/messageQueue.js";
+import { addCampaignBatch } from "../queues/messageQueue.js";
 import { normalizeJid } from "./whatsapp.js";
 import { buildCampaignDelays } from "./workingHours.js";
 
@@ -98,7 +92,7 @@ export async function queueCampaign(
 	);
 
 	// Mark all recipients as queued
-	campaign.recipients.forEach((r, i) => {
+	campaign.recipients.forEach((r, _i) => {
 		r.status = "queued";
 	});
 	campaign.status = "queued";

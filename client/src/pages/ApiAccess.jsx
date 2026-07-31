@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
@@ -41,7 +41,7 @@ export default function ApiAccess() {
 		return () => window.removeEventListener("click", close);
 	}, [menuId]);
 
-	async function loadTokens() {
+	const loadTokens = useCallback(async () => {
 		try {
 			const response = await api("/api/auth/tokens");
 			const data = await response.json();
@@ -51,11 +51,11 @@ export default function ApiAccess() {
 		} catch (error) {
 			setErrorMsg(error.message);
 		}
-	}
+	}, []);
 
 	useEffect(() => {
 		loadTokens();
-	}, []);
+	}, [loadTokens]);
 
 	function openCreateModal() {
 		setForm(emptyCreate);
@@ -205,7 +205,11 @@ export default function ApiAccess() {
 							Manage API keys for external application access.
 						</p>
 					</div>
-					<button className="btn btn-primary gap-2" onClick={openCreateModal}>
+					<button
+						type="button"
+						className="btn btn-primary gap-2"
+						onClick={openCreateModal}
+					>
 						<i className="fa-solid fa-plus" />
 						New API Key
 					</button>
@@ -293,14 +297,12 @@ export default function ApiAccess() {
 												>
 													<i className="fa-solid fa-ellipsis-vertical" />
 												</button>
-												<ul
-													className="dropdown-content z-50 menu p-2 shadow bg-base-100 rounded-box w-44 border border-base-200"
-													onClick={(event) => event.stopPropagation()}
-												>
+												<ul className="dropdown-content z-50 menu p-2 shadow bg-base-100 rounded-box w-44 border border-base-200">
 													{token.is_active && (
 														<>
 															<li>
 																<button
+																	type="button"
 																	className="gap-2"
 																	onClick={() => openEditModal(token.id)}
 																>
@@ -310,6 +312,7 @@ export default function ApiAccess() {
 															</li>
 															<li>
 																<button
+																	type="button"
 																	className="gap-2 text-warning"
 																	onClick={() =>
 																		regenerateToken(token.id, token.name)
@@ -323,6 +326,7 @@ export default function ApiAccess() {
 													)}
 													<li>
 														<button
+															type="button"
 															className="text-error gap-2"
 															onClick={() => deleteToken(token.id, token.name)}
 														>
@@ -405,7 +409,7 @@ export default function ApiAccess() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 				<dialog ref={editModal} className="modal">
@@ -439,11 +443,11 @@ export default function ApiAccess() {
 									/>
 								</div>
 								{editErrorMsg && (
-									<label className="label">
+									<div className="label">
 										<span className="label-text-alt text-error">
 											{editErrorMsg}
 										</span>
-									</label>
+									</div>
 								)}
 							</div>
 							<div className="modal-action">
@@ -466,7 +470,7 @@ export default function ApiAccess() {
 						</form>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 				<dialog ref={successModal} className="modal">
@@ -483,6 +487,7 @@ export default function ApiAccess() {
 								{createdToken}
 							</code>
 							<button
+								type="button"
 								className="btn btn-square btn-sm btn-ghost absolute right-2 top-2"
 								onClick={copyToken}
 							>
@@ -493,6 +498,7 @@ export default function ApiAccess() {
 						</div>
 						<div className="modal-action">
 							<button
+								type="button"
 								className="btn"
 								onClick={() => {
 									successModal.current?.close();
@@ -504,7 +510,9 @@ export default function ApiAccess() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button onClick={loadTokens}>close</button>
+						<button type="button" onClick={loadTokens}>
+							close
+						</button>
 					</form>
 				</dialog>
 				<ToastHost toasts={toasts} onDismiss={dismiss} />
@@ -522,15 +530,18 @@ function Input({
 	required,
 	icon,
 }) {
+	const fieldId = useId();
+
 	return (
 		<div className="form-control">
-			<label className="label">
+			<label htmlFor={fieldId} className="label">
 				<span className="label-text">
 					{icon && <i className={`fa-solid ${icon} mr-2`} />}
 					{label}
 				</span>
 			</label>
 			<input
+				id={fieldId}
 				type={type}
 				className="input input-bordered"
 				value={value}

@@ -82,7 +82,7 @@ export default function Calendar() {
 						week: "Week",
 						day: "Day",
 					},
-					events(info, successCallback, failureCallback) {
+					events(_info, successCallback, failureCallback) {
 						api("/calendar/events")
 							.then((response) => response.json())
 							.then((data) => {
@@ -128,8 +128,8 @@ export default function Calendar() {
 						modal.current?.showModal();
 					},
 					dateClick(info) {
-						const eventsForDate = allEvents.current.filter(
-							(event) => event.start && event.start.startsWith(info.dateStr),
+						const eventsForDate = allEvents.current.filter((event) =>
+							event.start?.startsWith(info.dateStr),
 						);
 						if (eventsForDate.length > 0) {
 							setDayEvents(eventsForDate);
@@ -179,6 +179,7 @@ export default function Calendar() {
 						<i className="fa-solid fa-circle-xmark" />
 						<span>{error}</span>
 						<button
+							type="button"
 							className="btn btn-sm btn-ghost"
 							onClick={() => setError(null)}
 						>
@@ -271,7 +272,7 @@ export default function Calendar() {
 						</div>
 						<div className="modal-action">
 							<form method="dialog">
-								<button className="btn btn-ghost gap-2">
+								<button type="button" className="btn btn-ghost gap-2">
 									<i className="fa-solid fa-xmark" />
 									Close
 								</button>
@@ -279,7 +280,7 @@ export default function Calendar() {
 						</div>
 					</div>
 					<form method="dialog" className="modal-backdrop">
-						<button>close</button>
+						<button type="button">close</button>
 					</form>
 				</dialog>
 			</div>

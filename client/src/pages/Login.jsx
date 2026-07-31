@@ -63,7 +63,6 @@ export default function Login() {
 								className="input input-bordered"
 								placeholder="Enter username"
 								required
-								autoFocus
 							/>
 						</div>
 

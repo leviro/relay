@@ -12,7 +12,7 @@ const typeIcon = {
 };
 
 function CountdownBadge({ scheduleAt }) {
-	const diff = new Date(scheduleAt) - new Date();
+	const diff = new Date(scheduleAt) - Date.now();
 	if (diff <= 0) {
 		return (
 			<span className="badge badge-info badge-sm gap-1">
@@ -86,7 +86,7 @@ export default function Scheduled() {
 									<ul className="menu mt-4 bg-base-200/50 rounded-lg">
 										{countByDate.map((item) => (
 											<li key={item.date}>
-												<a className="flex justify-between items-center">
+												<div className="flex justify-between items-center">
 													<span className="flex items-center gap-2">
 														<i className="fa-solid fa-calendar-day text-primary" />
 														{new Date(item.date).toLocaleDateString("en-US", {
@@ -98,7 +98,7 @@ export default function Scheduled() {
 													<span className="badge badge-primary">
 														{item.count}
 													</span>
-												</a>
+												</div>
 											</li>
 										))}
 									</ul>
