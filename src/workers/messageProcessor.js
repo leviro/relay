@@ -92,6 +92,20 @@ export async function processMessageJob(job, _sock, publisher) {
       throw new Error(`Unknown job name: ${name}`);
   }
 
+  // Mirror to any linked Telegram chats. Deliberately after the WhatsApp send
+  // succeeded and deliberately non-fatal: a Telegram outage must not mark a
+  // delivered WhatsApp message as failed.
+  const { mirrorToTelegram } = await import("../services/messageMirror.js");
+  await mirrorToTelegram({
+    jid: data.jid,
+    type: name === "send-text" ? "text" : data.type || "document",
+    text: data.text,
+    caption: data.caption,
+    mediaPath: data.mediaPath || data.mediaPaths?.[0] || null,
+    source: data.source,
+    jobId: data.mongoJobId || bullmqJobId,
+  });
+
   return result;
 }
 

@@ -41,6 +41,8 @@ The split exists because Baileys keeps a long-lived WebSocket to WhatsApp; resta
 
 `start:single` / `WORKER_MODE=single` is a compatibility fallback that loads the shared BullMQ/Baileys worker runtime into the API process. Both code paths use BullMQ and must keep working.
 
+`/api/media/*` is mounted **before** `internalOnly` in [src/index.js](src/index.js) on purpose: those URLs are loaded by `<img>`/`<video>` tags, which cannot send the `X-Requested-With` header that gate requires. They are still behind `requireAuth`.
+
 ### Cross-process events: Redis Pub/Sub → Socket.io
 
 The worker publishes to Redis channels declared in [src/events/channels.js](src/events/channels.js) (`wa:session`, `wa:job:completed`, `wa:campaign:progress`, etc.). The API server subscribes to all of them and re-broadcasts each message verbatim on the matching Socket.io event name. **Channel names are the event names** — use the `CHANNELS` constants on both sides; never hard-code strings.
@@ -50,6 +52,18 @@ When adding a new realtime event:
 2. Publish from the worker with `publisher.publish(CHANNELS.X, JSON.stringify(data))`.
 3. Subscribe — already automatic via the `Object.values(CHANNELS)` loop in `index.js`.
 
+### Telegram (queue `telegram`)
+
+Telegram runs on its **own** BullMQ queue and worker ([src/queues/telegramQueue.js](src/queues/telegramQueue.js), wired up in `workers/runtime.js`). The `messages` queue is throttled for WhatsApp ban-safety and stalls whenever the Baileys socket is down; Telegram has neither constraint, so sharing that queue would make Telegram sends wait on an offline WhatsApp session.
+
+- The bot token lives in [src/models/TelegramAccount.js](src/models/TelegramAccount.js). It is never projected into a DTO and never returned by an endpoint — only a masked hint is. All API calls go through [src/services/telegramApi.js](src/services/telegramApi.js), the only place the token is interpolated into a URL.
+- **A bot cannot list its own chats** — the Bot API has no such method. Chats are discovered from `getUpdates` (which is destructive, so the sync runs as a durable worker command, never inline in the API process) or added manually by id/`@username`.
+- Mirroring rules live in [src/models/ChannelLink.js](src/models/ChannelLink.js), one document per WhatsApp/Telegram pair. Fan-out is several rules, not an array. Two invariants in [src/services/messageMirror.js](src/services/messageMirror.js): a send whose source is already `mirror` is never mirrored again (otherwise a two-way link ping-pongs forever), and a mirroring failure never fails the original send.
+
+### Rich text: one canonical form, two renderings
+
+WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires escaping. Message text is therefore stored in **canonical** markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``) and rendered per platform at send time by [src/lib/richText.js](src/lib/richText.js) — never at compose time, so the same stored draft can go to either platform. [client/src/lib/richText.js](client/src/lib/richText.js) mirrors the rules so the editor can preview without a round trip; the server stays authoritative.
+
 ### Message pipeline (BullMQ queue `messages`)
 
 Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/messageQueue.js)): `send-text`, `send-media`, `send-album`, `campaign-batch`. The processor lives in [src/workers/messageProcessor.js](src/workers/messageProcessor.js).
@@ -58,6 +72,16 @@ Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/mes
 - **Campaigns** use `addBulk` with a deterministic `jobId` (`campaign-<id>-<index>`) so re-queueing is idempotent.
 - Default retry: 5 attempts, exponential backoff starting at configurable `QUEUE_RETRY_DELAY_MS` (5s by default). Campaign jobs override to 3 attempts / fixed 60s.
 - A failing job that throws `"WhatsApp is not connected"` is intentional — BullMQ will retry it once the worker reconnects.
+
+### DTO layer
+
+Every response is built by an explicit mapper in [src/dto/](src/dto/) — never by spreading a Mongoose document. This is what keeps `__v`, `passwordHash`, `keyHash`, the Baileys auth blob, the Telegram bot token and raw WhatsApp message keys out of HTTP responses. Each DTO module also exports the matching projection (`*_PROJECTION`), and the query that feeds a DTO passes it, so MongoDB only sends fields that are actually rendered. Add a field to a schema and it stays invisible until a DTO opts it in — that is the point.
+
+Every date a DTO emits goes through [src/lib/dates.js](src/lib/dates.js) and is an ISO-8601 string or `null`, never `Invalid Date` and never a raw epoch. The client formats through [client/src/lib/date.js](client/src/lib/date.js). All models use Mongoose's automatic `createdAt`/`updatedAt`; the WhatsApp directory models keep `lastUpdated` only as a read-only virtual.
+
+### Media: transient uploads vs. the gallery
+
+`uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.
 
 ### Persistence model
 

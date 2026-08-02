@@ -24,6 +24,7 @@ const Queue = lazy(() => import("./pages/Queue.jsx"));
 const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
 const Session = lazy(() => import("./pages/Session.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
+const Telegram = lazy(() => import("./pages/Telegram.jsx"));
 const Templates = lazy(() => import("./pages/Templates.jsx"));
 const TemplatesV2 = lazy(() => import("./pages/TemplatesV2.jsx"));
 
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="/scheduled" element={<Scheduled />} />
             <Route path="/contacts" element={<Contacts />} />
             <Route path="/gallery" element={<Gallery />} />
+            <Route path="/telegram" element={<Telegram />} />
             <Route path="/compose" element={<Compose />} />
           </Route>
           <Route path="*" element={<NotFound />} />

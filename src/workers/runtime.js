@@ -9,13 +9,19 @@ import {
 import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
+import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
 import {
   markBullJobCompleted,
   markBullJobFailed,
   reconcileBullMessageJobs,
 } from "../services/queue.js";
+import {
+  markTelegramJobCompleted,
+  markTelegramJobFailed,
+} from "../services/telegramMessages.js";
 import { processContactValidationJob } from "./contactValidationProcessor.js";
 import { processMessageJob } from "./messageProcessor.js";
+import { processTelegramJob } from "./telegramProcessor.js";
 
 const logger = createLogger("worker-runtime");
 const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
@@ -38,6 +44,7 @@ export async function startWorkerRuntime() {
   let commandWorker = null;
   let validationWorker = null;
   let messageWorker = null;
+  let telegramWorker = null;
   let lastMessageStartedAt = 0;
   let closing = false;
 
@@ -119,6 +126,21 @@ export async function startWorkerRuntime() {
         logger.info("Processing durable REFRESH command");
         await refreshData();
         break;
+      case COMMANDS.TELEGRAM_SYNC: {
+        logger.info("Processing durable Telegram sync command");
+        const { getActiveToken } = await import("../services/telegramApi.js");
+        const token = await getActiveToken();
+        if (!token) throw new Error("Telegram is not connected");
+        const { syncFromUpdates } = await import(
+          "../services/telegramDirectory.js"
+        );
+        const summary = await syncFromUpdates(token);
+        await publisher.publish(
+          CHANNELS.TELEGRAM_SYNC,
+          JSON.stringify({ ...summary, syncedAt: new Date().toISOString() }),
+        );
+        return summary;
+      }
       case COMMANDS.VALIDATE_CONTACTS: {
         const contactIds = verified.data?.contactIds;
         if (
@@ -299,12 +321,76 @@ export async function startWorkerRuntime() {
   });
   track(backgroundTasks, messageWorker.run());
 
+  // Telegram runs on its own worker and its own queue. The message worker is
+  // throttled for WhatsApp ban-safety and stalls whenever the Baileys socket is
+  // down; Telegram has neither constraint and must not wait behind it.
+  telegramWorker = new Worker(
+    TELEGRAM_QUEUE_NAME,
+    (job) => processTelegramJob(job, publisher),
+    {
+      connection: redisConnection,
+      autorun: false,
+      concurrency: config.telegramQueue.concurrency,
+      limiter: {
+        max: config.telegramQueue.rateLimitMax,
+        duration: config.telegramQueue.rateLimitDurationMs,
+      },
+    },
+  );
+
+  telegramWorker.on("completed", (job, result) => {
+    track(
+      backgroundTasks,
+      (async () => {
+        await markTelegramJobCompleted(job.data?.mongoJobId || job.id, result);
+        logger.info({ jobId: job.id }, "Telegram job completed");
+      })(),
+    );
+  });
+
+  telegramWorker.on("failed", (job, error) => {
+    track(
+      backgroundTasks,
+      (async () => {
+        const attempts = job?.attemptsMade || 1;
+        const maxAttempts = job?.opts?.attempts || 1;
+        const willRetry = attempts < maxAttempts;
+        await markTelegramJobFailed(
+          job?.data?.mongoJobId || job?.id,
+          error,
+          attempts,
+          willRetry,
+        );
+        logger.error(
+          { jobId: job?.id, err: error, willRetry },
+          "Telegram job failed",
+        );
+        await publisher.publish(
+          CHANNELS.TELEGRAM_JOB_FAILED,
+          JSON.stringify({
+            jobId: job?.data?.mongoJobId || job?.id,
+            chatId: job?.data?.chatId,
+            error: error.message,
+            willRetry,
+          }),
+        );
+      })().catch((stateError) => {
+        logger.error(
+          { err: stateError, jobId: job?.id },
+          "Failed to mirror failed Telegram job state",
+        );
+      }),
+    );
+  });
+  track(backgroundTasks, telegramWorker.run());
+
   logger.info("Worker runtime started");
 
   return {
     async close() {
       if (closing) return;
       closing = true;
+      await telegramWorker?.close();
       await messageWorker?.close();
       await validationWorker?.close();
       await commandWorker?.close();

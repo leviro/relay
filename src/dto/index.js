@@ -15,4 +15,5 @@ export * from "./directory.js";
 export * from "./gallery.js";
 export * from "./job.js";
 export * from "./session.js";
+export * from "./telegram.js";
 export * from "./template.js";

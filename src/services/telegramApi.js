@@ -1,0 +1,251 @@
+/**
+ * Telegram Bot API client.
+ *
+ * Every request goes through `callApi`, which is the only place the bot token
+ * is interpolated into a URL. The token is never put in a variable that gets
+ * logged, never included in a thrown error, and never returned to a caller —
+ * a leaked bot token is full control of the bot.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { createLogger } from "../lib/logger.js";
+import { getTelegramAccount } from "../models/TelegramAccount.js";
+
+const logger = createLogger("telegram-api");
+
+const API_BASE = "https://api.telegram.org";
+const REQUEST_TIMEOUT_MS = 20_000;
+
+/**
+ * An error carrying Telegram's own description, safe to show to an operator.
+ */
+export class TelegramApiError extends Error {
+  /**
+   * @param {string} message
+   * @param {{code?: number, method?: string, retryAfter?: number}} [details]
+   */
+  constructor(message, { code, method, retryAfter } = {}) {
+    super(message);
+    this.name = "TelegramApiError";
+    this.code = code;
+    this.method = method;
+    this.retryAfter = retryAfter;
+  }
+}
+
+/**
+ * `1234:AA...xyz` → `1234:AA…xyz`, safe to display.
+ *
+ * @param {string} token
+ * @returns {string}
+ */
+export function tokenHintOf(token) {
+  const value = String(token || "");
+  if (value.length < 12) return "••••";
+  return `${value.slice(0, 6)}…${value.slice(-4)}`;
+}
+
+/**
+ * Call a Bot API method.
+ *
+ * @param {string} token bot token
+ * @param {string} method e.g. "getMe"
+ * @param {object} [params] JSON body
+ * @param {{timeoutMs?: number}} [options]
+ * @returns {Promise<any>} the `result` field of a successful response
+ * @throws {TelegramApiError} on a network failure or an `ok: false` response
+ */
+export async function callApi(token, method, params = {}, options = {}) {
+  if (!token)
+    throw new TelegramApiError("Telegram bot token is not configured");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
+
+  try {
+    // The URL is built inline so no variable ever holds the token.
+    const response = await fetch(`${API_BASE}/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+
+    const payload = await response.json().catch(() => null);
+    if (!payload?.ok) {
+      const retryAfter = payload?.parameters?.retry_after;
+      throw new TelegramApiError(
+        payload?.description || `Telegram ${method} failed`,
+        { code: payload?.error_code ?? response.status, method, retryAfter },
+      );
+    }
+    return payload.result;
+  } catch (error) {
+    if (error instanceof TelegramApiError) throw error;
+    if (error?.name === "AbortError") {
+      throw new TelegramApiError(`Telegram ${method} timed out`, { method });
+    }
+    // error.message from fetch can contain the request URL — and therefore the
+    // token — so only the error's name is reported.
+    throw new TelegramApiError(`Telegram ${method} failed (${error?.name})`, {
+      method,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Upload a local file alongside form fields (sendPhoto, sendDocument, …).
+ *
+ * @param {string} token
+ * @param {string} method
+ * @param {string} field the multipart field name, e.g. "photo"
+ * @param {string} filePath
+ * @param {Record<string, string|number>} [fields]
+ * @returns {Promise<any>}
+ */
+export async function callApiWithFile(
+  token,
+  method,
+  field,
+  filePath,
+  fields = {},
+) {
+  if (!token)
+    throw new TelegramApiError("Telegram bot token is not configured");
+
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== null) form.append(key, String(value));
+  }
+  const buffer = await fs.promises.readFile(filePath);
+  form.append(field, new Blob([buffer]), path.basename(filePath));
+
+  const controller = new AbortController();
+  // Uploads get a longer budget than JSON calls — a video can be large.
+  const timeout = setTimeout(() => controller.abort(), 120_000);
+
+  try {
+    const response = await fetch(`${API_BASE}/bot${token}/${method}`, {
+      method: "POST",
+      body: form,
+      signal: controller.signal,
+    });
+    const payload = await response.json().catch(() => null);
+    if (!payload?.ok) {
+      throw new TelegramApiError(
+        payload?.description || `Telegram ${method} failed`,
+        {
+          code: payload?.error_code ?? response.status,
+          method,
+          retryAfter: payload?.parameters?.retry_after,
+        },
+      );
+    }
+    return payload.result;
+  } catch (error) {
+    if (error instanceof TelegramApiError) throw error;
+    if (error?.name === "AbortError") {
+      throw new TelegramApiError(`Telegram ${method} timed out`, { method });
+    }
+    throw new TelegramApiError(`Telegram ${method} failed (${error?.name})`, {
+      method,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * The configured bot token, or `null` when Telegram is not set up.
+ *
+ * @returns {Promise<string|null>}
+ */
+export async function getActiveToken() {
+  const account = await getTelegramAccount();
+  return account?.isActive && account?.botToken ? account.botToken : null;
+}
+
+/**
+ * Verify a token and return the bot's identity.
+ *
+ * @param {string} token
+ * @returns {Promise<{id: number, username: string, name: string}>}
+ */
+export async function verifyToken(token) {
+  const me = await callApi(token, "getMe");
+  logger.info({ botUsername: me.username }, "Telegram bot verified");
+  return {
+    id: me.id,
+    username: me.username,
+    name:
+      [me.first_name, me.last_name].filter(Boolean).join(" ") || me.username,
+  };
+}
+
+/**
+ * Look up a chat by numeric id or `@username`.
+ *
+ * @param {string} token
+ * @param {string|number} chatId
+ * @returns {Promise<object>} the raw Telegram chat object
+ */
+export async function getChat(token, chatId) {
+  return callApi(token, "getChat", { chat_id: chatId });
+}
+
+/**
+ * @param {string} token
+ * @param {string|number} chatId
+ * @returns {Promise<number>} member count, or 0 when Telegram declines
+ */
+export async function getChatMemberCount(token, chatId) {
+  try {
+    return await callApi(token, "getChatMemberCount", { chat_id: chatId });
+  } catch {
+    // Not permitted for every chat type; a missing count is not an error.
+    return 0;
+  }
+}
+
+/**
+ * Fetch pending updates.
+ *
+ * `getUpdates` is the only way a bot learns which chats it is in, and it is
+ * destructive: acknowledging an update with a higher offset drops it for good.
+ * The caller persists the returned offset for that reason.
+ *
+ * @param {string} token
+ * @param {{offset?: number, limit?: number}} [options]
+ * @returns {Promise<object[]>}
+ */
+export async function getUpdates(token, { offset = 0, limit = 100 } = {}) {
+  return callApi(
+    token,
+    "getUpdates",
+    {
+      offset,
+      limit,
+      timeout: 0,
+      allowed_updates: ["message", "channel_post", "my_chat_member"],
+    },
+    { timeoutMs: 30_000 },
+  );
+}
+
+export default {
+  callApi,
+  callApiWithFile,
+  getActiveToken,
+  verifyToken,
+  getChat,
+  getChatMemberCount,
+  getUpdates,
+  tokenHintOf,
+  TelegramApiError,
+};
