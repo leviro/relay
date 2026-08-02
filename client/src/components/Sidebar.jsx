@@ -11,6 +11,7 @@ const navigation = [
 const dataNavigation = [
   { label: "Contacts", href: "/contacts", icon: "fa-address-book" },
   { label: "Templates", href: "/templates", icon: "fa-file-lines" },
+  { label: "Gallery", href: "/gallery", icon: "fa-images" },
   { label: "Calendar", href: "/calendar", icon: "fa-calendar-days" },
   { label: "Campaigns", href: "/campaign", icon: "fa-rocket" },
 ];

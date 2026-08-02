@@ -120,10 +120,35 @@ export async function showNewCampaign(req, res) {
 }
 
 /**
+ * Accepts a JSON array or a comma-separated list, since the campaign form
+ * posts multipart rather than JSON.
+ *
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+function parseGalleryIds(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.filter(Boolean).map(String);
+  const raw = String(value).trim();
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(Boolean).map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+/**
  * POST /campaign — Create a new campaign (draft)
  */
 export async function handleCreateCampaign(req, res) {
-  const mediaPaths = (req.files || []).map((file) => file.path);
+  let mediaPaths = (req.files || []).map((file) => file.path);
   let persisted = false;
   try {
     const {
@@ -137,7 +162,36 @@ export async function handleCreateCampaign(req, res) {
       delayMaxSeconds = 8,
       scheduledStartTime,
       recipientJids, // JSON string array from multipart
+      saveToGallery,
+      galleryItemIds,
     } = req.body;
+
+    // Keep a copy before queueing — campaign media is deleted once the last
+    // recipient has been processed.
+    if (saveToGallery === "true" || saveToGallery === true) {
+      const { addToGallery } = await import("../services/gallery.js");
+      for (const file of req.files || []) {
+        await addToGallery({
+          filePath: file.path,
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+          uploadedBy: req.user?.username || "admin",
+        }).catch((error) =>
+          logger.warn(
+            { err: error },
+            "Could not save campaign media to gallery",
+          ),
+        );
+      }
+    }
+
+    // Gallery picks are copied into uploads/ so the campaign owns a
+    // throwaway copy and the saved original survives.
+    const galleryIds = parseGalleryIds(galleryItemIds);
+    if (galleryIds.length > 0) {
+      const { materializeForSend } = await import("../services/gallery.js");
+      mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
+    }
 
     if (!name) {
       cleanupFiles(mediaPaths);

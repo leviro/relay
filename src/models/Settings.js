@@ -35,6 +35,11 @@ const SettingsSchema = new Schema(
     defaultDelayMinSeconds: { type: Number, default: 3 },
     defaultDelayMaxSeconds: { type: Number, default: 8 },
 
+    // Maximum space the media gallery may occupy, in bytes. Unset falls back
+    // to config.gallery.defaultMaxBytes; the gallery service clamps whatever
+    // is stored here to config.gallery.hardMaxBytes.
+    maxGalleryBytes: { type: Number, min: 0 },
+
     // Telegram notifications
     telegramBotToken: String,
     telegramChatId: String,

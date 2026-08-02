@@ -18,6 +18,7 @@ const Campaign = lazy(() => import("./pages/Campaign.jsx"));
 const Compose = lazy(() => import("./pages/Compose.jsx"));
 const Contacts = lazy(() => import("./pages/Contacts.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const Gallery = lazy(() => import("./pages/Gallery.jsx"));
 const Logs = lazy(() => import("./pages/Logs.jsx"));
 const Queue = lazy(() => import("./pages/Queue.jsx"));
 const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
@@ -60,6 +61,7 @@ export default function App() {
             <Route path="/audit" element={<Navigate to="/logs" replace />} />
             <Route path="/scheduled" element={<Scheduled />} />
             <Route path="/contacts" element={<Contacts />} />
+            <Route path="/gallery" element={<Gallery />} />
             <Route path="/compose" element={<Compose />} />
           </Route>
           <Route path="*" element={<NotFound />} />

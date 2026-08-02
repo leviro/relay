@@ -14,6 +14,7 @@
 import { Router } from "express";
 import { createLogger } from "../lib/logger.js";
 import { requireAuth } from "../middleware/auth.js";
+import { galleryFilePath, getGalleryRecord } from "../services/gallery.js";
 import { getChannelAvatar } from "../services/waDirectory.js";
 
 const router = Router();
@@ -59,6 +60,34 @@ router.get("/channel/:jid/avatar", requireAuth, async (req, res) => {
     return res.send(decoded.body);
   } catch (error) {
     logger.warn({ err: error }, "Failed to serve channel avatar");
+    return res.status(404).end();
+  }
+});
+
+/**
+ * GET /api/media/gallery/:id/file
+ *
+ * Streamed by `res.sendFile` so range requests work — the gallery previews
+ * video, and a browser will not scrub a response it cannot seek.
+ */
+router.get("/gallery/:id/file", requireAuth, async (req, res) => {
+  try {
+    const item = await getGalleryRecord(req.params.id);
+    if (!item) return res.status(404).end();
+
+    // The path is derived from the stored UUID, never from the request, and
+    // galleryFilePath() rejects anything resolving outside the gallery root.
+    const filePath = galleryFilePath(item.storedName);
+    return res.sendFile(filePath, {
+      headers: {
+        "Content-Type": item.mimeType,
+        // Gallery files are immutable: editing produces a new item.
+        "Cache-Control": "private, max-age=604800, immutable",
+        "Content-Disposition": `inline; filename="${encodeURIComponent(item.originalName)}"`,
+      },
+    });
+  } catch (error) {
+    logger.warn({ err: error }, "Failed to serve gallery media");
     return res.status(404).end();
   }
 });

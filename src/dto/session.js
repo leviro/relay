@@ -78,6 +78,7 @@ export const SETTINGS_FIELDS = [
   "workingHours",
   "defaultDelayMinSeconds",
   "defaultDelayMaxSeconds",
+  "maxGalleryBytes",
   "telegramChatId",
   "createdAt",
   "updatedAt",
@@ -107,6 +108,8 @@ export function toSettingsDto(doc) {
     },
     defaultDelayMinSeconds: num(doc.defaultDelayMinSeconds, 3),
     defaultDelayMaxSeconds: num(doc.defaultDelayMaxSeconds, 8),
+    // null means "use the configured default"; the gallery service resolves it.
+    maxGalleryBytes: doc.maxGalleryBytes ?? null,
     telegramChatId: doc.telegramChatId ?? null,
     telegramConfigured: Boolean(doc.telegramBotToken && doc.telegramChatId),
     updatedAt: iso(doc.updatedAt),
