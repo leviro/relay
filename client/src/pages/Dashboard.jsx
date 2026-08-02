@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import { apiJson } from "../lib/api.js";
+import { formatDateTime } from "../lib/date.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -229,7 +230,7 @@ export default function Dashboard() {
                       )}
                     </td>
                     <td className="text-sm">
-                      {new Date(job.schedule_at).toLocaleString()}
+                      {formatDateTime(job.schedule_at)}
                     </td>
                   </tr>
                 ))}

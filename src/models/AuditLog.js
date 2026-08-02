@@ -4,6 +4,7 @@
  */
 
 import mongoose from "mongoose";
+import { toDate } from "../lib/dates.js";
 
 const { Schema, model } = mongoose;
 
@@ -48,12 +49,15 @@ const AuditLogSchema = new Schema(
     details: { type: Schema.Types.Mixed, default: {} }, // any extra metadata
     errorMsg: { type: String }, // if result=failure
 
-    // Timestamps
+    // Event time. Kept alongside the automatic createdAt/updatedAt pair because
+    // it is the sort key of every audit query and is explicitly set by callers
+    // that back-date an entry.
     timestamp: { type: Date, default: Date.now },
   },
   {
     timeseries: false,
     capped: { size: 50 * 1024 * 1024, max: 100_000 }, // 50 MB cap, max 100k docs
+    timestamps: true,
   },
 );
 
@@ -69,7 +73,12 @@ export const AuditLog = model("AuditLog", AuditLogSchema);
  */
 export async function writeAudit(entry) {
   try {
-    await AuditLog.create(entry);
+    // A caller-supplied timestamp is normalized here so an unparseable value
+    // can never be persisted as `Invalid Date`.
+    await AuditLog.create({
+      ...entry,
+      timestamp: toDate(entry?.timestamp) ?? new Date(),
+    });
   } catch {
     // Audit failures must never crash the app
   }

@@ -1,11 +1,29 @@
 import { useState } from "react";
 
+/**
+ * Circular WhatsApp avatar with a graceful fallback.
+ *
+ * `image` is a URL. Channel avatars come from the cached
+ * `/api/media/channel/:jid/avatar` route rather than as an inlined base64 data
+ * URI, so list payloads stay small and each avatar is cached independently by
+ * the browser. A data URI still works — the connected account's own picture is
+ * one.
+ *
+ * @param {object} props
+ * @param {string|null} [props.image] avatar URL, or null for the placeholder
+ * @param {string} [props.name] used for the alt text
+ * @param {boolean} [props.connected] show the WhatsApp glyph rather than the
+ *   generic user icon when there is no image
+ * @param {string} [props.className] sizing classes for the circle
+ */
 export default function WhatsAppAvatar({
   image,
   name,
   connected = false,
   className = "size-9",
 }) {
+  // Keyed by URL rather than a boolean so a new avatar gets a fresh attempt
+  // after WhatsApp rotates the picture.
   const [failedImage, setFailedImage] = useState(null);
   const showImage = Boolean(image) && failedImage !== image;
   return (
@@ -18,6 +36,8 @@ export default function WhatsAppAvatar({
             src={image}
             alt={name ? `${name}'s WhatsApp profile` : "WhatsApp profile"}
             className="h-full w-full object-cover"
+            loading="lazy"
+            decoding="async"
             onError={() => setFailedImage(image)}
           />
         ) : connected ? (

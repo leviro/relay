@@ -2,9 +2,11 @@ import intlTelInput from "intl-tel-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
+import ActionMenu from "../components/ActionMenu.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
+import { formatCount } from "../lib/date.js";
 
 const TARGET_OPTIONS = [
   { id: "contact", label: "WA Contact", icon: "fa-solid fa-user" },
@@ -757,7 +759,7 @@ export default function Compose() {
                               >
                                 {channel.name}
                                 {channel.subscriberCount
-                                  ? ` (${new Intl.NumberFormat().format(channel.subscriberCount)} subs)`
+                                  ? ` (${formatCount(channel.subscriberCount)} subs)`
                                   : ""}
                               </option>
                             ))}
@@ -909,48 +911,43 @@ export default function Compose() {
                       <i className="fa-solid fa-message text-primary" />
                       2. Message Content
                     </h2>
-                    <div className="dropdown dropdown-end">
-                      <div
-                        tabIndex={0}
-                        role="button"
-                        className="btn btn-sm btn-ghost gap-2"
-                      >
-                        <i className="fa-solid fa-file-lines" />
-                        Load Template
-                      </div>
-                      <ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200">
-                        {templates.length === 0 ? (
-                          <li>
-                            <span className="disabled opacity-50">
-                              No templates found
-                            </span>
-                          </li>
-                        ) : (
-                          templates.map((template) => (
-                            <li key={template._id}>
-                              <button
-                                type="button"
-                                onClick={() => loadTemplate(template)}
-                                className="gap-2"
-                              >
-                                <i className="fa-solid fa-file-alt text-primary" />
-                                {template.title}
-                              </button>
-                            </li>
-                          ))
-                        )}
-                        <div className="divider my-1" />
+                    <ActionMenu
+                      label="Load template"
+                      icon="fa-file-lines"
+                      buttonClassName="btn btn-sm btn-ghost gap-2"
+                      menuClassName="w-48 sm:w-64 max-h-60 overflow-y-auto"
+                    >
+                      {templates.length === 0 ? (
                         <li>
-                          <Link
-                            to="/templates"
-                            className="text-primary text-xs justify-center gap-1"
-                          >
-                            <i className="fa-solid fa-gear" />
-                            Manage Templates
-                          </Link>
+                          <span className="disabled opacity-50">
+                            No templates found
+                          </span>
                         </li>
-                      </ul>
-                    </div>
+                      ) : (
+                        templates.map((template) => (
+                          <li key={template.id ?? template._id}>
+                            <button
+                              type="button"
+                              onClick={() => loadTemplate(template)}
+                              className="gap-2"
+                            >
+                              <i className="fa-solid fa-file-alt text-primary" />
+                              {template.title}
+                            </button>
+                          </li>
+                        ))
+                      )}
+                      <div className="divider my-1" />
+                      <li>
+                        <Link
+                          to="/templates"
+                          className="text-primary text-xs justify-center gap-1"
+                        >
+                          <i className="fa-solid fa-gear" />
+                          Manage Templates
+                        </Link>
+                      </li>
+                    </ActionMenu>
                   </div>
 
                   <div

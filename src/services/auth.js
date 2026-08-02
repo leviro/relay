@@ -6,6 +6,10 @@
 import crypto from "node:crypto";
 import argon2 from "argon2";
 import jwt from "jsonwebtoken";
+import {
+  SECURITY_STATUS_PROJECTION,
+  toSecurityStatusDto,
+} from "../dto/index.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { AdminUser } from "../models/AdminUser.js";
@@ -67,9 +71,7 @@ export function verifyToken(token) {
  */
 export async function ensureAdminExists() {
   await initializeAuth();
-  const existing = await AdminUser.findOne({
-    username: config.adminUsername,
-  }).lean();
+  const existing = await AdminUser.exists({ username: config.adminUsername });
   if (!existing) {
     const passwordHash = await hashPassword(config.adminPassword);
     await AdminUser.create({ username: config.adminUsername, passwordHash });
@@ -82,7 +84,10 @@ export async function ensureAdminExists() {
  */
 export async function authenticateAdmin(username, password, ipAddress = null) {
   await initializeAuth();
-  const user = await AdminUser.findOne({ username }).lean();
+  const user = await AdminUser.findOne(
+    { username },
+    { username: 1, passwordHash: 1 },
+  ).lean();
 
   const hashToVerify = user ? user.passwordHash : dummyHash;
   const isValid = await verifyPassword(password, hashToVerify);
@@ -95,7 +100,7 @@ export async function authenticateAdmin(username, password, ipAddress = null) {
   // Update last login
   await AdminUser.updateOne(
     { _id: user._id },
-    { lastLogin: new Date(), lastLoginIp: ipAddress },
+    { $set: { lastLogin: new Date(), lastLoginIp: ipAddress } },
   );
 
   const token = generateToken({
@@ -108,7 +113,7 @@ export async function authenticateAdmin(username, password, ipAddress = null) {
 }
 
 export async function changePassword(userId, currentPassword, newPassword) {
-  const user = await AdminUser.findById(userId).lean();
+  const user = await AdminUser.findById(userId, { passwordHash: 1 }).lean();
   if (!user) throw new Error("User not found");
 
   const isValid = await verifyPassword(currentPassword, user.passwordHash);
@@ -124,29 +129,24 @@ export async function changePassword(userId, currentPassword, newPassword) {
 }
 
 export async function getSecurityStatus(userId) {
-  const user = await AdminUser.findById(userId)
-    .select("lastLogin lastLoginIp passwordChangedAt createdAt")
-    .lean();
-  if (!user) return null;
-  return {
-    lastLogin: user.lastLogin,
-    lastLoginIp: user.lastLoginIp || "N/A",
-    passwordChangedAt: user.passwordChangedAt || user.createdAt,
-    activeSessions: 1,
-  };
+  const user = await AdminUser.findById(
+    userId,
+    SECURITY_STATUS_PROJECTION,
+  ).lean();
+  return toSecurityStatusDto(user);
 }
 
 export async function changeUsername(userId, currentPassword, newUsername) {
-  const user = await AdminUser.findById(userId).lean();
+  const user = await AdminUser.findById(userId, { passwordHash: 1 }).lean();
   if (!user) throw new Error("User not found");
 
   const isValid = await verifyPassword(currentPassword, user.passwordHash);
   if (!isValid) throw new Error("Current password is incorrect");
 
-  const taken = await AdminUser.findOne({
+  const taken = await AdminUser.exists({
     username: newUsername,
     _id: { $ne: userId },
-  }).lean();
+  });
   if (taken) throw new Error("Username is already taken");
 
   await AdminUser.updateOne({ _id: userId }, { username: newUsername });

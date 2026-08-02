@@ -3,6 +3,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
+import { formatDateTime } from "../lib/date.js";
 import socket from "../lib/socket.js";
 
 const defaultSync = {
@@ -168,7 +169,7 @@ export default function Session() {
                       <span className="font-semibold">Connected:</span>
                       <span className="text-sm">
                         {state.lastConnected
-                          ? new Date(state.lastConnected).toLocaleString()
+                          ? formatDateTime(state.lastConnected)
                           : "Unknown"}
                       </span>
                     </div>

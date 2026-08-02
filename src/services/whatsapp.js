@@ -50,10 +50,15 @@ import {
   syncState,
 } from "./sessionState.js";
 import { notifyConnectionRestored } from "./telegram.js";
-import { getChannels, getContacts, getGroups } from "./waDirectory.js";
+import { getDirectoryCounts } from "./waDirectory.js";
 
 export { getConnectionState } from "./sessionState.js";
-export { getChannels, getContacts, getGroups } from "./waDirectory.js";
+export {
+  getChannels,
+  getContacts,
+  getDirectoryCounts,
+  getGroups,
+} from "./waDirectory.js";
 
 const logger = createLogger("whatsapp");
 
@@ -503,8 +508,22 @@ async function synchronizeChannels(socket, generation) {
   }
   const channels = result;
   const channelJids = channels.map((channel) => channel.id).filter(Boolean);
+  // Only the avatar *revision* is needed to decide whether to re-download, so
+  // the cached base64 payloads stay in MongoDB instead of being pulled into the
+  // worker on every sync.
   const existing = channelJids.length
-    ? await WaChannel.find({ jid: { $in: channelJids } }).lean()
+    ? await WaChannel.aggregate([
+        { $match: { jid: { $in: channelJids } } },
+        {
+          $project: {
+            jid: 1,
+            imageId: 1,
+            name: 1,
+            role: 1,
+            hasImage: { $gt: [{ $strLenCP: { $ifNull: ["$image", ""] } }, 0] },
+          },
+        },
+      ])
     : [];
   const existingByJid = new Map(
     existing.map((channel) => [channel.jid, channel]),
@@ -543,10 +562,14 @@ async function synchronizeChannels(socket, generation) {
       rawThread.picture?.id ||
       rawThread.preview?.id ||
       null;
-    let image = cached?.image?.startsWith("data:image/") ? cached.image : null;
-    const imageChanged = imageId && imageId !== cached?.imageId;
+    // `image` stays null unless this run actually downloads a new avatar. A
+    // failed metadata call or a rate-limited CDN fetch must never overwrite the
+    // avatar already stored for this channel.
+    let image = null;
+    const hasCachedImage = Boolean(cached?.hasImage);
+    const imageChanged = Boolean(imageId) && imageId !== cached?.imageId;
 
-    if (!image || imageChanged) {
+    if (!hasCachedImage || imageChanged) {
       let imageUrl = metadata?.picture?.url || null;
       if (!imageUrl) {
         try {
@@ -588,29 +611,48 @@ async function synchronizeChannels(socket, generation) {
       metadata?.invite || rawThread.invite || rawThread.invite_link,
     );
 
+    const update = {
+      name,
+      description,
+      subscriberCount,
+      role: viewer.role || cached?.role || "SUBSCRIBER",
+      isVerified: verification === "VERIFIED",
+      inviteCode,
+      isMuted: (metadata?.mute_state || viewer.mute) === "ON",
+    };
+    // Avatar fields are only written when this run produced a value, so a
+    // partial sync leaves the previously cached avatar intact.
+    if (image) {
+      update.image = image;
+      update.imageUpdatedAt = new Date();
+    }
+    if (imageId) update.imageId = imageId;
+
     const savedChannel = await WaChannel.findOneAndUpdate(
       { jid },
+      { $set: update },
       {
-        name,
-        description,
-        subscriberCount,
-        role: viewer.role || cached?.role || "SUBSCRIBER",
-        isVerified: verification === "VERIFIED",
-        inviteCode,
-        image,
-        imageId,
-        isMuted: (metadata?.mute_state || viewer.mute) === "ON",
-        lastUpdated: new Date(),
+        upsert: true,
+        new: true,
+        lean: true,
+        // Exclude the avatar blob from the write's return value.
+        projection: { image: 0 },
       },
-      { upsert: true, new: true, lean: true },
     );
     saved.push(savedChannel);
   }
 
   if (generation !== sessionGeneration) return [];
-  await WaChannel.deleteMany(
-    channelJids.length ? { jid: { $nin: channelJids } } : {},
-  );
+  if (channelJids.length > 0) {
+    await WaChannel.deleteMany({ jid: { $nin: channelJids } });
+  } else {
+    // An empty directory response is far more often a transient WhatsApp
+    // failure than a genuine "you left every channel", and pruning on it wipes
+    // every cached channel and avatar. Leave the stored list alone.
+    logger.warn(
+      "Channel sync returned no channels — skipping prune of stored channels",
+    );
+  }
   logger.info({ count: saved.length }, "WhatsApp channels synchronized");
   return saved;
 }
@@ -668,10 +710,8 @@ async function updateSessionInDb(
   profileImage = undefined,
 ) {
   try {
-    const updateData = {
-      status,
-      lastUpdated: new Date(),
-    };
+    // `updatedAt` is maintained automatically by the schema's timestamps.
+    const updateData = { status };
 
     if (phoneNumber) updateData.phoneNumber = phoneNumber;
     if (name) updateData.name = name;
@@ -1878,16 +1918,8 @@ export async function refreshData() {
       broadcast("session", { status: "connected", directorySyncing: false });
     }
   }
-  const [contacts, groups, channels] = await Promise.all([
-    getContacts(),
-    getGroups(),
-    getChannels({ includeImages: false }),
-  ]);
-  return {
-    contacts: contacts.length,
-    groups: groups.length,
-    channels: channels.length,
-  };
+  // Counted in MongoDB — the caller only wants totals, not three full lists.
+  return getDirectoryCounts();
 }
 
 /**
@@ -1957,8 +1989,6 @@ export default {
   deleteMessage,
   normalizeJid,
   isOnWhatsApp,
-  getContacts,
-  getGroups,
-  getChannels,
+  getDirectoryCounts,
   refreshData,
 };

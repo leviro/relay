@@ -4,7 +4,9 @@
  */
 
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
+import { JOB_PROJECTION, toJobDto, toJobDtoList } from "../dto/index.js";
 import { config } from "../lib/config.js";
+import { optionalDate, requireDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
@@ -70,21 +72,15 @@ export async function addJob({
   const normalizedJid = normalizeJid(jid);
   if (!normalizedJid) throw new Error("Invalid JID provided");
   const normalizedRecurrence = normalizeRecurrence(recurrence);
-  const normalizedScheduleAt = scheduleAt ? new Date(scheduleAt) : null;
-  if (normalizedScheduleAt && Number.isNaN(normalizedScheduleAt.getTime())) {
-    throw new Error("Invalid schedule time");
-  }
+  const normalizedScheduleAt = optionalDate(scheduleAt, "schedule time");
   const status = normalizedScheduleAt ? JobStatus.SCHEDULED : JobStatus.PENDING;
   const effectiveSeriesId = normalizedRecurrence ? seriesId || jobId : null;
   const effectiveRecurrenceAnchor = normalizedRecurrence
-    ? new Date(recurrenceAnchor || normalizedScheduleAt || Date.now())
+    ? requireDate(
+        recurrenceAnchor || normalizedScheduleAt || Date.now(),
+        "recurrence anchor",
+      )
     : null;
-  if (
-    effectiveRecurrenceAnchor &&
-    Number.isNaN(effectiveRecurrenceAnchor.getTime())
-  ) {
-    throw new Error("Invalid recurrence anchor");
-  }
 
   const doc = await MessageQueue.create({
     jobId,
@@ -125,28 +121,46 @@ export async function addJob({
   }
 
   logger.info(`Job ${jobId} added to queue (${type} to ${normalizedJid})`);
-  return _normalize(record);
+  return toJobDto(record);
 }
 
 export async function getJob(jobId) {
-  const doc = await MessageQueue.findOne({ jobId }).lean();
-  return doc ? _normalize(doc) : null;
+  const doc = await MessageQueue.findOne({ jobId }, JOB_PROJECTION).lean();
+  return toJobDto(doc);
 }
 
+/**
+ * Internal read that keeps the fields a DTO deliberately drops (the raw
+ * WhatsApp `messageKey`), for callers that act on the job rather than render
+ * it.
+ *
+ * @param {string} jobId
+ * @returns {Promise<object|null>} a lean MessageQueue document
+ */
+export async function getJobRecord(jobId) {
+  return MessageQueue.findOne({ jobId }).lean();
+}
+
+/**
+ * One page of queue rows plus the matching total, so the queue page can render
+ * real pagination instead of guessing whether another page exists.
+ *
+ * @param {{status?: string|null, limit?: number, offset?: number}} [options]
+ * @returns {Promise<{jobs: object[], total: number}>}
+ */
 export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
   const filter = status ? { status } : {};
-  const docs = await MessageQueue.find(filter)
-    .sort({ createdAt: -1 })
-    .skip(offset)
-    .limit(limit)
-    .lean();
+  const [docs, total] = await Promise.all([
+    MessageQueue.find(filter, JOB_PROJECTION)
+      .sort({ createdAt: -1 })
+      .skip(offset)
+      .limit(limit)
+      .lean(),
+    MessageQueue.countDocuments(filter),
+  ]);
 
   const recipientNames = await getRecipientNameMap(docs.map((job) => job.jid));
-  return docs.map((job) => ({
-    ..._normalize(job),
-    recipient_name: recipientNames.get(job.jid) || null,
-    recipient_phone: recipientPhone(job.jid),
-  }));
+  return { jobs: toJobDtoList(docs, recipientNames, recipientPhone), total };
 }
 
 export async function updateJobStatus(jobId, status, error = null) {
@@ -254,7 +268,7 @@ export async function createNextRecurringJob(job, { now = new Date() } = {}) {
   const existing = await MessageQueue.findOne({ jobId: nextJobId }).lean();
   if (existing) {
     await enqueuePersistedJob(existing);
-    return _normalize(existing);
+    return toJobDto(existing);
   }
 
   const nextJob = await addJob({
@@ -448,7 +462,7 @@ export async function getUpcomingScheduledJobs(limit = 20) {
     .sort({ scheduleAt: 1 })
     .limit(limit)
     .lean();
-  return docs.map(_normalize);
+  return toJobDtoList(docs);
 }
 
 export async function rescheduleJob(jobId, newScheduleAt) {
@@ -458,9 +472,7 @@ export async function rescheduleJob(jobId, newScheduleAt) {
     throw new Error(`Cannot reschedule a ${job.status} job`);
   }
 
-  const scheduleAt = new Date(newScheduleAt);
-  if (Number.isNaN(scheduleAt.getTime()))
-    throw new Error("Invalid schedule time");
+  const scheduleAt = requireDate(newScheduleAt, "schedule time");
   const updatedJob = {
     ...job,
     scheduleAt,
@@ -505,39 +517,13 @@ export async function rescheduleJob(jobId, newScheduleAt) {
     });
     throw error;
   }
-  return _normalize(updatedJob);
-}
-
-// ──────────────────────────────────────────────────────────────
-// Internal helper: map MongoDB doc fields to legacy snake_case API
-// ──────────────────────────────────────────────────────────────
-function _normalize(doc) {
-  if (!doc) return null;
-  return {
-    ...doc,
-    id: doc._id?.toString(),
-    job_id: doc.jobId,
-    media_path: doc.mediaPath,
-    media_paths: doc.mediaPaths,
-    media_url: doc.mediaUrl,
-    schedule_at: doc.scheduleAt,
-    max_attempts: doc.maxAttempts,
-    last_error: doc.lastError,
-    message_key: doc.messageKey,
-    status_deleted: doc.statusDeleted,
-    status_deleted_at: doc.statusDeletedAt,
-    processed_at: doc.processedAt,
-    series_id: doc.seriesId,
-    parent_job_id: doc.parentJobId,
-    recurrence_anchor: doc.recurrenceAnchor,
-    created_at: doc.createdAt,
-    updated_at: doc.updatedAt,
-  };
+  return toJobDto(updatedJob);
 }
 
 export default {
   addJob,
   getJob,
+  getJobRecord,
   getJobs,
   updateJobStatus,
   updateMessageKey,

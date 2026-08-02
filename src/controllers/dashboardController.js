@@ -8,8 +8,10 @@ import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
+import { LABEL_PROJECTION, toLabelDtoList, toUserDto } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
+import { hoursBetween } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
@@ -26,7 +28,7 @@ import {
   addJob,
   cancelJob,
   deleteJob,
-  getJob,
+  getJobRecord,
   getJobs,
   getQueueStats,
   markStatusDeleted,
@@ -81,12 +83,20 @@ export const upload = multer({
  */
 export async function showDashboard(req, res) {
   const state = getConnectionState();
-  const stats = await getQueueStats();
-  const upcoming = await getUpcomingScheduled(5);
+  // Independent reads — issued together rather than one after the other.
+  const [stats, upcoming] = await Promise.all([
+    getQueueStats(),
+    getUpcomingScheduled(5),
+  ]);
 
   res.json({
     success: true,
-    data: { user: req.user, connectionState: state, stats, upcoming },
+    data: {
+      user: toUserDto(req.user),
+      connectionState: state,
+      stats,
+      upcoming,
+    },
   });
 }
 
@@ -96,41 +106,45 @@ export async function showDashboard(req, res) {
 export function showSession(req, res) {
   const state = getConnectionState();
 
-  res.json({ success: true, data: { user: req.user, connectionState: state } });
+  res.json({
+    success: true,
+    data: { user: toUserDto(req.user), connectionState: state },
+  });
 }
 
 /**
  * GET /compose - Compose message page
  */
 export async function showCompose(req, res) {
-  // WhatsApp Data
-  const allContacts = await getContacts();
-  const allGroups = await getGroups();
-  const channelsList = await getChannels({ includeImages: false });
-
-  // Local Data from services
-  const localContacts = await contactsService.getContacts();
-  const contactGroups = await contactsService.getGroups();
-  const templates = await templatesService.getAllTemplates();
+  // Every read here is independent; running them together turns seven
+  // sequential round trips into one.
+  const [
+    allContacts,
+    allGroups,
+    channels,
+    localContacts,
+    contactGroups,
+    templates,
+    labels,
+  ] = await Promise.all([
+    getContacts(),
+    getGroups(),
+    // Filtered in MongoDB — only channels the account can post to are usable
+    // here, and their avatars are fetched separately by URL.
+    getChannels({ sendableOnly: true }),
+    contactsService.getContacts({ limit: 1000 }),
+    contactsService.getGroups(),
+    templatesService.getAllTemplates(),
+    loadLabels(),
+  ]);
 
   const state = getConnectionState();
 
-  // Labels from MongoDB (safe fallback if MongoDB not connected)
-  let labels = [];
-  try {
-    const { Label } = await import("../models/Label.js");
-    labels = await Label.find().sort({ name: 1 }).lean();
-  } catch {
-    /* MongoDB not available — label dropdown will be empty */
-  }
-
-  // Filter contacts to exclude system accounts (like WhatsApp official: 0@s.whatsapp.net)
-  // and those without names
+  // Exclude the WhatsApp system account and unnamed entries, which can't be
+  // meaningfully picked from a dropdown.
   const contacts = allContacts.filter((contact) => {
     const jid = contact.jid || "";
-    // Exclude system JIDs (0@s.whatsapp.net is WhatsApp official)
     if (jid === "0@s.whatsapp.net") return false;
-    // Exclude contacts without a name or notify (pushName)
     if (!contact.name && !contact.notify) return false;
     return true;
   });
@@ -138,25 +152,39 @@ export async function showCompose(req, res) {
   // Filter groups to only those where user can send messages
   const groups = allGroups.filter((group) => group.canSend !== false);
 
-  // Filter channels to only those where user is ADMIN or OWNER (can post)
-  const channels = channelsList.filter(
-    (channel) => channel.role === "ADMIN" || channel.role === "OWNER",
-  );
-
   res.json({
     success: true,
     data: {
-      user: req.user,
+      user: toUserDto(req.user),
       contacts,
       groups,
       channels,
-      localContacts,
+      localContacts: localContacts.contacts,
+      localContactsTotal: localContacts.total,
       contactGroups,
       templates,
       labels,
       connectionState: state,
     },
   });
+}
+
+/**
+ * Labels for the compose dropdown. A MongoDB hiccup here should empty the
+ * dropdown, not fail the whole page.
+ *
+ * @returns {Promise<object[]>}
+ */
+async function loadLabels() {
+  try {
+    const { Label } = await import("../models/Label.js");
+    const labels = await Label.find({}, LABEL_PROJECTION)
+      .sort({ name: 1 })
+      .lean();
+    return toLabelDtoList(labels);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -501,22 +529,28 @@ export async function validateRecipient(req, res) {
  * GET /queue - Message queue page
  */
 export async function showQueue(req, res) {
-  const { status, page = 1, limit = 20 } = req.query;
-  const offset = (page - 1) * limit;
+  const { status } = req.query;
+  const currentPage = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const pageSize = Math.min(
+    Math.max(parseInt(req.query.limit, 10) || 20, 1),
+    200,
+  );
+  const offset = (currentPage - 1) * pageSize;
 
-  const jobs = await getJobs({
-    status: status || null,
-    limit: parseInt(limit, 10),
-    offset,
-  });
-  const stats = await getQueueStats();
+  const [{ jobs, total }, stats] = await Promise.all([
+    getJobs({ status: status || null, limit: pageSize, offset }),
+    getQueueStats(),
+  ]);
 
   res.json({
     success: true,
     data: {
       jobs,
       stats,
-      currentPage: parseInt(page, 10),
+      total,
+      pageSize,
+      pages: Math.max(Math.ceil(total / pageSize), 1),
+      currentPage,
       currentStatus: status || "all",
     },
   });
@@ -577,7 +611,9 @@ export async function handleRescheduleJob(req, res) {
  */
 export async function handleDeleteStatus(req, res) {
   try {
-    const job = await getJob(req.params.jobId);
+    // The raw record is needed here: the DTO deliberately reduces `messageKey`
+    // to a boolean, and this handler needs the key itself.
+    const job = await getJobRecord(req.params.jobId);
 
     if (!job) {
       return sendError(res, "Job not found", 404);
@@ -589,7 +625,7 @@ export async function handleDeleteStatus(req, res) {
     }
 
     // Check if message key exists
-    if (!job.message_key) {
+    if (!job.messageKey) {
       return sendError(
         res,
         "Message key not available. Cannot delete status.",
@@ -597,17 +633,14 @@ export async function handleDeleteStatus(req, res) {
       );
     }
 
-    // Check if within 24 hours
-    const createdAt = new Date(job.created_at);
-    const now = new Date();
-    const hoursDiff = (now - createdAt) / (1000 * 60 * 60);
-
-    if (hoursDiff > 24) {
+    // WhatsApp only allows a status to be revoked within 24 hours.
+    const hoursDiff = hoursBetween(job.createdAt, new Date());
+    if (hoursDiff === null || hoursDiff > 24) {
       return sendError(res, "Status can only be deleted within 24 hours", 400);
     }
 
     // Parse the message key
-    const messageKey = JSON.parse(job.message_key);
+    const messageKey = JSON.parse(job.messageKey);
 
     // Delete the status from WhatsApp
     await runWorkerCommand(COMMANDS.DELETE_MESSAGE, {
@@ -630,10 +663,15 @@ export async function handleDeleteStatus(req, res) {
  * GET /scheduled - Scheduled messages page
  */
 export async function showScheduled(req, res) {
-  const upcoming = await getUpcomingScheduled(50);
-  const countByDate = await getScheduledCountByDate();
+  const [upcoming, countByDate] = await Promise.all([
+    getUpcomingScheduled(50),
+    getScheduledCountByDate(),
+  ]);
 
-  res.json({ success: true, data: { user: req.user, upcoming, countByDate } });
+  res.json({
+    success: true,
+    data: { user: toUserDto(req.user), upcoming, countByDate },
+  });
 }
 
 /**
@@ -726,7 +764,10 @@ export async function showSettings(req, res) {
       activeSessions: 1,
     };
 
-    res.json({ success: true, data: { user: req.user, securityStatus } });
+    res.json({
+      success: true,
+      data: { user: toUserDto(req.user), securityStatus },
+    });
   } catch (error) {
     logger.error({ err: error }, "Error rendering settings page");
     res.status(500).json({ success: false, error: error.message });
@@ -739,7 +780,7 @@ export async function showSettings(req, res) {
 export async function showApiAccess(req, res) {
   const tokens = await apiTokens.listTokens();
 
-  res.json({ success: true, data: { user: req.user, tokens } });
+  res.json({ success: true, data: { user: toUserDto(req.user), tokens } });
 }
 
 export default {

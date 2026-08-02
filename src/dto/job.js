@@ -1,0 +1,143 @@
+/**
+ * MessageQueue DTOs.
+ *
+ * The SPA reads queue rows in snake_case (a leftover from the SQLite era), so
+ * each DTO carries both spellings. What it never carries is the raw WhatsApp
+ * `messageKey` — the UI only needs to know whether one exists — or `__v`.
+ */
+
+import { idOf, iso, mapList, num, projection } from "./common.js";
+
+/** Fields a queue row needs to render. */
+export const JOB_FIELDS = [
+  "jobId",
+  "jid",
+  "type",
+  "text",
+  "caption",
+  "mediaPath",
+  "mediaPaths",
+  "mediaUrl",
+  "scheduleAt",
+  "attempts",
+  "maxAttempts",
+  "status",
+  "lastError",
+  "recurrence",
+  "recurrenceAnchor",
+  "seriesId",
+  "parentJobId",
+  "ptt",
+  "source",
+  "messageKey",
+  "statusDeleted",
+  "statusDeletedAt",
+  "processedAt",
+  "createdAt",
+  "updatedAt",
+];
+
+export const JOB_PROJECTION = projection(JOB_FIELDS);
+
+/**
+ * A trimmed projection for the calendar and "upcoming" widgets, which render a
+ * title and a time and never touch media paths or error text.
+ */
+export const JOB_SUMMARY_FIELDS = [
+  "jobId",
+  "jid",
+  "type",
+  "text",
+  "caption",
+  "mediaPath",
+  "scheduleAt",
+  "status",
+  "recurrence",
+  "recurrenceAnchor",
+  "seriesId",
+  "source",
+  "createdAt",
+];
+
+export const JOB_SUMMARY_PROJECTION = projection(JOB_SUMMARY_FIELDS);
+
+/**
+ * @param {object|null} doc a lean MessageQueue document
+ * @param {{recipientName?: string|null, recipientPhone?: string|null}} [extra]
+ * @returns {object|null}
+ */
+export function toJobDto(doc, extra = {}) {
+  if (!doc) return null;
+
+  const scheduleAt = iso(doc.scheduleAt);
+  const createdAt = iso(doc.createdAt);
+
+  return {
+    id: idOf(doc),
+    jobId: doc.jobId ?? null,
+    job_id: doc.jobId ?? null,
+    jid: doc.jid ?? null,
+    type: doc.type ?? "text",
+    text: doc.text ?? null,
+    caption: doc.caption ?? null,
+    mediaPath: doc.mediaPath ?? null,
+    media_path: doc.mediaPath ?? null,
+    mediaPaths: doc.mediaPaths ?? [],
+    media_paths: doc.mediaPaths ?? [],
+    mediaUrl: doc.mediaUrl ?? null,
+    media_url: doc.mediaUrl ?? null,
+    scheduleAt,
+    schedule_at: scheduleAt,
+    attempts: num(doc.attempts),
+    maxAttempts: num(doc.maxAttempts, 5),
+    max_attempts: num(doc.maxAttempts, 5),
+    status: doc.status ?? "pending",
+    lastError: doc.lastError ?? null,
+    last_error: doc.lastError ?? null,
+    recurrence: doc.recurrence ?? null,
+    recurrenceAnchor: iso(doc.recurrenceAnchor),
+    recurrence_anchor: iso(doc.recurrenceAnchor),
+    seriesId: doc.seriesId ?? null,
+    series_id: doc.seriesId ?? null,
+    parentJobId: doc.parentJobId ?? null,
+    parent_job_id: doc.parentJobId ?? null,
+    ptt: Boolean(doc.ptt),
+    source: doc.source ?? "dashboard",
+    // The key itself stays server-side; the UI only gates the
+    // "delete status" action on its presence.
+    hasMessageKey: Boolean(doc.messageKey),
+    message_key: Boolean(doc.messageKey),
+    statusDeleted: Boolean(doc.statusDeleted),
+    status_deleted: Boolean(doc.statusDeleted),
+    statusDeletedAt: iso(doc.statusDeletedAt),
+    status_deleted_at: iso(doc.statusDeletedAt),
+    processedAt: iso(doc.processedAt),
+    processed_at: iso(doc.processedAt),
+    createdAt,
+    created_at: createdAt,
+    updatedAt: iso(doc.updatedAt),
+    updated_at: iso(doc.updatedAt),
+    projected: Boolean(doc.projected),
+    recipientName: extra.recipientName ?? doc.recipientName ?? null,
+    recipient_name: extra.recipientName ?? doc.recipientName ?? null,
+    recipientPhone: extra.recipientPhone ?? doc.recipientPhone ?? null,
+    recipient_phone: extra.recipientPhone ?? doc.recipientPhone ?? null,
+  };
+}
+
+/**
+ * @param {object[]} docs
+ * @param {Map<string, string>} [names] jid → display name
+ * @param {(jid: string) => string|null} [phoneOf]
+ * @returns {object[]}
+ */
+export function toJobDtoList(docs, names, phoneOf) {
+  return mapList(docs, (doc) =>
+    toJobDto(doc, {
+      recipientName: names?.get(doc.jid) ?? null,
+      recipientPhone: phoneOf ? phoneOf(doc.jid) : null,
+    }),
+  );
+}
+
+export default { toJobDto, toJobDtoList, JOB_FIELDS, JOB_PROJECTION };

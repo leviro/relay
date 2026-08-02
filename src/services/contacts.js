@@ -4,6 +4,13 @@
  */
 
 import fs from "node:fs";
+import {
+  CONTACT_PROJECTION,
+  toContactDto,
+  toContactDtoList,
+  toContactGroupDto,
+  toContactGroupDtoList,
+} from "../dto/index.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { Contact } from "../models/Contact.js";
@@ -15,44 +22,79 @@ const logger = createLogger("contacts-service");
 // Local Contacts
 // ──────────────────────────────────────────────────────────────
 
+/**
+ * One page of the local address book, plus the total number of matches so the
+ * contacts page can paginate instead of fetching everything.
+ *
+ * @param {{search?: string, limit?: number, offset?: number}} [options]
+ * @returns {Promise<{contacts: object[], total: number}>}
+ */
 export async function getContacts({ search, limit = 100, offset = 0 } = {}) {
   const filter = search
     ? {
         $or: [
-          { name: { $regex: search, $options: "i" } },
-          { phoneNumber: { $regex: search, $options: "i" } },
+          { name: { $regex: escapeRegex(search), $options: "i" } },
+          { phoneNumber: { $regex: escapeRegex(search), $options: "i" } },
         ],
       }
     : {};
-  return Contact.find(filter)
-    .sort({ createdAt: -1 })
-    .skip(offset)
-    .limit(limit)
-    .lean();
+  const [docs, total] = await Promise.all([
+    Contact.find(filter, CONTACT_PROJECTION)
+      .sort({ createdAt: -1 })
+      .skip(offset)
+      .limit(limit)
+      .lean(),
+    Contact.countDocuments(filter),
+  ]);
+  return { contacts: toContactDtoList(docs), total };
+}
+
+/**
+ * A user-supplied search term is interpolated into a regex, so metacharacters
+ * have to be neutralised — otherwise `(` throws and `.*.*.*` is a cheap way to
+ * pin a CPU.
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export async function getContact(id) {
+  const doc = await Contact.findById(id, CONTACT_PROJECTION).lean();
+  return toContactDto(doc);
+}
+
+/**
+ * Internal read that keeps every stored field, for code that updates a contact
+ * rather than rendering it.
+ *
+ * @param {string} id
+ * @returns {Promise<object|null>}
+ */
+async function getContactRecord(id) {
   return Contact.findById(id).lean();
 }
 
 export async function createContact({ name, phone_number, notes = "" }) {
   if (!name || !phone_number)
     throw new Error("Name and phone number are required");
-  const existing = await Contact.findOne({ phoneNumber: phone_number }).lean();
+  const existing = await Contact.exists({ phoneNumber: phone_number });
   if (existing)
     throw new Error("Contact with this phone number already exists");
   const doc = await Contact.create({ name, phoneNumber: phone_number, notes });
-  return { id: doc._id.toString(), name, phone_number, notes };
+  return toContactDto(doc.toObject());
 }
 
 export async function updateContact(id, { name, phone_number, notes }) {
-  const contact = await getContact(id);
+  const contact = await getContactRecord(id);
   if (!contact) throw new Error("Contact not found");
   if (phone_number && phone_number !== contact.phoneNumber) {
-    const taken = await Contact.findOne({
+    const taken = await Contact.exists({
       phoneNumber: phone_number,
       _id: { $ne: id },
-    }).lean();
+    });
     if (taken)
       throw new Error("Phone number already in use by another contact");
   }
@@ -78,7 +120,7 @@ export async function deleteContact(id) {
  * validated: 0=not validated, 1=on WA, 2=not on WA, 3=invalid format
  */
 export async function validateContact(id) {
-  const contact = await getContact(id);
+  const contact = await getContactRecord(id);
   if (!contact) throw new Error("Contact not found");
   const jid = normalizeJid(contact.phoneNumber);
   if (!jid) {
@@ -131,21 +173,32 @@ export async function getUnvalidatedContactIds(limit = 1000) {
 // Local Groups
 // ──────────────────────────────────────────────────────────────
 
+/**
+ * Contact groups with their member counts.
+ *
+ * The count is computed by MongoDB rather than by populating every member and
+ * reading `.length` — the list view never renders the members themselves.
+ *
+ * @returns {Promise<object[]>}
+ */
 export async function getGroups() {
-  const groups = await ContactGroup.find()
-    .sort({ createdAt: -1 })
-    .populate("members", "name phoneNumber")
-    .lean();
-  return groups.map((g) => ({
-    ...g,
-    id: g._id.toString(),
-    member_count: g.members?.length || 0,
-  }));
+  const groups = await ContactGroup.aggregate([
+    { $sort: { createdAt: -1 } },
+    {
+      $project: {
+        name: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        memberCount: { $size: { $ifNull: ["$members", []] } },
+      },
+    },
+  ]);
+  return toContactGroupDtoList(groups);
 }
 
 export async function createGroup(name) {
   const doc = await ContactGroup.create({ name, members: [] });
-  return { id: doc._id.toString(), name };
+  return toContactGroupDto(doc.toObject());
 }
 
 export async function deleteGroup(id) {
@@ -154,12 +207,10 @@ export async function deleteGroup(id) {
 }
 
 export async function getGroupMembers(groupId) {
-  const group = await ContactGroup.findById(groupId).populate("members").lean();
-  return (group?.members || []).map((c) => ({
-    ...c,
-    id: c._id.toString(),
-    phone_number: c.phoneNumber,
-  }));
+  const group = await ContactGroup.findById(groupId)
+    .populate({ path: "members", select: CONTACT_PROJECTION })
+    .lean();
+  return toContactDtoList(group?.members);
 }
 
 export async function addGroupMembers(groupId, contactIds) {
@@ -178,7 +229,7 @@ export async function removeGroupMember(groupId, contactId) {
 
 export async function getGroupContactPhones(groupId) {
   const group = await ContactGroup.findById(groupId)
-    .populate("members", "name phoneNumber")
+    .populate({ path: "members", select: { name: 1, phoneNumber: 1 } })
     .lean();
   return (group?.members || []).map((c) => ({
     id: c._id.toString(),
@@ -203,25 +254,46 @@ export async function importContactsFromFile(filePath) {
       insertedIds: [],
     };
 
+    // One lookup for the whole file instead of one per row: a 1,000-row import
+    // used to issue 1,000 round trips before writing anything.
+    const incomingPhones = parseResult.contacts.map((c) => c.phone_number);
+    const existing = await Contact.find(
+      { phoneNumber: { $in: incomingPhones } },
+      { phoneNumber: 1 },
+    ).lean();
+    const known = new Set(existing.map((c) => c.phoneNumber));
+
+    const toInsert = [];
     for (const contact of parseResult.contacts) {
-      const existing = await Contact.findOne({
-        phoneNumber: contact.phone_number,
-      }).lean();
-      if (existing) {
+      // `known` also absorbs duplicates within the uploaded file itself.
+      if (known.has(contact.phone_number)) {
         result.skipped++;
-      } else {
-        try {
-          const doc = await Contact.create({
-            name: contact.name,
-            phoneNumber: contact.phone_number,
-            notes: contact.notes || "",
-          });
-          result.inserted++;
-          result.insertedIds.push(doc._id.toString());
-        } catch (e) {
-          result.errors.push({ name: contact.name, error: e.message });
-        }
+        continue;
       }
+      known.add(contact.phone_number);
+      toInsert.push({
+        name: contact.name,
+        phoneNumber: contact.phone_number,
+        notes: contact.notes || "",
+      });
+    }
+
+    if (toInsert.length > 0) {
+      // `ordered: false` lets a single bad row fail without aborting the rest.
+      const inserted = await Contact.insertMany(toInsert, {
+        ordered: false,
+        rawResult: false,
+      }).catch((error) => {
+        for (const writeError of error?.writeErrors || []) {
+          result.errors.push({
+            name: writeError?.err?.op?.name ?? "unknown",
+            error: writeError?.err?.errmsg ?? "Failed to insert contact",
+          });
+        }
+        return error?.insertedDocs || [];
+      });
+      result.inserted = inserted.length;
+      result.insertedIds = inserted.map((doc) => doc._id.toString());
     }
 
     deleteFile(filePath);

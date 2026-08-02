@@ -4,6 +4,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import { api, apiJson } from "../lib/api.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
 
 const LEVELS = ["all", "trace", "debug", "info", "warn", "error", "fatal"];
 const LEVEL_ICONS = {
@@ -299,7 +300,7 @@ function SystemLogsTab() {
               >
                 <td className="text-xs font-mono whitespace-nowrap">
                   <i className="fa-regular fa-clock mr-1 text-base-content/50" />
-                  {new Date(log.time).toLocaleString()}
+                  {formatDateTime(log.time)}
                 </td>
                 <td>
                   <span
@@ -429,7 +430,7 @@ function AuditLogTab() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
         <p className="text-base-content/60 text-sm">
           Every action, who did it, when, and how it went. Total:{" "}
-          <strong>{total.toLocaleString()}</strong> entries.
+          <strong>{formatCount(total)}</strong> entries.
         </p>
         <button
           type="button"
@@ -560,7 +561,7 @@ function AuditLogTab() {
             {logs.map((log) => (
               <tr key={log._id} className="hover">
                 <td className="text-xs whitespace-nowrap text-base-content/60">
-                  {new Date(log.timestamp).toLocaleString()}
+                  {formatDateTime(log.timestamp)}
                 </td>
                 <td>
                   <div className="flex items-center gap-1">

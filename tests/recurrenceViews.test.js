@@ -39,14 +39,16 @@ const recurringJob = {
   createdAt: new Date("2026-01-01T10:30:00.000Z"),
 };
 
+// The scheduler chains .sort().limit().lean(); the calendar chains
+// .sort().lean() (it is bounded by a date range, not a row count).
 function queryResult(records) {
+  const lean = jest.fn().mockResolvedValue(records);
   return {
     sort: jest.fn().mockReturnValue({
-      limit: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue(records),
-      }),
+      limit: jest.fn().mockReturnValue({ lean }),
+      lean,
     }),
-    lean: jest.fn().mockResolvedValue(records),
+    lean,
   };
 }
 

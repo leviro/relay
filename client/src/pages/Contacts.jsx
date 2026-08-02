@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
@@ -6,6 +7,7 @@ import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import { api, apiJson } from "../lib/api.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
 import socket from "../lib/socket.js";
 
 function contactId(contact) {
@@ -23,6 +25,9 @@ function normalizeChannels(channels) {
     inviteCode: channel.inviteCode ?? channel.invite_code ?? null,
     isMuted: channel.isMuted ?? channel.is_muted ?? false,
     createdAt: channel.createdAt ?? channel.created_at ?? null,
+    // The API sends a URL to the cached avatar route rather than an inlined
+    // base64 image, so the channel list payload stays small.
+    avatarUrl: channel.avatarUrl ?? channel.image ?? null,
   }));
 }
 
@@ -581,37 +586,33 @@ export default function Contacts() {
                             {group.member_count}
                           </span>
                         </button>
-                        <div className="dropdown dropdown-left sm:dropdown-end relative">
-                          <div
-                            tabIndex={0}
-                            role="button"
-                            className="btn btn-ghost btn-xs btn-circle"
-                          >
-                            <i className="fa-solid fa-ellipsis-vertical" />
-                          </div>
-                          <ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-44 border border-base-200">
-                            <li>
-                              <button
-                                type="button"
-                                onClick={() => manageGroupMembers(group.id)}
-                                className="text-info gap-2"
-                              >
-                                <i className="fa-solid fa-users-gear" />
-                                Manage Members
-                              </button>
-                            </li>
-                            <li>
-                              <button
-                                type="button"
-                                onClick={() => deleteGroup(group.id)}
-                                className="text-error gap-2"
-                              >
-                                <i className="fa-solid fa-trash" />
-                                Delete
-                              </button>
-                            </li>
-                          </ul>
-                        </div>
+                        <ActionMenu
+                          label={`Actions for group ${group.name}`}
+                          align="left"
+                          buttonClassName="btn btn-ghost btn-xs btn-circle"
+                          menuClassName="w-44"
+                        >
+                          <li>
+                            <button
+                              type="button"
+                              onClick={() => manageGroupMembers(group.id)}
+                              className="text-info gap-2"
+                            >
+                              <i className="fa-solid fa-users-gear" />
+                              Manage Members
+                            </button>
+                          </li>
+                          <li>
+                            <button
+                              type="button"
+                              onClick={() => deleteGroup(group.id)}
+                              className="text-error gap-2"
+                            >
+                              <i className="fa-solid fa-trash" />
+                              Delete
+                            </button>
+                          </li>
+                        </ActionMenu>
                       </div>
                     </li>
                   ))}
@@ -668,16 +669,14 @@ export default function Contacts() {
                           />
                         </div>
                         <div className="flex justify-center items-center gap-2">
-                          <div className="dropdown dropdown-top flex-1 w-full">
-                            <div
-                              tabIndex={0}
-                              role="button"
-                              className="btn btn-outline gap-2 w-full"
+                          <div className="flex-1 w-full">
+                            <ActionMenu
+                              label="Import contacts"
+                              icon="fa-file-import"
+                              align="top"
+                              buttonClassName="btn btn-outline gap-2 w-full"
+                              menuClassName="w-full"
                             >
-                              <i className="fa-solid fa-file-import" />
-                              <span className="hidden sm:inline">Import</span>
-                            </div>
-                            <ul className="dropdown-content flex-1 w-full z-10 menu p-2 shadow-lg bg-base-100 rounded-box border border-base-200">
                               <li>
                                 <label className="gap-2 cursor-pointer">
                                   <i className="fa-solid fa-file-csv text-success" />
@@ -700,7 +699,7 @@ export default function Contacts() {
                                   Download Template
                                 </a>
                               </li>
-                            </ul>
+                            </ActionMenu>
                           </div>
                           <button
                             type="button"
@@ -868,7 +867,7 @@ export default function Contacts() {
                               >
                                 <div className="card-body p-4 flex-row gap-4 items-center">
                                   <WhatsAppAvatar
-                                    image={channel.image}
+                                    image={channel.avatarUrl}
                                     name={channel.name}
                                     connected
                                     className="size-12 text-xl"
@@ -888,9 +887,7 @@ export default function Contacts() {
                                       </span>
                                       {channel.subscriberCount > 0 && (
                                         <span>
-                                          {new Intl.NumberFormat().format(
-                                            channel.subscriberCount,
-                                          )}{" "}
+                                          {formatCount(channel.subscriberCount)}{" "}
                                           subs
                                         </span>
                                       )}
@@ -1308,7 +1305,7 @@ export default function Contacts() {
               <div className="py-2 space-y-4">
                 <div className="flex items-center gap-4 p-4 bg-base-200 rounded-lg">
                   <WhatsAppAvatar
-                    image={selectedChannel.image}
+                    image={selectedChannel.avatarUrl}
                     name={selectedChannel.name}
                     connected
                     className="size-16 text-2xl"
@@ -1328,9 +1325,7 @@ export default function Contacts() {
                       </span>
                       {selectedChannel.subscriberCount > 0 && (
                         <span className="badge badge-ghost">
-                          {new Intl.NumberFormat().format(
-                            selectedChannel.subscriberCount,
-                          )}{" "}
+                          {formatCount(selectedChannel.subscriberCount)}{" "}
                           subscribers
                         </span>
                       )}
@@ -1402,7 +1397,7 @@ export default function Contacts() {
                         Added to DB
                       </div>
                       <span className="text-sm">
-                        {new Date(selectedChannel.createdAt).toLocaleString()}
+                        {formatDateTime(selectedChannel.createdAt)}
                       </span>
                     </div>
                   </div>

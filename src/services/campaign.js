@@ -3,6 +3,12 @@
  * Handles campaign creation, queuing with random delays and working hours support
  */
 
+import {
+  CAMPAIGN_LIST_PROJECTION,
+  toCampaignDetailDto,
+  toCampaignDtoList,
+} from "../dto/index.js";
+import { optionalDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
@@ -30,6 +36,8 @@ export async function createCampaign({
   scheduledStartTime = null,
   source = "manual",
   sourceId = null,
+  templateId = null,
+  templateVersion = null,
   recipientJids = [], // Array of { jid, name }
   createdBy = "admin",
 }) {
@@ -54,11 +62,11 @@ export async function createCampaign({
     ptt,
     delayMinSeconds: safeDelayMinSeconds,
     delayMaxSeconds: safeDelayMaxSeconds,
-    scheduledStartTime: scheduledStartTime
-      ? new Date(scheduledStartTime)
-      : null,
+    scheduledStartTime: optionalDate(scheduledStartTime, "start time"),
     source,
     sourceId,
+    templateId,
+    templateVersion,
     recipients,
     totalRecipients: recipients.length,
     status: "draft",
@@ -165,22 +173,50 @@ export async function queueCampaign(
  */
 export async function getCampaigns({ page = 1, limit = 20, status } = {}) {
   const query = status ? { status } : {};
+  // The recipients array is excluded by projection rather than by `-recipients`
+  // so MongoDB never has to load it — a campaign can hold tens of thousands of
+  // sub-documents.
   const [campaigns, total] = await Promise.all([
-    Campaign.find(query)
-      .select("-recipients") // Exclude recipients array for list view (heavy)
+    Campaign.find(query, CAMPAIGN_LIST_PROJECTION)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),
     Campaign.countDocuments(query),
   ]);
-  return { campaigns, total, page, pages: Math.ceil(total / limit) };
+  return {
+    campaigns: toCampaignDtoList(campaigns),
+    total,
+    page,
+    pages: Math.ceil(total / limit),
+  };
 }
 
 /**
- * Get a single campaign with all recipients
+ * A single campaign with a page of its recipients.
+ *
+ * @param {string} id
+ * @param {{recipientOffset?: number, recipientLimit?: number}} [options]
+ * @returns {Promise<object|null>}
  */
-export async function getCampaignById(id) {
+export async function getCampaignById(
+  id,
+  { recipientOffset = 0, recipientLimit = 500 } = {},
+) {
+  const campaign = await Campaign.findById(id).lean();
+  return toCampaignDetailDto(campaign, {
+    offset: recipientOffset,
+    limit: recipientLimit,
+  });
+}
+
+/**
+ * The raw campaign document, for code that queues or mutates it.
+ *
+ * @param {string} id
+ * @returns {Promise<object|null>}
+ */
+export async function getCampaignRecord(id) {
   return Campaign.findById(id).lean();
 }
 
@@ -219,6 +255,13 @@ export async function updateRecipientStatus(
   const sentInc = status === "sent" ? 1 : 0;
   const failedInc = status === "failed" ? 1 : 0;
 
+  // The caller only needs the progress counters, so the recipients array is
+  // projected out of the response. Returning it would ship the entire
+  // recipient list back to the worker once per delivered message.
+  const progressProjection = {
+    recipients: 0,
+  };
+
   let campaign = await Campaign.findOneAndUpdate(
     {
       _id: campaignId,
@@ -228,11 +271,11 @@ export async function updateRecipientStatus(
       $set: update,
       $inc: { sentCount: sentInc, failedCount: failedInc },
     },
-    { new: true, lean: true },
+    { new: true, lean: true, projection: progressProjection },
   );
 
   if (!campaign) {
-    campaign = await Campaign.findById(campaignId).lean();
+    campaign = await Campaign.findById(campaignId, progressProjection).lean();
     return campaign;
   }
 

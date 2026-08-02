@@ -4,6 +4,12 @@
  */
 
 import crypto from "node:crypto";
+import {
+  API_KEY_PROJECTION,
+  toApiKeyDto,
+  toApiKeyDtoList,
+} from "../dto/index.js";
+import { optionalDate } from "../lib/dates.js";
 import { createLogger } from "../lib/logger.js";
 import { ApiKey } from "../models/ApiKey.js";
 
@@ -29,11 +35,10 @@ export async function createToken({
   const { token, hash, prefix } = generateTokenPair();
   let expiresAt = null;
   if (expiresIn) {
-    if (typeof expiresIn === "number") {
-      expiresAt = new Date(Date.now() + expiresIn * 24 * 60 * 60 * 1000);
-    } else {
-      expiresAt = new Date(expiresIn);
-    }
+    expiresAt =
+      typeof expiresIn === "number"
+        ? new Date(Date.now() + expiresIn * 24 * 60 * 60 * 1000)
+        : optionalDate(expiresIn, "expiry date");
   }
   const doc = await ApiKey.create({
     keyHash: hash,
@@ -78,31 +83,26 @@ export async function validateToken(token, origin = null) {
       return null;
     }
   }
-  return { ...key, id: key._id.toString() };
+  // The stored hash stays in this function; callers only get what they need to
+  // enforce limits and attribute the request.
+  const { keyHash: _keyHash, ...safe } = key;
+  return { ...safe, id: key._id.toString() };
 }
 
 export async function incrementTokenUsage(id) {
   await ApiKey.updateOne(
     { _id: id },
-    { $inc: { usageCount: 1 }, lastUsed: new Date() },
+    { $inc: { usageCount: 1 }, $set: { lastUsed: new Date() } },
   );
 }
 
 export async function listTokens() {
-  const tokens = await ApiKey.find().sort({ createdAt: -1 }).lean();
-  return tokens.map((t) => ({
-    ...t,
-    id: t._id.toString(),
-    key_prefix: t.keyPrefix,
-    created_at: t.createdAt,
-    expires_at: t.expiresAt,
-    max_requests: t.maxRequests,
-    usage_count: t.usageCount,
-    rate_limit: t.rateLimit,
-    is_active: t.isActive,
-    last_used: t.lastUsed,
-    allowed_origins: t.allowedOrigins,
-  }));
+  // `keyHash` is deliberately outside the projection — a token hash must never
+  // reach an HTTP response.
+  const tokens = await ApiKey.find({}, API_KEY_PROJECTION)
+    .sort({ createdAt: -1 })
+    .lean();
+  return toApiKeyDtoList(tokens);
 }
 
 export async function regenerateKey(id) {
@@ -129,13 +129,8 @@ export async function deleteToken(id) {
 }
 
 export async function getToken(id) {
-  const token = await ApiKey.findById(id).lean();
-  if (!token) return null;
-  return {
-    ...token,
-    id: token._id.toString(),
-    allowed_origins: token.allowedOrigins,
-  };
+  const token = await ApiKey.findById(id, API_KEY_PROJECTION).lean();
+  return toApiKeyDto(token);
 }
 
 export async function updateToken(

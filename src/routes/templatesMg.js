@@ -8,39 +8,47 @@ import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
 
+router.use(requireAuth);
+
 // GET /api/templates — list
-router.get("/", requireAuth, async (_req, res) => {
-  const { getTemplates } = await import("../services/templatesService.js");
-  const templates = await getTemplates();
-  res.json({ success: true, data: { templates } });
-});
+router.get("/", ctrl.showTemplates);
 
 // POST /api/templates — create
 router.post(
   "/",
-  requireAuth,
   ctrl.uploadTemplateFiles.single("media"),
   ctrl.handleCreateTemplate,
 );
 
-// PUT /api/templates/:id — update
-router.put("/:id", requireAuth, ctrl.handleUpdateTemplate);
-
-// DELETE /api/templates/:id — delete
-router.delete("/:id", requireAuth, ctrl.handleDeleteTemplate);
+// Version history. Declared before `/:id` so "versions" is never swallowed as
+// an id by the parameterised routes below.
+router.get("/:id/versions", ctrl.handleGetTemplateVersions);
+router.get("/:id/versions/:version", ctrl.handleGetTemplateVersion);
+router.post(
+  "/:id/versions/:version/restore",
+  ctrl.handleRestoreTemplateVersion,
+);
 
 // GET /api/templates/:id/variables — get variable definitions
-router.get("/:id/variables", requireAuth, ctrl.getTemplateVariables);
+router.get("/:id/variables", ctrl.getTemplateVariables);
 
 // POST /api/templates/:id/preview — preview with variable values
-router.post("/:id/preview", requireAuth, ctrl.handlePreviewTemplate);
+router.post("/:id/preview", ctrl.handlePreviewTemplate);
 
 // POST /api/templates/:id/bulk-send — upload Excel + queue campaign
 router.post(
   "/:id/bulk-send",
-  requireAuth,
   ctrl.uploadTemplateFiles.single("excel"),
   ctrl.handleBulkSend,
 );
+
+// GET /api/templates/:id — single template
+router.get("/:id", ctrl.handleGetTemplate);
+
+// PUT /api/templates/:id — update (creates a new version)
+router.put("/:id", ctrl.handleUpdateTemplate);
+
+// DELETE /api/templates/:id — archive (?hard=true deletes outright)
+router.delete("/:id", ctrl.handleDeleteTemplate);
 
 export default router;

@@ -1,6 +1,12 @@
 /**
  * Template Model
  * Message templates with variable substitution support
+ *
+ * A template is mutable, but every edit is snapshotted into a TemplateVersion
+ * first (see src/models/TemplateVersion.js). `version` here always names the
+ * snapshot matching the current content — which is what campaigns pin
+ * themselves to, so a later edit cannot change what an in-flight campaign
+ * sends.
  */
 
 import mongoose from "mongoose";
@@ -30,12 +36,26 @@ const TemplateSchema = new Schema(
     mediaPath: { type: String }, // Stored media file path
     variables: { type: [TemplateVariableSchema], default: [] },
     category: { type: String, default: "general" },
+
+    // Monotonic revision counter, always equal to the newest TemplateVersion
+    // for this template.
+    version: { type: Number, default: 1, min: 1 },
+    // Archived templates stay readable so historical campaigns still resolve,
+    // but are hidden from the template list.
+    isArchived: { type: Boolean, default: false },
+
     createdBy: { type: String, default: "admin" },
+    updatedBy: { type: String },
   },
   {
     timestamps: true,
   },
 );
+
+// The list view filters archived templates and sorts by recency; the picker
+// groups by category.
+TemplateSchema.index({ isArchived: 1, createdAt: -1 });
+TemplateSchema.index({ category: 1 });
 
 // Extract variable names from text like "Hello {{first_name}}, your code is {{code}}"
 TemplateSchema.statics.extractVariables = (text) => {

@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { apiJson } from "../lib/api.js";
+import { formatDayHeading, formatTime, toDayKey } from "../lib/date.js";
 
 const STATUS_META = {
   scheduled: {
@@ -47,31 +48,18 @@ const STATUS_META = {
   },
 };
 
-function dateKey(value) {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
+// Date parsing and formatting live in ../lib/date.js so a missing or
+// malformed value renders an em dash everywhere instead of "Invalid Date".
+const dateKey = toDayKey;
 
-function formatTime(date) {
-  if (!date) return "";
-  return new Date(date).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatDate(date) {
-  if (!date) return "";
-  return new Date(date).toLocaleDateString([], {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+// The calendar renders roughly a year forward and six months back; requesting
+// exactly that avoids pulling the entire scheduling history into the browser.
+function eventWindowQuery() {
+  const now = Date.now();
+  return new URLSearchParams({
+    start: new Date(now - 183 * 86_400_000).toISOString(),
+    end: new Date(now + 366 * 86_400_000).toISOString(),
+  }).toString();
 }
 
 function calendarEvent(event) {
@@ -124,7 +112,9 @@ export default function Calendar() {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiJson("/calendar/events");
+      // The server bounds this query by range; asking for the window the
+      // calendar can actually display keeps the payload proportional.
+      const data = await apiJson(`/calendar/events?${eventWindowQuery()}`);
       const nextEvents = Array.isArray(data) ? data : [];
       eventsRef.current = nextEvents;
       setEvents(nextEvents);
@@ -456,7 +446,7 @@ export default function Calendar() {
                     Daily schedule
                   </p>
                   <h3 className="text-xl font-bold">
-                    {formatDate(selectedDate)}
+                    {formatDayHeading(selectedDate)}
                   </h3>
                   <p className="mt-1 text-sm text-base-content/55">
                     {dayEvents.length}{" "}

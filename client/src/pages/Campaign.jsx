@@ -4,6 +4,7 @@ import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
+import { formatDateTime } from "../lib/date.js";
 import socket from "../lib/socket.js";
 
 const SOURCE_ICONS = {
@@ -402,8 +403,7 @@ export default function Campaign() {
                       </span>
                     </td>
                     <td className="hidden lg:table-cell text-xs text-base-content/50">
-                      {campaign.createdAt &&
-                        new Date(campaign.createdAt).toLocaleString()}
+                      {campaign.createdAt && formatDateTime(campaign.createdAt)}
                     </td>
                     <td>
                       <div className="flex gap-1">

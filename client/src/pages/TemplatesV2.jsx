@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
+import { formatDateTime } from "../lib/date.js";
 
 const EMPTY_FORM = {
   name: "",
@@ -11,11 +13,33 @@ const EMPTY_FORM = {
   messageType: "text",
   caption: "",
   category: "general",
+  description: "",
 };
 const MESSAGE_TYPES = ["text", "image", "video", "document"];
 
+const CHANGE_TYPE_META = {
+  create: { label: "Created", icon: "fa-plus", tone: "badge-success" },
+  update: { label: "Edited", icon: "fa-pen", tone: "badge-info" },
+  restore: {
+    label: "Restored",
+    icon: "fa-clock-rotate-left",
+    tone: "badge-warning",
+  },
+};
+
+/** Placeholders actually written in the message body, in order of appearance. */
+function detectVariables(text) {
+  return [
+    ...new Set(
+      (text.match(/\{\{([a-zA-Z0-9_]+)\}\}/g) || []).map((v) => v.slice(2, -2)),
+    ),
+  ];
+}
+
 export default function TemplatesV2() {
   const createModal = useRef(null);
+  const editModal = useRef(null);
+  const historyModal = useRef(null);
   const previewModal = useRef(null);
   const bulkModal = useRef(null);
   const navigate = useNavigate();
@@ -23,13 +47,21 @@ export default function TemplatesV2() {
 
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [editForm, setEditForm] = useState({
+    ...EMPTY_FORM,
+    changeSummary: "",
+  });
   const [selected, setSelected] = useState(null);
+  const [versions, setVersions] = useState([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
+  const [expandedVersion, setExpandedVersion] = useState(null);
   const [vars, setVars] = useState({});
   const [previewText, setPreviewText] = useState("");
   const [file, setFile] = useState(null);
   const [minDelay, setMinDelay] = useState(3);
   const [maxDelay, setMaxDelay] = useState(8);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -46,13 +78,11 @@ export default function TemplatesV2() {
     load();
   }, [load]);
 
-  const detectedVars = [
-    ...new Set(
-      (form.text.match(/\{\{([a-zA-Z0-9_]+)\}\}/g) || []).map((v) =>
-        v.slice(2, -2),
-      ),
-    ),
-  ];
+  const detectedVars = useMemo(() => detectVariables(form.text), [form.text]);
+  const editDetectedVars = useMemo(
+    () => detectVariables(editForm.text),
+    [editForm.text],
+  );
 
   async function createTemplate(event) {
     event.preventDefault();
@@ -78,13 +108,91 @@ export default function TemplatesV2() {
     }
   }
 
+  /**
+   * Save an edit. The server snapshots the previous content as a version, so
+   * campaigns already built from this template keep sending what they were
+   * queued with.
+   */
+  async function saveEdit(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const response = await api(`/templates/${selected.id ?? selected._id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...editForm,
+          variables: editDetectedVars.map((name) => ({
+            name,
+            label:
+              selected.variables?.find((v) => v.name === name)?.label || name,
+            defaultValue:
+              selected.variables?.find((v) => v.name === name)?.defaultValue ||
+              "",
+          })),
+        }),
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      editModal.current?.close();
+      setNotice(result.message);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const loadVersions = useCallback(async (templateId) => {
+    setLoadingVersions(true);
+    try {
+      const data = await apiJson(`/templates/${templateId}/versions`);
+      setVersions(data.versions || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingVersions(false);
+    }
+  }, []);
+
+  async function restoreVersion(version) {
+    const accepted = await confirm({
+      title: `Restore version ${version}?`,
+      message:
+        `The template's current content will be replaced with version ${version}. ` +
+        "This is recorded as a new version, so nothing in the history is lost, " +
+        "and campaigns already queued are unaffected.",
+      confirmLabel: `Restore version ${version}`,
+    });
+    if (!accepted) return;
+
+    const templateId = selected.id ?? selected._id;
+    try {
+      const response = await api(
+        `/templates/${templateId}/versions/${version}/restore`,
+        { method: "POST" },
+      );
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      setNotice(result.message);
+      setSelected(result.data.template);
+      await Promise.all([load(), loadVersions(templateId)]);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function runPreview() {
     try {
-      const response = await api(`/templates/${selected._id}/preview`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variables: vars }),
-      });
+      const response = await api(
+        `/templates/${selected.id ?? selected._id}/preview`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ variables: vars }),
+        },
+      );
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       setPreviewText(result.data.preview);
@@ -93,20 +201,23 @@ export default function TemplatesV2() {
     }
   }
 
-  async function remove(id) {
+  async function remove(template) {
     const accepted = await confirm({
-      title: "Delete template?",
-      message: "This template will be permanently deleted.",
-      confirmLabel: "Delete template",
+      title: "Archive template?",
+      message:
+        "The template is hidden from this list but its history is kept, so " +
+        "campaigns that reference it keep working.",
+      confirmLabel: "Archive template",
       tone: "danger",
     });
     if (!accepted) return;
+    const id = template.id ?? template._id;
     try {
       const response = await api(`/templates/${id}`, { method: "DELETE" });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       setTemplates((current) =>
-        current.filter((template) => template._id !== id),
+        current.filter((entry) => (entry.id ?? entry._id) !== id),
       );
     } catch (err) {
       setError(err.message);
@@ -125,10 +236,10 @@ export default function TemplatesV2() {
       formData.append("excel", file);
       formData.append("delayMinSeconds", minDelay);
       formData.append("delayMaxSeconds", maxDelay);
-      const response = await api(`/templates/${selected._id}/bulk-send`, {
-        method: "POST",
-        body: formData,
-      });
+      const response = await api(
+        `/templates/${selected.id ?? selected._id}/bulk-send`,
+        { method: "POST", body: formData },
+      );
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       bulkModal.current?.close();
@@ -147,6 +258,29 @@ export default function TemplatesV2() {
     previewModal.current?.showModal();
   }
 
+  function openEdit(template) {
+    setSelected(template);
+    setEditForm({
+      name: template.name || "",
+      text: template.text || "",
+      messageType: template.messageType || "text",
+      caption: template.caption || "",
+      category: template.category || "general",
+      description: template.description || "",
+      changeSummary: "",
+    });
+    setError(null);
+    editModal.current?.showModal();
+  }
+
+  function openHistory(template) {
+    setSelected(template);
+    setVersions([]);
+    setExpandedVersion(null);
+    historyModal.current?.showModal();
+    loadVersions(template.id ?? template._id);
+  }
+
   function openBulk(template) {
     setSelected(template);
     setFile(null);
@@ -163,7 +297,8 @@ export default function TemplatesV2() {
               Templates
             </h1>
             <p className="text-base-content/60 mt-1">
-              Reusable messages with dynamic variables and Excel bulk send.
+              Reusable messages with dynamic variables, versioned edits and
+              Excel bulk send.
             </p>
           </div>
           <button
@@ -194,6 +329,20 @@ export default function TemplatesV2() {
           </div>
         )}
 
+        {notice && (
+          <div className="alert alert-success mb-4">
+            <i className="fa-solid fa-circle-check" />
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setNotice(null)}
+            >
+              <i className="fa-solid fa-xmark" />
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
           {templates.length === 0 && (
             <div className="col-span-full text-center py-16 text-base-content/40">
@@ -203,7 +352,7 @@ export default function TemplatesV2() {
           )}
           {templates.map((template) => (
             <div
-              key={template._id}
+              key={template.id ?? template._id}
               className="card bg-base-100 border border-base-200 shadow hover:shadow-md"
             >
               <div className="card-body p-4">
@@ -211,9 +360,17 @@ export default function TemplatesV2() {
                   <h3 className="font-semibold text-sm truncate">
                     {template.name}
                   </h3>
-                  <span className="badge badge-xs badge-ghost shrink-0">
-                    {template.messageType || "text"}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span
+                      className="badge badge-xs badge-ghost"
+                      title={`Version ${template.version}`}
+                    >
+                      v{template.version}
+                    </span>
+                    <span className="badge badge-xs badge-ghost">
+                      {template.messageType || "text"}
+                    </span>
+                  </div>
                 </div>
                 <p className="text-xs text-base-content/60 line-clamp-3 mt-1">
                   {template.text || "(no text)"}
@@ -226,14 +383,18 @@ export default function TemplatesV2() {
                     >{`{{ ${variable.name} }}`}</span>
                   ))}
                 </div>
-                <div className="flex gap-1 mt-3 pt-3 border-t border-base-200">
+                <p className="mt-2 text-[0.7rem] text-base-content/50">
+                  Updated {formatDateTime(template.updatedAt)}
+                  {template.updatedBy ? ` by ${template.updatedBy}` : ""}
+                </p>
+                <div className="flex items-center gap-1 mt-3 pt-3 border-t border-base-200">
                   <button
                     type="button"
                     className="btn btn-xs btn-ghost gap-1"
-                    onClick={() => openPreview(template)}
+                    onClick={() => openEdit(template)}
                   >
-                    <i className="fa-solid fa-eye" />
-                    Preview
+                    <i className="fa-solid fa-pen" />
+                    Edit
                   </button>
                   <button
                     type="button"
@@ -243,13 +404,44 @@ export default function TemplatesV2() {
                     <i className="fa-solid fa-paper-plane" />
                     Bulk Send
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-ghost text-error ml-auto"
-                    onClick={() => remove(template._id)}
-                  >
-                    <i className="fa-solid fa-trash" />
-                  </button>
+                  <div className="ml-auto">
+                    <ActionMenu
+                      label={`More actions for ${template.name}`}
+                      buttonClassName="btn btn-xs btn-ghost btn-square"
+                      menuClassName="w-44"
+                    >
+                      <li>
+                        <button
+                          type="button"
+                          className="gap-2"
+                          onClick={() => openPreview(template)}
+                        >
+                          <i className="fa-solid fa-eye" />
+                          Preview
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          type="button"
+                          className="gap-2"
+                          onClick={() => openHistory(template)}
+                        >
+                          <i className="fa-solid fa-clock-rotate-left" />
+                          History
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          type="button"
+                          className="gap-2 text-error"
+                          onClick={() => remove(template)}
+                        >
+                          <i className="fa-solid fa-box-archive" />
+                          Archive
+                        </button>
+                      </li>
+                    </ActionMenu>
+                  </div>
                 </div>
               </div>
             </div>
@@ -343,6 +535,233 @@ export default function TemplatesV2() {
           <ModalBackdrop modalRef={createModal} label="Close template form" />
         </dialog>
 
+        <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
+          <div className="modal-box max-w-2xl">
+            <form onSubmit={saveEdit}>
+              <h3 className="font-bold text-lg">Edit: {selected?.name}</h3>
+              <p className="text-xs text-base-content/60 mb-4">
+                Currently at version {selected?.version}. Saving a change
+                records a new version — campaigns already queued from an earlier
+                version keep sending exactly what they were queued with.
+              </p>
+              <input
+                className="input w-full mb-3"
+                placeholder="Name"
+                value={editForm.name}
+                onChange={(event) =>
+                  setEditForm({ ...editForm, name: event.target.value })
+                }
+                required
+              />
+              <textarea
+                className="textarea h-40 w-full font-mono text-sm"
+                placeholder="Message text — use {{name}} for variables"
+                value={editForm.text}
+                onChange={(event) =>
+                  setEditForm({ ...editForm, text: event.target.value })
+                }
+              />
+              {editDetectedVars.length > 0 && (
+                <p className="text-xs text-primary mt-1">
+                  Detected variables:{" "}
+                  {editDetectedVars.map((v) => `{{ ${v} }}`).join(" ")}
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                <select
+                  className="select"
+                  value={editForm.messageType}
+                  onChange={(event) =>
+                    setEditForm({
+                      ...editForm,
+                      messageType: event.target.value,
+                    })
+                  }
+                >
+                  {MESSAGE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input"
+                  placeholder="Category"
+                  value={editForm.category}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, category: event.target.value })
+                  }
+                />
+              </div>
+              {editForm.messageType !== "text" && (
+                <input
+                  className="input w-full mt-3"
+                  placeholder="Caption"
+                  value={editForm.caption}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, caption: event.target.value })
+                  }
+                />
+              )}
+              <input
+                className="input w-full mt-3"
+                placeholder="What changed? (optional — shown in the history)"
+                value={editForm.changeSummary}
+                onChange={(event) =>
+                  setEditForm({
+                    ...editForm,
+                    changeSummary: event.target.value,
+                  })
+                }
+              />
+              <div className="modal-action">
+                <button
+                  type="button"
+                  className="btn btn-ghost gap-2"
+                  onClick={() => {
+                    editModal.current?.close();
+                    openHistory(selected);
+                  }}
+                >
+                  <i className="fa-solid fa-clock-rotate-left" />
+                  History
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => editModal.current?.close()}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={busy}
+                >
+                  {busy && (
+                    <span className="loading loading-spinner loading-xs" />
+                  )}
+                  Save changes
+                </button>
+              </div>
+            </form>
+          </div>
+          <ModalBackdrop modalRef={editModal} label="Close edit form" />
+        </dialog>
+
+        <dialog
+          ref={historyModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
+          <div className="modal-box max-w-3xl">
+            <h3 className="font-bold text-lg">History: {selected?.name}</h3>
+            <p className="text-xs text-base-content/60 mb-4">
+              Every edit is kept. Restoring puts old content back as a new
+              version rather than erasing what came after it.
+            </p>
+
+            {loadingVersions ? (
+              <div className="py-10 text-center">
+                <span className="loading loading-spinner loading-lg" />
+              </div>
+            ) : versions.length === 0 ? (
+              <p className="py-8 text-center text-base-content/50">
+                No history recorded for this template yet.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {versions.map((version) => {
+                  const meta =
+                    CHANGE_TYPE_META[version.changeType] ||
+                    CHANGE_TYPE_META.update;
+                  const isCurrent = version.version === selected?.version;
+                  const isExpanded = expandedVersion === version.version;
+                  return (
+                    <li
+                      key={version.version}
+                      className="rounded-box border border-base-200 p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="badge badge-sm">
+                          v{version.version}
+                        </span>
+                        <span className={`badge badge-sm ${meta.tone} gap-1`}>
+                          <i className={`fa-solid ${meta.icon}`} />
+                          {meta.label}
+                        </span>
+                        {isCurrent && (
+                          <span className="badge badge-sm badge-primary">
+                            current
+                          </span>
+                        )}
+                        <span className="text-xs text-base-content/60">
+                          {formatDateTime(version.createdAt)}
+                          {version.createdBy ? ` · ${version.createdBy}` : ""}
+                        </span>
+                        <div className="ml-auto flex gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-ghost"
+                            onClick={() =>
+                              setExpandedVersion(
+                                isExpanded ? null : version.version,
+                              )
+                            }
+                          >
+                            {isExpanded ? "Hide" : "View"}
+                          </button>
+                          {!isCurrent && (
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-outline"
+                              onClick={() => restoreVersion(version.version)}
+                            >
+                              Restore
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {version.changeSummary && (
+                        <p className="mt-1 text-xs text-base-content/70">
+                          {version.changeSummary}
+                        </p>
+                      )}
+                      {version.changedFields?.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {version.changedFields.map((field) => (
+                            <span
+                              key={field}
+                              className="badge badge-xs badge-outline"
+                            >
+                              {field}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {isExpanded && (
+                        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 text-xs">
+                          {version.text || "(no text)"}
+                        </pre>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => historyModal.current?.close()}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <ModalBackdrop modalRef={historyModal} label="Close history" />
+        </dialog>
+
         <dialog
           ref={previewModal}
           className="modal modal-bottom sm:modal-middle"
@@ -393,9 +812,13 @@ export default function TemplatesV2() {
         <dialog ref={bulkModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <form onSubmit={sendBulk}>
-              <h3 className="font-bold text-lg mb-4">
+              <h3 className="font-bold text-lg mb-1">
                 Bulk Send: {selected?.name}
               </h3>
+              <p className="mb-4 text-xs text-base-content/60">
+                This campaign is pinned to version {selected?.version}. Later
+                edits to the template will not change what it sends.
+              </p>
               <div className="alert alert-info mb-4 text-sm">
                 <i className="fa-solid fa-circle-info" />
                 <span>

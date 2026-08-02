@@ -1,12 +1,13 @@
 /**
  * Templates Controller (MongoDB-backed)
- * Handles CRUD, variable extraction, and Excel bulk send
+ * Handles CRUD, versioning, variable extraction, and Excel bulk send
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
+import { toTemplateDto } from "../dto/index.js";
 import { config } from "../lib/config.js";
 import { cleanupFile } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
@@ -16,17 +17,24 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { writeAudit } from "../models/AuditLog.js";
 import { queueCampaign } from "../services/campaign.js";
 import {
   applyVariables,
   buildBulkJobsFromExcel,
   createTemplate,
   deleteTemplate,
+  getTemplate,
   getTemplateById,
   getTemplates,
   parseExcelFile,
   updateTemplate,
 } from "../services/templatesService.js";
+import {
+  getTemplateVersion,
+  getTemplateVersions,
+  restoreTemplateVersion,
+} from "../services/templateVersions.js";
 
 const logger = createLogger("templates-controller-mongo");
 
@@ -45,16 +53,35 @@ export const uploadTemplateFiles = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
 });
 
+function actorOf(req) {
+  return req.user?.username || "admin";
+}
+
 /**
  * GET /templates
  */
 export async function showTemplates(req, res) {
   try {
-    const templates = await getTemplates();
+    const templates = await getTemplates({
+      includeArchived: req.query.includeArchived === "true",
+    });
     res.json({ success: true, data: { user: req.user, templates } });
   } catch (err) {
     logger.error({ err }, "showTemplates error");
     res.status(500).json({ success: false, error: err.message });
+  }
+}
+
+/**
+ * GET /api/templates/:id
+ */
+export async function handleGetTemplate(req, res) {
+  try {
+    const template = await getTemplate(req.params.id);
+    if (!template) return sendError(res, "Template not found", 404);
+    return sendSuccess(res, { template });
+  } catch (err) {
+    return sendError(res, err.message, 500);
   }
 }
 
@@ -75,9 +102,13 @@ export async function handleCreateTemplate(req, res) {
       caption,
       mediaPath,
       category,
-      createdBy: req.user?.username,
+      createdBy: actorOf(req),
     });
-    return sendSuccess(res, { template: tpl }, "Template created");
+    return sendSuccess(
+      res,
+      { template: toTemplateDto(tpl) },
+      "Template created",
+    );
   } catch (err) {
     logger.error({ err }, "handleCreateTemplate");
     return sendError(res, err.message, err.code === 11000 ? 409 : 500);
@@ -86,25 +117,113 @@ export async function handleCreateTemplate(req, res) {
 
 /**
  * PUT /api/templates/:id
+ *
+ * Edits go through the versioning service: the previous content stays
+ * retrievable and any campaign pinned to an earlier version is unaffected.
  */
 export async function handleUpdateTemplate(req, res) {
   try {
-    const updated = await updateTemplate(req.params.id, req.body);
-    if (!updated) return sendError(res, "Template not found", 404);
-    return sendSuccess(res, { template: updated }, "Template updated");
+    const result = await updateTemplate(req.params.id, req.body, {
+      updatedBy: actorOf(req),
+      changeSummary: req.body.changeSummary || "",
+    });
+    if (!result) return sendError(res, "Template not found", 404);
+
+    const { template, changedFields, version } = result;
+    return sendSuccess(
+      res,
+      { template: toTemplateDto(template), changedFields, version },
+      changedFields.length === 0
+        ? "No changes to save"
+        : `Template updated (version ${version})`,
+    );
+  } catch (err) {
+    logger.error({ err }, "handleUpdateTemplate");
+    return sendError(res, err.message, err.code === 11000 ? 409 : 500);
+  }
+}
+
+/**
+ * GET /api/templates/:id/versions — full edit history, newest first
+ */
+export async function handleGetTemplateVersions(req, res) {
+  try {
+    const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const { versions, total } = await getTemplateVersions(req.params.id, {
+      limit,
+      offset,
+    });
+    return sendSuccess(res, { versions, total, limit, offset });
   } catch (err) {
     return sendError(res, err.message, 500);
   }
 }
 
 /**
+ * GET /api/templates/:id/versions/:version — one historical snapshot
+ */
+export async function handleGetTemplateVersion(req, res) {
+  try {
+    const version = await getTemplateVersion(req.params.id, req.params.version);
+    if (!version) return sendError(res, "Version not found", 404);
+    return sendSuccess(res, { version });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/templates/:id/versions/:version/restore
+ *
+ * Restores old content as a *new* version rather than rewinding history, so
+ * the intervening edits stay auditable.
+ */
+export async function handleRestoreTemplateVersion(req, res) {
+  try {
+    const { template, version } = await restoreTemplateVersion(
+      req.params.id,
+      req.params.version,
+      { restoredBy: actorOf(req) },
+    );
+    return sendSuccess(
+      res,
+      { template: toTemplateDto(template), version },
+      `Restored version ${req.params.version} as version ${template.version}`,
+    );
+  } catch (err) {
+    const status = /not found/i.test(err.message) ? 404 : 500;
+    return sendError(res, err.message, status);
+  }
+}
+
+/**
  * DELETE /api/templates/:id
+ *
+ * Archives by default. `?hard=true` removes the template and its history —
+ * only safe once no campaign references it.
  */
 export async function handleDeleteTemplate(req, res) {
   try {
-    const tpl = await deleteTemplate(req.params.id);
+    const hard = req.query.hard === "true";
+    const tpl = await deleteTemplate(req.params.id, {
+      hard,
+      deletedBy: actorOf(req),
+    });
     if (!tpl) return sendError(res, "Template not found", 404);
-    return sendSuccess(res, null, "Template deleted");
+
+    await writeAudit({
+      user: actorOf(req),
+      action: hard ? "template.delete" : "template.archive",
+      category: "template",
+      details: { templateId: req.params.id, templateName: tpl.name },
+    });
+
+    return sendSuccess(
+      res,
+      null,
+      hard ? "Template deleted permanently" : "Template archived",
+    );
   } catch (err) {
     return sendError(res, err.message, 500);
   }
@@ -122,6 +241,7 @@ export async function handlePreviewTemplate(req, res) {
     return sendSuccess(res, {
       preview: previewText,
       variables: req.body.variables,
+      version: tpl.version,
     });
   } catch (err) {
     return sendError(res, err.message, 500);
@@ -174,16 +294,22 @@ export async function handleBulkSend(req, res) {
     }
 
     const campaign = await createCampaign({
-      name: `Template Bulk: ${tpl.name} (${new Date().toLocaleDateString()})`,
+      // A locale-independent day stamp — `toLocaleDateString()` made the same
+      // campaign name unreproducible across server locales.
+      name: `Template Bulk: ${tpl.name} (${new Date().toISOString().slice(0, 10)})`,
       source: "template",
       sourceId: tpl._id.toString(),
+      // Pinning the version means a later edit to this template cannot change
+      // what this campaign sends.
+      templateId: tpl._id,
+      templateVersion: tpl.version,
       messageType: tpl.messageType,
       text: tpl.text,
       mediaPaths: tpl.mediaPath ? [tpl.mediaPath] : [],
       delayMinSeconds: delayMin,
       delayMaxSeconds: delayMax,
       recipientJids,
-      createdBy: req.user?.username || "admin",
+      createdBy: actorOf(req),
     });
 
     // Store all personalized texts in one update before queueing recipients.
@@ -207,9 +333,10 @@ export async function handleBulkSend(req, res) {
       {
         campaignId: campaign._id.toString(),
         totalRecipients: campaign.totalRecipients,
+        templateVersion: tpl.version,
         redirectTo: `/campaign/${campaign._id}`,
       },
-      `Bulk send started: ${campaign.totalRecipients} messages queued`,
+      `Bulk send started: ${campaign.totalRecipients} messages queued from template version ${tpl.version}`,
     );
   } catch (err) {
     logger.error({ err }, "handleBulkSend");
@@ -225,7 +352,7 @@ export async function handleBulkSend(req, res) {
  */
 export async function getTemplateVariables(req, res) {
   try {
-    const tpl = await getTemplateById(req.params.id);
+    const tpl = await getTemplate(req.params.id);
     if (!tpl) return sendError(res, "Template not found", 404);
     return sendSuccess(res, { variables: tpl.variables });
   } catch (err) {
