@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
@@ -39,6 +39,7 @@ export default function Session() {
   const [qrCode, setQrCode] = useState(null);
   const [loading, setLoading] = useState(false);
   const { toasts, notify, dismiss } = useToast();
+  const { confirm } = useAppDialog();
 
   useEffect(() => {
     async function loadStatus() {
@@ -100,6 +101,17 @@ export default function Session() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function logout() {
+    const accepted = await confirm({
+      title: "Log out of WhatsApp?",
+      message:
+        "The current WhatsApp session will be removed. You will need to scan a new QR code to reconnect.",
+      confirmLabel: "Log out",
+      tone: "danger",
+    });
+    if (accepted) await perform("/session/logout", "Failed to logout");
   }
 
   return (
@@ -229,11 +241,7 @@ export default function Session() {
                   <button
                     type="button"
                     className="btn btn-error gap-2"
-                    onClick={() =>
-                      window.confirm(
-                        "Are you sure you want to logout? You will need to scan the QR code again.",
-                      ) && perform("/session/logout", "Failed to logout")
-                    }
+                    onClick={logout}
                     disabled={loading}
                   >
                     {loading ? (

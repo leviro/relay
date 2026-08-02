@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import DataTable from "../components/DataTable.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import socket from "../lib/socket.js";
@@ -84,6 +86,7 @@ export default function Queue() {
   const [selectedJobId, setSelectedJobId] = useState(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const { toasts, notify, dismiss } = useToast();
+  const { confirm } = useAppDialog();
 
   const status = searchParams.get("status") || "all";
   const page = Number(searchParams.get("page") || 1);
@@ -147,6 +150,23 @@ export default function Queue() {
       setError(mutationError.message);
       notify(mutationError.message, "error");
     }
+  }
+
+  async function confirmMutation({
+    title,
+    message,
+    confirmLabel,
+    path,
+    options,
+    successMessage,
+  }) {
+    const accepted = await confirm({
+      title,
+      message,
+      confirmLabel,
+      tone: "danger",
+    });
+    if (accepted) await mutate(path, options, successMessage);
   }
 
   function openReschedule(jobId) {
@@ -254,105 +274,103 @@ export default function Queue() {
 
         <div className="card flex flex-col flex-1 bg-base-100 shadow-xl animate-fade-in-up">
           <div className="card-body flex flex-col p-0 gap-0">
+            <DataTable
+              columns={[
+                { label: "Job ID", className: "hidden md:table-cell" },
+                "To",
+                "Type",
+                { label: "Source", className: "hidden lg:table-cell" },
+                "Status",
+                { label: "Attempts", className: "hidden lg:table-cell" },
+                { label: "Created", className: "hidden md:table-cell" },
+                { label: "Actions", className: "text-right" },
+              ]}
+              empty={data.jobs.length === 0}
+              emptyIcon="fa-list-check"
+              emptyText="No messages in queue"
+              containerClassName="flex-1 overflow-x-auto px-2 sm:px-6"
+              tableClassName="table table-zebra w-full"
+            >
+              {data.jobs.map((job) => (
+                <JobRow
+                  key={job.job_id}
+                  job={job}
+                  menuOpen={menuId === job.job_id}
+                  onMenu={(event) => {
+                    event.stopPropagation();
+                    setMenuId(menuId === job.job_id ? null : job.job_id);
+                  }}
+                  onCancel={() =>
+                    confirmMutation({
+                      title: job.recurrence
+                        ? "Cancel recurring series?"
+                        : "Cancel queued message?",
+                      message: job.recurrence
+                        ? "This occurrence and all future deliveries in the recurring series will stop."
+                        : "This message will be removed from the delivery queue.",
+                      confirmLabel: "Cancel message",
+                      path: `/queue/${job.job_id}/cancel`,
+                      options: { method: "POST" },
+                      successMessage: "Job cancelled successfully",
+                    })
+                  }
+                  onDelete={() =>
+                    confirmMutation({
+                      title: "Delete queue record?",
+                      message:
+                        "This job and its stored delivery details will be permanently deleted.",
+                      confirmLabel: "Delete job",
+                      path: `/queue/${job.job_id}`,
+                      options: { method: "DELETE" },
+                      successMessage: "Job deleted successfully",
+                    })
+                  }
+                  onStatusDelete={() =>
+                    confirmMutation({
+                      title: "Delete WhatsApp status?",
+                      message:
+                        "The status will be removed from WhatsApp for every viewer.",
+                      confirmLabel: "Delete status",
+                      path: `/queue/${job.job_id}/status`,
+                      options: { method: "DELETE" },
+                      successMessage:
+                        "Status deleted from WhatsApp successfully",
+                    })
+                  }
+                  onReschedule={() => openReschedule(job.job_id)}
+                  showStatusDelete={canDeleteStatus(job)}
+                />
+              ))}
+            </DataTable>
             {data.jobs.length > 0 ? (
-              <>
-                <div className="flex-1 overflow-x-auto px-2 sm:px-6">
-                  <table className="table table-zebra w-full">
-                    <thead>
-                      <tr>
-                        <th className="hidden md:table-cell">Job ID</th>
-                        <th>To</th>
-                        <th>Type</th>
-                        <th className="hidden lg:table-cell">Source</th>
-                        <th>Status</th>
-                        <th className="hidden lg:table-cell">Attempts</th>
-                        <th className="hidden md:table-cell">Created</th>
-                        <th className="text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.jobs.map((job) => (
-                        <JobRow
-                          key={job.job_id}
-                          job={job}
-                          menuOpen={menuId === job.job_id}
-                          onMenu={(event) => {
-                            event.stopPropagation();
-                            setMenuId(
-                              menuId === job.job_id ? null : job.job_id,
-                            );
-                          }}
-                          onCancel={() =>
-                            window.confirm(
-                              "Are you sure you want to cancel this job?",
-                            ) &&
-                            mutate(
-                              `/queue/${job.job_id}/cancel`,
-                              { method: "POST" },
-                              "Job cancelled successfully",
-                            )
-                          }
-                          onDelete={() =>
-                            window.confirm(
-                              "Are you sure you want to delete this job?",
-                            ) &&
-                            mutate(
-                              `/queue/${job.job_id}`,
-                              { method: "DELETE" },
-                              "Job deleted successfully",
-                            )
-                          }
-                          onStatusDelete={() =>
-                            window.confirm(
-                              "Are you sure you want to delete this status from WhatsApp? This will remove it for all viewers.",
-                            ) &&
-                            mutate(
-                              `/queue/${job.job_id}/status`,
-                              { method: "DELETE" },
-                              "Status deleted from WhatsApp successfully",
-                            )
-                          }
-                          onReschedule={() => openReschedule(job.job_id)}
-                          showStatusDelete={canDeleteStatus(job)}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="flex justify-center py-4 border-t border-base-200">
-                  <div className="join">
-                    {data.currentPage > 1 && (
-                      <button
-                        type="button"
-                        className="join-item btn"
-                        onClick={() => setPage(data.currentPage - 1)}
-                      >
-                        Previous
-                      </button>
-                    )}
+              <div className="flex justify-center py-4 border-t border-base-200">
+                <div className="join">
+                  {data.currentPage > 1 && (
                     <button
                       type="button"
-                      className="join-item btn btn-disabled"
+                      className="join-item btn"
+                      onClick={() => setPage(data.currentPage - 1)}
                     >
-                      Page {data.currentPage}
+                      Previous
                     </button>
-                    {data.jobs.length === PAGE_SIZE && (
-                      <button
-                        type="button"
-                        className="join-item btn"
-                        onClick={() => setPage(data.currentPage + 1)}
-                      >
-                        Next
-                      </button>
-                    )}
-                  </div>
+                  )}
+                  <button type="button" className="join-item btn btn-disabled">
+                    Page {data.currentPage}
+                  </button>
+                  {data.jobs.length === PAGE_SIZE && (
+                    <button
+                      type="button"
+                      className="join-item btn"
+                      onClick={() => setPage(data.currentPage + 1)}
+                    >
+                      Next
+                    </button>
+                  )}
                 </div>
-              </>
+              </div>
             ) : (
-              <div className="text-center py-12 text-base-content/60">
-                <i className="fa-solid fa-inbox text-6xl mb-4 opacity-30" />
-                <p className="text-xl">No messages in queue</p>
-                <Link to="/compose" className="btn btn-primary mt-4 gap-2">
+              <div className="flex justify-center border-t border-base-200 py-4">
+                <Link to="/compose" className="btn btn-primary gap-2">
                   <i className="fa-solid fa-pen-to-square" />
                   Send a message
                 </Link>
@@ -369,12 +387,12 @@ export default function Queue() {
             </h3>
             <div className="form-control mt-4">
               <label htmlFor="new-schedule-time" className="label">
-                <span className="label-text">New Schedule Time</span>
+                <span>New Schedule Time</span>
               </label>
               <input
                 id="new-schedule-time"
                 type="datetime-local"
-                className="input input-bordered"
+                className="input "
                 value={rescheduleDate}
                 min={localDateTimeValue(new Date())}
                 onChange={(event) => setRescheduleDate(event.target.value)}
@@ -398,9 +416,7 @@ export default function Queue() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={modal} label="Close reschedule dialog" />
         </dialog>
 
         <ToastHost toasts={toasts} onDismiss={dismiss} />
@@ -436,10 +452,18 @@ function JobRow({
           </div>
         </td>
         <td>
-          <span className="badge badge-outline gap-1">
-            <i className={`fa-solid ${TYPE_ICONS[job.type] || "fa-file"}`} />
-            {job.type}
-          </span>
+          <div className="flex flex-col items-start gap-1">
+            <span className="badge badge-outline gap-1">
+              <i className={`fa-solid ${TYPE_ICONS[job.type] || "fa-file"}`} />
+              {job.type}
+            </span>
+            {job.recurrence && (
+              <span className="badge badge-primary badge-sm gap-1 capitalize">
+                <i className="fa-solid fa-repeat" />
+                {job.recurrence}
+              </span>
+            )}
+          </div>
         </td>
         <td className="hidden lg:table-cell">
           {job.source === "api" ? (

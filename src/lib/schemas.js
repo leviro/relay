@@ -180,7 +180,7 @@ export function validateData(schema, data) {
   }
   return {
     success: false,
-    errors: result.error.errors.map((e) => ({
+    errors: result.error.issues.map((e) => ({
       field: e.path.join("."),
       message: e.message,
     })),

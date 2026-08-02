@@ -16,6 +16,7 @@ const WaChannelSchema = new Schema(
     isVerified: { type: Boolean, default: false },
     inviteCode: { type: String },
     image: { type: String },
+    imageId: { type: String },
     isMuted: { type: Boolean, default: false },
   },
   { timestamps: { createdAt: "createdAt", updatedAt: "lastUpdated" } },

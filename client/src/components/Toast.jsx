@@ -15,8 +15,8 @@ const ICON = {
 
 /**
  * Toast state for a page. Returns `notify(message, type)` plus the list to
- * hand to <ToastHost/>. Replaces the blocking window.alert()/showToast()
- * calls the old Alpine pages used.
+ * hand to <ToastHost/>. Replaces the blocking notification calls the old
+ * Alpine pages used.
  */
 export function useToast() {
   const [toasts, setToasts] = useState([]);

@@ -1,0 +1,124 @@
+import { jest } from "@jest/globals";
+
+const workers = [];
+const rateLimitError = new Error("bullmq-rate-limit");
+const messageProcessor = jest.fn().mockResolvedValue({ ok: true });
+let connected = false;
+
+class MockWorker {
+  static RateLimitError() {
+    return rateLimitError;
+  }
+
+  constructor(name, processor, options) {
+    this.name = name;
+    this.processor = processor;
+    this.options = options;
+    this.handlers = new Map();
+    this.rateLimit = jest.fn().mockResolvedValue(undefined);
+    this.run = jest.fn().mockResolvedValue(undefined);
+    this.close = jest.fn().mockResolvedValue(undefined);
+    workers.push(this);
+  }
+
+  on(event, handler) {
+    this.handlers.set(event, handler);
+  }
+}
+
+const publisher = {
+  publish: jest.fn().mockResolvedValue(1),
+  quit: jest.fn().mockResolvedValue(undefined),
+};
+
+jest.unstable_mockModule("bullmq", () => ({ Worker: MockWorker }));
+jest.unstable_mockModule("../src/config/redis.js", () => ({
+  redisConnection: {},
+  createRedisPubSub: () => publisher,
+}));
+jest.unstable_mockModule("../src/lib/config.js", () => ({
+  config: {
+    queue: {
+      disconnectedPauseMs: 15_000,
+      rateLimitMax: 20,
+      rateLimitDurationMs: 60_000,
+      messageMinIntervalMs: 0,
+      messageIntervalJitterMs: 0,
+    },
+  },
+}));
+jest.unstable_mockModule("../src/lib/commandAuth.js", () => ({
+  verifySignedCommand: jest.fn(),
+}));
+jest.unstable_mockModule("../src/lib/logger.js", () => ({
+  createLogger: () => ({
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }),
+}));
+jest.unstable_mockModule("../src/services/queue.js", () => ({
+  reconcileBullMessageJobs: jest.fn().mockResolvedValue(undefined),
+  markBullJobCompleted: jest.fn(),
+  markBullJobFailed: jest.fn(),
+}));
+jest.unstable_mockModule(
+  "../src/workers/contactValidationProcessor.js",
+  () => ({
+    processContactValidationJob: jest.fn(),
+  }),
+);
+jest.unstable_mockModule("../src/workers/messageProcessor.js", () => ({
+  processMessageJob: messageProcessor,
+}));
+jest.unstable_mockModule("../src/services/whatsapp.js", () => ({
+  initWhatsApp: jest.fn().mockResolvedValue(undefined),
+  getSocket: () => ({ user: { id: "me" }, end: jest.fn() }),
+  isReadyForMessages: () => connected,
+  deleteMessage: jest.fn(),
+  deleteSession: jest.fn(),
+  isOnWhatsApp: jest.fn(),
+  refreshData: jest.fn(),
+  startConnection: jest.fn(),
+}));
+
+const { startWorkerRuntime } = await import("../src/workers/runtime.js");
+
+describe("BullMQ worker safety", () => {
+  beforeEach(() => {
+    connected = false;
+    messageProcessor.mockClear();
+  });
+
+  test("isolates validation and never processes messages concurrently", async () => {
+    const runtime = await startWorkerRuntime();
+    const control = workers.find((worker) => worker.name === "worker-commands");
+    const validation = workers.find(
+      (worker) => worker.name === "worker-contact-validation",
+    );
+    const messages = workers.find((worker) => worker.name === "messages");
+
+    expect(control.options).toMatchObject({ autorun: false, concurrency: 1 });
+    expect(validation.options).toMatchObject({
+      autorun: false,
+      concurrency: 1,
+    });
+    expect(messages.options).toMatchObject({
+      autorun: false,
+      concurrency: 1,
+      limiter: { max: 20, duration: 60_000 },
+    });
+
+    await expect(messages.processor({ id: "waiting" })).rejects.toBe(
+      rateLimitError,
+    );
+    expect(messages.rateLimit).toHaveBeenCalledWith(15_000);
+    expect(messageProcessor).not.toHaveBeenCalled();
+
+    connected = true;
+    await messages.processor({ id: "ready" });
+    expect(messageProcessor).toHaveBeenCalledTimes(1);
+
+    await runtime.close();
+  });
+});

@@ -10,6 +10,8 @@ export function getGroups() {
   return WaGroup.find({}).sort({ name: 1 }).lean();
 }
 
-export function getChannels() {
-  return WaChannel.find({}).sort({ name: 1 }).lean();
+export function getChannels({ includeImages = true } = {}) {
+  const query = WaChannel.find({}).sort({ name: 1 });
+  if (!includeImages) query.select("-image");
+  return query.lean();
 }

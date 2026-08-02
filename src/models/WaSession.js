@@ -12,10 +12,11 @@ const WaSessionSchema = new Schema(
     status: {
       type: String,
       default: "disconnected",
-      enum: ["disconnected", "connecting", "connected", "qr"],
+      enum: ["disconnected", "connecting", "connected", "qr", "logged_out"],
     },
     phoneNumber: { type: String },
     name: { type: String },
+    profileImage: { type: String },
     data: { type: Schema.Types.Mixed },
   },
   { timestamps: true },

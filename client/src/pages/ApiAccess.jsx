@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import DataTable from "../components/DataTable.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 
@@ -35,6 +37,7 @@ function errorMessage(data, fallback) {
 }
 
 export default function ApiAccess() {
+  const { confirm } = useAppDialog();
   const createModal = useRef(null);
   const editModal = useRef(null);
   const successModal = useRef(null);
@@ -166,12 +169,13 @@ export default function ApiAccess() {
   }
 
   async function regenerateToken(id, name) {
-    if (
-      !window.confirm(
-        `Regenerate the API key "${name}"? The current key will stop working immediately.`,
-      )
-    )
-      return;
+    const accepted = await confirm({
+      title: "Regenerate API key?",
+      message: `The current key for "${name}" will stop working immediately.`,
+      confirmLabel: "Regenerate key",
+      tone: "warning",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/api/auth/tokens/${id}/regenerate`, {
         method: "POST",
@@ -187,12 +191,13 @@ export default function ApiAccess() {
   }
 
   async function deleteToken(id, name) {
-    if (
-      !window.confirm(
-        `Permanently delete the API key "${name}"? This cannot be undone.`,
-      )
-    )
-      return;
+    const accepted = await confirm({
+      title: "Delete API key?",
+      message: `The key "${name}" will be permanently revoked and deleted.`,
+      confirmLabel: "Delete key",
+      tone: "danger",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/api/auth/tokens/${id}`, {
         method: "DELETE",
@@ -326,125 +331,114 @@ export default function ApiAccess() {
             ))}
           </div>
           <div className="hidden overflow-visible md:block">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Token Prefix</th>
-                  <th>Created</th>
-                  <th>Expires</th>
-                  <th>Usage</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tokens.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan="7"
-                      className="text-center py-8 text-base-content/60"
-                    >
-                      <i className="fa-solid fa-key text-4xl mb-2 block opacity-20" />
-                      No API keys found.
-                    </td>
-                  </tr>
-                )}
-                {tokens.map((token) => (
-                  <tr key={token.id} className="hover">
-                    <td className="font-bold">{token.name}</td>
-                    <td className="font-mono text-xs">
-                      {token.key_prefix || "N/A"}
-                    </td>
-                    <td className="text-sm">
-                      {new Date(token.created_at).toLocaleDateString()}
-                    </td>
-                    <td className="text-sm">
-                      {token.expires_at
-                        ? new Date(token.expires_at).toLocaleDateString()
-                        : "Never"}
-                    </td>
-                    <td>
-                      <div className="flex flex-col gap-1">
-                        <span className="badge badge-sm badge-ghost">
-                          {token.usage_count} / {token.max_requests || "∞"} reqs
-                        </span>
-                        {token.rate_limit && (
-                          <span className="text-xs opacity-70">
-                            {token.rate_limit}/min
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      {token.is_active ? (
-                        <span className="badge badge-success badge-sm gap-1">
-                          <i className="fa-solid fa-check" /> Active
-                        </span>
-                      ) : (
-                        <span className="badge badge-error badge-sm gap-1">
-                          <i className="fa-solid fa-ban" /> Revoked
+            <DataTable
+              columns={[
+                "Name",
+                "Token Prefix",
+                "Created",
+                "Expires",
+                "Usage",
+                "Status",
+                "Actions",
+              ]}
+              empty={tokens.length === 0}
+              emptyIcon="fa-key"
+              emptyText="No API keys found"
+              containerClassName="overflow-visible"
+            >
+              {tokens.map((token) => (
+                <tr key={token.id} className="hover">
+                  <td className="font-bold">{token.name}</td>
+                  <td className="font-mono text-xs">
+                    {token.key_prefix || "N/A"}
+                  </td>
+                  <td className="text-sm">
+                    {new Date(token.created_at).toLocaleDateString()}
+                  </td>
+                  <td className="text-sm">
+                    {token.expires_at
+                      ? new Date(token.expires_at).toLocaleDateString()
+                      : "Never"}
+                  </td>
+                  <td>
+                    <div className="flex flex-col gap-1">
+                      <span className="badge badge-sm badge-ghost">
+                        {token.usage_count} / {token.max_requests || "∞"} reqs
+                      </span>
+                      {token.rate_limit && (
+                        <span className="text-xs opacity-70">
+                          {token.rate_limit}/min
                         </span>
                       )}
-                    </td>
-                    <td>
-                      <div
-                        className={`dropdown dropdown-end${menuId === token.id ? " dropdown-open" : ""}`}
+                    </div>
+                  </td>
+                  <td>
+                    {token.is_active ? (
+                      <span className="badge badge-success badge-sm gap-1">
+                        <i className="fa-solid fa-check" /> Active
+                      </span>
+                    ) : (
+                      <span className="badge badge-error badge-sm gap-1">
+                        <i className="fa-solid fa-ban" /> Revoked
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <div
+                      className={`dropdown dropdown-end${menuId === token.id ? " dropdown-open" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs btn-circle"
+                        aria-label={`Actions for ${token.name}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setMenuId(menuId === token.id ? null : token.id);
+                        }}
                       >
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs btn-circle"
-                          aria-label={`Actions for ${token.name}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setMenuId(menuId === token.id ? null : token.id);
-                          }}
-                        >
-                          <i className="fa-solid fa-ellipsis-vertical" />
-                        </button>
-                        <ul className="dropdown-content z-50 menu p-2 shadow bg-base-100 rounded-box w-44 border border-base-200">
-                          {token.is_active && (
-                            <>
-                              <li>
-                                <button
-                                  type="button"
-                                  className="gap-2"
-                                  onClick={() => openEditModal(token.id)}
-                                >
-                                  <i className="fa-solid fa-pen" /> Edit
-                                  Settings
-                                </button>
-                              </li>
-                              <li>
-                                <button
-                                  type="button"
-                                  className="gap-2 text-warning"
-                                  onClick={() =>
-                                    regenerateToken(token.id, token.name)
-                                  }
-                                >
-                                  <i className="fa-solid fa-rotate" />{" "}
-                                  Regenerate Key
-                                </button>
-                              </li>
-                            </>
-                          )}
-                          <li>
-                            <button
-                              type="button"
-                              className="text-error gap-2"
-                              onClick={() => deleteToken(token.id, token.name)}
-                            >
-                              <i className="fa-solid fa-trash" /> Delete
-                            </button>
-                          </li>
-                        </ul>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        <i className="fa-solid fa-ellipsis-vertical" />
+                      </button>
+                      <ul className="dropdown-content z-50 menu p-2 shadow bg-base-100 rounded-box w-44 border border-base-200">
+                        {token.is_active && (
+                          <>
+                            <li>
+                              <button
+                                type="button"
+                                className="gap-2"
+                                onClick={() => openEditModal(token.id)}
+                              >
+                                <i className="fa-solid fa-pen" /> Edit Settings
+                              </button>
+                            </li>
+                            <li>
+                              <button
+                                type="button"
+                                className="gap-2 text-warning"
+                                onClick={() =>
+                                  regenerateToken(token.id, token.name)
+                                }
+                              >
+                                <i className="fa-solid fa-rotate" /> Regenerate
+                                Key
+                              </button>
+                            </li>
+                          </>
+                        )}
+                        <li>
+                          <button
+                            type="button"
+                            className="text-error gap-2"
+                            onClick={() => deleteToken(token.id, token.name)}
+                          >
+                            <i className="fa-solid fa-trash" /> Delete
+                          </button>
+                        </li>
+                      </ul>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
           </div>
         </div>
         <dialog
@@ -524,9 +518,7 @@ export default function ApiAccess() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={createModal} label="Close API key form" />
         </dialog>
         <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
@@ -568,9 +560,7 @@ export default function ApiAccess() {
                 />
                 {editErrorMsg && (
                   <div className="label">
-                    <span className="label-text-alt text-error">
-                      {editErrorMsg}
-                    </span>
+                    <span className="text-sm text-error">{editErrorMsg}</span>
                   </div>
                 )}
               </div>
@@ -593,9 +583,7 @@ export default function ApiAccess() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={editModal} label="Close API key editor" />
         </dialog>
         <dialog
           ref={successModal}
@@ -636,11 +624,11 @@ export default function ApiAccess() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button" onClick={loadTokens}>
-              close
-            </button>
-          </form>
+          <ModalBackdrop
+            modalRef={successModal}
+            label="Close generated API key"
+            onClose={loadTokens}
+          />
         </dialog>
         <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
@@ -662,7 +650,7 @@ function Input({
   return (
     <div className="form-control">
       <label htmlFor={fieldId} className="label">
-        <span className="label-text">
+        <span>
           {icon && <i className={`fa-solid ${icon} mr-2`} />}
           {label}
         </span>
@@ -670,7 +658,7 @@ function Input({
       <input
         id={fieldId}
         type={type}
-        className="input input-bordered"
+        className="input "
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}

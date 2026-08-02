@@ -73,3 +73,48 @@ export function getNextOccurrence(recurrence, from, now = new Date()) {
   }
   return next;
 }
+
+/**
+ * Expand a recurrence into concrete dates inside a bounded range. The original
+ * series anchor is deliberately reused for every calculation so a monthly
+ * schedule created on the 31st does not permanently drift to the 28th after
+ * February.
+ */
+export function getOccurrencesInRange(
+  recurrence,
+  anchor,
+  { start = new Date(), end, limit = 400, includeAnchor = true } = {},
+) {
+  const normalized = normalizeRecurrence(recurrence);
+  if (!normalized) return [];
+
+  const anchorDate = new Date(anchor);
+  const startDate = new Date(start);
+  const endDate = end ? new Date(end) : null;
+  const safeLimit = Math.max(0, Math.min(Number(limit) || 0, 1000));
+  if (
+    Number.isNaN(anchorDate.getTime()) ||
+    Number.isNaN(startDate.getTime()) ||
+    (endDate && Number.isNaN(endDate.getTime()))
+  ) {
+    throw new Error("Invalid recurrence date");
+  }
+  if (safeLimit === 0 || (endDate && startDate > endDate)) return [];
+
+  const occurrences = [];
+  let occurrence =
+    includeAnchor && anchorDate >= startDate
+      ? anchorDate
+      : getNextOccurrence(normalized, anchorDate, startDate);
+
+  while (
+    occurrence &&
+    occurrences.length < safeLimit &&
+    (!endDate || occurrence <= endDate)
+  ) {
+    occurrences.push(occurrence);
+    occurrence = getNextOccurrence(normalized, anchorDate, occurrence);
+  }
+
+  return occurrences;
+}

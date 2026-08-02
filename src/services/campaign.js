@@ -33,6 +33,11 @@ export async function createCampaign({
   recipientJids = [], // Array of { jid, name }
   createdBy = "admin",
 }) {
+  const safeDelayMinSeconds = Math.max(3, Number(delayMinSeconds) || 3);
+  const safeDelayMaxSeconds = Math.max(
+    safeDelayMinSeconds,
+    Number(delayMaxSeconds) || safeDelayMinSeconds,
+  );
   const recipients = recipientJids.map((r) => ({
     jid: normalizeJid(r.jid || r),
     name: r.name || null,
@@ -47,8 +52,8 @@ export async function createCampaign({
     caption,
     mediaPaths,
     ptt,
-    delayMinSeconds,
-    delayMaxSeconds,
+    delayMinSeconds: safeDelayMinSeconds,
+    delayMaxSeconds: safeDelayMaxSeconds,
     scheduledStartTime: scheduledStartTime
       ? new Date(scheduledStartTime)
       : null,

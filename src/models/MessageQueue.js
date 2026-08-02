@@ -34,6 +34,7 @@ const MessageQueueSchema = new Schema(
     },
     lastError: { type: String },
     recurrence: { type: String },
+    recurrenceAnchor: { type: Date },
     seriesId: { type: String, index: true },
     parentJobId: { type: String },
     ptt: { type: Boolean, default: false },

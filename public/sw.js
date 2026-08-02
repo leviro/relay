@@ -1,11 +1,10 @@
 const CACHE_PREFIX = "wa-scheduler";
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const SHELL_CACHE = `${CACHE_PREFIX}-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `${CACHE_PREFIX}-assets-${CACHE_VERSION}`;
 const APP_SHELL = "/app/index.html";
 const PRECACHE_URLS = [
   APP_SHELL,
-  "/css/output.css",
   "/manifest.webmanifest",
   "/images/pwa-icon.svg",
   "/images/pwa-icon-192.png",

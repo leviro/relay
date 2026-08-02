@@ -106,7 +106,7 @@ export async function showCompose(req, res) {
   // WhatsApp Data
   const allContacts = await getContacts();
   const allGroups = await getGroups();
-  const channelsList = await getChannels();
+  const channelsList = await getChannels({ includeImages: false });
 
   // Local Data from services
   const localContacts = await contactsService.getContacts();

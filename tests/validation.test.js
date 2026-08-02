@@ -2,7 +2,14 @@
  * Validation Tests
  */
 
-import { sanitizeHtml, schemas } from "../src/middleware/validation.js";
+import { jest } from "@jest/globals";
+import { z } from "zod";
+import {
+  sanitizeHtml,
+  schemas,
+  validateBody,
+  validateQuery,
+} from "../src/middleware/validation.js";
 
 describe("Validation Schemas", () => {
   describe("login schema", () => {
@@ -115,5 +122,42 @@ describe("sanitizeHtml", () => {
   it("should handle non-string input", () => {
     expect(sanitizeHtml(123)).toBe(123);
     expect(sanitizeHtml(null)).toBe(null);
+  });
+});
+
+describe("validation middleware compatibility", () => {
+  it("returns Zod 4 issues for an invalid body", () => {
+    const json = jest.fn();
+    const response = { status: jest.fn(() => ({ json })) };
+
+    validateBody(schemas.login)({ body: {} }, response, jest.fn());
+
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        details: expect.arrayContaining([
+          expect.objectContaining({ field: "username" }),
+        ]),
+      }),
+    );
+  });
+
+  it("overrides the Express 5 query getter with parsed values", () => {
+    const requestPrototype = {};
+    Object.defineProperty(requestPrototype, "query", {
+      configurable: true,
+      get: () => ({ page: "2" }),
+    });
+    const request = Object.create(requestPrototype);
+    const next = jest.fn();
+
+    validateQuery(z.object({ page: z.coerce.number().int() }))(
+      request,
+      {},
+      next,
+    );
+
+    expect(request.query).toEqual({ page: 2 });
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });

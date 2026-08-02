@@ -28,3 +28,4 @@ src/public/output.css
 
 # Local MCP server config (developer-specific, contains absolute paths)
 .mcp.json
+*.txt

@@ -44,4 +44,13 @@ describe("client API request lifecycle", () => {
       expect.not.objectContaining({ timeoutMs: expect.anything() }),
     );
   });
+
+  test("adds the SPA header required by protected download routes", async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({ ok: true });
+
+    await api("/logs/error.log/download");
+
+    const [, options] = fetch.mock.calls[0];
+    expect(options.headers.get("X-Requested-With")).toBe("wa-scheduler-spa");
+  });
 });

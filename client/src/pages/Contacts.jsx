@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import DataTable from "../components/DataTable.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
+import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import { api, apiJson } from "../lib/api.js";
 import socket from "../lib/socket.js";
 
@@ -10,6 +13,17 @@ function contactId(contact) {
 }
 function contactPhone(contact) {
   return contact.phone_number || contact.phoneNumber || "";
+}
+
+function normalizeChannels(channels) {
+  return channels.map((channel) => ({
+    ...channel,
+    subscriberCount: channel.subscriberCount ?? channel.subscriber_count ?? 0,
+    isVerified: channel.isVerified ?? channel.is_verified ?? false,
+    inviteCode: channel.inviteCode ?? channel.invite_code ?? null,
+    isMuted: channel.isMuted ?? channel.is_muted ?? false,
+    createdAt: channel.createdAt ?? channel.created_at ?? null,
+  }));
 }
 
 function ValidationBadge({ validated }) {
@@ -67,6 +81,7 @@ export default function Contacts() {
   const [loadingChannels, setLoadingChannels] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedGroup, setSelectedGroup] = useState(null);
+  const { confirm } = useAppDialog();
   const { toasts, notify, dismiss } = useToast();
   const [error, setError] = useState(null);
 
@@ -155,8 +170,25 @@ export default function Contacts() {
   useEffect(() => {
     socket.connect();
     socket.on("wa:contact:validation", handleValidationEvent);
+    const onSession = (data) => {
+      if (data?.status === "logged_out") {
+        setChannels([]);
+        setSelectedChannel(null);
+        channelModal.current?.close();
+      }
+    };
+    const onSync = (data) => {
+      if (!data?.directoryUpdatedAt) return;
+      apiJson("/contacts/channels")
+        .then((result) => setChannels(normalizeChannels(result.channels || [])))
+        .catch(() => {});
+    };
+    socket.on("wa:session", onSession);
+    socket.on("wa:sync:progress", onSync);
     return () => {
       socket.off("wa:contact:validation", handleValidationEvent);
+      socket.off("wa:session", onSession);
+      socket.off("wa:sync:progress", onSync);
     };
   }, [handleValidationEvent]);
 
@@ -231,7 +263,7 @@ export default function Contacts() {
     setLoadingChannels(true);
     try {
       const data = await apiJson("/contacts/channels");
-      setChannels(data.channels || []);
+      setChannels(normalizeChannels(data.channels || []));
     } catch {
       notify("Failed to load channels", "error");
     } finally {
@@ -358,8 +390,14 @@ export default function Contacts() {
   }
 
   async function deleteContact(id) {
-    if (!window.confirm("Are you sure you want to delete this contact?"))
-      return;
+    const accepted = await confirm({
+      title: "Delete contact?",
+      message:
+        "The contact will be removed from your address book and local groups.",
+      confirmLabel: "Delete contact",
+      tone: "danger",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/contacts/${id}`, { method: "DELETE" });
       if (response.ok) {
@@ -395,8 +433,14 @@ export default function Contacts() {
   }
 
   async function deleteGroup(id) {
-    if (!window.confirm("Delete this group? Contacts will remain safe."))
-      return;
+    const accepted = await confirm({
+      title: "Delete group?",
+      message:
+        "The group will be deleted. Its contacts will remain in your address book.",
+      confirmLabel: "Delete group",
+      tone: "danger",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/contacts/groups/${id}`, {
         method: "DELETE",
@@ -468,6 +512,8 @@ export default function Contacts() {
       setCurrentGroupMembers((current) => [...current, member]);
     }
   }
+
+  const visibleContacts = contacts.filter(filterContact);
 
   return (
     <DashboardLayout>
@@ -593,7 +639,7 @@ export default function Contacts() {
                   </div>
 
                   <div className="flex flex-col gap-4 w-full items-center">
-                    <div className="tabs tabs-boxed">
+                    <div className="tabs tabs-box">
                       <button
                         type="button"
                         className={`tab ${curTab === "contacts" ? "tab-active" : ""}`}
@@ -618,7 +664,7 @@ export default function Contacts() {
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
                             placeholder="Search contacts..."
-                            className="input input-bordered w-full pl-10"
+                            className="input  w-full pl-10"
                           />
                         </div>
                         <div className="flex justify-center items-center gap-2">
@@ -711,94 +757,83 @@ export default function Contacts() {
                   )}
 
                   {curTab === "contacts" && (
-                    <div className="overflow-x-auto w-full">
-                      <table className="table table-zebra w-full">
-                        <thead>
-                          <tr>
-                            <th>Name</th>
-                            <th>Phone</th>
-                            <th className="hidden sm:table-cell">Status</th>
-                            <th className="hidden md:table-cell">Notes</th>
-                            <th className="text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {contacts.filter(filterContact).map((contact) => (
-                            <tr key={contactId(contact)} className="hover">
-                              <td className="font-bold flex items-center gap-2 max-w-[180px] truncate">
-                                <div className="avatar placeholder">
-                                  <div className="bg-primary text-primary-content rounded-full w-8 flex items-center justify-center">
-                                    <span className="text-xs">
-                                      {contact.name.charAt(0).toUpperCase()}
-                                    </span>
-                                  </div>
-                                </div>
-                                {contact.name}
-                              </td>
-                              <td className="font-mono text-sm">
-                                {contactPhone(contact)}
-                              </td>
-                              <td className="hidden sm:table-cell max-w-[180px] truncate">
-                                <ValidationBadge
-                                  validated={contact.validated}
-                                />
-                              </td>
-                              <td className="text-sm hidden md:table-cell max-w-[250px] truncate">
-                                {contact.notes || "-"}
-                              </td>
-                              <td className="text-right">
-                                <div className="flex gap-1 justify-end">
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm btn-square text-info"
-                                    onClick={() =>
-                                      validateSingle(contactId(contact))
-                                    }
-                                    disabled={
-                                      validatingId === contactId(contact)
-                                    }
-                                    title="Validate on WhatsApp"
-                                  >
-                                    <i
-                                      className={`fa-solid fa-circle-check ${validatingId === contactId(contact) ? "animate-spin" : ""}`}
-                                    />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm btn-square text-warning"
-                                    onClick={() => openEditModal(contact)}
-                                    title="Edit contact"
-                                  >
-                                    <i className="fa-solid fa-pen" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm btn-square text-error"
-                                    onClick={() =>
-                                      deleteContact(contactId(contact))
-                                    }
-                                    title="Delete contact"
-                                  >
-                                    <i className="fa-solid fa-trash" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                          {contacts.length === 0 && (
-                            <tr>
-                              <td
-                                colSpan="5"
-                                className="text-center py-8 opacity-50"
+                    <DataTable
+                      columns={[
+                        "Name",
+                        "Phone",
+                        { label: "Status", className: "hidden sm:table-cell" },
+                        { label: "Notes", className: "hidden md:table-cell" },
+                        { label: "Actions", className: "text-right" },
+                      ]}
+                      empty={visibleContacts.length === 0}
+                      emptyIcon="fa-user-plus"
+                      emptyText={
+                        search
+                          ? "No contacts match your search"
+                          : "No contacts found. Add one to get started!"
+                      }
+                      containerClassName="overflow-x-auto w-full"
+                      tableClassName="table table-zebra w-full"
+                    >
+                      {visibleContacts.map((contact) => (
+                        <tr key={contactId(contact)} className="hover">
+                          <td className="font-bold flex items-center gap-2 max-w-[180px] truncate">
+                            <div className="avatar placeholder">
+                              <div className="bg-primary text-primary-content rounded-full w-8 flex items-center justify-center">
+                                <span className="text-xs">
+                                  {contact.name.charAt(0).toUpperCase()}
+                                </span>
+                              </div>
+                            </div>
+                            {contact.name}
+                          </td>
+                          <td className="font-mono text-sm">
+                            {contactPhone(contact)}
+                          </td>
+                          <td className="hidden sm:table-cell max-w-[180px] truncate">
+                            <ValidationBadge validated={contact.validated} />
+                          </td>
+                          <td className="text-sm hidden md:table-cell max-w-[250px] truncate">
+                            {contact.notes || "-"}
+                          </td>
+                          <td className="text-right">
+                            <div className="flex gap-1 justify-end">
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm btn-square text-info"
+                                onClick={() =>
+                                  validateSingle(contactId(contact))
+                                }
+                                disabled={validatingId === contactId(contact)}
+                                title="Validate on WhatsApp"
                               >
-                                <i className="fa-solid fa-user-plus text-4xl mb-4 opacity-30 block" />
-                                No contacts found. Add one to get started!
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                                <i
+                                  className={`fa-solid fa-circle-check ${validatingId === contactId(contact) ? "animate-spin" : ""}`}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm btn-square text-warning"
+                                onClick={() => openEditModal(contact)}
+                                title="Edit contact"
+                              >
+                                <i className="fa-solid fa-pen" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm btn-square text-error"
+                                onClick={() =>
+                                  deleteContact(contactId(contact))
+                                }
+                                title="Delete contact"
+                              >
+                                <i className="fa-solid fa-trash" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </DataTable>
                   )}
 
                   {curTab === "channels" && (
@@ -832,21 +867,18 @@ export default function Contacts() {
                                 }}
                               >
                                 <div className="card-body p-4 flex-row gap-4 items-center">
-                                  <div
-                                    className={`avatar ${channel.image ? "" : "placeholder"}`}
-                                  >
-                                    <div className="w-12 h-12 rounded-full bg-neutral text-neutral-content">
-                                      <span className="text-xl flex items-center justify-center h-full">
-                                        {channel.name?.charAt(0) || "?"}
-                                      </span>
-                                    </div>
-                                  </div>
+                                  <WhatsAppAvatar
+                                    image={channel.image}
+                                    name={channel.name}
+                                    connected
+                                    className="size-12 text-xl"
+                                  />
                                   <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2">
                                       <h3 className="font-bold text-lg truncate">
                                         {channel.name}
                                       </h3>
-                                      {channel.is_verified && (
+                                      {channel.isVerified && (
                                         <i className="fa-solid fa-circle-check text-success text-xs" />
                                       )}
                                     </div>
@@ -854,10 +886,10 @@ export default function Contacts() {
                                       <span className="badge badge-sm badge-outline">
                                         {channel.role}
                                       </span>
-                                      {channel.subscriber_count > 0 && (
+                                      {channel.subscriberCount > 0 && (
                                         <span>
                                           {new Intl.NumberFormat().format(
-                                            channel.subscriber_count,
+                                            channel.subscriberCount,
                                           )}{" "}
                                           subs
                                         </span>
@@ -874,7 +906,7 @@ export default function Contacts() {
                           {channels.length === 0 && (
                             <div className="text-center py-12 opacity-50">
                               <i className="fa-solid fa-bullhorn text-4xl mb-4 opacity-30 block" />
-                              No owned/admin channels found
+                              No WhatsApp channels found
                             </div>
                           )}
                         </div>
@@ -899,7 +931,7 @@ export default function Contacts() {
             <form onSubmit={createContact} className="space-y-4">
               <div className="form-control">
                 <label htmlFor="field-7" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-user text-base-content/50" />
                     Name
                   </span>
@@ -911,13 +943,13 @@ export default function Contacts() {
                   onChange={(event) =>
                     setNewContact({ ...newContact, name: event.target.value })
                   }
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   required
                 />
               </div>
               <div className="form-control">
                 <label htmlFor="field-6" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-phone text-base-content/50" />
                     Phone Number (with country code)
                   </span>
@@ -932,14 +964,14 @@ export default function Contacts() {
                       phone_number: event.target.value,
                     })
                   }
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   placeholder="e.g. 201012345678"
                   required
                 />
               </div>
               <div className="form-control">
                 <label htmlFor="field-5" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-sticky-note text-base-content/50" />
                     Notes
                   </span>
@@ -950,7 +982,7 @@ export default function Contacts() {
                   onChange={(event) =>
                     setNewContact({ ...newContact, notes: event.target.value })
                   }
-                  className="textarea textarea-bordered h-24"
+                  className="textarea  h-24"
                 />
               </div>
               <div className="modal-action">
@@ -976,9 +1008,7 @@ export default function Contacts() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={contactModal} label="Close contact form" />
         </dialog>
 
         <dialog ref={groupModal} className="modal modal-bottom sm:modal-middle">
@@ -989,7 +1019,7 @@ export default function Contacts() {
             </h3>
             <div className="form-control w-full">
               <label htmlFor="field-4" className="label">
-                <span className="label-text flex items-center gap-2">
+                <span className=" flex items-center gap-2">
                   <i className="fa-solid fa-tag text-base-content/50" />
                   Group Name
                 </span>
@@ -999,7 +1029,7 @@ export default function Contacts() {
                 type="text"
                 value={newGroupName}
                 onChange={(event) => setNewGroupName(event.target.value)}
-                className="input input-bordered w-full"
+                className="input  w-full"
               />
             </div>
             <div className="modal-action">
@@ -1020,9 +1050,7 @@ export default function Contacts() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={groupModal} label="Close group form" />
         </dialog>
 
         <dialog
@@ -1045,7 +1073,7 @@ export default function Contacts() {
                   value={memberSearch}
                   onChange={(event) => setMemberSearch(event.target.value)}
                   placeholder="Search..."
-                  className="input input-sm input-bordered mb-2 w-full"
+                  className="input input-sm  mb-2 w-full"
                 />
                 <div className="overflow-y-auto flex-1 space-y-1">
                   {availableContacts().map((contact) => (
@@ -1110,9 +1138,7 @@ export default function Contacts() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={membersModal} label="Close group members" />
         </dialog>
 
         <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
@@ -1124,7 +1150,7 @@ export default function Contacts() {
             <form onSubmit={updateContact} className="space-y-4">
               <div className="form-control">
                 <label htmlFor="field-3" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-user text-base-content/50" />
                     Name
                   </span>
@@ -1136,13 +1162,13 @@ export default function Contacts() {
                   onChange={(event) =>
                     setEditForm({ ...editForm, name: event.target.value })
                   }
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   required
                 />
               </div>
               <div className="form-control">
                 <label htmlFor="field-2" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-phone text-base-content/50" />
                     Phone Number (with country code)
                   </span>
@@ -1157,14 +1183,14 @@ export default function Contacts() {
                       phone_number: event.target.value,
                     })
                   }
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   placeholder="e.g. 201012345678"
                   required
                 />
               </div>
               <div className="form-control">
                 <label htmlFor="field" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-sticky-note text-base-content/50" />
                     Notes
                   </span>
@@ -1175,7 +1201,7 @@ export default function Contacts() {
                   onChange={(event) =>
                     setEditForm({ ...editForm, notes: event.target.value })
                   }
-                  className="textarea textarea-bordered h-24"
+                  className="textarea  h-24"
                 />
               </div>
               <div className="modal-action">
@@ -1199,9 +1225,7 @@ export default function Contacts() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={editModal} label="Close contact editor" />
         </dialog>
 
         <dialog
@@ -1265,9 +1289,10 @@ export default function Contacts() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop
+            modalRef={uploadResultModal}
+            label="Close upload results"
+          />
         </dialog>
 
         <dialog
@@ -1282,21 +1307,18 @@ export default function Contacts() {
             {selectedChannel && (
               <div className="py-2 space-y-4">
                 <div className="flex items-center gap-4 p-4 bg-base-200 rounded-lg">
-                  <div
-                    className={`avatar ${selectedChannel.image ? "" : "placeholder"}`}
-                  >
-                    <div className="w-16 h-16 rounded-full bg-neutral text-neutral-content">
-                      <span className="text-2xl flex items-center justify-center h-full">
-                        {selectedChannel.name?.charAt(0) || "?"}
-                      </span>
-                    </div>
-                  </div>
+                  <WhatsAppAvatar
+                    image={selectedChannel.image}
+                    name={selectedChannel.name}
+                    connected
+                    className="size-16 text-2xl"
+                  />
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
                       <h3 className="font-bold text-xl">
                         {selectedChannel.name}
                       </h3>
-                      {selectedChannel.is_verified && (
+                      {selectedChannel.isVerified && (
                         <i className="fa-solid fa-circle-check text-success" />
                       )}
                     </div>
@@ -1304,15 +1326,15 @@ export default function Contacts() {
                       <span className="badge badge-primary">
                         {selectedChannel.role}
                       </span>
-                      {selectedChannel.subscriber_count > 0 && (
+                      {selectedChannel.subscriberCount > 0 && (
                         <span className="badge badge-ghost">
                           {new Intl.NumberFormat().format(
-                            selectedChannel.subscriber_count,
+                            selectedChannel.subscriberCount,
                           )}{" "}
                           subscribers
                         </span>
                       )}
-                      {selectedChannel.is_muted && (
+                      {selectedChannel.isMuted && (
                         <span className="badge badge-warning gap-1">
                           <i className="fa-solid fa-bell-slash text-xs" />
                           Muted
@@ -1342,7 +1364,7 @@ export default function Contacts() {
                     </span>
                   </div>
                 </div>
-                {selectedChannel.invite_code && (
+                {selectedChannel.inviteCode && (
                   <div className="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
                     <i className="fa-solid fa-link text-success" />
                     <div className="flex-1 min-w-0">
@@ -1350,12 +1372,12 @@ export default function Contacts() {
                         Invite Link
                       </div>
                       <a
-                        href={`https://whatsapp.com/channel/${selectedChannel.invite_code}`}
+                        href={`https://whatsapp.com/channel/${selectedChannel.inviteCode}`}
                         target="_blank"
                         rel="noreferrer"
                         className="link link-primary text-sm break-all"
                       >
-                        {`whatsapp.com/channel/${selectedChannel.invite_code}`}
+                        {`whatsapp.com/channel/${selectedChannel.inviteCode}`}
                       </a>
                     </div>
                     <button
@@ -1363,7 +1385,7 @@ export default function Contacts() {
                       className="btn btn-sm btn-ghost btn-square"
                       onClick={() => {
                         navigator.clipboard.writeText(
-                          `https://whatsapp.com/channel/${selectedChannel.invite_code}`,
+                          `https://whatsapp.com/channel/${selectedChannel.inviteCode}`,
                         );
                         notify("Link copied!", "success");
                       }}
@@ -1372,7 +1394,7 @@ export default function Contacts() {
                     </button>
                   </div>
                 )}
-                {selectedChannel.created_at && (
+                {selectedChannel.createdAt && (
                   <div className="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
                     <i className="fa-solid fa-calendar-plus text-warning" />
                     <div>
@@ -1380,7 +1402,7 @@ export default function Contacts() {
                         Added to DB
                       </div>
                       <span className="text-sm">
-                        {new Date(selectedChannel.created_at).toLocaleString()}
+                        {new Date(selectedChannel.createdAt).toLocaleString()}
                       </span>
                     </div>
                   </div>
@@ -1388,9 +1410,9 @@ export default function Contacts() {
               </div>
             )}
             <div className="modal-action">
-              {selectedChannel?.invite_code && (
+              {selectedChannel?.inviteCode && (
                 <a
-                  href={`https://whatsapp.com/channel/${selectedChannel.invite_code}`}
+                  href={`https://whatsapp.com/channel/${selectedChannel.inviteCode}`}
                   target="_blank"
                   rel="noreferrer"
                   className="btn btn-success gap-2"
@@ -1409,9 +1431,10 @@ export default function Contacts() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop
+            modalRef={channelModal}
+            label="Close channel details"
+          />
         </dialog>
 
         <ToastHost toasts={toasts} onDismiss={dismiss} />

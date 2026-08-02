@@ -2,6 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
+import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api } from "../lib/api.js";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
@@ -11,7 +14,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
   return (
     <div className="form-control mt-4">
       <label htmlFor={fieldId} className="label">
-        <span className="label-text flex items-center gap-2">
+        <span className=" flex items-center gap-2">
           <i className="fa-solid fa-lock text-base-content/50" />
           {label}
         </span>
@@ -20,7 +23,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
         <input
           id={fieldId}
           type={show ? "text" : "password"}
-          className="input input-bordered w-full pr-10"
+          className="input  w-full pr-10"
           value={value}
           onChange={(event) => onChange(event.target.value)}
           minLength={minLength}
@@ -38,7 +41,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
       </div>
       {minLength && (
         <div className="label">
-          <span className="label-text-alt text-base-content/50">
+          <span className="text-sm text-base-content/50">
             Minimum {minLength} characters
           </span>
         </div>
@@ -136,6 +139,7 @@ function About() {
 
 export default function Settings() {
   const navigate = useNavigate();
+  const whatsAppSession = useWhatsAppSession();
   const usernameModal = useRef(null);
   const [user, setUser] = useState({ username: "" });
   const [security, setSecurity] = useState({});
@@ -273,13 +277,12 @@ export default function Settings() {
                   Account Information
                 </h2>
                 <div className="flex items-center gap-4 p-4 bg-base-200/50 rounded-lg">
-                  <div className="avatar placeholder">
-                    <div className="bg-primary flex items-center justify-center text-primary-content rounded-full w-12">
-                      <span className="text-xl">
-                        {user.username?.charAt(0).toUpperCase()}
-                      </span>
-                    </div>
-                  </div>
+                  <WhatsAppAvatar
+                    image={whatsAppSession.profileImage}
+                    name={whatsAppSession.name || user.username}
+                    connected={whatsAppSession.status === "connected"}
+                    className="size-12 text-xl"
+                  />
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold flex items-center gap-2">
                       <span className="truncate">{user.username}</span>
@@ -299,6 +302,12 @@ export default function Settings() {
                     </p>
                     <p className="text-sm text-base-content/60">
                       Administrator
+                      {whatsAppSession.status === "connected" && (
+                        <span className="ml-2 text-success">
+                          ·{" "}
+                          {whatsAppSession.name || whatsAppSession.phoneNumber}
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -405,12 +414,12 @@ export default function Settings() {
             <form onSubmit={changeUsername}>
               <div className="form-control">
                 <label htmlFor="new-username" className="label">
-                  <span className="label-text">New Username</span>
+                  <span>New Username</span>
                 </label>
                 <input
                   id="new-username"
                   type="text"
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   value={newUsername}
                   onChange={(event) => setNewUsername(event.target.value)}
                   minLength="3"
@@ -445,9 +454,7 @@ export default function Settings() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={usernameModal} label="Close username form" />
         </dialog>
       </div>
     </DashboardLayout>

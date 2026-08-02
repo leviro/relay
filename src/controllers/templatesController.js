@@ -38,7 +38,7 @@ export async function createTemplate(req, res) {
     if (error instanceof z.ZodError)
       return sendValidationError(
         res,
-        error.errors.map((e) => e.message),
+        error.issues.map((e) => e.message),
       );
     return sendError(res, error, 400);
   }

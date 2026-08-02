@@ -59,30 +59,17 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: [
-          "'self'",
-          "cdn.jsdelivr.net", // intl-tel-input (compose phone field)
-          "cdnjs.cloudflare.com",
-        ],
+        scriptSrc: ["'self'"],
         styleSrc: [
           "'self'",
           "'unsafe-inline'", // DaisyUI/Tailwind inline styles + React style props
-          "cdn.jsdelivr.net",
           "fonts.googleapis.com",
-          "cdnjs.cloudflare.com",
         ],
         styleSrcAttr: ["'unsafe-inline'"],
-        fontSrc: [
-          "'self'",
-          "fonts.gstatic.com",
-          "cdn.jsdelivr.net",
-          "data:",
-          "cdnjs.cloudflare.com",
-          "ka-f.fontawesome.com",
-        ],
-        imgSrc: ["'self'", "data:", "blob:", "cdn.jsdelivr.net"],
+        fontSrc: ["'self'", "fonts.gstatic.com", "data:"],
+        imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
-        connectSrc: ["'self'", "ws:", "wss:", "cdn.jsdelivr.net", "ipapi.co"],
+        connectSrc: ["'self'", "ws:", "wss:", "https://api.country.is"],
       },
     },
   }),
@@ -181,7 +168,8 @@ app.use("/api", (_req, res) => {
   res.status(404).json({ success: false, error: "Endpoint not found" });
 });
 
-app.get("*", (_req, res) => {
+// Express 5 requires named wildcards. This SPA fallback also matches `/`.
+app.get("/{*splat}", (_req, res) => {
   res.sendFile(path.join(__dirname, "../public/app/index.html"));
 });
 
@@ -263,6 +251,7 @@ async function start() {
           status: session.status || "disconnected",
           phoneNumber: session.phoneNumber || null,
           name: session.name || null,
+          profileImage: session.profileImage || null,
           lastConnected: session.updatedAt
             ? new Date(session.updatedAt).toISOString()
             : null,

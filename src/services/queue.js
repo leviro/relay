@@ -65,6 +65,7 @@ export async function addJob({
   source = "dashboard",
   seriesId = null,
   parentJobId = null,
+  recurrenceAnchor = null,
 }) {
   const normalizedJid = normalizeJid(jid);
   if (!normalizedJid) throw new Error("Invalid JID provided");
@@ -75,6 +76,15 @@ export async function addJob({
   }
   const status = normalizedScheduleAt ? JobStatus.SCHEDULED : JobStatus.PENDING;
   const effectiveSeriesId = normalizedRecurrence ? seriesId || jobId : null;
+  const effectiveRecurrenceAnchor = normalizedRecurrence
+    ? new Date(recurrenceAnchor || normalizedScheduleAt || Date.now())
+    : null;
+  if (
+    effectiveRecurrenceAnchor &&
+    Number.isNaN(effectiveRecurrenceAnchor.getTime())
+  ) {
+    throw new Error("Invalid recurrence anchor");
+  }
 
   const doc = await MessageQueue.create({
     jobId,
@@ -88,6 +98,7 @@ export async function addJob({
     scheduleAt: normalizedScheduleAt,
     status,
     recurrence: normalizedRecurrence,
+    recurrenceAnchor: effectiveRecurrenceAnchor,
     seriesId: effectiveSeriesId,
     parentJobId,
     ptt: !!ptt,
@@ -235,7 +246,9 @@ export async function createNextRecurringJob(job, { now = new Date() } = {}) {
   const jobId = job.jobId || job.job_id;
   const seriesId = job.seriesId || job.series_id || jobId;
   const scheduleAt = job.scheduleAt || job.schedule_at || job.createdAt;
-  const nextRun = getNextOccurrence(job.recurrence, scheduleAt, now);
+  const recurrenceAnchor =
+    job.recurrenceAnchor || job.recurrence_anchor || scheduleAt;
+  const nextRun = getNextOccurrence(job.recurrence, recurrenceAnchor, now);
   const nextJobId = uuidv5(`${seriesId}:${nextRun.toISOString()}`, uuidv5.URL);
 
   const existing = await MessageQueue.findOne({ jobId: nextJobId }).lean();
@@ -259,6 +272,7 @@ export async function createNextRecurringJob(job, { now = new Date() } = {}) {
     source: job.source,
     seriesId,
     parentJobId: jobId,
+    recurrenceAnchor,
   });
   logger.info(
     `Recurring job created: ${nextJob.job_id} for ${nextRun.toISOString()}`,
@@ -315,7 +329,14 @@ export async function markBullJobFailed(jobId, error, attempts, willRetry) {
       : { $set: { ...update, processedAt: new Date() } },
     { new: true },
   ).lean();
-  if (!willRetry && job && !job.recurrence) cleanupJobMedia(job);
+  if (!willRetry && job?.recurrence) {
+    // A failed delivery is one failed occurrence, not an implicit cancellation
+    // of the whole recurring series.
+    await createNextRecurringJob(job);
+  } else if (!willRetry && job) {
+    cleanupJobMedia(job);
+  }
+  return job;
 }
 
 /**
@@ -334,7 +355,12 @@ export async function reconcileBullMessageJobs({ limit = 1000 } = {}) {
   const { addStoredMessageJob, inspectStoredMessageJob } = await import(
     "../queues/messageQueue.js"
   );
-  const summary = { checked: records.length, restored: 0, finalized: 0 };
+  const summary = {
+    checked: records.length,
+    restored: 0,
+    finalized: 0,
+    recurringRestored: 0,
+  };
 
   for (const record of records) {
     const queued = await inspectStoredMessageJob(record.jobId);
@@ -354,6 +380,25 @@ export async function reconcileBullMessageJobs({ limit = 1000 } = {}) {
         false,
       );
       summary.finalized++;
+    }
+  }
+
+  // A worker can stop after MongoDB is marked terminal but before the next
+  // occurrence is persisted. Repair the latest record of each series on boot.
+  const recurringRecords = await MessageQueue.find({
+    recurrence: { $ne: null },
+  })
+    .sort({ scheduleAt: -1, createdAt: -1 })
+    .limit(limit)
+    .lean();
+  const seenSeries = new Set();
+  for (const record of recurringRecords) {
+    const seriesId = record.seriesId || record.jobId;
+    if (seenSeries.has(seriesId)) continue;
+    seenSeries.add(seriesId);
+    if ([JobStatus.COMPLETED, JobStatus.FAILED].includes(record.status)) {
+      await createNextRecurringJob(record);
+      summary.recurringRestored++;
     }
   }
 
@@ -419,6 +464,7 @@ export async function rescheduleJob(jobId, newScheduleAt) {
   const updatedJob = {
     ...job,
     scheduleAt,
+    ...(job.recurrence ? { recurrenceAnchor: scheduleAt } : {}),
     status: JobStatus.SCHEDULED,
     processedAt: null,
     lastError: null,
@@ -443,6 +489,7 @@ export async function rescheduleJob(jobId, newScheduleAt) {
       {
         $set: {
           scheduleAt,
+          ...(job.recurrence ? { recurrenceAnchor: scheduleAt } : {}),
           status: JobStatus.SCHEDULED,
           lastError: null,
         },
@@ -482,6 +529,7 @@ function _normalize(doc) {
     processed_at: doc.processedAt,
     series_id: doc.seriesId,
     parent_job_id: doc.parentJobId,
+    recurrence_anchor: doc.recurrenceAnchor,
     created_at: doc.createdAt,
     updated_at: doc.updatedAt,
   };

@@ -23,7 +23,7 @@ let cacheLoaded = false;
  * Load contacts from database into memory cache
  * Called once on connection to hydrate the cache
  */
-export async function loadContactsFromDb() {
+export async function loadContactsFromDb(isActive = () => true) {
   if (cacheLoaded) return;
 
   try {
@@ -32,6 +32,8 @@ export async function loadContactsFromDb() {
     })
       .sort({ jid: 1 })
       .lean();
+
+    if (!isActive()) return;
 
     contactsCache = new Set(contacts.map((c) => c.jid));
     cacheLoaded = true;
@@ -97,24 +99,29 @@ export function clearContactsCache() {
  * Bind store to socket events to capture contacts
  * This should be called after creating the WhatsApp socket
  * @param {Object} ev - Baileys socket event emitter (sock.ev)
+ * @param {Object} options
+ * @param {Function} options.isActive - Reject late events from a retired socket
  */
-export function bindStoreToSocket(ev) {
+export function bindStoreToSocket(ev, { isActive = () => true } = {}) {
   // Load existing contacts from database first
-  loadContactsFromDb().catch(() => {});
+  loadContactsFromDb(isActive).catch(() => {});
 
   // Listen for initial contacts set (first connection)
   ev.on("contacts.set", ({ contacts }) => {
+    if (!isActive()) return;
     logger.info(`contacts.set: Received ${contacts.length} contacts`);
     addContactsToCache(contacts);
   });
 
   // Listen for contacts update
   ev.on("contacts.update", (contacts) => {
+    if (!isActive()) return;
     addContactsToCache(contacts);
   });
 
   // Listen for messaging history sync (captures contacts from chat history)
   ev.on("messaging-history.set", ({ contacts }) => {
+    if (!isActive()) return;
     if (contacts && contacts.length > 0) {
       logger.info(`messaging-history.set: Adding ${contacts.length} contacts`);
       addContactsToCache(contacts);

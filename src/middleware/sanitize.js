@@ -89,7 +89,14 @@ export function sanitizeBody(options = {}) {
 export function sanitizeQuery(options = {}) {
   return (req, _res, next) => {
     if (req.query && typeof req.query === "object") {
-      req.query = sanitizeObject(req.query, options);
+      // Express 5 exposes req.query as a getter. Define a request-local value
+      // instead of assigning to the getter directly.
+      Object.defineProperty(req, "query", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: sanitizeObject(req.query, options),
+      });
     }
     next();
   };

@@ -79,6 +79,8 @@ export async function addStoredMessageJob(record) {
       caption: record.caption || "",
       ptt: Boolean(record.ptt),
       recurrence: record.recurrence || null,
+      recurrenceAnchor:
+        recordValue(record, "recurrenceAnchor", "recurrence_anchor") || null,
       seriesId: record.seriesId || null,
       scheduleAt: scheduleAt ? new Date(scheduleAt).toISOString() : null,
       source: record.source || "dashboard",
@@ -224,6 +226,9 @@ export async function addCampaignBatch(
   messageData,
   delays,
 ) {
+  if (!Array.isArray(delays) || delays.length !== recipients.length) {
+    throw new Error("Campaign recipients and delays must have equal lengths");
+  }
   const jobs = recipients.map((r, i) => ({
     name: JobNames.CAMPAIGN_BATCH,
     data: {
@@ -235,7 +240,7 @@ export async function addCampaignBatch(
       ...(r.messageData || {}),
     },
     opts: {
-      delay: delays[i],
+      delay: Math.max(0, Number(delays[i]) || 0),
       jobId: `campaign-${campaignId}-${r.index}`, // Idempotent — prevents double-queue
       attempts: 3,
       backoff: { type: "fixed", delay: 60_000 },

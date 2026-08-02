@@ -29,6 +29,18 @@ jest.unstable_mockModule("../src/lib/logger.js", () => ({
 const { addCampaignBatch } = await import("../src/queues/messageQueue.js");
 
 describe("campaign queue payloads", () => {
+  test("rejects a batch whose schedule does not match its recipients", async () => {
+    await expect(
+      addCampaignBatch(
+        "campaign-id",
+        [{ jid: "one@s.whatsapp.net", index: 0 }],
+        { messageType: "text", text: "Hello" },
+        [],
+      ),
+    ).rejects.toThrow("equal lengths");
+    expect(addBulk).not.toHaveBeenCalled();
+  });
+
   test("uses each recipient's personalized message", async () => {
     addBulk.mockResolvedValue([{ id: "one" }, { id: "two" }]);
 

@@ -1,4 +1,5 @@
 import { CHANNELS } from "../events/channels.js";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import contactsService from "../services/contacts.js";
 
@@ -8,6 +9,15 @@ async function publish(publisher, event, jobId, data) {
   await publisher.publish(
     CHANNELS.CONTACT_VALIDATION,
     JSON.stringify({ event, jobId, data }),
+  );
+}
+
+function validationPause() {
+  const jitter = Math.floor(
+    Math.random() * (config.whatsapp.contactLookupJitterMs + 1),
+  );
+  return new Promise((resolve) =>
+    setTimeout(resolve, config.whatsapp.contactLookupMinDelayMs + jitter),
   );
 }
 
@@ -55,7 +65,7 @@ export async function processContactValidationJob(job, contactIds, publisher) {
       total: ids.length,
     });
     if (index < ids.length - 1) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await validationPause();
     }
   }
 

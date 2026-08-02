@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import DataTable from "../components/DataTable.jsx";
 import { api, apiJson } from "../lib/api.js";
 
 const LEVELS = ["all", "trace", "debug", "info", "warn", "error", "fatal"];
@@ -51,6 +52,7 @@ function auditStatusClass(statusCode) {
 }
 
 function SystemLogsTab() {
+  const { confirm } = useAppDialog();
   const [search, setSearch] = useSearchParams();
   const [data, setData] = useState({
     logs: [],
@@ -62,6 +64,7 @@ function SystemLogsTab() {
     currentPage: 1,
   });
   const [error, setError] = useState(null);
+  const [downloading, setDownloading] = useState(null);
   const query = search.toString();
 
   const load = useCallback(async () => {
@@ -102,7 +105,13 @@ function SystemLogsTab() {
   }
 
   async function remove(name) {
-    if (!window.confirm(`Delete log file "${name}"?`)) return;
+    const accepted = await confirm({
+      title: "Delete log file?",
+      message: `"${name}" will be permanently deleted.`,
+      confirmLabel: "Delete log",
+      tone: "danger",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/logs/${encodeURIComponent(name)}`, {
         method: "DELETE",
@@ -113,6 +122,33 @@ function SystemLogsTab() {
       await load();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function download(name) {
+    setDownloading(name);
+    try {
+      const response = await api(`/logs/${encodeURIComponent(name)}/download`, {
+        headers: { Accept: "application/octet-stream" },
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Failed to download log file");
+      }
+
+      const blobUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+      setError(null);
+    } catch (downloadError) {
+      setError(downloadError.message);
+    } finally {
+      setDownloading(null);
     }
   }
 
@@ -133,69 +169,66 @@ function SystemLogsTab() {
             <i className="fa-solid fa-folder-open text-primary" />
             Log Files
           </h2>
-          <div className="overflow-x-auto">
-            <table className="table table-sm">
-              <thead>
-                <tr>
-                  <th>File</th>
-                  <th>Size</th>
-                  <th className="hidden sm:table-cell">Last Modified</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.logFiles.length ? (
-                  data.logFiles.map((file) => (
-                    <tr
-                      key={file.name}
-                      className={`hover ${file.name === data.currentFile ? "bg-primary/10" : ""}`}
-                    >
-                      <td className="font-mono max-w-[140px] sm:max-w-[180px] truncate">
-                        <button
-                          type="button"
-                          className="link link-primary"
-                          onClick={() => update({ file: file.name, page: "1" })}
-                        >
-                          <i className="fa-solid fa-file-lines mr-2" />
-                          {file.name}
-                        </button>
-                      </td>
-                      <td>{file.sizeFormatted}</td>
-                      <td className="hidden sm:table-cell text-sm text-base-content/70">
-                        {file.modifiedAtFormatted}
-                      </td>
-                      <td className="flex gap-2">
-                        <a
-                          href={`/api/logs/${encodeURIComponent(file.name)}/download`}
-                          className="btn btn-xs btn-ghost"
-                          title="Download"
-                        >
-                          <i className="fa-solid fa-download" />
-                        </a>
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-ghost text-error"
-                          title="Delete"
-                          onClick={() => remove(file.name)}
-                        >
-                          <i className="fa-solid fa-trash" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td
-                      colSpan="4"
-                      className="text-center text-base-content/60"
-                    >
-                      No log files found
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={[
+              "File",
+              "Size",
+              { label: "Last Modified", className: "hidden sm:table-cell" },
+              "Actions",
+            ]}
+            empty={data.logFiles.length === 0}
+            emptyIcon="fa-file-circle-xmark"
+            emptyText="No log files found"
+            tableClassName="table table-sm"
+          >
+            {data.logFiles.map((file) => (
+              <tr
+                key={file.name}
+                className={`hover ${file.name === data.currentFile ? "bg-primary/10" : ""}`}
+              >
+                <td className="font-mono max-w-[140px] sm:max-w-[180px] truncate">
+                  <button
+                    type="button"
+                    className="link link-primary"
+                    onClick={() => update({ file: file.name, page: "1" })}
+                  >
+                    <i className="fa-solid fa-file-lines mr-2" />
+                    {file.name}
+                  </button>
+                </td>
+                <td>{file.sizeFormatted}</td>
+                <td className="hidden sm:table-cell text-sm text-base-content/70">
+                  {file.modifiedAtFormatted}
+                </td>
+                <td className="flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost"
+                    title="Download"
+                    aria-label={`Download ${file.name}`}
+                    disabled={downloading === file.name}
+                    onClick={() => download(file.name)}
+                  >
+                    <i
+                      className={`fa-solid ${
+                        downloading === file.name
+                          ? "fa-spinner fa-spin"
+                          : "fa-download"
+                      }`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost text-error"
+                    title="Delete"
+                    onClick={() => remove(file.name)}
+                  >
+                    <i className="fa-solid fa-trash" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
         </div>
       </section>
 
@@ -243,109 +276,95 @@ function SystemLogsTab() {
 
       <section className="card bg-base-100 shadow-xl animate-fade-in-up">
         <div className="card-body p-0 sm:p-6">
-          {data.logs.length ? (
-            <>
-              <div className="overflow-x-auto">
-                <table className="table table-zebra table-sm">
-                  <thead>
-                    <tr>
-                      <th>Time</th>
-                      <th>Level</th>
-                      <th className="hidden md:table-cell">Module</th>
-                      <th>Message</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.logs.map((log) => (
-                      <tr
-                        key={`${log.time}-${log.level}-${log.module || "app"}-${log.msg || "log"}`}
-                        className="hover"
-                      >
-                        <td className="text-xs font-mono whitespace-nowrap">
-                          <i className="fa-regular fa-clock mr-1 text-base-content/50" />
-                          {new Date(log.time).toLocaleString()}
-                        </td>
-                        <td>
-                          <span
-                            className={`badge gap-1 flex items-center justify-center ${LEVEL_BADGE[log.levelLabel] || ""}`}
-                          >
-                            <i
-                              className={`fa-solid ${LEVEL_ICONS[log.levelLabel] || "fa-circle-info"}`}
-                            />
-                            {log.levelLabel}
-                          </span>
-                        </td>
-                        <td className="hidden md:table-cell font-medium text-sm">
-                          {log.module ? (
-                            <span className="badge badge-ghost badge-sm">
-                              {log.module}
-                            </span>
-                          ) : (
-                            <span className="text-base-content/40">-</span>
-                          )}
-                        </td>
-                        <td className="max-w-[220px] sm:max-w-lg truncate">
-                          {log.msg && (
-                            <span className="text-sm">
-                              {log.msg.substring(0, 150)}
-                              {log.msg.length > 150 ? "..." : ""}
-                            </span>
-                          )}
-                          {log.err && (
-                            <div className="text-xs text-error mt-1">
-                              <strong>{log.err.type}:</strong> {log.err.message}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <DataTable
+            columns={[
+              "Time",
+              "Level",
+              { label: "Module", className: "hidden md:table-cell" },
+              "Message",
+            ]}
+            empty={data.logs.length === 0}
+            emptyIcon="fa-scroll"
+            emptyText={
+              data.currentLevel !== "all"
+                ? `No ${data.currentLevel} level logs in this file`
+                : "No logs found"
+            }
+            tableClassName="table table-zebra table-sm"
+          >
+            {data.logs.map((log) => (
+              <tr
+                key={`${log.time}-${log.level}-${log.module || "app"}-${log.msg || "log"}`}
+                className="hover"
+              >
+                <td className="text-xs font-mono whitespace-nowrap">
+                  <i className="fa-regular fa-clock mr-1 text-base-content/50" />
+                  {new Date(log.time).toLocaleString()}
+                </td>
+                <td>
+                  <span
+                    className={`badge gap-1 flex items-center justify-center ${LEVEL_BADGE[log.levelLabel] || ""}`}
+                  >
+                    <i
+                      className={`fa-solid ${LEVEL_ICONS[log.levelLabel] || "fa-circle-info"}`}
+                    />
+                    {log.levelLabel}
+                  </span>
+                </td>
+                <td className="hidden md:table-cell font-medium text-sm">
+                  {log.module ? (
+                    <span className="badge badge-ghost badge-sm">
+                      {log.module}
+                    </span>
+                  ) : (
+                    <span className="text-base-content/40">-</span>
+                  )}
+                </td>
+                <td className="max-w-[220px] sm:max-w-lg truncate">
+                  {log.msg && (
+                    <span className="text-sm">
+                      {log.msg.substring(0, 150)}
+                      {log.msg.length > 150 ? "..." : ""}
+                    </span>
+                  )}
+                  {log.err && (
+                    <div className="text-xs text-error mt-1">
+                      <strong>{log.err.type}:</strong> {log.err.message}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+          {pages > 1 && (
+            <div className="flex justify-center mt-6 pb-4 sm:pb-0">
+              <div className="join">
+                {data.currentPage > 1 && (
+                  <button
+                    type="button"
+                    className="join-item btn"
+                    onClick={() =>
+                      update({ page: String(data.currentPage - 1) })
+                    }
+                  >
+                    <i className="fa-solid fa-chevron-left" />
+                  </button>
+                )}
+                <button type="button" className="join-item btn btn-disabled">
+                  Page {data.currentPage} of {pages}
+                </button>
+                {data.currentPage < pages && (
+                  <button
+                    type="button"
+                    className="join-item btn"
+                    onClick={() =>
+                      update({ page: String(data.currentPage + 1) })
+                    }
+                  >
+                    <i className="fa-solid fa-chevron-right" />
+                  </button>
+                )}
               </div>
-              {pages > 1 && (
-                <div className="flex justify-center mt-6 pb-4 sm:pb-0">
-                  <div className="join">
-                    {data.currentPage > 1 && (
-                      <button
-                        type="button"
-                        className="join-item btn"
-                        onClick={() =>
-                          update({ page: String(data.currentPage - 1) })
-                        }
-                      >
-                        <i className="fa-solid fa-chevron-left" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="join-item btn btn-disabled"
-                    >
-                      Page {data.currentPage} of {pages}
-                    </button>
-                    {data.currentPage < pages && (
-                      <button
-                        type="button"
-                        className="join-item btn"
-                        onClick={() =>
-                          update({ page: String(data.currentPage + 1) })
-                        }
-                      >
-                        <i className="fa-solid fa-chevron-right" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="text-center py-12 text-base-content/60">
-              <i className="fa-solid fa-scroll text-6xl opacity-30 mb-4" />
-              <p className="text-xl">No logs found</p>
-              <p className="text-sm mt-2 opacity-70">
-                {data.currentLevel !== "all"
-                  ? `No ${data.currentLevel} level logs in this file`
-                  : "Logs will appear here as events occur"}
-              </p>
             </div>
           )}
         </div>
@@ -435,7 +454,7 @@ function AuditLogTab() {
           <div className="flex flex-wrap gap-3 items-end">
             <div className="form-control flex-1 min-w-[160px]">
               <label htmlFor="search" className="label py-0">
-                <span className="label-text text-xs">Search</span>
+                <span className=" text-xs">Search</span>
               </label>
               <input
                 id="search"
@@ -444,13 +463,13 @@ function AuditLogTab() {
                 onChange={(event) =>
                   setForm({ ...form, q: event.target.value })
                 }
-                className="input input-sm input-bordered"
+                className="input input-sm "
                 placeholder="URL, action..."
               />
             </div>
             <div className="form-control">
               <label htmlFor="category" className="label py-0">
-                <span className="label-text text-xs">Category</span>
+                <span className=" text-xs">Category</span>
               </label>
               <select
                 id="category"
@@ -458,7 +477,7 @@ function AuditLogTab() {
                 onChange={(event) =>
                   setForm({ ...form, category: event.target.value })
                 }
-                className="select select-sm select-bordered"
+                className="select select-sm "
               >
                 <option value="">All</option>
                 {AUDIT_CATEGORIES.map((c) => (
@@ -470,7 +489,7 @@ function AuditLogTab() {
             </div>
             <div className="form-control">
               <label htmlFor="result" className="label py-0">
-                <span className="label-text text-xs">Result</span>
+                <span className=" text-xs">Result</span>
               </label>
               <select
                 id="result"
@@ -478,7 +497,7 @@ function AuditLogTab() {
                 onChange={(event) =>
                   setForm({ ...form, result: event.target.value })
                 }
-                className="select select-sm select-bordered"
+                className="select select-sm "
               >
                 <option value="">All</option>
                 <option value="success">✅ Success</option>
@@ -488,7 +507,7 @@ function AuditLogTab() {
             </div>
             <div className="form-control">
               <label htmlFor="user" className="label py-0">
-                <span className="label-text text-xs">User</span>
+                <span className=" text-xs">User</span>
               </label>
               <input
                 id="user"
@@ -497,7 +516,7 @@ function AuditLogTab() {
                 onChange={(event) =>
                   setForm({ ...form, user: event.target.value })
                 }
-                className="input input-sm input-bordered w-28"
+                className="input input-sm  w-28"
                 placeholder="username"
               />
             </div>
@@ -520,108 +539,91 @@ function AuditLogTab() {
 
       <div className="card bg-base-100 border border-base-200 shadow">
         <div className="card-body p-0">
-          <div className="overflow-x-auto">
-            <table className="table table-sm table-zebra">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>User</th>
-                  <th>Action</th>
-                  <th className="hidden sm:table-cell">Category</th>
-                  <th>Result</th>
-                  <th className="hidden md:table-cell">Method</th>
-                  <th className="hidden lg:table-cell">URL</th>
-                  <th className="hidden md:table-cell">Status</th>
-                  <th className="hidden lg:table-cell">IP</th>
-                  <th className="hidden lg:table-cell">Duration</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan="10"
-                      className="text-center py-12 text-base-content/40"
-                    >
-                      <i className="fa-solid fa-inbox text-4xl block mb-3" />
-                      No audit logs found
-                    </td>
-                  </tr>
-                )}
-                {logs.map((log) => (
-                  <tr key={log._id} className="hover">
-                    <td className="text-xs whitespace-nowrap text-base-content/60">
-                      {new Date(log.timestamp).toLocaleString()}
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-1">
-                        <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs">
-                          <i
-                            className="fa-solid fa-user"
-                            style={{ fontSize: 8 }}
-                          />
-                        </div>
-                        <span className="text-xs font-mono">
-                          {log.user || "anon"}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <details className="text-xs">
-                        <summary className="cursor-pointer font-mono text-primary">
-                          {log.action}
-                        </summary>
-                        {log.details && Object.keys(log.details).length > 0 && (
-                          <pre className="text-xs bg-base-200 rounded p-2 mt-1 max-h-40 overflow-auto">
-                            {JSON.stringify(log.details, null, 2)}
-                          </pre>
-                        )}
-                        {log.errorMsg && (
-                          <p className="text-error text-xs mt-1">
-                            {log.errorMsg}
-                          </p>
-                        )}
-                      </details>
-                    </td>
-                    <td className="hidden sm:table-cell">
-                      <span className="badge badge-xs badge-ghost">
-                        {log.category}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge badge-xs ${auditResultBadgeClass(log.result)}`}
-                      >
-                        {log.result}
-                      </span>
-                    </td>
-                    <td className="hidden md:table-cell">
-                      <code className="text-xs">{log.method || ""}</code>
-                    </td>
-                    <td
-                      className="hidden lg:table-cell text-xs text-base-content/60 max-w-[200px] truncate"
-                      title={log.url}
-                    >
-                      {log.url || ""}
-                    </td>
-                    <td className="hidden md:table-cell">
-                      <code
-                        className={`text-xs ${auditStatusClass(log.statusCode)}`}
-                      >
-                        {log.statusCode || ""}
-                      </code>
-                    </td>
-                    <td className="hidden lg:table-cell text-xs text-base-content/50 font-mono">
-                      {log.ip || ""}
-                    </td>
-                    <td className="hidden lg:table-cell text-xs text-base-content/50">
-                      {log.duration ? `${log.duration}ms` : ""}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={[
+              "Time",
+              "User",
+              "Action",
+              { label: "Category", className: "hidden sm:table-cell" },
+              "Result",
+              { label: "Method", className: "hidden md:table-cell" },
+              { label: "URL", className: "hidden lg:table-cell" },
+              { label: "Status", className: "hidden md:table-cell" },
+              { label: "IP", className: "hidden lg:table-cell" },
+              { label: "Duration", className: "hidden lg:table-cell" },
+            ]}
+            empty={logs.length === 0}
+            emptyIcon="fa-clipboard-list"
+            emptyText="No audit logs found"
+            tableClassName="table table-sm table-zebra"
+          >
+            {logs.map((log) => (
+              <tr key={log._id} className="hover">
+                <td className="text-xs whitespace-nowrap text-base-content/60">
+                  {new Date(log.timestamp).toLocaleString()}
+                </td>
+                <td>
+                  <div className="flex items-center gap-1">
+                    <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs">
+                      <i className="fa-solid fa-user" style={{ fontSize: 8 }} />
+                    </div>
+                    <span className="text-xs font-mono">
+                      {log.user || "anon"}
+                    </span>
+                  </div>
+                </td>
+                <td>
+                  <details className="text-xs">
+                    <summary className="cursor-pointer font-mono text-primary">
+                      {log.action}
+                    </summary>
+                    {log.details && Object.keys(log.details).length > 0 && (
+                      <pre className="text-xs bg-base-200 rounded p-2 mt-1 max-h-40 overflow-auto">
+                        {JSON.stringify(log.details, null, 2)}
+                      </pre>
+                    )}
+                    {log.errorMsg && (
+                      <p className="text-error text-xs mt-1">{log.errorMsg}</p>
+                    )}
+                  </details>
+                </td>
+                <td className="hidden sm:table-cell">
+                  <span className="badge badge-xs badge-ghost">
+                    {log.category}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    className={`badge badge-xs ${auditResultBadgeClass(log.result)}`}
+                  >
+                    {log.result}
+                  </span>
+                </td>
+                <td className="hidden md:table-cell">
+                  <code className="text-xs">{log.method || ""}</code>
+                </td>
+                <td
+                  className="hidden lg:table-cell text-xs text-base-content/60 max-w-[200px] truncate"
+                  title={log.url}
+                >
+                  {log.url || ""}
+                </td>
+                <td className="hidden md:table-cell">
+                  <code
+                    className={`text-xs ${auditStatusClass(log.statusCode)}`}
+                  >
+                    {log.statusCode || ""}
+                  </code>
+                </td>
+                <td className="hidden lg:table-cell text-xs text-base-content/50 font-mono">
+                  {log.ip || ""}
+                </td>
+                <td className="hidden lg:table-cell text-xs text-base-content/50">
+                  {log.duration ? `${log.duration}ms` : ""}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
 
           {pages > 1 && (
             <div className="flex justify-center gap-2 p-4 border-t border-base-200 flex-wrap">
@@ -659,7 +661,7 @@ export default function Logs() {
               System events and the user-action audit trail
             </p>
           </div>
-          <div role="tablist" className="tabs tabs-boxed w-full sm:w-fit">
+          <div role="tablist" className="tabs tabs-box w-full sm:w-fit">
             <button
               type="button"
               role="tab"

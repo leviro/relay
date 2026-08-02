@@ -35,12 +35,20 @@ html {
   min-width: 320px;
   background: var(--color-base-200);
   color-scheme: light dark;
+  scrollbar-gutter: stable;
 }
 
 body {
   min-width: 320px;
   overflow-x: hidden;
   overscroll-behavior-y: none;
+}
+
+a,
+button,
+label,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
 }
 
 .safe-area-top {
@@ -81,6 +89,14 @@ body {
 
 [data-theme="night"] {
   color-scheme: dark;
+  /* DaisyUI's stock night theme is blue. Keep the product identity emerald in
+     both modes so primary controls do not change meaning with the theme. */
+  --color-primary: oklch(72% 0.17 162);
+  --color-primary-content: oklch(18% 0.035 164);
+  --color-secondary: oklch(66% 0.145 158);
+  --color-secondary-content: oklch(17% 0.03 160);
+  --color-accent: oklch(78% 0.14 174);
+  --color-accent-content: oklch(20% 0.035 170);
   --gradient-primary: linear-gradient(135deg, #10b981, #047857);
   --menu-active-bg: color-mix(in oklab, var(--color-primary) 70%, black);
   --menu-active-fg: var(--color-primary-content);
@@ -261,9 +277,9 @@ body {
 .animate-shimmer {
   background: linear-gradient(
     90deg,
-    var(--fallback-b3, oklch(var(--b3))) 25%,
-    var(--fallback-b1, oklch(var(--b1))) 50%,
-    var(--fallback-b3, oklch(var(--b3))) 75%
+    var(--color-base-300) 25%,
+    var(--color-base-100) 50%,
+    var(--color-base-300) 75%
   );
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
@@ -325,12 +341,12 @@ body {
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--fallback-bc, oklch(var(--bc) / 0.2));
+  background: color-mix(in oklab, var(--color-base-content) 20%, transparent);
   border-radius: 3px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--fallback-bc, oklch(var(--bc) / 0.3));
+  background: color-mix(in oklab, var(--color-base-content) 30%, transparent);
 }
 
 /* ===== WhatsApp Background ===== */
@@ -416,8 +432,8 @@ body {
 .bg-gradient-subtle {
   background: linear-gradient(
     135deg,
-    var(--fallback-b1, oklch(var(--b1))),
-    var(--fallback-b2, oklch(var(--b2)))
+    var(--color-base-100),
+    var(--color-base-200)
   );
 }
 
@@ -428,11 +444,13 @@ body {
     box-shadow 0.2s ease-out;
 }
 
-.card-hover:hover {
-  transform: translateY(-4px);
-  box-shadow:
-    0 20px 25px -5px rgba(0, 0, 0, 0.1),
-    0 8px 10px -6px rgba(0, 0, 0, 0.1);
+@media (hover: hover) and (pointer: fine) {
+  .card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 16px 22px -7px rgba(0, 0, 0, 0.12),
+      0 7px 9px -7px rgba(0, 0, 0, 0.1);
+  }
 }
 
 /* ===== Stat Card Animations ===== */
@@ -444,23 +462,30 @@ body {
 
 /* ===== Menu Enhancements ===== */
 .menu li > a {
-  transition: all 0.2s ease-out;
+  transition:
+    color 0.18s ease-out,
+    background-color 0.18s ease-out,
+    box-shadow 0.18s ease-out;
 }
 
 .menu li > a:hover {
-  transform: translateX(4px);
+  background: color-mix(in oklab, var(--color-primary) 10%, transparent);
 }
 
-.menu li > a.active {
-  background: var(--gradient-primary);
-  color: white;
-  font-weight: 600;
+.menu li > a:active {
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  color: var(--color-primary);
 }
 
 .menu li > a.menu-active {
   background: var(--gradient-primary);
   color: var(--menu-active-fg);
   font-weight: 600;
+}
+
+.menu li > a.menu-active:active {
+  background: var(--gradient-primary);
+  color: var(--menu-active-fg);
 }
 
 .menu li > div.menu-active {
@@ -476,6 +501,29 @@ body {
 .form-control input[type="text"],
 .form-control input[type="password"] {
   @apply w-full;
+}
+
+/* DaisyUI 5 removed the old *-bordered modifiers. Keep form rendering
+   explicit so native light/dark color-scheme defaults cannot produce white
+   text on white fields while the selected DaisyUI theme is loading. */
+.input,
+.select,
+.textarea,
+.file-input {
+  border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  background-color: var(--color-base-100);
+  color: var(--color-base-content);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  opacity: 1;
+}
+
+.select option {
+  background-color: var(--color-base-100);
+  color: var(--color-base-content);
 }
 
 /* ===============================
@@ -501,7 +549,7 @@ body {
   background: var(--color-base-200);
   border-right: 1px solid
     color-mix(in oklab, var(--color-base-content) 15%, transparent);
-  border-radius: var(--rounded-btn) 0 0 var(--rounded-btn);
+  border-radius: var(--radius-field, 0.5rem) 0 0 var(--radius-field, 0.5rem);
   padding: 0 0.5rem;
   transition: background 0.2s ease;
 }
@@ -528,7 +576,8 @@ body {
   margin: 0.25rem 0 0.5rem;
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
-  border: 1px solid oklch(var(--bc) / 0.2);
+  border: 1px solid
+    color-mix(in oklab, var(--color-base-content) 20%, transparent);
   background: var(--color-base-200);
   color: var(--color-base-content);
   font-size: 0.875rem;
@@ -584,6 +633,66 @@ body {
 }
 
 /* ===== Button Enhancements ===== */
+.btn,
+.tab,
+.platform-account {
+  touch-action: manipulation;
+  transition:
+    color 0.16s ease-out,
+    background-color 0.16s ease-out,
+    border-color 0.16s ease-out,
+    box-shadow 0.16s ease-out,
+    opacity 0.16s ease-out,
+    transform 0.12s ease-out;
+}
+
+.btn:not(:disabled):active,
+.tab:not(:disabled):active,
+.platform-account:active {
+  transform: scale(0.97);
+}
+
+.btn-ghost:not(.btn-active):not(:disabled):active {
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  color: var(--color-primary);
+}
+
+.platform-account:hover {
+  background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+}
+
+.tabs-box .tab:is(.tab-active, [aria-selected="true"]) {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+  box-shadow: 0 1px 3px
+    color-mix(in oklab, var(--color-primary) 24%, transparent);
+}
+
+.tabs-box .tab:not(.tab-active):not([aria-selected="true"]):hover {
+  background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  color: var(--color-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  .btn:not(:disabled):active {
+    transform: translateY(0) scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .tab,
+  .platform-account,
+  .card-hover,
+  .menu li > a {
+    transition: none;
+  }
+}
+
 .btn-glow {
   position: relative;
   overflow: hidden;
@@ -616,19 +725,6 @@ body {
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
 }
 
-.form-control-floating {
-  position: relative;
-}
-
-.form-control-floating .label-text {
-  position: absolute;
-  top: -0.5rem;
-  left: 0.75rem;
-  background: var(--fallback-b1, oklch(var(--b1)));
-  padding: 0 0.25rem;
-  font-size: 0.75rem;
-}
-
 /* ===== Badge Animations ===== */
 .badge-pulse {
   animation: pulseSubtle 2s ease-in-out infinite;
@@ -640,7 +736,7 @@ body {
 }
 
 /* ===== Modal Enhancements ===== */
-.modal-box {
+.modal[open] .modal-box {
   animation: scaleUp 0.2s ease-out;
 }
 
@@ -670,7 +766,7 @@ body {
     font-size: 16px;
   }
 
-  .modal-box {
+  .modal[open] .modal-box {
     max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 0.75rem);
     overflow-y: auto;
     overscroll-behavior: contain;

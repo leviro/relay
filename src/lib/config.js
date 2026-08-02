@@ -56,6 +56,41 @@ const envSchema = z.object({
   // Queue
   QUEUE_MAX_RETRIES: z.string().default("5").transform(Number),
   QUEUE_RETRY_DELAY_MS: z.string().default("5000").transform(Number),
+  MESSAGE_RATE_LIMIT_MAX: z
+    .string()
+    .default("20")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  MESSAGE_RATE_LIMIT_DURATION_MS: z
+    .string()
+    .default("60000")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  MESSAGE_MIN_INTERVAL_MS: z
+    .string()
+    .default("3000")
+    .transform(Number)
+    .pipe(z.number().int().nonnegative()),
+  MESSAGE_INTERVAL_JITTER_MS: z
+    .string()
+    .default("3000")
+    .transform(Number)
+    .pipe(z.number().int().nonnegative()),
+  WHATSAPP_DISCONNECTED_PAUSE_MS: z
+    .string()
+    .default("15000")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  CONTACT_LOOKUP_MIN_DELAY_MS: z
+    .string()
+    .default("1800")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  CONTACT_LOOKUP_JITTER_MS: z
+    .string()
+    .default("1200")
+    .transform(Number)
+    .pipe(z.number().int().nonnegative()),
   WORKER_MODE: z.enum(["separate", "single"]).default("separate"),
 
   // File upload
@@ -83,7 +118,7 @@ try {
 } catch (error) {
   console.error("Environment validation failed:");
   if (error instanceof z.ZodError) {
-    error.errors.forEach((err) => {
+    error.issues.forEach((err) => {
       console.error(`  - ${err.path.join(".")}: ${err.message}`);
     });
   }
@@ -106,6 +141,13 @@ try {
       RATE_LIMIT_MAX_REQUESTS: 100,
       QUEUE_MAX_RETRIES: 5,
       QUEUE_RETRY_DELAY_MS: 5000,
+      MESSAGE_RATE_LIMIT_MAX: 20,
+      MESSAGE_RATE_LIMIT_DURATION_MS: 60000,
+      MESSAGE_MIN_INTERVAL_MS: 3000,
+      MESSAGE_INTERVAL_JITTER_MS: 3000,
+      WHATSAPP_DISCONNECTED_PAUSE_MS: 15000,
+      CONTACT_LOOKUP_MIN_DELAY_MS: 1800,
+      CONTACT_LOOKUP_JITTER_MS: 1200,
       WORKER_MODE: process.env.WORKER_MODE === "single" ? "single" : "separate",
       MAX_FILE_SIZE_MB: 50,
       ALLOWED_MIME_TYPES:
@@ -159,6 +201,16 @@ export const config = {
   queue: {
     maxRetries: parsedEnv.QUEUE_MAX_RETRIES,
     retryDelayMs: parsedEnv.QUEUE_RETRY_DELAY_MS,
+    rateLimitMax: parsedEnv.MESSAGE_RATE_LIMIT_MAX,
+    rateLimitDurationMs: parsedEnv.MESSAGE_RATE_LIMIT_DURATION_MS,
+    disconnectedPauseMs: parsedEnv.WHATSAPP_DISCONNECTED_PAUSE_MS,
+    messageMinIntervalMs: parsedEnv.MESSAGE_MIN_INTERVAL_MS,
+    messageIntervalJitterMs: parsedEnv.MESSAGE_INTERVAL_JITTER_MS,
+  },
+
+  whatsapp: {
+    contactLookupMinDelayMs: parsedEnv.CONTACT_LOOKUP_MIN_DELAY_MS,
+    contactLookupJitterMs: parsedEnv.CONTACT_LOOKUP_JITTER_MS,
   },
 
   workerMode: parsedEnv.WORKER_MODE,

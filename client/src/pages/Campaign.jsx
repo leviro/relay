@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import DataTable from "../components/DataTable.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
 import socket from "../lib/socket.js";
 
@@ -25,8 +27,29 @@ const EMPTY_FORM = {
   recipients: [],
 };
 
+function recipientPhone(item) {
+  return (
+    item.phoneNumber ||
+    item.phone_number ||
+    (item.jid?.includes("@") ? item.jid.split("@")[0] : item.jid) ||
+    ""
+  );
+}
+
+function recipientLabel(item) {
+  return (
+    item.name ||
+    item.notify ||
+    item.subject ||
+    recipientPhone(item) ||
+    "Unknown recipient"
+  );
+}
+
 export default function Campaign() {
   const modal = useRef(null);
+  const workingHoursModal = useRef(null);
+  const { confirm } = useAppDialog();
   const [data, setData] = useState({
     campaigns: [],
     total: 0,
@@ -76,10 +99,28 @@ export default function Campaign() {
         ),
       }));
     };
+    const onSession = (event) => {
+      if (event?.status !== "logged_out") return;
+      setData((current) => ({
+        ...current,
+        waGroups: [],
+        waContacts: [],
+      }));
+      setForm((current) => ({ ...current, recipients: [] }));
+    };
+    const onSync = (event) => {
+      if (event?.directoryUpdatedAt) void load();
+    };
 
     socket.connect();
     socket.on("wa:campaign:progress", onProgress);
-    return () => socket.off("wa:campaign:progress", onProgress);
+    socket.on("wa:session", onSession);
+    socket.on("wa:sync:progress", onSync);
+    return () => {
+      socket.off("wa:campaign:progress", onProgress);
+      socket.off("wa:session", onSession);
+      socket.off("wa:sync:progress", onSync);
+    };
   }, [load]);
 
   const isSelected = (jid) =>
@@ -94,29 +135,46 @@ export default function Campaign() {
     }));
   }
 
-  async function queueCampaign(id, bypass = false) {
+  async function queueCampaign(id, bypass = false, adjust = false) {
     const response = await api(`/campaign/${id}/queue`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bypassWorkingHours: bypass }),
+      body: JSON.stringify({
+        bypassWorkingHours: bypass,
+        adjustToWorkingHours: adjust,
+      }),
     });
     const result = await response.json();
 
     if (!result.success && result.code === "OUTSIDE_WORKING_HOURS") {
       setWarning({ id, ...result.details, error: result.error });
+      modal.current?.close();
+      await load();
+      if (!workingHoursModal.current?.open) {
+        workingHoursModal.current?.showModal();
+      }
       return false;
     }
     if (!result.success) throw new Error(result.error);
 
     setWarning(null);
+    workingHoursModal.current?.close();
     await load();
     return true;
   }
 
   async function submit(bypass = false) {
-    if (!form.name || form.recipients.length === 0) {
+    if (
+      !form.name.trim() ||
+      !form.text.trim() ||
+      form.recipients.length === 0
+    ) {
       setError(
-        !form.name ? "Campaign name is required" : "Add at least one recipient",
+        !form.name.trim()
+          ? "Campaign name is required"
+          : !form.text.trim()
+            ? "Campaign message is required"
+            : "Add at least one recipient",
       );
       return;
     }
@@ -146,8 +204,28 @@ export default function Campaign() {
     }
   }
 
+  async function resolveWorkingHours(bypass) {
+    if (!warning?.id) return;
+    setSubmitting(true);
+    try {
+      await queueCampaign(warning.id, bypass, !bypass);
+    } catch (err) {
+      setError(err.message);
+      workingHoursModal.current?.close();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function deleteCampaign(id) {
-    if (!window.confirm("Delete this campaign? This cannot be undone.")) return;
+    const accepted = await confirm({
+      title: "Delete campaign?",
+      message:
+        "This campaign and its delivery history will be permanently deleted.",
+      confirmLabel: "Delete campaign",
+      tone: "danger",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/campaign/${id}`, { method: "DELETE" });
       const result = await response.json();
@@ -162,6 +240,9 @@ export default function Campaign() {
     setForm(EMPTY_FORM);
     setWarning(null);
     setError(null);
+    setSearch("");
+    setCustom("");
+    setTab("groups");
     modal.current?.showModal();
   }
 
@@ -170,7 +251,7 @@ export default function Campaign() {
   ).filter(
     (item) =>
       !search ||
-      `${item.name || item.subject || ""} ${item.phone_number || ""}`
+      `${recipientLabel(item)} ${recipientPhone(item)}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
@@ -255,122 +336,108 @@ export default function Campaign() {
 
         <div className="card bg-base-100 shadow-xl border border-base-200">
           <div className="card-body p-0">
-            <div className="overflow-x-auto">
-              <table className="table table-zebra">
-                <thead>
-                  <tr>
-                    <th>Campaign</th>
-                    <th>Recipients</th>
-                    <th className="hidden md:table-cell">Progress</th>
-                    <th>Status</th>
-                    <th className="hidden lg:table-cell">Created</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.campaigns.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan="6"
-                        className="text-center py-12 text-base-content/50"
-                      >
-                        <div className="flex items-center justify-center gap-2">
-                          <i className="fa-solid fa-inbox text-4xl block" />
-                          No campaigns yet. Create your first one!
+            <DataTable
+              columns={[
+                "Campaign",
+                "Recipients",
+                { label: "Progress", className: "hidden md:table-cell" },
+                "Status",
+                { label: "Created", className: "hidden lg:table-cell" },
+                "Actions",
+              ]}
+              empty={data.campaigns.length === 0}
+              emptyIcon="fa-bullhorn"
+              emptyText="No campaigns yet. Create your first one!"
+              tableClassName="table table-zebra"
+            >
+              {data.campaigns.map((campaign) => {
+                const percent =
+                  progress[campaign._id]?.progress ??
+                  (campaign.status === "done" ? 100 : 0);
+                return (
+                  <tr key={campaign._id} className="hover">
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-sm shrink-0">
+                          <i
+                            className={`fa-solid ${SOURCE_ICONS[campaign.source] || "fa-bullhorn"}`}
+                          />
                         </div>
-                      </td>
-                    </tr>
-                  )}
-                  {data.campaigns.map((campaign) => {
-                    const percent =
-                      progress[campaign._id]?.progress ??
-                      (campaign.status === "done" ? 100 : 0);
-                    return (
-                      <tr key={campaign._id} className="hover">
-                        <td>
-                          <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-sm shrink-0">
-                              <i
-                                className={`fa-solid ${SOURCE_ICONS[campaign.source] || "fa-bullhorn"}`}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-sm truncate">
-                                {campaign.name}
-                              </div>
-                              <div className="text-xs text-base-content/50">
-                                {campaign.messageType}
-                              </div>
-                            </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm truncate">
+                            {campaign.name}
                           </div>
-                        </td>
-                        <td className="font-mono text-sm whitespace-nowrap">
-                          <span className="text-success">
-                            {campaign.sentCount || 0}
-                          </span>{" "}
-                          / {campaign.totalRecipients || 0}
-                          {campaign.failedCount > 0 && (
-                            <span className="text-error ml-1">
-                              ({campaign.failedCount} failed)
-                            </span>
-                          )}
-                        </td>
-                        <td className="hidden md:table-cell min-w-[150px]">
-                          <div className="flex items-center gap-2">
-                            <progress
-                              className={`progress w-full ${percent >= 100 ? "progress-success" : campaign.status === "failed" ? "progress-error" : "progress-warning"}`}
-                              value={percent}
-                              max="100"
-                            />
-                            <span className="text-xs">{percent}%</span>
+                          <div className="text-xs text-base-content/50">
+                            {campaign.messageType}
                           </div>
-                        </td>
-                        <td>
-                          <span
-                            className={`badge badge-sm ${STATUS_BADGE[campaign.status] || "badge-ghost"}`}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="font-mono text-sm whitespace-nowrap">
+                      <span className="text-success">
+                        {campaign.sentCount || 0}
+                      </span>{" "}
+                      / {campaign.totalRecipients || 0}
+                      {campaign.failedCount > 0 && (
+                        <span className="text-error ml-1">
+                          ({campaign.failedCount} failed)
+                        </span>
+                      )}
+                    </td>
+                    <td className="hidden md:table-cell min-w-[150px]">
+                      <div className="flex items-center gap-2">
+                        <progress
+                          className={`progress w-full ${percent >= 100 ? "progress-success" : campaign.status === "failed" ? "progress-error" : "progress-warning"}`}
+                          value={percent}
+                          max="100"
+                        />
+                        <span className="text-xs">{percent}%</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`badge badge-sm ${STATUS_BADGE[campaign.status] || "badge-ghost"}`}
+                      >
+                        {campaign.status}
+                      </span>
+                    </td>
+                    <td className="hidden lg:table-cell text-xs text-base-content/50">
+                      {campaign.createdAt &&
+                        new Date(campaign.createdAt).toLocaleString()}
+                    </td>
+                    <td>
+                      <div className="flex gap-1">
+                        {campaign.status === "draft" && (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-success gap-1"
+                            onClick={() =>
+                              queueCampaign(campaign._id).catch((err) =>
+                                setError(err.message),
+                              )
+                            }
                           >
-                            {campaign.status}
-                          </span>
-                        </td>
-                        <td className="hidden lg:table-cell text-xs text-base-content/50">
-                          {campaign.createdAt &&
-                            new Date(campaign.createdAt).toLocaleString()}
-                        </td>
-                        <td>
-                          <div className="flex gap-1">
-                            {campaign.status === "draft" && (
-                              <button
-                                type="button"
-                                className="btn btn-xs btn-success gap-1"
-                                onClick={() =>
-                                  queueCampaign(campaign._id).catch((err) =>
-                                    setError(err.message),
-                                  )
-                                }
-                              >
-                                <i className="fa-solid fa-play" />
-                                Queue
-                              </button>
-                            )}
-                            {["draft", "done", "failed"].includes(
-                              campaign.status,
-                            ) && (
-                              <button
-                                type="button"
-                                className="btn btn-xs btn-ghost text-error"
-                                onClick={() => deleteCampaign(campaign._id)}
-                              >
-                                <i className="fa-solid fa-trash" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            <i className="fa-solid fa-play" />
+                            Queue
+                          </button>
+                        )}
+                        {["draft", "done", "failed"].includes(
+                          campaign.status,
+                        ) && (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-ghost text-error"
+                            onClick={() => deleteCampaign(campaign._id)}
+                          >
+                            <i className="fa-solid fa-trash" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </DataTable>
           </div>
         </div>
 
@@ -382,32 +449,39 @@ export default function Campaign() {
             </h3>
 
             <div className="space-y-4">
-              <input
-                className="input input-bordered w-full"
-                placeholder="Campaign Name"
-                value={form.name}
-                onChange={(event) =>
-                  setForm({ ...form, name: event.target.value })
-                }
-              />
+              <div className="form-control">
+                <label htmlFor="campaign-name" className="label font-medium">
+                  Campaign name <span className="text-error">*</span>
+                </label>
+                <input
+                  id="campaign-name"
+                  className="input w-full"
+                  placeholder="e.g. August customer update"
+                  value={form.name}
+                  onChange={(event) =>
+                    setForm({ ...form, name: event.target.value })
+                  }
+                  required
+                />
+              </div>
 
               <div>
                 <label htmlFor="recipients" className="label">
-                  <span className="label-text font-medium">Recipients *</span>
-                  <span className="label-text-alt">
+                  <span className=" font-medium">Recipients *</span>
+                  <span className="text-sm">
                     {form.recipients.length} selected
                   </span>
                 </label>
                 <input
                   id="recipients"
-                  className="input input-bordered input-sm w-full"
+                  className="input  input-sm w-full"
                   placeholder="Search contacts, groups..."
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
 
-              <div className="tabs tabs-boxed bg-base-200">
+              <div className="tabs tabs-box bg-base-200">
                 <button
                   type="button"
                   className={`tab tab-sm ${tab === "groups" ? "tab-active" : ""}`}
@@ -434,7 +508,7 @@ export default function Campaign() {
               {tab === "custom" ? (
                 <div className="flex gap-2">
                   <input
-                    className="input input-bordered flex-1"
+                    className="input  flex-1"
                     value={custom}
                     placeholder="+201000000000"
                     onChange={(event) => setCustom(event.target.value)}
@@ -460,27 +534,33 @@ export default function Campaign() {
                         : "Nothing available — connect WhatsApp first"}
                     </p>
                   )}
-                  {pickerItems.map((item) => (
-                    <label
-                      key={item.jid}
-                      className="flex items-center gap-3 p-2 hover:bg-base-200 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        className="checkbox checkbox-sm checkbox-primary"
-                        checked={isSelected(item.jid)}
-                        onChange={() =>
-                          toggleRecipient(
-                            item.jid,
-                            item.name || item.subject || item.phone_number,
-                          )
-                        }
-                      />
-                      <span className="text-sm">
-                        {item.name || item.subject || item.phone_number}
-                      </span>
-                    </label>
-                  ))}
+                  {pickerItems.map((item) => {
+                    const label = recipientLabel(item);
+                    const phone = recipientPhone(item);
+                    return (
+                      <label
+                        key={item.jid}
+                        className="flex cursor-pointer items-center gap-3 p-2.5 transition-colors hover:bg-primary/8"
+                      >
+                        <input
+                          type="checkbox"
+                          className="checkbox checkbox-sm checkbox-primary shrink-0"
+                          checked={isSelected(item.jid)}
+                          onChange={() => toggleRecipient(item.jid, label)}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">
+                            {label}
+                          </span>
+                          {phone && phone !== label && (
+                            <span className="block truncate font-mono text-xs text-base-content/50">
+                              {phone}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               )}
 
@@ -503,25 +583,32 @@ export default function Campaign() {
                 </div>
               )}
 
-              <textarea
-                className="textarea textarea-bordered h-24 w-full"
-                placeholder="Type your message..."
-                value={form.text}
-                onChange={(event) =>
-                  setForm({ ...form, text: event.target.value })
-                }
-              />
+              <div className="form-control">
+                <label htmlFor="campaign-message" className="label font-medium">
+                  Message <span className="text-error">*</span>
+                </label>
+                <textarea
+                  id="campaign-message"
+                  className="textarea h-28 w-full"
+                  placeholder="Write the WhatsApp message recipients will receive"
+                  value={form.text}
+                  onChange={(event) =>
+                    setForm({ ...form, text: event.target.value })
+                  }
+                  required
+                />
+              </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="form-control">
                   <label htmlFor="min-delay-s" className="label py-0">
-                    <span className="label-text text-xs">Min delay (s)</span>
+                    <span className=" text-xs">Min delay (s)</span>
                   </label>
                   <input
                     id="min-delay-s"
                     type="number"
-                    min="0"
-                    className="input input-bordered"
+                    min="3"
+                    className="input "
                     value={form.delayMinSeconds}
                     onChange={(event) =>
                       setForm({ ...form, delayMinSeconds: +event.target.value })
@@ -530,13 +617,13 @@ export default function Campaign() {
                 </div>
                 <div className="form-control">
                   <label htmlFor="max-delay-s" className="label py-0">
-                    <span className="label-text text-xs">Max delay (s)</span>
+                    <span className=" text-xs">Max delay (s)</span>
                   </label>
                   <input
                     id="max-delay-s"
                     type="number"
-                    min="0"
-                    className="input input-bordered"
+                    min="3"
+                    className="input "
                     value={form.delayMaxSeconds}
                     onChange={(event) =>
                       setForm({ ...form, delayMaxSeconds: +event.target.value })
@@ -546,46 +633,19 @@ export default function Campaign() {
               </div>
 
               <div className="form-control">
-                <label htmlFor="field" className="label py-0">
-                  <span className="label-text text-xs">
-                    Scheduled start (optional)
-                  </span>
+                <label htmlFor="campaign-start" className="label py-0">
+                  <span className=" text-xs">Scheduled start (optional)</span>
                 </label>
                 <input
-                  id="field"
+                  id="campaign-start"
                   type="datetime-local"
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   value={form.scheduledStartTime}
                   onChange={(event) =>
                     setForm({ ...form, scheduledStartTime: event.target.value })
                   }
                 />
               </div>
-
-              {warning && (
-                <div className="alert alert-warning flex-col sm:flex-row items-start sm:items-center">
-                  <div className="flex-1">
-                    <b>Outside Working Hours</b>
-                    <p className="text-sm">{warning.error}</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => submit(false)}
-                    >
-                      Auto-Adjust
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-warning"
-                      onClick={() => submit(true)}
-                    >
-                      Send Anyway
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="modal-action">
@@ -609,9 +669,55 @@ export default function Campaign() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={modal} label="Close campaign form" />
+        </dialog>
+
+        <dialog
+          ref={workingHoursModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
+          <div className="modal-box max-w-lg border border-warning/30">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
+                <i className="fa-solid fa-clock" />
+              </span>
+              <div>
+                <h3 className="text-lg font-bold">Outside working hours</h3>
+                <p className="mt-2 text-sm leading-6 text-base-content/70">
+                  {warning?.error}
+                </p>
+              </div>
+            </div>
+            <div className="modal-action flex-col-reverse sm:flex-row">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => workingHoursModal.current?.close()}
+              >
+                Keep as draft
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={submitting}
+                onClick={() => resolveWorkingHours(false)}
+              >
+                Auto-adjust time
+              </button>
+              <button
+                type="button"
+                className="btn btn-warning"
+                disabled={submitting}
+                onClick={() => resolveWorkingHours(true)}
+              >
+                Send anyway
+              </button>
+            </div>
+          </div>
+          <ModalBackdrop
+            modalRef={workingHoursModal}
+            label="Keep campaign as draft"
+          />
         </dialog>
       </div>
     </DashboardLayout>

@@ -5,6 +5,8 @@ const initialConnectionState = {
   qr: null,
   phoneNumber: null,
   name: null,
+  profileImage: null,
+  directorySyncing: false,
   lastConnected: null,
 };
 

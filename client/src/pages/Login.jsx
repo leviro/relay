@@ -75,14 +75,14 @@ export default function Login() {
           <form onSubmit={login} className="space-y-4" aria-busy={loading}>
             <div className="form-control">
               <label className="label" htmlFor="username">
-                <span className="label-text">Username</span>
+                <span>Username</span>
               </label>
               <input
                 id="username"
                 type="text"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
-                className="input input-bordered"
+                className="input "
                 placeholder="Enter username"
                 autoComplete="username"
                 required
@@ -91,7 +91,7 @@ export default function Login() {
 
             <div className="form-control">
               <label className="label" htmlFor="password">
-                <span className="label-text">Password</span>
+                <span>Password</span>
               </label>
               <input
                 id="password"
@@ -99,7 +99,7 @@ export default function Login() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="input input-bordered"
+                className="input "
                 placeholder="Enter password"
                 autoComplete="current-password"
                 required

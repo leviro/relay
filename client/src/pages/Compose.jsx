@@ -1,8 +1,10 @@
+import intlTelInput from "intl-tel-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { api, apiJson } from "../lib/api.js";
+import { detectCountryCode } from "../lib/countryLookup.js";
 
 const TARGET_OPTIONS = [
   { id: "contact", label: "WA Contact", icon: "fa-solid fa-user" },
@@ -133,29 +135,15 @@ export default function Compose() {
   }, [targetType]);
 
   function initPhoneInput() {
-    if (
-      phoneInputInstanceRef.current ||
-      !phoneInputRef.current ||
-      !window.intlTelInput
-    )
-      return;
-    const instance = window.intlTelInput(phoneInputRef.current, {
-      initialCountry: "auto",
-      geoIpLookup: (callback) => {
-        fetch("https://ipapi.co/json")
-          .then((res) => res.json())
-          .then((data) => callback(data.country_code))
-          .catch(() => callback("EG"));
-      },
-      utilsScript:
-        "https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/js/utils.js",
+    if (phoneInputInstanceRef.current || !phoneInputRef.current) return;
+    const instance = intlTelInput(phoneInputRef.current, {
+      initialCountryLookup: () => detectCountryCode("eg"),
+      loadUtils: () => import("intl-tel-input/utils"),
       separateDialCode: true,
-      nationalMode: false,
-      formatOnDisplay: true,
       placeholderNumberType: "MOBILE",
-      preferredCountries: ["eg", "sa", "ae", "us", "gb"],
+      countryOrder: ["eg", "sa", "ae", "us", "gb"],
       containerClass: "w-full",
-      dropdownContainer: document.body,
+      dropdownParent: document.body,
     });
     phoneInputInstanceRef.current = instance;
     phoneInputRef.current.addEventListener("countrychange", () =>
@@ -545,14 +533,14 @@ export default function Compose() {
                       {targetType === "contact" && (
                         <div className="form-control">
                           <label htmlFor="field-9" className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-user text-primary" />
                               WhatsApp Contact
                             </span>
                           </label>
                           <select
                             id="field-9"
-                            className="select select-bordered w-full"
+                            className="select  w-full"
                             value={target}
                             onChange={(event) => {
                               setTarget(event.target.value);
@@ -586,14 +574,14 @@ export default function Compose() {
                       {targetType === "group" && (
                         <div className="form-control">
                           <label htmlFor="field-8" className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-users text-primary" />
                               WhatsApp Group
                             </span>
                           </label>
                           <select
                             id="field-8"
-                            className="select select-bordered w-full"
+                            className="select  w-full"
                             value={target}
                             onChange={(event) => {
                               setTarget(event.target.value);
@@ -622,14 +610,14 @@ export default function Compose() {
                       {targetType === "local_contact" && (
                         <div className="form-control">
                           <label htmlFor="field-7" className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-address-book text-primary" />
                               Local Contact
                             </span>
                           </label>
                           <select
                             id="field-7"
-                            className="select select-bordered w-full"
+                            className="select  w-full"
                             value={target}
                             onChange={(event) => {
                               setTarget(event.target.value);
@@ -655,7 +643,7 @@ export default function Compose() {
                           <div className="label">
                             <Link
                               to="/contacts"
-                              className="label-text-alt link link-primary gap-1"
+                              className="text-sm link link-primary gap-1"
                             >
                               <i className="fa-solid fa-gear" />
                               Manage Contacts
@@ -667,14 +655,14 @@ export default function Compose() {
                       {targetType === "contact_group" && (
                         <div className="form-control">
                           <label htmlFor="field-6" className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-folder-open text-primary" />
                               Local Group
                             </span>
                           </label>
                           <select
                             id="field-6"
-                            className="select select-bordered w-full"
+                            className="select  w-full"
                             value={target}
                             onChange={(event) => {
                               setTarget(event.target.value);
@@ -703,7 +691,7 @@ export default function Compose() {
                       {targetType === "custom" && (
                         <div className="form-control">
                           <div className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-phone text-primary" />
                               Phone Number
                             </span>
@@ -716,7 +704,7 @@ export default function Compose() {
                                   phoneInputRef.current = el;
                                   if (el) initPhoneInput();
                                 }}
-                                className="input input-bordered w-full pl-10"
+                                className="input  w-full pl-10"
                                 placeholder="Enter phone number"
                                 value={customNumber}
                                 onBlur={validatePhone}
@@ -728,7 +716,7 @@ export default function Compose() {
                             </div>
                           </div>
                           <div className="label">
-                            <span className="label-text-alt opacity-70 text-wrap text-center">
+                            <span className="text-sm opacity-70 text-wrap text-center">
                               Select your country, then enter the number.
                             </span>
                             {!isPhoneValid && customNumber && (
@@ -743,14 +731,14 @@ export default function Compose() {
                       {targetType === "channel" && (
                         <div className="form-control">
                           <label htmlFor="field-5" className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-bullhorn text-primary" />
                               Channel
                             </span>
                           </label>
                           <select
                             id="field-5"
-                            className="select select-bordered w-full"
+                            className="select  w-full"
                             value={target}
                             onChange={(event) => {
                               setTarget(event.target.value);
@@ -815,7 +803,7 @@ export default function Compose() {
                             </div>
                           </div>
                           <div className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-code text-primary" />
                               Custom JID
                             </span>
@@ -823,7 +811,7 @@ export default function Compose() {
                           <div className="flex gap-2">
                             <input
                               type="text"
-                              className="input input-bordered w-full font-mono flex-1"
+                              className="input  w-full font-mono flex-1"
                               placeholder="e.g. 201000000000@s.whatsapp.net"
                               value={customJid}
                               onChange={(event) =>
@@ -832,7 +820,7 @@ export default function Compose() {
                             />
                           </div>
                           <div className="label">
-                            <span className="label-text-alt opacity-70 text-wrap text-center">
+                            <span className="text-sm opacity-70 text-wrap text-center">
                               Valid formats:{" "}
                               <code className="text-xs">
                                 number@s.whatsapp.net
@@ -856,14 +844,14 @@ export default function Compose() {
                       {targetType === "label" && (
                         <div className="form-control">
                           <label htmlFor="field-4" className="label">
-                            <span className="label-text font-medium flex items-center gap-2">
+                            <span className=" font-medium flex items-center gap-2">
                               <i className="fa-solid fa-tag text-primary" />
                               WhatsApp Label
                             </span>
                           </label>
                           <select
                             id="field-4"
-                            className="select select-bordered w-full"
+                            className="select  w-full"
                             value={target}
                             onChange={(event) => setTarget(event.target.value)}
                           >
@@ -967,7 +955,7 @@ export default function Compose() {
 
                   <div
                     role="tablist"
-                    className="tabs tabs-boxed bg-base-200 p-1 mb-4"
+                    className="tabs tabs-box bg-base-200 p-1 mb-4"
                   >
                     <button
                       type="button"
@@ -1059,7 +1047,7 @@ export default function Compose() {
                     {messageType === "text" ? (
                       <div>
                         <textarea
-                          className="textarea textarea-bordered w-full h-48 text-lg leading-relaxed"
+                          className="textarea  w-full h-48 text-lg leading-relaxed"
                           placeholder="Type your message here..."
                           value={text}
                           onChange={(event) => setText(event.target.value)}
@@ -1201,14 +1189,14 @@ export default function Compose() {
                         ) && (
                           <div className="mt-4">
                             <label htmlFor="field-3" className="label">
-                              <span className="label-text flex items-center gap-2">
+                              <span className=" flex items-center gap-2">
                                 <i className="fa-solid fa-closed-captioning text-base-content/50" />
                                 Caption
                               </span>
                             </label>
                             <textarea
                               id="field-3"
-                              className="textarea textarea-bordered w-full h-20"
+                              className="textarea  w-full h-20"
                               placeholder="Add a caption..."
                               value={caption}
                               onChange={(event) =>
@@ -1229,7 +1217,7 @@ export default function Compose() {
                                   setPtt(event.target.checked)
                                 }
                               />
-                              <span className="label-text flex items-center gap-2">
+                              <span className=" flex items-center gap-2">
                                 <i className="fa-solid fa-microphone" />
                                 Send as Voice Note
                               </span>
@@ -1282,7 +1270,7 @@ export default function Compose() {
                     <div className="space-y-4 rounded-lg bg-base-200/50 p-4">
                       <div className="form-control">
                         <label htmlFor="field-2" className="label">
-                          <span className="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2">
+                          <span className=" text-xs uppercase font-bold opacity-70 flex items-center gap-2">
                             <i className="fa-solid fa-calendar-day" />
                             Start Time
                           </span>
@@ -1290,7 +1278,7 @@ export default function Compose() {
                         <input
                           id="field-2"
                           type="datetime-local"
-                          className="input input-bordered w-full"
+                          className="input  w-full"
                           value={scheduleAt}
                           min={minDateTime()}
                           onChange={(event) =>
@@ -1300,14 +1288,14 @@ export default function Compose() {
                       </div>
                       <div className="form-control">
                         <label htmlFor="field" className="label">
-                          <span className="label-text text-xs uppercase font-bold opacity-70 flex items-center gap-2">
+                          <span className=" text-xs uppercase font-bold opacity-70 flex items-center gap-2">
                             <i className="fa-solid fa-repeat" />
                             Recurrence
                           </span>
                         </label>
                         <select
                           id="field"
-                          className="select select-bordered w-full"
+                          className="select  w-full"
                           value={recurrence}
                           disabled={recurringCampaignTarget}
                           onChange={(event) =>
@@ -1322,7 +1310,7 @@ export default function Compose() {
                         </select>
                         {recurringCampaignTarget && (
                           <div className="label">
-                            <span className="label-text-alt text-warning flex items-center gap-1">
+                            <span className="text-sm text-warning flex items-center gap-1">
                               <i className="fa-solid fa-circle-info" />
                               Recurrence is currently available for single
                               targets, WhatsApp groups, channels, and status.
@@ -1331,7 +1319,7 @@ export default function Compose() {
                         )}
                         {recurrence && (
                           <div className="label">
-                            <span className="label-text-alt text-info flex items-center gap-1">
+                            <span className="text-sm text-info flex items-center gap-1">
                               <i className="fa-solid fa-circle-info" />
                               Next run will be based on the start time interval.
                             </span>

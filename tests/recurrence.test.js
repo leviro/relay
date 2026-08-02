@@ -1,5 +1,6 @@
 import {
   getNextOccurrence,
+  getOccurrencesInRange,
   normalizeRecurrence,
 } from "../src/lib/recurrence.js";
 
@@ -50,5 +51,18 @@ describe("message recurrence", () => {
         "2024-03-01T00:00:00.000Z",
       ).toISOString(),
     ).toBe("2025-02-28T08:00:00.000Z");
+  });
+
+  test("projects monthly occurrences from the original series anchor", () => {
+    expect(
+      getOccurrencesInRange("monthly", "2026-01-31T10:30:00.000Z", {
+        start: "2026-02-01T00:00:00.000Z",
+        end: "2026-04-30T23:59:59.999Z",
+      }).map((date) => date.toISOString()),
+    ).toEqual([
+      "2026-02-28T10:30:00.000Z",
+      "2026-03-31T10:30:00.000Z",
+      "2026-04-30T10:30:00.000Z",
+    ]);
   });
 });

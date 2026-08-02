@@ -1,7 +1,13 @@
 import { Worker } from "bullmq";
 import { createRedisPubSub, redisConnection } from "../config/redis.js";
-import { CHANNELS, COMMAND_QUEUE_NAME, COMMANDS } from "../events/channels.js";
+import {
+  CHANNELS,
+  COMMAND_QUEUE_NAME,
+  COMMANDS,
+  CONTACT_VALIDATION_QUEUE_NAME,
+} from "../events/channels.js";
 import { verifySignedCommand } from "../lib/commandAuth.js";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import {
   markBullJobCompleted,
@@ -13,6 +19,7 @@ import { processMessageJob } from "./messageProcessor.js";
 
 const logger = createLogger("worker-runtime");
 const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
+const VALIDATION_COMMAND_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
@@ -29,7 +36,9 @@ export async function startWorkerRuntime() {
   const backgroundTasks = new Set();
   const acceptedCommandNonces = new Map();
   let commandWorker = null;
+  let validationWorker = null;
   let messageWorker = null;
+  let lastMessageStartedAt = 0;
   let closing = false;
 
   await reconcileBullMessageJobs();
@@ -53,99 +62,110 @@ export async function startWorkerRuntime() {
 
   await initWhatsApp(redisBroadcaster);
 
-  commandWorker = new Worker(
-    COMMAND_QUEUE_NAME,
-    async (job) => {
-      const { command, payload } = job.data || {};
-      const verified = verifySignedCommand(
-        payload,
-        command,
-        Date.now(),
-        DURABLE_COMMAND_MAX_AGE_MS,
+  const processCommand = async (job) => {
+    const { command, payload } = job.data || {};
+    const commandMaxAge =
+      command === COMMANDS.VALIDATE_CONTACTS
+        ? VALIDATION_COMMAND_MAX_AGE_MS
+        : DURABLE_COMMAND_MAX_AGE_MS;
+    const verified = verifySignedCommand(
+      payload,
+      command,
+      Date.now(),
+      commandMaxAge,
+    );
+    if (!verified || !Object.values(COMMANDS).includes(command)) {
+      logger.warn(
+        { command, jobId: job.id },
+        "Rejected invalid or stale worker command",
       );
-      if (!verified || !Object.values(COMMANDS).includes(command)) {
-        logger.warn(
-          { command, jobId: job.id },
-          "Rejected invalid or stale worker command",
+      return { rejected: true };
+    }
+
+    const now = Date.now();
+    for (const [nonce, entry] of acceptedCommandNonces) {
+      if (entry.expiresAt <= now) acceptedCommandNonces.delete(nonce);
+    }
+    const accepted = acceptedCommandNonces.get(verified.nonce);
+    if (accepted && accepted.jobId !== job.id) {
+      logger.warn(
+        { command, jobId: job.id },
+        "Rejected replayed worker command",
+      );
+      return { rejected: true };
+    }
+    acceptedCommandNonces.set(verified.nonce, {
+      jobId: job.id,
+      expiresAt: verified.timestamp + commandMaxAge,
+    });
+
+    const {
+      deleteMessage,
+      deleteSession,
+      isOnWhatsApp,
+      refreshData,
+      startConnection,
+    } = await import("../services/whatsapp.js");
+    switch (command) {
+      case COMMANDS.CONNECT:
+        logger.info("Processing durable CONNECT command");
+        await startConnection(true);
+        break;
+      case COMMANDS.LOGOUT:
+        logger.info("Processing durable LOGOUT command");
+        await deleteSession();
+        break;
+      case COMMANDS.REFRESH:
+        logger.info("Processing durable REFRESH command");
+        await refreshData();
+        break;
+      case COMMANDS.VALIDATE_CONTACTS: {
+        const contactIds = verified.data?.contactIds;
+        if (
+          !Array.isArray(contactIds) ||
+          contactIds.length === 0 ||
+          contactIds.length > 1000 ||
+          contactIds.some((id) => typeof id !== "string")
+        ) {
+          throw new Error("Invalid contact validation request");
+        }
+        logger.info(
+          { count: contactIds.length },
+          "Processing durable contact validation command",
         );
-        return { rejected: true };
+        return processContactValidationJob(job, contactIds, publisher);
       }
-
-      const now = Date.now();
-      for (const [nonce, entry] of acceptedCommandNonces) {
-        if (entry.expiresAt <= now) acceptedCommandNonces.delete(nonce);
-      }
-      const accepted = acceptedCommandNonces.get(verified.nonce);
-      if (accepted && accepted.jobId !== job.id) {
-        logger.warn(
-          { command, jobId: job.id },
-          "Rejected replayed worker command",
-        );
-        return { rejected: true };
-      }
-      acceptedCommandNonces.set(verified.nonce, {
-        jobId: job.id,
-        expiresAt: verified.timestamp + DURABLE_COMMAND_MAX_AGE_MS,
-      });
-
-      const {
-        deleteMessage,
-        deleteSession,
-        isOnWhatsApp,
-        refreshData,
-        startConnection,
-      } = await import("../services/whatsapp.js");
-      switch (command) {
-        case COMMANDS.CONNECT:
-          logger.info("Processing durable CONNECT command");
-          await startConnection(true);
-          break;
-        case COMMANDS.LOGOUT:
-          logger.info("Processing durable LOGOUT command");
-          await deleteSession();
-          break;
-        case COMMANDS.REFRESH:
-          logger.info("Processing durable REFRESH command");
-          await refreshData();
-          break;
-        case COMMANDS.VALIDATE_CONTACTS: {
-          const contactIds = verified.data?.contactIds;
-          if (
-            !Array.isArray(contactIds) ||
-            contactIds.length === 0 ||
-            contactIds.length > 1000 ||
-            contactIds.some((id) => typeof id !== "string")
-          ) {
-            throw new Error("Invalid contact validation request");
-          }
-          logger.info(
-            { count: contactIds.length },
-            "Processing durable contact validation command",
-          );
-          return processContactValidationJob(job, contactIds, publisher);
+      case COMMANDS.CHECK_JID: {
+        const jid = verified.data?.jid;
+        if (typeof jid !== "string" || !jid) {
+          throw new Error("Invalid JID check request");
         }
-        case COMMANDS.CHECK_JID: {
-          const jid = verified.data?.jid;
-          if (typeof jid !== "string" || !jid) {
-            throw new Error("Invalid JID check request");
-          }
-          return { exists: await isOnWhatsApp(jid) };
-        }
-        case COMMANDS.DELETE_MESSAGE: {
-          const { jid, messageKey } = verified.data || {};
-          if (typeof jid !== "string" || !messageKey?.id) {
-            throw new Error("Invalid message deletion request");
-          }
-          await deleteMessage(jid, messageKey);
-          return { deleted: true };
-        }
+        return { exists: await isOnWhatsApp(jid) };
       }
-      return { command, completedAt: new Date().toISOString() };
-    },
-    { connection: redisConnection, concurrency: 1 },
-  );
+      case COMMANDS.DELETE_MESSAGE: {
+        const { jid, messageKey } = verified.data || {};
+        if (typeof jid !== "string" || !messageKey?.id) {
+          throw new Error("Invalid message deletion request");
+        }
+        await deleteMessage(jid, messageKey);
+        return { deleted: true };
+      }
+    }
+    return { command, completedAt: new Date().toISOString() };
+  };
 
-  commandWorker.on("failed", (job, error) => {
+  commandWorker = new Worker(COMMAND_QUEUE_NAME, processCommand, {
+    connection: redisConnection,
+    autorun: false,
+    concurrency: 1,
+  });
+  validationWorker = new Worker(CONTACT_VALIDATION_QUEUE_NAME, processCommand, {
+    connection: redisConnection,
+    autorun: false,
+    concurrency: 1,
+  });
+
+  const onCommandFailed = (job, error) => {
     const attempts = job?.attemptsMade || 1;
     const maxAttempts = job?.opts?.attempts || 1;
     const willRetry = attempts < maxAttempts;
@@ -166,18 +186,50 @@ export async function startWorkerRuntime() {
         ),
       );
     }
-  });
+  };
+  commandWorker.on("failed", onCommandFailed);
+  validationWorker.on("failed", onCommandFailed);
+  track(backgroundTasks, commandWorker.run());
+  track(backgroundTasks, validationWorker.run());
 
   messageWorker = new Worker(
     "messages",
     async (job) => {
-      const { getSocket } = await import("../services/whatsapp.js");
+      const { getSocket, isReadyForMessages } = await import(
+        "../services/whatsapp.js"
+      );
+      if (!isReadyForMessages()) {
+        await messageWorker.rateLimit(config.queue.disconnectedPauseMs);
+        throw Worker.RateLimitError();
+      }
+
+      if (lastMessageStartedAt) {
+        const jitter = Math.floor(
+          Math.random() * (config.queue.messageIntervalJitterMs + 1),
+        );
+        const nextStart =
+          lastMessageStartedAt + config.queue.messageMinIntervalMs + jitter;
+        const waitMs = Math.max(0, nextStart - Date.now());
+        if (waitMs) {
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+      }
+
+      if (!isReadyForMessages()) {
+        await messageWorker.rateLimit(config.queue.disconnectedPauseMs);
+        throw Worker.RateLimitError();
+      }
+      lastMessageStartedAt = Date.now();
       return processMessageJob(job, getSocket(), publisher);
     },
     {
       connection: redisConnection,
+      autorun: false,
       concurrency: 1,
-      limiter: { max: 30, duration: 60_000 },
+      limiter: {
+        max: config.queue.rateLimitMax,
+        duration: config.queue.rateLimitDurationMs,
+      },
     },
   );
 
@@ -245,6 +297,7 @@ export async function startWorkerRuntime() {
       }),
     );
   });
+  track(backgroundTasks, messageWorker.run());
 
   logger.info("Worker runtime started");
 
@@ -253,6 +306,7 @@ export async function startWorkerRuntime() {
       if (closing) return;
       closing = true;
       await messageWorker?.close();
+      await validationWorker?.close();
       await commandWorker?.close();
       await Promise.allSettled([...backgroundTasks]);
       const { getSocket } = await import("../services/whatsapp.js");

@@ -9,6 +9,15 @@ import { createLogger } from "../lib/logger.js";
 
 const _logger = createLogger("validation");
 
+function setRequestValue(req, key, value) {
+  Object.defineProperty(req, key, {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value,
+  });
+}
+
 /**
  * Validate request body against a Zod schema
  */
@@ -22,7 +31,7 @@ export function validateBody(schema) {
         return res.status(400).json({
           success: false,
           error: "Validation failed",
-          details: error.errors.map((err) => ({
+          details: error.issues.map((err) => ({
             field: err.path.join("."),
             message: err.message,
           })),
@@ -39,14 +48,14 @@ export function validateBody(schema) {
 export function validateQuery(schema) {
   return (req, res, next) => {
     try {
-      req.query = schema.parse(req.query);
+      setRequestValue(req, "query", schema.parse(req.query));
       next();
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({
           success: false,
           error: "Invalid query parameters",
-          details: error.errors.map((err) => ({
+          details: error.issues.map((err) => ({
             field: err.path.join("."),
             message: err.message,
           })),
@@ -70,7 +79,7 @@ export function validateParams(schema) {
         return res.status(400).json({
           success: false,
           error: "Invalid URL parameters",
-          details: error.errors.map((err) => ({
+          details: error.issues.map((err) => ({
             field: err.path.join("."),
             message: err.message,
           })),

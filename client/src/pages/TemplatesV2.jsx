@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
 
 const EMPTY_FORM = {
@@ -18,6 +19,7 @@ export default function TemplatesV2() {
   const previewModal = useRef(null);
   const bulkModal = useRef(null);
   const navigate = useNavigate();
+  const { confirm } = useAppDialog();
 
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -92,7 +94,13 @@ export default function TemplatesV2() {
   }
 
   async function remove(id) {
-    if (!window.confirm("Delete this template?")) return;
+    const accepted = await confirm({
+      title: "Delete template?",
+      message: "This template will be permanently deleted.",
+      confirmLabel: "Delete template",
+      tone: "danger",
+    });
+    if (!accepted) return;
     try {
       const response = await api(`/templates/${id}`, { method: "DELETE" });
       const result = await response.json();
@@ -256,7 +264,7 @@ export default function TemplatesV2() {
             <form onSubmit={createTemplate}>
               <h3 className="font-bold text-lg mb-4">New Template</h3>
               <input
-                className="input input-bordered w-full mb-3"
+                className="input  w-full mb-3"
                 placeholder="Name"
                 value={form.name}
                 onChange={(event) =>
@@ -265,7 +273,7 @@ export default function TemplatesV2() {
                 required
               />
               <textarea
-                className="textarea textarea-bordered h-28 w-full"
+                className="textarea  h-28 w-full"
                 placeholder="Message text — use {{name}} for variables"
                 value={form.text}
                 onChange={(event) =>
@@ -280,7 +288,7 @@ export default function TemplatesV2() {
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                 <select
-                  className="select select-bordered"
+                  className="select "
                   value={form.messageType}
                   onChange={(event) =>
                     setForm({ ...form, messageType: event.target.value })
@@ -293,7 +301,7 @@ export default function TemplatesV2() {
                   ))}
                 </select>
                 <input
-                  className="input input-bordered"
+                  className="input "
                   placeholder="Category"
                   value={form.category}
                   onChange={(event) =>
@@ -303,7 +311,7 @@ export default function TemplatesV2() {
               </div>
               {form.messageType !== "text" && (
                 <input
-                  className="input input-bordered w-full mt-3"
+                  className="input  w-full mt-3"
                   placeholder="Caption"
                   value={form.caption}
                   onChange={(event) =>
@@ -332,9 +340,7 @@ export default function TemplatesV2() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={createModal} label="Close template form" />
         </dialog>
 
         <dialog
@@ -348,7 +354,7 @@ export default function TemplatesV2() {
             {(selected?.variables || []).map((variable) => (
               <input
                 key={variable.name}
-                className="input input-bordered input-sm w-full mb-2"
+                className="input  input-sm w-full mb-2"
                 placeholder={variable.label || variable.name}
                 value={vars[variable.name] || ""}
                 onChange={(event) =>
@@ -381,9 +387,7 @@ export default function TemplatesV2() {
               </button>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={previewModal} label="Close preview" />
         </dialog>
 
         <dialog ref={bulkModal} className="modal modal-bottom sm:modal-middle">
@@ -402,33 +406,33 @@ export default function TemplatesV2() {
               <input
                 type="file"
                 accept=".xlsx,.csv"
-                className="file-input file-input-bordered w-full"
+                className="file-input file- w-full"
                 onChange={(event) => setFile(event.target.files[0])}
                 required
               />
               <div className="my-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="form-control">
                   <label htmlFor="min-delay-s" className="label py-0">
-                    <span className="label-text text-xs">Min delay (s)</span>
+                    <span className=" text-xs">Min delay (s)</span>
                   </label>
                   <input
                     id="min-delay-s"
                     type="number"
                     min="0"
-                    className="input input-bordered"
+                    className="input "
                     value={minDelay}
                     onChange={(event) => setMinDelay(event.target.value)}
                   />
                 </div>
                 <div className="form-control">
                   <label htmlFor="max-delay-s" className="label py-0">
-                    <span className="label-text text-xs">Max delay (s)</span>
+                    <span className=" text-xs">Max delay (s)</span>
                   </label>
                   <input
                     id="max-delay-s"
                     type="number"
                     min="0"
-                    className="input input-bordered"
+                    className="input "
                     value={maxDelay}
                     onChange={(event) => setMaxDelay(event.target.value)}
                   />
@@ -455,9 +459,7 @@ export default function TemplatesV2() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={bulkModal} label="Close bulk send form" />
         </dialog>
       </div>
     </DashboardLayout>

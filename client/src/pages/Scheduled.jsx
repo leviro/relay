@@ -149,6 +149,12 @@ export default function Scheduled() {
                                   />
                                   {job.type}
                                 </span>
+                                {job.recurrence && (
+                                  <span className="badge badge-sm badge-primary gap-1 capitalize">
+                                    <i className="fa-solid fa-repeat" />
+                                    {job.recurrence}
+                                  </span>
+                                )}
                                 {job.text && (
                                   <span className="truncate max-w-xs">
                                     {job.text.substring(0, 50)}
@@ -165,6 +171,11 @@ export default function Scheduled() {
                               <p className="text-xs text-base-content/60 mt-1">
                                 <CountdownBadge scheduleAt={job.schedule_at} />
                               </p>
+                              {job.projected && (
+                                <p className="mt-1 text-xs text-primary">
+                                  Upcoming recurring occurrence
+                                </p>
+                              )}
                             </div>
                           </div>
                         </div>

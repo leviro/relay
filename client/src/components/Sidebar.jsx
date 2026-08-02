@@ -1,7 +1,4 @@
-import { Link, useLocation, useNavigate } from "react-router-dom";
-
-import { api } from "../lib/api.js";
-import ThemeToggle from "./ThemeToggle.jsx";
+import { Link, useLocation } from "react-router-dom";
 
 const navigation = [
   { label: "Dashboard", href: "/", icon: "fa-gauge-high" },
@@ -24,83 +21,93 @@ const systemNavigation = [
   { label: "Settings", href: "/settings", icon: "fa-gear" },
 ];
 
-function NavigationItems({ items, pathname }) {
+function NavigationItems({ items, pathname, onNavigate, collapsed }) {
   return items.map((item) => (
     <li key={item.href}>
       <Link
         to={item.href}
-        className={`gap-3${pathname === item.href ? " active" : ""}`}
+        className={`gap-3 lg:min-h-11 ${collapsed ? "lg:justify-center lg:px-0" : ""}${pathname === item.href ? " menu-active" : ""}`}
         aria-current={pathname === item.href ? "page" : undefined}
+        onClick={onNavigate}
+        title={collapsed ? item.label : undefined}
       >
-        <i className={`fa-solid ${item.icon} icon-md`} />
-        <span>{item.label}</span>
+        <i className={`fa-solid ${item.icon} icon-md shrink-0`} />
+        <span className={collapsed ? "lg:sr-only" : ""}>{item.label}</span>
       </Link>
     </li>
   ));
 }
 
-export default function Sidebar() {
+export default function Sidebar({ onNavigate, collapsed = false }) {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
-
-  async function logout() {
-    try {
-      await api("/auth/logout", { method: "POST" });
-    } finally {
-      navigate("/auth/login", { replace: true });
-    }
-  }
 
   return (
-    <aside className="flex h-[100dvh] max-h-[100dvh] min-h-full w-[min(18rem,88vw)] flex-col border-r border-base-200 bg-base-100 lg:sticky lg:top-0 lg:w-64">
-      <div className="shrink-0 border-b border-base-200 p-4">
+    <aside
+      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-[min(18rem,88vw)] flex-col border-r border-base-200 bg-base-100 transition-[width] duration-200 lg:sticky lg:top-0 ${collapsed ? "lg:w-20" : "lg:w-64"}`}
+    >
+      <div
+        className={`shrink-0 border-b border-base-200 ${collapsed ? "lg:p-3" : "p-4"}`}
+      >
         <Link
           to="/"
-          className="flex items-center gap-3 text-xl font-bold text-primary hover:opacity-80 transition-opacity"
+          onClick={onNavigate}
+          className={`flex min-h-9 items-center gap-3 text-xl font-bold text-primary transition-opacity hover:opacity-80 ${collapsed ? "lg:justify-center" : ""}`}
+          title={collapsed ? "WA Scheduler" : undefined}
         >
           <img
             src="/images/pwa-icon.svg"
             alt=""
             className="h-8.5 w-8.5 rounded-lg shadow-sm"
           />
-          <span>WA Scheduler</span>
+          <span className={collapsed ? "lg:sr-only" : ""}>WA Scheduler</span>
         </Link>
       </div>
 
-      <ul className="menu w-full flex-1 gap-1 overflow-y-auto p-4">
-        <li className="menu-title">
-          <span className="text-xs uppercase tracking-wider opacity-60">
+      <ul
+        className={`menu w-full flex-1 gap-1 overflow-y-auto ${collapsed ? "lg:px-2 lg:py-4" : "p-4"}`}
+      >
+        <li className={`menu-title ${collapsed ? "lg:hidden" : ""}`}>
+          <span
+            className={`text-xs uppercase tracking-wider opacity-60 ${collapsed ? "lg:sr-only" : ""}`}
+          >
             Navigation
           </span>
         </li>
-        <NavigationItems items={navigation} pathname={pathname} />
+        <NavigationItems
+          items={navigation}
+          pathname={pathname}
+          onNavigate={onNavigate}
+          collapsed={collapsed}
+        />
         <div className="divider my-2" />
-        <li className="menu-title">
-          <span className="text-xs uppercase tracking-wider opacity-60">
+        <li className={`menu-title ${collapsed ? "lg:hidden" : ""}`}>
+          <span
+            className={`text-xs uppercase tracking-wider opacity-60 ${collapsed ? "lg:sr-only" : ""}`}
+          >
             Data
           </span>
         </li>
-        <NavigationItems items={dataNavigation} pathname={pathname} />
+        <NavigationItems
+          items={dataNavigation}
+          pathname={pathname}
+          onNavigate={onNavigate}
+          collapsed={collapsed}
+        />
         <div className="divider my-2" />
-        <li className="menu-title">
-          <span className="text-xs uppercase tracking-wider opacity-60">
+        <li className={`menu-title ${collapsed ? "lg:hidden" : ""}`}>
+          <span
+            className={`text-xs uppercase tracking-wider opacity-60 ${collapsed ? "lg:sr-only" : ""}`}
+          >
             System
           </span>
         </li>
-        <NavigationItems items={systemNavigation} pathname={pathname} />
+        <NavigationItems
+          items={systemNavigation}
+          pathname={pathname}
+          onNavigate={onNavigate}
+          collapsed={collapsed}
+        />
       </ul>
-
-      <div className="safe-area-bottom shrink-0 space-y-1 border-t border-base-200 bg-base-100 p-3">
-        <ThemeToggle />
-        <button
-          type="button"
-          onClick={logout}
-          className="btn btn-outline btn-error btn-sm w-full gap-2"
-        >
-          <i className="fa-solid fa-right-from-bracket" />
-          <span>Logout</span>
-        </button>
-      </div>
     </aside>
   );
 }

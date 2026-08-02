@@ -1,7 +1,17 @@
+import { Calendar as FullCalendar } from "fullcalendar";
+import dayGridPlugin from "fullcalendar/daygrid";
+import interactionPlugin from "fullcalendar/interaction";
+import listPlugin from "fullcalendar/list";
+import breezyThemePlugin from "fullcalendar/themes/breezy";
+import timeGridPlugin from "fullcalendar/timegrid";
+import "fullcalendar/skeleton.css";
+import "fullcalendar/themes/breezy/theme.css";
+import "fullcalendar/themes/breezy/palettes/emerald.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { apiJson } from "../lib/api.js";
 
 const STATUS_META = {
@@ -36,29 +46,6 @@ const STATUS_META = {
     icon: "fa-ban",
   },
 };
-
-let fullCalendarPromise;
-
-function loadFullCalendar() {
-  if (window.FullCalendar) return Promise.resolve(window.FullCalendar);
-  if (fullCalendarPromise) return fullCalendarPromise;
-
-  fullCalendarPromise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src =
-      "https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js";
-    script.dataset.waFullcalendar = "true";
-    script.onload = () => resolve(window.FullCalendar);
-    script.onerror = () => {
-      fullCalendarPromise = null;
-      script.remove();
-      reject(new Error("Could not load the calendar library"));
-    };
-    document.head.appendChild(script);
-  });
-
-  return fullCalendarPromise;
-}
 
 function dateKey(value) {
   const date = value instanceof Date ? value : new Date(value);
@@ -96,7 +83,7 @@ function calendarEvent(event) {
     end: event.end,
     allDay: event.allDay || false,
     extendedProps: event.extendedProps || {},
-    classNames: ["scheduler-event", `scheduler-event--${status}`],
+    className: `scheduler-event scheduler-event--${status}`,
   };
 }
 
@@ -159,75 +146,118 @@ export default function Calendar() {
     stylesheet.dataset.waCalendarTheme = "true";
     document.head.appendChild(stylesheet);
 
-    let disposed = false;
-    loadFullCalendar()
-      .then((FullCalendar) => {
-        if (disposed || !calendarElement.current) return;
+    if (!calendarElement.current) return undefined;
 
-        const openDay = (date) => {
-          const key = dateKey(date);
-          setSelectedDate(date);
-          setDayEvents(
-            eventsRef.current
-              .filter((event) => dateKey(event.start) === key)
-              .sort((a, b) => new Date(a.start) - new Date(b.start)),
+    const openDay = (date) => {
+      const key = dateKey(date);
+      setSelectedDate(date);
+      setDayEvents(
+        eventsRef.current
+          .filter((event) => dateKey(event.start) === key)
+          .sort((a, b) => new Date(a.start) - new Date(b.start)),
+      );
+      modal.current?.showModal();
+    };
+
+    let themeObserver = null;
+
+    try {
+      const calendar = new FullCalendar(calendarElement.current, {
+        plugins: [
+          breezyThemePlugin,
+          dayGridPlugin,
+          timeGridPlugin,
+          listPlugin,
+          interactionPlugin,
+        ],
+        initialView: "dayGridMonth",
+        headerToolbar: {
+          left: "prev,next today",
+          center: "title",
+          right: "dayGridMonth,timeGridWeek,listWeek",
+        },
+        buttons: {
+          today: { text: "Today" },
+          dayGridMonth: { text: "Month" },
+          timeGridWeek: { text: "Week" },
+          listWeek: { text: "Agenda" },
+        },
+        colorScheme:
+          document.documentElement.dataset.theme === "night" ? "dark" : "light",
+        events: [],
+        height: "auto",
+        fixedWeekCount: false,
+        dayMaxEvents: 3,
+        navLinks: true,
+        nowIndicator: true,
+        tableHeaderSticky: true,
+        eventDisplay: "block",
+        displayEventTime: true,
+        headerToolbarClass: "scheduler-toolbar",
+        toolbarSectionClass: "scheduler-toolbar__section",
+        toolbarTitleClass: "scheduler-toolbar__title",
+        buttonGroupClass: "scheduler-toolbar__group",
+        buttonClass: ({ name }) =>
+          `scheduler-toolbar__button scheduler-toolbar__button--${name}`,
+        dayHeaderClass: "scheduler-day-header",
+        dayHeaderInnerClass: "scheduler-day-header__inner",
+        dayCellClass: ({ isOther, isToday }) =>
+          [
+            "scheduler-day-cell",
+            isToday ? "scheduler-day-cell--today" : "",
+            isOther ? "scheduler-day-cell--other" : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        dayCellInnerClass: "scheduler-day-cell__inner",
+        dayCellTopClass: "scheduler-day-cell__top",
+        eventInnerClass: "scheduler-event__inner",
+        eventTimeClass: "scheduler-event__time",
+        eventTitleClass: "scheduler-event__title",
+        moreLinkClass: "scheduler-more-link",
+        popoverClass: "scheduler-popover",
+        listDaysClass: "scheduler-list",
+        listDayHeaderClass: "scheduler-list__day",
+        nowIndicatorLineClass: "scheduler-now-indicator",
+        eventTimeFormat: {
+          hour: "2-digit",
+          minute: "2-digit",
+          meridiem: "short",
+        },
+        eventClick(info) {
+          openDay(info.event.start);
+        },
+        dateClick(info) {
+          openDay(info.date);
+        },
+        eventDidMount(info) {
+          const recipient = info.event.extendedProps.recipient || "Unknown";
+          info.el.setAttribute(
+            "aria-label",
+            `${formatTime(info.event.start)} message to ${recipient}`,
           );
-          modal.current?.showModal();
-        };
-
-        const calendar = new FullCalendar.Calendar(calendarElement.current, {
-          initialView: "dayGridMonth",
-          headerToolbar: {
-            left: "prev,next today",
-            center: "title",
-            right: "dayGridMonth,timeGridWeek,listWeek",
-          },
-          buttonText: {
-            today: "Today",
-            month: "Month",
-            week: "Week",
-            list: "Agenda",
-          },
-          events: [],
-          themeSystem: "standard",
-          height: "auto",
-          fixedWeekCount: false,
-          dayMaxEvents: 3,
-          navLinks: true,
-          nowIndicator: true,
-          stickyHeaderDates: true,
-          eventDisplay: "block",
-          displayEventTime: true,
-          eventTimeFormat: {
-            hour: "2-digit",
-            minute: "2-digit",
-            meridiem: "short",
-          },
-          eventClick(info) {
-            openDay(info.event.start);
-          },
-          dateClick(info) {
-            openDay(info.date);
-          },
-          eventDidMount(info) {
-            const recipient = info.event.extendedProps.recipient || "Unknown";
-            info.el.setAttribute(
-              "aria-label",
-              `${formatTime(info.event.start)} message to ${recipient}`,
-            );
-          },
-        });
-
-        calendar.render();
-        calendarInstance.current = calendar;
-        setCalendarReady(true);
-      })
-      .catch((loadError) => {
-        setError(`${loadError.message}. Check your connection and try again.`);
+        },
       });
 
+      calendar.render();
+      calendarInstance.current = calendar;
+      themeObserver = new MutationObserver(() => {
+        calendar.setOption(
+          "colorScheme",
+          document.documentElement.dataset.theme === "night" ? "dark" : "light",
+        );
+      });
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+      setCalendarReady(true);
+    } catch (loadError) {
+      setError(loadError.message || "Could not initialize the calendar");
+    }
+
     return () => {
-      disposed = true;
+      themeObserver?.disconnect();
       calendarInstance.current?.destroy();
       calendarInstance.current = null;
       stylesheet.remove();
@@ -246,8 +276,12 @@ export default function Calendar() {
 
   useEffect(() => {
     if (!calendarReady || !calendarInstance.current) return;
-    calendarInstance.current.removeAllEvents();
-    calendarInstance.current.addEventSource(filteredEvents.map(calendarEvent));
+    calendarInstance.current.batchRendering(() => {
+      calendarInstance.current.removeAllEvents();
+      calendarInstance.current.addEventSource(
+        filteredEvents.map(calendarEvent),
+      );
+    });
   }, [calendarReady, filteredEvents]);
 
   const presentStatuses = useMemo(
@@ -464,6 +498,12 @@ export default function Calendar() {
                           <span className={`badge badge-sm ${meta.badge}`}>
                             {meta.label}
                           </span>
+                          {props.recurrence && (
+                            <span className="badge badge-primary badge-sm gap-1 capitalize">
+                              <i className="fa-solid fa-repeat" />
+                              {props.recurrence}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/55">
                           <span>
@@ -475,6 +515,7 @@ export default function Calendar() {
                             {props.messageType || "text"}
                           </span>
                           <span>{props.isGroup ? "Group" : "Contact"}</span>
+                          {props.projected && <span>Recurring occurrence</span>}
                         </div>
                         {props.messageText && (
                           <p className="mt-3 line-clamp-2 rounded-lg bg-base-200/60 p-3 text-sm text-base-content/70">
@@ -516,12 +557,7 @@ export default function Calendar() {
               </Link>
             </div>
           </div>
-          <button
-            type="button"
-            className="modal-backdrop"
-            onClick={() => modal.current?.close()}
-            aria-label="Close daily schedule"
-          />
+          <ModalBackdrop modalRef={modal} label="Close daily schedule" />
         </dialog>
       </div>
     </DashboardLayout>

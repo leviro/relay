@@ -6,14 +6,40 @@ import {
   useState,
 } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
 import Footer from "./Footer.jsx";
 import MobileBottomNav from "./MobileBottomNav.jsx";
 import PageLoader from "./PageLoader.jsx";
 import Sidebar from "./Sidebar.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
+import WhatsAppAvatar from "./WhatsAppAvatar.jsx";
 
 const DashboardShellContext = createContext(false);
+const SIDEBAR_STORAGE_KEY = "wa-scheduler-sidebar-collapsed";
+const ROUTE_META = {
+  "/": { label: "Dashboard", icon: "fa-gauge-high" },
+  "/session": { label: "Session", icon: "fa-mobile-screen" },
+  "/compose": { label: "Compose", icon: "fa-pen-to-square" },
+  "/queue": { label: "Queue", icon: "fa-list-check" },
+  "/scheduled": { label: "Scheduled", icon: "fa-clock" },
+  "/contacts": { label: "Contacts", icon: "fa-address-book" },
+  "/templates": { label: "Templates", icon: "fa-file-lines" },
+  "/templates-v2": { label: "Templates", icon: "fa-file-lines" },
+  "/calendar": { label: "Calendar", icon: "fa-calendar-days" },
+  "/campaign": { label: "Campaigns", icon: "fa-rocket" },
+  "/api-access": { label: "API Access", icon: "fa-key" },
+  "/logs": { label: "Logs", icon: "fa-scroll" },
+  "/settings": { label: "Settings", icon: "fa-gear" },
+};
+
+function savedSidebarState() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 function RouteLoader() {
   return (
@@ -26,10 +52,15 @@ function RouteLoader() {
 
 function DashboardShell({ children }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(savedSidebarState);
   const [username, setUsername] = useState(null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const whatsAppSession = useWhatsAppSession();
+  const route = ROUTE_META[pathname] || {
+    label: "WA Scheduler",
+    icon: "fa-link",
+  };
 
   useEffect(() => {
     const bodyClasses = [
@@ -56,6 +87,17 @@ function DashboardShell({ children }) {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_STORAGE_KEY,
+        String(sidebarCollapsed),
+      );
+    } catch {
+      // The layout still works when storage is unavailable.
+    }
+  }, [sidebarCollapsed]);
+
   // Close the mobile drawer whenever the route changes (nav links don't
   // otherwise uncheck the DaisyUI drawer checkbox).
   // biome-ignore lint/correctness/useExhaustiveDependencies: pathname intentionally triggers drawer closure
@@ -68,7 +110,6 @@ function DashboardShell({ children }) {
     try {
       await api("/auth/logout", { method: "POST" });
     } finally {
-      setUserMenuOpen(false);
       navigate("/auth/login", { replace: true });
     }
   }
@@ -85,79 +126,79 @@ function DashboardShell({ children }) {
           onChange={(event) => setDrawerOpen(event.target.checked)}
         />
         <div className="drawer-content flex min-h-screen min-w-0 flex-col">
-          <header className="safe-area-top sticky top-0 z-40 border-b border-base-200 bg-base-100/95 shadow-sm backdrop-blur lg:hidden">
-            <div className="flex min-h-14 items-center justify-between px-3 sm:px-4">
+          <header className="safe-area-top sticky top-0 z-40 border-b border-base-200 bg-base-100/95 shadow-sm backdrop-blur">
+            <div className="flex min-h-16 items-center gap-2 px-3 sm:px-4 lg:px-6">
               <button
                 type="button"
-                className="btn btn-ghost btn-square"
+                className="btn btn-ghost btn-square lg:hidden"
                 aria-label="Open menu"
                 aria-expanded={drawerOpen}
                 aria-controls="dashboard-navigation"
                 onClick={() => setDrawerOpen(true)}
               >
-                <i className="fa-solid fa-bars text-xl" />
+                <i className="fa-solid fa-bars text-lg" />
               </button>
-              <Link
-                to="/"
-                className="flex items-center gap-2 text-primary font-bold"
+              <button
+                type="button"
+                className="btn btn-ghost btn-square hidden lg:inline-flex"
+                aria-label={
+                  sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"
+                }
+                aria-pressed={sidebarCollapsed}
+                onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+                title={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
               >
-                <img
-                  src="/images/pwa-icon.svg"
-                  alt=""
-                  className="h-7 w-7 rounded-lg"
+                <i
+                  className={`fa-solid ${sidebarCollapsed ? "fa-angles-right" : "fa-angles-left"}`}
                 />
-                <span className="text-sm">WA Scheduler</span>
-              </Link>
-              <div className="flex items-center gap-1">
-                <ThemeToggle compact />
-                <div
-                  className={`dropdown dropdown-end${userMenuOpen ? " dropdown-open" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-circle avatar"
-                    onClick={() => setUserMenuOpen((open) => !open)}
-                    aria-label="Open account menu"
-                    aria-expanded={userMenuOpen}
-                  >
-                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <i className="fa-solid fa-user text-primary" />
-                    </div>
-                  </button>
-                  <ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-52 border border-base-200">
-                    <li className="menu-title">
-                      <span className="text-xs opacity-60">Signed in as</span>
-                    </li>
-                    <li>
-                      <span className="font-medium text-sm">
-                        <i className="fa-solid fa-user-circle text-primary" />{" "}
-                        {username || "..."}
-                      </span>
-                    </li>
-                    <div className="divider my-1" />
-                    <li>
-                      <Link
-                        to="/settings"
-                        className="gap-2"
-                        onClick={() => setUserMenuOpen(false)}
-                      >
-                        <i className="fa-solid fa-gear" />
-                        Settings
-                      </Link>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        onClick={logout}
-                        className="gap-2 text-error"
-                      >
-                        <i className="fa-solid fa-right-from-bracket" />
-                        Logout
-                      </button>
-                    </li>
-                  </ul>
+              </button>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 font-semibold">
+                  <i className={`fa-solid ${route.icon} text-primary`} />
+                  <span className="truncate">{route.label}</span>
+                </div>
+                <div className="hidden truncate font-mono text-[0.68rem] text-base-content/45 xs:block">
+                  {pathname}
                 </div>
               </div>
+
+              <Link
+                to="/session"
+                className="platform-account hidden min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 sm:flex"
+                title="Open WhatsApp session"
+              >
+                <WhatsAppAvatar
+                  image={whatsAppSession.profileImage}
+                  name={whatsAppSession.name}
+                  connected={whatsAppSession.status === "connected"}
+                  className="size-9"
+                />
+                <span className="hidden min-w-0 xl:block">
+                  <span className="block max-w-40 truncate text-sm font-semibold">
+                    {whatsAppSession.name || username || "Administrator"}
+                  </span>
+                  <span
+                    className={`block text-[0.68rem] capitalize ${whatsAppSession.status === "connected" ? "text-success" : "text-base-content/50"}`}
+                  >
+                    {whatsAppSession.status === "connected"
+                      ? whatsAppSession.directorySyncing
+                        ? "Syncing directory…"
+                        : whatsAppSession.phoneNumber || "Connected"
+                      : whatsAppSession.status}
+                  </span>
+                </span>
+              </Link>
+              <ThemeToggle compact className="navbar-action" />
+              <button
+                type="button"
+                className="btn btn-ghost btn-circle navbar-action text-error"
+                onClick={logout}
+                aria-label="Log out of WA Scheduler"
+                title="Log out"
+              >
+                <i className="fa-solid fa-right-from-bracket" />
+              </button>
             </div>
           </header>
           <main className="fade-in mx-auto min-h-full w-full min-w-0 max-w-7xl flex-1 px-3 py-4 sm:px-4 md:px-6 lg:px-8">
@@ -169,12 +210,16 @@ function DashboardShell({ children }) {
           <MobileBottomNav onOpenMenu={() => setDrawerOpen(true)} />
         </div>
         <div id="dashboard-navigation" className="drawer-side z-50">
-          <label
-            htmlFor="drawer"
+          <button
+            type="button"
             aria-label="close sidebar"
-            className="drawer-overlay"
+            className="drawer-overlay border-0 p-0"
+            onClick={() => setDrawerOpen(false)}
           />
-          <Sidebar />
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onNavigate={() => setDrawerOpen(false)}
+          />
         </div>
       </div>
     </DashboardShellContext.Provider>

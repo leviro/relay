@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
+import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api } from "../lib/api.js";
 
 const mediaHelp = {
@@ -27,6 +28,7 @@ const typeIcons = {
 
 export default function Templates() {
   const modal = useRef(null);
+  const { confirm } = useAppDialog();
   const content = useRef(null);
   const [templates, setTemplates] = useState([]);
   const [error, setError] = useState(null);
@@ -111,7 +113,13 @@ export default function Templates() {
   }
 
   async function deleteTemplate(id) {
-    if (!window.confirm("Delete this template?")) return;
+    const accepted = await confirm({
+      title: "Delete template?",
+      message: "This saved template will be permanently deleted.",
+      confirmLabel: "Delete template",
+      tone: "danger",
+    });
+    if (!accepted) return;
     setError(null);
     try {
       const response = await api(`/api/simple-templates/${id}`, {
@@ -250,7 +258,7 @@ export default function Templates() {
             <form className="space-y-4" onSubmit={createTemplate}>
               <div className="form-control">
                 <label htmlFor="field-3" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-heading text-base-content/50" />
                     Title
                   </span>
@@ -258,7 +266,7 @@ export default function Templates() {
                 <input
                   id="field-3"
                   type="text"
-                  className="input input-bordered w-full"
+                  className="input  w-full"
                   placeholder="e.g. Welcome Message"
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
@@ -267,14 +275,14 @@ export default function Templates() {
               </div>
               <div className="form-control">
                 <label htmlFor="field-2" className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-tag text-base-content/50" />
                     Message Type
                   </span>
                 </label>
                 <select
                   id="field-2"
-                  className="select select-bordered w-full"
+                  className="select  w-full"
                   value={type}
                   onChange={(event) => setType(event.target.value)}
                 >
@@ -288,7 +296,7 @@ export default function Templates() {
               {type !== "text" && (
                 <div className="form-control">
                   <label htmlFor="field" className="label">
-                    <span className="label-text flex items-center gap-2">
+                    <span className=" flex items-center gap-2">
                       <i className="fa-solid fa-cloud-arrow-up text-base-content/50" />
                       Media File
                     </span>
@@ -296,14 +304,14 @@ export default function Templates() {
                   <input
                     id="field"
                     type="file"
-                    className="file-input file-input-bordered w-full"
+                    className="file-input file- w-full"
                     accept={mediaAccept[type]}
                     onChange={(event) =>
                       setMedia(event.target.files?.[0] || null)
                     }
                   />
                   <div className="label">
-                    <span className="label-text-alt opacity-70">
+                    <span className="text-sm opacity-70">
                       {mediaHelp[type]}
                     </span>
                   </div>
@@ -311,7 +319,7 @@ export default function Templates() {
               )}
               <div className="form-control">
                 <label className="label">
-                  <span className="label-text flex items-center gap-2">
+                  <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-align-left text-base-content/50" />
                     {type === "text" ? "Content" : "Caption"}
                   </span>
@@ -359,7 +367,7 @@ export default function Templates() {
                       </ul>
                     </span>
                     <span
-                      className="label-text-alt text-info tooltip"
+                      className="text-sm text-info tooltip"
                       data-tip="Use {{variable}} for dynamic content. Click 'Insert Variable' to add."
                     >
                       <i className="fa-solid fa-circle-question" />
@@ -368,7 +376,7 @@ export default function Templates() {
                 </label>
                 <textarea
                   ref={content}
-                  className="textarea textarea-bordered h-40 text-sm leading-relaxed font-mono"
+                  className="textarea  h-40 text-sm leading-relaxed font-mono"
                   placeholder={
                     type === "text"
                       ? "Type your message... e.g. Hello {{name}}, your order is ready!"
@@ -404,9 +412,7 @@ export default function Templates() {
               </div>
             </form>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <ModalBackdrop modalRef={modal} label="Close template form" />
         </dialog>
       </div>
     </DashboardLayout>

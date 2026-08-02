@@ -6,6 +6,7 @@ import {
   Routes,
   useNavigate,
 } from "react-router-dom";
+import { AppDialogProvider } from "./components/AppDialog.jsx";
 import DashboardLayout from "./components/DashboardLayout.jsx";
 import PwaManager from "./components/PwaManager.jsx";
 import Login from "./pages/Login.jsx";
@@ -40,28 +41,30 @@ function AuthRedirectBridge() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthRedirectBridge />
-      <PwaManager />
-      <Routes>
-        <Route path="/auth/login" element={<Login />} />
-        <Route element={<DashboardLayout />}>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/calendar" element={<Calendar />} />
-          <Route path="/templates" element={<Templates />} />
-          <Route path="/api-access" element={<ApiAccess />} />
-          <Route path="/session" element={<Session />} />
-          <Route path="/queue" element={<Queue />} />
-          <Route path="/logs" element={<Logs />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/campaign" element={<Campaign />} />
-          <Route path="/templates-v2" element={<TemplatesV2 />} />
-          <Route path="/audit" element={<Navigate to="/logs" replace />} />
-          <Route path="/scheduled" element={<Scheduled />} />
-          <Route path="/contacts" element={<Contacts />} />
-          <Route path="/compose" element={<Compose />} />
-        </Route>
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      <AppDialogProvider>
+        <AuthRedirectBridge />
+        <PwaManager />
+        <Routes>
+          <Route path="/auth/login" element={<Login />} />
+          <Route element={<DashboardLayout />}>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/calendar" element={<Calendar />} />
+            <Route path="/templates" element={<Templates />} />
+            <Route path="/api-access" element={<ApiAccess />} />
+            <Route path="/session" element={<Session />} />
+            <Route path="/queue" element={<Queue />} />
+            <Route path="/logs" element={<Logs />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/campaign" element={<Campaign />} />
+            <Route path="/templates-v2" element={<TemplatesV2 />} />
+            <Route path="/audit" element={<Navigate to="/logs" replace />} />
+            <Route path="/scheduled" element={<Scheduled />} />
+            <Route path="/contacts" element={<Contacts />} />
+            <Route path="/compose" element={<Compose />} />
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AppDialogProvider>
     </BrowserRouter>
   );
 }

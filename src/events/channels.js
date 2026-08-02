@@ -44,3 +44,4 @@ export const COMMANDS = {
 };
 
 export const COMMAND_QUEUE_NAME = "worker-commands";
+export const CONTACT_VALIDATION_QUEUE_NAME = "worker-contact-validation";

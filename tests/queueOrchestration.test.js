@@ -48,8 +48,13 @@ jest.unstable_mockModule("../src/lib/logger.js", () => ({
   }),
 }));
 
-const { addJob, cancelJob, reconcileBullMessageJobs, rescheduleJob } =
-  await import("../src/services/queue.js");
+const {
+  addJob,
+  cancelJob,
+  markBullJobFailed,
+  reconcileBullMessageJobs,
+  rescheduleJob,
+} = await import("../src/services/queue.js");
 
 function persisted(input) {
   const value = {
@@ -89,6 +94,7 @@ describe("message queue orchestration", () => {
         status: "scheduled",
         recurrence: "daily",
         seriesId: "6f4de755-c677-4d66-a228-45fd247a36f0",
+        recurrenceAnchor: new Date("2026-08-02T10:00:00.000Z"),
       }),
     );
     expect(addStoredMessageJob).toHaveBeenCalledWith(
@@ -140,6 +146,72 @@ describe("message queue orchestration", () => {
     expect(result.job_id).toBe("job-2");
   });
 
+  test("rescheduling a recurring job moves the future series anchor", async () => {
+    const existing = {
+      jobId: "job-recurring",
+      jid: "201000000000@s.whatsapp.net",
+      type: "text",
+      text: "hello",
+      status: "scheduled",
+      recurrence: "weekly",
+      recurrenceAnchor: new Date("2026-08-02T10:00:00.000Z"),
+      scheduleAt: new Date("2026-08-02T10:00:00.000Z"),
+    };
+    findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(existing) });
+
+    await rescheduleJob("job-recurring", "2026-08-04T12:00:00.000Z");
+
+    expect(replaceStoredMessageJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recurrenceAnchor: new Date("2026-08-04T12:00:00.000Z"),
+      }),
+    );
+    expect(updateOne).toHaveBeenCalledWith(
+      { jobId: "job-recurring" },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          recurrenceAnchor: new Date("2026-08-04T12:00:00.000Z"),
+        }),
+      }),
+    );
+  });
+
+  test("a terminal failed occurrence still schedules the next recurrence", async () => {
+    const failed = {
+      jobId: "failed-occurrence",
+      jid: "201000000000@s.whatsapp.net",
+      type: "text",
+      text: "hello",
+      status: "failed",
+      recurrence: "weekly",
+      recurrenceAnchor: new Date("2099-08-02T10:00:00.000Z"),
+      scheduleAt: new Date("2099-08-02T10:00:00.000Z"),
+      seriesId: "recurring-series",
+    };
+    findOneAndUpdate.mockReturnValue({
+      lean: jest.fn().mockResolvedValue(failed),
+    });
+    findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    create.mockImplementation(async (input) => persisted(input));
+
+    await markBullJobFailed(
+      failed.jobId,
+      new Error("delivery failed"),
+      5,
+      false,
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recurrence: "weekly",
+        recurrenceAnchor: failed.recurrenceAnchor,
+        seriesId: "recurring-series",
+        parentJobId: failed.jobId,
+      }),
+    );
+    expect(addStoredMessageJob).toHaveBeenCalled();
+  });
+
   test("restores a removed BullMQ job if cancellation persistence fails", async () => {
     const existing = {
       jobId: "job-3",
@@ -178,6 +250,52 @@ describe("message queue orchestration", () => {
     const result = await reconcileBullMessageJobs();
 
     expect(addStoredMessageJob).toHaveBeenCalledWith(record);
-    expect(result).toEqual({ checked: 1, restored: 1, finalized: 0 });
+    expect(result).toEqual({
+      checked: 1,
+      restored: 1,
+      finalized: 0,
+      recurringRestored: 0,
+    });
+  });
+
+  test("repairs a recurring series interrupted after terminal persistence", async () => {
+    const emptyQuery = {
+      sort: jest.fn().mockReturnValue({
+        limit: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      }),
+    };
+    const interrupted = {
+      jobId: "series-occurrence",
+      seriesId: "series-root",
+      jid: "201000000000@s.whatsapp.net",
+      type: "text",
+      text: "hello",
+      status: "completed",
+      recurrence: "daily",
+      recurrenceAnchor: new Date("2099-08-02T10:00:00.000Z"),
+      scheduleAt: new Date("2099-08-02T10:00:00.000Z"),
+    };
+    const recurringQuery = {
+      sort: jest.fn().mockReturnValue({
+        limit: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([interrupted]),
+        }),
+      }),
+    };
+    find.mockReturnValueOnce(emptyQuery).mockReturnValueOnce(recurringQuery);
+    findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    create.mockImplementation(async (input) => persisted(input));
+
+    const result = await reconcileBullMessageJobs();
+
+    expect(result.recurringRestored).toBe(1);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        seriesId: "series-root",
+        parentJobId: "series-occurrence",
+      }),
+    );
   });
 });

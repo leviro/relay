@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import DataTable from "../components/DataTable.jsx";
 import { apiJson } from "../lib/api.js";
 
 const typeIcon = {
@@ -201,57 +202,48 @@ export default function Dashboard() {
                 <i className="fa-solid fa-clock text-info" />
                 Upcoming Scheduled Messages
               </h2>
+              <DataTable
+                columns={["To", "Type", "Scheduled"]}
+                empty={upcoming.length === 0}
+                emptyIcon="fa-calendar-xmark"
+                emptyText="No scheduled messages"
+                tableClassName="table table-sm"
+              >
+                {upcoming.map((job) => (
+                  <tr key={job._id || job.id || job.job_id} className="hover">
+                    <td className="max-w-[150px] truncate font-mono text-sm">
+                      {job.jid}
+                    </td>
+                    <td>
+                      <span className="badge badge-sm badge-outline">
+                        <i
+                          className={`fa-solid ${typeIcon[job.type] || "fa-message"} mr-1`}
+                        />
+                        {job.type}
+                      </span>
+                      {job.recurrence && (
+                        <span className="badge badge-sm badge-primary ml-1 gap-1">
+                          <i className="fa-solid fa-repeat" />
+                          {job.recurrence}
+                        </span>
+                      )}
+                    </td>
+                    <td className="text-sm">
+                      {new Date(job.schedule_at).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
               {upcoming.length > 0 ? (
-                <>
-                  <div className="overflow-x-auto">
-                    <table className="table table-sm">
-                      <thead>
-                        <tr>
-                          <th>To</th>
-                          <th>Type</th>
-                          <th>Scheduled</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {upcoming.map((job) => (
-                          <tr key={job._id || job.id} className="hover">
-                            <td className="max-w-[150px] truncate font-mono text-sm">
-                              {job.jid}
-                            </td>
-                            <td>
-                              <span className="badge badge-sm badge-outline">
-                                <i
-                                  className={`fa-solid ${typeIcon[job.type] || "fa-message"} mr-1`}
-                                />
-                                {job.type}
-                              </span>
-                            </td>
-                            <td className="text-sm">
-                              {new Date(job.schedule_at).toLocaleString()}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="card-actions justify-end mt-4">
-                    <Link
-                      to="/scheduled"
-                      className="btn btn-ghost btn-sm gap-2"
-                    >
-                      View All
-                      <i className="fa-solid fa-arrow-right" />
-                    </Link>
-                  </div>
-                </>
+                <div className="card-actions justify-end mt-4">
+                  <Link to="/scheduled" className="btn btn-ghost btn-sm gap-2">
+                    View All
+                    <i className="fa-solid fa-arrow-right" />
+                  </Link>
+                </div>
               ) : (
-                <div className="text-center py-8 text-base-content/60">
-                  <i className="fa-solid fa-calendar-xmark text-4xl mb-4 opacity-30" />
-                  <p>No scheduled messages</p>
-                  <Link
-                    to="/compose"
-                    className="btn btn-primary btn-sm mt-4 gap-2"
-                  >
+                <div className="card-actions justify-center mt-4">
+                  <Link to="/compose" className="btn btn-primary btn-sm gap-2">
                     <i className="fa-solid fa-plus" />
                     Schedule a message
                   </Link>

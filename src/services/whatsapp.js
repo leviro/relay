@@ -24,6 +24,7 @@ import pino from "pino";
 import QRCode from "qrcode";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import { writeAudit } from "../models/AuditLog.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
 import { WaGroup } from "../models/WaGroup.js";
@@ -31,7 +32,11 @@ import { WaGroup } from "../models/WaGroup.js";
 // Models
 import { WaSession } from "../models/WaSession.js";
 import { clearAuthState, useMongoDBAuthState } from "./baileys_auth.js";
-import { bindStoreToSocket, getContactJidsFromCache } from "./contactsStore.js";
+import {
+  bindStoreToSocket,
+  clearContactsCache,
+  getContactJidsFromCache,
+} from "./contactsStore.js";
 import {
   getRetryState,
   handleConnectionFailure,
@@ -56,6 +61,127 @@ const logger = createLogger("whatsapp");
 let sock = null;
 let eventBroadcaster = null;
 let connectionStartPromise = null;
+let channelSyncPromise = null;
+let sessionDeletionInProgress = false;
+let sessionGeneration = 0;
+let whatsappOperationTail = Promise.resolve();
+let lastDirectoryRequestAt = 0;
+const directoryWrites = new Set();
+const DIRECTORY_REQUEST_MIN_DELAY_MS = 900;
+const DIRECTORY_REQUEST_JITTER_MS = 700;
+const PROFILE_IMAGE_MAX_BYTES = 256 * 1024;
+
+function runWhatsAppOperation(task) {
+  const result = whatsappOperationTail.then(task, task);
+  whatsappOperationTail = result.catch(() => {});
+  return result;
+}
+
+function trackDirectoryWrite(task) {
+  const promise = Promise.resolve(task)
+    .catch((error) => {
+      logger.error({ err: error }, "Failed to persist WhatsApp directory data");
+    })
+    .finally(() => {
+      directoryWrites.delete(promise);
+    });
+  directoryWrites.add(promise);
+  return promise;
+}
+
+function runDirectoryRequest(task) {
+  const execute = async () => {
+    if (lastDirectoryRequestAt) {
+      const interval =
+        DIRECTORY_REQUEST_MIN_DELAY_MS +
+        Math.floor(Math.random() * DIRECTORY_REQUEST_JITTER_MS);
+      const waitMs = Math.max(
+        0,
+        lastDirectoryRequestAt + interval - Date.now(),
+      );
+      if (waitMs) await delay(waitMs);
+    }
+    lastDirectoryRequestAt = Date.now();
+    return task();
+  };
+  return runWhatsAppOperation(execute);
+}
+
+function disconnectStatusCode(error) {
+  const value =
+    error?.output?.statusCode ??
+    error?.data?.statusCode ??
+    error?.statusCode ??
+    error?.cause?.output?.statusCode;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function downloadProfileImage(url) {
+  if (!url || typeof url !== "string") return null;
+  if (url.startsWith("data:image/")) return url;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) return null;
+
+    const contentType = response.headers
+      .get("content-type")
+      ?.split(";", 1)[0]
+      ?.toLowerCase();
+    if (!contentType?.startsWith("image/") || contentType === "image/svg+xml") {
+      return null;
+    }
+
+    const declaredLength = Number(response.headers.get("content-length") || 0);
+    if (declaredLength > PROFILE_IMAGE_MAX_BYTES) return null;
+
+    const chunks = [];
+    let received = 0;
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > PROFILE_IMAGE_MAX_BYTES) {
+        controller.abort();
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+
+    return `data:${contentType};base64,${Buffer.concat(chunks).toString("base64")}`;
+  } catch (error) {
+    if (error?.name !== "AbortError") {
+      logger.warn({ err: error }, "Failed to cache WhatsApp profile image");
+    }
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchOwnProfileImage(socket, jid) {
+  if (!jid) return null;
+  try {
+    const generation = sessionGeneration;
+    const url = await runDirectoryRequest(() => {
+      if (generation !== sessionGeneration) return null;
+      return socket.profilePictureUrl(
+        jidNormalizedUser(jid),
+        "preview",
+        10_000,
+      );
+    });
+    return downloadProfileImage(url);
+  } catch (error) {
+    logger.warn({ err: error }, "Could not load the connected profile image");
+    return null;
+  }
+}
 /**
  * Get contacts from cache for status broadcasting.
  * Falls back to database if cache is empty.
@@ -153,10 +279,11 @@ function getMediaTypeAttr(message) {
  * @param {string} opts.fileEncSha256B64 - base64 SHA256; plaintext hash here
  */
 async function uploadNewsletterMedia(
+  socket,
   filePath,
   { mediaType, fileEncSha256B64 },
 ) {
-  const conn = await sock.refreshMediaConn(false);
+  const conn = await socket.refreshMediaConn(false);
   const body = await fs.promises.readFile(filePath);
 
   // whatsmeow uses base64.URLEncoding over the plaintext SHA256 — URL-safe
@@ -288,12 +415,25 @@ async function enrichNewsletterMedia(content) {
  * @param {Object} options - Baileys MiscMessageGenerationOptions
  * @returns {Promise<Object>} the full WAMessage
  */
-async function sendViaSocket(jid, content, options = {}) {
+function sendViaSocket(jid, content, options = {}) {
+  const generation = sessionGeneration;
+  const socket = sock;
+  return runWhatsAppOperation(() => {
+    if (generation !== sessionGeneration || socket !== sock || !isConnected()) {
+      throw new Error(
+        "WhatsApp connection changed before the message was sent",
+      );
+    }
+    return sendViaSocketNow(socket, jid, content, options);
+  });
+}
+
+async function sendViaSocketNow(socket, jid, content, options = {}) {
   if (!isJidNewsletter(jid)) {
-    return sock.sendMessage(jid, content, options);
+    return socket.sendMessage(jid, content, options);
   }
 
-  const userJid = sock.user?.id;
+  const userJid = socket.user?.id;
   const messageId = generateMessageIDV2(userJid);
 
   // Captured from our uploader — Baileys' upload contract has no slot for it.
@@ -307,7 +447,7 @@ async function sendViaSocket(jid, content, options = {}) {
       userJid,
       messageId,
       upload: async (filePath, uploadOpts) => {
-        const res = await uploadNewsletterMedia(filePath, uploadOpts);
+        const res = await uploadNewsletterMedia(socket, filePath, uploadOpts);
         mediaHandle = res.handle;
         return { mediaUrl: res.mediaUrl, directPath: res.directPath };
       },
@@ -317,7 +457,7 @@ async function sendViaSocket(jid, content, options = {}) {
 
   const mediatype = getMediaTypeAttr(fullMsg.message);
 
-  await sock.sendNode({
+  await socket.sendNode({
     tag: "message",
     attrs: {
       to: jid,
@@ -342,140 +482,154 @@ async function sendViaSocket(jid, content, options = {}) {
   return fullMsg;
 }
 
-/**
- * Get current connection state
- */
-/**
- * Get channels from WhatsApp
- */
-async function fetchChannelsFromWA(sock) {
-  try {
-    const result = await executeWMexQuery(
+function extractInviteCode(value) {
+  if (!value || typeof value !== "string") return null;
+  return value.includes("/") ? value.split("/").filter(Boolean).at(-1) : value;
+}
+
+async function synchronizeChannels(socket, generation) {
+  const result = await runDirectoryRequest(() => {
+    if (generation !== sessionGeneration) return [];
+    return executeWMexQuery(
       {},
       "6388546374527196",
       "xwa2_newsletter_subscribed",
-      sock.query,
-      sock.generateMessageTag,
+      socket.query,
+      socket.generateMessageTag,
     );
+  });
+  if (!Array.isArray(result)) {
+    throw new Error("WhatsApp returned an invalid channel directory response");
+  }
+  const channels = result;
+  const channelJids = channels.map((channel) => channel.id).filter(Boolean);
+  const existing = channelJids.length
+    ? await WaChannel.find({ jid: { $in: channelJids } }).lean()
+    : [];
+  const existingByJid = new Map(
+    existing.map((channel) => [channel.jid, channel]),
+  );
+  const saved = [];
 
-    // Fetch metadata for each channel to get real subscriber count
-    if (result && result.length > 0) {
-      logger.info(
-        `Fetched ${result.length} channels, enriching with metadata...`,
-      );
+  logger.info(
+    { count: channels.length },
+    "Synchronizing WhatsApp channels sequentially",
+  );
 
-      // Fetch metadata for each channel to get subscriber count
-      const enrichedChannels = await Promise.all(
-        result.map(async (channel) => {
-          try {
-            const metadata = await sock.newsletterMetadata("jid", channel.id);
+  for (const rawChannel of channels) {
+    if (generation !== sessionGeneration) return [];
+    const jid = rawChannel.id;
+    if (!jid) continue;
 
-            // Handle different response formats:
-            // 1. Parsed format: { subscribers: number }
-            // 2. Raw format: { thread_metadata: { subscribers_count: string } }
-            let subscriberCount = 0;
-            if (metadata?.subscribers) {
-              subscriberCount = parseInt(metadata.subscribers, 10) || 0;
-            } else if (metadata?.thread_metadata?.subscribers_count) {
-              subscriberCount =
-                parseInt(metadata.thread_metadata.subscribers_count, 10) || 0;
-            }
+    const rawThread = rawChannel.thread_metadata || {};
+    const viewer = rawChannel.viewer_metadata || {};
+    const cached = existingByJid.get(jid);
+    let metadata = null;
 
-            return {
-              ...channel,
-              subscriber_count: subscriberCount,
-            };
-          } catch (err) {
-            logger.warn(
-              { err, channelId: channel.id },
-              "Failed to fetch channel metadata",
-            );
-            return channel;
-          }
-        }),
-      );
-
-      saveChannels(enrichedChannels);
-      logger.info(
-        `Fetched and saved ${result.length} channels with subscriber counts`,
+    try {
+      metadata = await runDirectoryRequest(() => {
+        if (generation !== sessionGeneration) return null;
+        return socket.newsletterMetadata("jid", jid);
+      });
+    } catch (error) {
+      logger.warn(
+        { err: error, channelId: jid },
+        "Failed to fetch channel metadata",
       );
     }
 
-    const channels = result.map((channel) => {
-      return {
-        id: channel.id,
-        name: channel.thread_metadata.name.text,
-        description: channel.thread_metadata.description.text,
-        inviteLink: channel.thread_metadata.invite_link,
-        verified: channel.thread_metadata.verification,
-        picture: {
-          preview: channel.thread_metadata.preview.direct_path,
-          picture: channel.thread_metadata.picture?.direct_path,
-        },
-        role: channel.viewer_metadata.role,
-      };
-    });
+    const imageId =
+      metadata?.picture?.id ||
+      rawThread.picture?.id ||
+      rawThread.preview?.id ||
+      null;
+    let image = cached?.image?.startsWith("data:image/") ? cached.image : null;
+    const imageChanged = imageId && imageId !== cached?.imageId;
 
-    return channels;
-  } catch (error) {
-    logger.error({ err: error }, "Error fetching newsletters");
-    return null;
+    if (!image || imageChanged) {
+      let imageUrl = metadata?.picture?.url || null;
+      if (!imageUrl) {
+        try {
+          imageUrl = await runDirectoryRequest(() => {
+            if (generation !== sessionGeneration) return null;
+            return socket.profilePictureUrl(jid, "preview", 10_000);
+          });
+        } catch (error) {
+          logger.warn(
+            { err: error, channelId: jid },
+            "Failed to resolve channel profile image",
+          );
+        }
+      }
+      if (imageUrl) {
+        // The loop is intentionally serial: neither WhatsApp profile queries
+        // nor their CDN downloads can fan out in the browser or worker.
+        image = (await downloadProfileImage(imageUrl)) || image;
+      }
+    }
+
+    if (generation !== sessionGeneration) return [];
+
+    const name =
+      metadata?.name ||
+      metadata?.thread_metadata?.name ||
+      rawThread.name?.text ||
+      cached?.name ||
+      "Unknown Channel";
+    const description =
+      metadata?.description ||
+      metadata?.thread_metadata?.description ||
+      rawThread.description?.text ||
+      null;
+    const subscriberCount =
+      Number(metadata?.subscribers) || Number(rawThread.subscribers_count) || 0;
+    const verification = metadata?.verification || rawThread.verification;
+    const inviteCode = extractInviteCode(
+      metadata?.invite || rawThread.invite || rawThread.invite_link,
+    );
+
+    const savedChannel = await WaChannel.findOneAndUpdate(
+      { jid },
+      {
+        name,
+        description,
+        subscriberCount,
+        role: viewer.role || cached?.role || "SUBSCRIBER",
+        isVerified: verification === "VERIFIED",
+        inviteCode,
+        image,
+        imageId,
+        isMuted: (metadata?.mute_state || viewer.mute) === "ON",
+        lastUpdated: new Date(),
+      },
+      { upsert: true, new: true, lean: true },
+    );
+    saved.push(savedChannel);
   }
+
+  if (generation !== sessionGeneration) return [];
+  await WaChannel.deleteMany(
+    channelJids.length ? { jid: { $nin: channelJids } } : {},
+  );
+  logger.info({ count: saved.length }, "WhatsApp channels synchronized");
+  return saved;
 }
 
 /**
- * Save channels
+ * Synchronize newsletters with a one-at-a-time request policy. Repeated UI or
+ * reconnect triggers share the same promise instead of starting another run.
  */
-/**
- * Save channels
- */
-async function saveChannels(channels) {
-  if (!channels || channels.length === 0) return;
-
-  const results = [];
-  for (const channel of channels) {
-    try {
-      const jid = channel.id || channel.jid;
-      if (!jid) continue;
-
-      const metadata = channel.thread_metadata || {};
-      const viewerMeta = channel.viewer_metadata || {};
-
-      const name = metadata.name?.text || "Unknown Channel";
-      const role = viewerMeta.role || "MEMBER";
-      const subscriberCount = channel.subscriber_count || 0;
-      const isVerified = metadata.verification === "VERIFIED";
-      const inviteCode = metadata.invite || null;
-      const description = metadata.description?.text || null;
-      const isMuted = viewerMeta.mute === "ON";
-      const image = metadata.preview?.direct_path || null;
-
-      const updateData = {
-        name,
-        role,
-        isVerified,
-        inviteCode,
-        isMuted,
-        lastUpdated: new Date(),
-      };
-
-      if (subscriberCount) updateData.subscriberCount = subscriberCount;
-      if (image) updateData.image = image;
-      if (description) updateData.description = description;
-
-      results.push(
-        WaChannel.findOneAndUpdate({ jid }, updateData, { upsert: true }),
-      );
-    } catch (error) {
-      logger.error({ err: error }, `Failed to process channel ${channel.id}`);
-    }
-  }
-
+export async function fetchChannelsFromWA(socket) {
+  if (channelSyncPromise) return channelSyncPromise;
+  const activePromise = synchronizeChannels(socket, sessionGeneration);
+  channelSyncPromise = activePromise;
   try {
-    await Promise.all(results);
-    logger.info(`Successfully updated ${channels.length} channels.`);
-  } catch (err) {
-    logger.error({ err }, "Failed to save channels to MongoDB");
+    return await activePromise;
+  } catch (error) {
+    logger.error({ err: error }, "Error fetching newsletters");
+    return [];
+  } finally {
+    if (channelSyncPromise === activePromise) channelSyncPromise = null;
   }
 }
 
@@ -493,6 +647,10 @@ export function isConnected() {
   return connectionState.status === "connected" && Boolean(sock);
 }
 
+export function isReadyForMessages() {
+  return isConnected() && !connectionState.directorySyncing;
+}
+
 /**
  * Forward worker state to the configured cross-process event broadcaster.
  */
@@ -503,10 +661,12 @@ function broadcast(event, data) {
 /**
  * Update session status in database
  */
-/**
- * Update session status in database
- */
-async function updateSessionInDb(status, phoneNumber = null, name = null) {
+async function updateSessionInDb(
+  status,
+  phoneNumber = null,
+  name = null,
+  profileImage = undefined,
+) {
   try {
     const updateData = {
       status,
@@ -515,6 +675,7 @@ async function updateSessionInDb(status, phoneNumber = null, name = null) {
 
     if (phoneNumber) updateData.phoneNumber = phoneNumber;
     if (name) updateData.name = name;
+    if (profileImage !== undefined) updateData.profileImage = profileImage;
 
     await WaSession.findOneAndUpdate({ sessionId: "default" }, updateData, {
       upsert: true,
@@ -524,77 +685,121 @@ async function updateSessionInDb(status, phoneNumber = null, name = null) {
   }
 }
 
+async function clearWhatsAppDirectory() {
+  const [contacts, groups, channels] = await Promise.all([
+    WaContact.deleteMany({}),
+    WaGroup.deleteMany({}),
+    WaChannel.deleteMany({}),
+  ]);
+  clearContactsCache();
+  logger.info(
+    {
+      contacts: contacts.deletedCount,
+      groups: groups.deletedCount,
+      channels: channels.deletedCount,
+    },
+    "Cleared WhatsApp-synchronized directory after logout",
+  );
+}
+
 /**
  * Delete session files and reset connection
  */
 export async function deleteSession() {
-  // Guard against double-deletion
-  if (connectionState.status === "logged_out") {
-    logger.debug("Session already logged out, skipping delete");
+  if (sessionDeletionInProgress) {
+    logger.debug("Session deletion already in progress");
     return true;
   }
+  sessionDeletionInProgress = true;
+  sessionGeneration += 1;
+  const pendingDirectoryTasks = [...directoryWrites];
+  if (channelSyncPromise) pendingDirectoryTasks.push(channelSyncPromise);
+  channelSyncPromise = null;
 
-  logger.info("Deleting session...");
-
-  // Close existing connection
-  if (sock) {
-    try {
-      await sock.logout();
-    } catch (error) {
-      // Ignore logout errors - connection may already be closed
-      logger.debug(
-        "Logout error (expected during forced disconnect):",
-        error?.message || "unknown",
-      );
-    }
-    try {
-      sock.end();
-    } catch (error) {
-      // Ignore end errors
-      logger.debug("Socket end error:", error?.message || "unknown");
-    }
-    sock = null;
-  }
-
-  // Delete session from database
   try {
-    await WaSession.deleteOne({ sessionId: "default" });
-    logger.info("Session data deleted from database");
-  } catch (error) {
-    logger.error({ err: error }, "Failed to delete session data");
+    if (connectionState.status === "logged_out" && !sock) {
+      await Promise.allSettled(pendingDirectoryTasks);
+      await clearWhatsAppDirectory();
+      return true;
+    }
+
+    logger.info("Deleting session...");
+
+    // Close existing connection
+    if (sock) {
+      try {
+        await sock.logout();
+      } catch (error) {
+        // Ignore logout errors - connection may already be closed
+        logger.debug(
+          "Logout error (expected during forced disconnect):",
+          error?.message || "unknown",
+        );
+      }
+      try {
+        sock.end();
+      } catch (error) {
+        // Ignore end errors
+        logger.debug("Socket end error:", error?.message || "unknown");
+      }
+      sock = null;
+    }
+
+    // Delete session from database
+    try {
+      await WaSession.deleteOne({ sessionId: "default" });
+      logger.info("Session data deleted from database");
+    } catch (error) {
+      logger.error({ err: error }, "Failed to delete session data");
+    }
+
+    // Wipe Baileys credentials and signal keys so the next connect starts cold
+    // (otherwise startConnection() reloads the revoked creds and gets 401).
+    try {
+      await clearAuthState();
+    } catch (error) {
+      logger.error({ err: error }, "Failed to clear Baileys auth state");
+    }
+
+    await Promise.allSettled(pendingDirectoryTasks);
+    await clearWhatsAppDirectory();
+
+    // Update state
+    replaceConnectionState({
+      status: "logged_out",
+      qr: null,
+      phoneNumber: null,
+      name: null,
+      profileImage: null,
+      directorySyncing: false,
+      lastConnected: null,
+    });
+
+    // Reset sync state
+    replaceSyncState({
+      isSyncing: false,
+      progress: 0,
+      contactsCount: 0,
+      chatsCount: 0,
+      messagesCount: 0,
+      isComplete: false,
+    });
+
+    await updateSessionInDb("logged_out");
+    broadcast("session", {
+      status: "logged_out",
+      phoneNumber: null,
+      name: null,
+      profileImage: null,
+      directorySyncing: false,
+      lastConnected: null,
+      sync: syncState,
+    });
+
+    return true;
+  } finally {
+    sessionDeletionInProgress = false;
   }
-
-  // Wipe Baileys credentials and signal keys so the next connect starts cold
-  // (otherwise startConnection() reloads the revoked creds and gets 401).
-  try {
-    await clearAuthState();
-  } catch (error) {
-    logger.error({ err: error }, "Failed to clear Baileys auth state");
-  }
-
-  // Update state
-  replaceConnectionState({
-    status: "logged_out",
-    qr: null,
-    phoneNumber: null,
-    name: null,
-    lastConnected: null,
-  });
-
-  // Reset sync state
-  replaceSyncState({
-    isSyncing: false,
-    progress: 0,
-    contactsCount: 0,
-    chatsCount: 0,
-    messagesCount: 0,
-    isComplete: false,
-  });
-
-  await updateSessionInDb("logged_out");
-  broadcast("session", { status: "logged_out", sync: syncState });
-
-  return true;
 }
 
 /**
@@ -674,6 +879,9 @@ export async function startConnection(manual = true) {
 async function createConnection(manual = true) {
   // Track if this is a manual start from UI
   isManualStart = manual;
+  sessionGeneration += 1;
+  channelSyncPromise = null;
+  const connectionGeneration = sessionGeneration;
   logger.info("Starting WhatsApp connection...");
 
   // Get auth state
@@ -701,7 +909,9 @@ async function createConnection(manual = true) {
   });
 
   // Bind contacts store to sock.ev to capture contacts from events
-  bindStoreToSocket(sock.ev);
+  bindStoreToSocket(sock.ev, {
+    isActive: () => connectionGeneration === sessionGeneration,
+  });
   logger.info("Contacts store bound to socket events");
 
   // Handle credentials update
@@ -709,6 +919,7 @@ async function createConnection(manual = true) {
 
   // Handle connection updates
   sock.ev.on("connection.update", async (update) => {
+    if (connectionGeneration !== sessionGeneration) return;
     const { connection, lastDisconnect, qr } = update;
 
     // Handle QR code
@@ -730,56 +941,60 @@ async function createConnection(manual = true) {
         broadcast("qr", { raw: qr });
       }
 
-      await updateSessionInDb("awaiting_qr");
+      await updateSessionInDb("qr");
     }
 
     // Handle connection state
     if (connection === "close") {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      const statusCode = disconnectStatusCode(lastDisconnect?.error);
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
       logger.warn(
         `Connection closed. Status code: ${statusCode}, Should reconnect: ${shouldReconnect}`,
       );
 
+      if (!shouldReconnect) {
+        if (!sessionDeletionInProgress) await deleteSession();
+        return;
+      }
+
+      sessionGeneration += 1;
+      channelSyncPromise = null;
       connectionState.status = "disconnected";
       connectionState.qr = null;
-
+      connectionState.directorySyncing = false;
       broadcast("session", {
         status: "disconnected",
+        directorySyncing: false,
         error: lastDisconnect?.error?.message,
       });
 
       await updateSessionInDb("disconnected");
 
-      if (shouldReconnect) {
-        // Only retry if connection was manually started from UI
-        if (isManualStart) {
-          // Handle retry logic for manual connections
-          await handleConnectionFailure(
-            lastDisconnect?.error,
-            () => startConnection(true), // Keep manual flag on retry
-            deleteSession,
-          );
-        } else {
-          // Auto-connect failed, don't retry - wait for user action
-          logger.info(
-            "Auto-connect failed, waiting for user to manually start connection...",
-          );
-          connectionState.status = "disconnected";
-          broadcast("session", {
-            status: "disconnected",
-            message: "Session invalid or expired. Please reconnect.",
-          });
-        }
+      // Only retry if connection was manually started from UI
+      if (isManualStart) {
+        // Handle retry logic for manual connections
+        await handleConnectionFailure(
+          lastDisconnect?.error,
+          () => startConnection(true), // Keep manual flag on retry
+          deleteSession,
+        );
       } else {
-        // Session logged out
-        await deleteSession();
+        // Auto-connect failed, don't retry - wait for user action
+        logger.info(
+          "Auto-connect failed, waiting for user to manually start connection...",
+        );
+        connectionState.status = "disconnected";
+        broadcast("session", {
+          status: "disconnected",
+          message: "Session invalid or expired. Please reconnect.",
+        });
       }
     } else if (connection === "connecting") {
       logger.info("Connecting to WhatsApp...");
       connectionState.status = "connecting";
-      broadcast("session", { status: "connecting" });
+      connectionState.directorySyncing = false;
+      broadcast("session", { status: "connecting", directorySyncing: false });
       await updateSessionInDb("connecting");
     } else if (connection === "open") {
       logger.info("Connected to WhatsApp!");
@@ -804,6 +1019,8 @@ async function createConnection(manual = true) {
         qr: null,
         phoneNumber: user?.id?.split(":")[0] || user?.id?.split("@")[0],
         name: user?.name || user?.verifiedName,
+        profileImage: null,
+        directorySyncing: true,
         lastConnected: new Date().toISOString(),
       });
 
@@ -811,6 +1028,8 @@ async function createConnection(manual = true) {
         status: "connected",
         phoneNumber: connectionState.phoneNumber,
         name: connectionState.name,
+        profileImage: connectionState.profileImage,
+        directorySyncing: true,
         sync: syncState, // Include sync state
       });
 
@@ -818,7 +1037,32 @@ async function createConnection(manual = true) {
         "connected",
         connectionState.phoneNumber,
         connectionState.name,
+        null,
       );
+
+      const profileImage = await fetchOwnProfileImage(sock, user?.id);
+      if (
+        profileImage &&
+        connectionGeneration === sessionGeneration &&
+        connectionState.status === "connected"
+      ) {
+        connectionState.profileImage = profileImage;
+        await updateSessionInDb(
+          "connected",
+          connectionState.phoneNumber,
+          connectionState.name,
+          profileImage,
+        );
+        broadcast("session", {
+          status: "connected",
+          phoneNumber: connectionState.phoneNumber,
+          name: connectionState.name,
+          profileImage,
+          directorySyncing: true,
+          lastConnected: connectionState.lastConnected,
+          sync: syncState,
+        });
+      }
 
       // Notify via Telegram if retry was in progress
       const retryState = getRetryState();
@@ -826,9 +1070,32 @@ async function createConnection(manual = true) {
         await notifyConnectionRestored();
       }
 
-      // Sync contacts and groups
-      syncContactsAndGroups();
-      await fetchChannelsFromWA(sock);
+      // Sync requests remain sequential. Contact rows are repopulated by the
+      // contacts/history events bound below after a true logout purge.
+      if (connectionGeneration === sessionGeneration) {
+        await syncContactsAndGroups();
+        await fetchChannelsFromWA(sock);
+        if (
+          connectionGeneration !== sessionGeneration ||
+          connectionState.status !== "connected"
+        ) {
+          return;
+        }
+        connectionState.directorySyncing = false;
+        broadcast("sync", {
+          ...syncState,
+          directoryUpdatedAt: new Date().toISOString(),
+        });
+        broadcast("session", {
+          status: "connected",
+          phoneNumber: connectionState.phoneNumber,
+          name: connectionState.name,
+          profileImage: connectionState.profileImage,
+          directorySyncing: false,
+          lastConnected: connectionState.lastConnected,
+          sync: syncState,
+        });
+      }
     }
   });
 
@@ -845,6 +1112,7 @@ async function createConnection(manual = true) {
 
   // Handle initial contacts set (first connection)
   sock.ev.on("contacts.set", ({ contacts }) => {
+    if (connectionGeneration !== sessionGeneration) return;
     logger.info(`Received initial contacts set: ${contacts.length} contacts`);
 
     // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
@@ -854,17 +1122,18 @@ async function createConnection(manual = true) {
     logger.info(
       `Storing ${individualContacts.length} individual contacts from initial set`,
     );
-    updateContacts(individualContacts);
+    void trackDirectoryWrite(updateContacts(individualContacts));
   });
 
   // Handle contacts update
   sock.ev.on("contacts.update", (contacts) => {
+    if (connectionGeneration !== sessionGeneration) return;
     // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
     const individualContacts = contacts.filter((c) =>
       (c.id || c.jid)?.endsWith("s.whatsapp.net"),
     );
     if (individualContacts.length > 0) {
-      updateContacts(individualContacts);
+      void trackDirectoryWrite(updateContacts(individualContacts));
     }
   });
 
@@ -872,6 +1141,7 @@ async function createConnection(manual = true) {
   sock.ev.on(
     "messaging-history.set",
     ({ contacts, chats, messages, isLatest, progress }) => {
+      if (connectionGeneration !== sessionGeneration) return;
       // Update sync state with counts
       syncState.contactsCount += contacts?.length || 0;
       syncState.chatsCount += chats?.length || 0;
@@ -927,7 +1197,7 @@ async function createConnection(manual = true) {
           logger.info(
             `Storing ${individualContacts.length} contacts from history sync`,
           );
-          updateContacts(individualContacts);
+          void trackDirectoryWrite(updateContacts(individualContacts));
         }
       }
     },
@@ -966,20 +1236,28 @@ async function createConnection(manual = true) {
 
   // Handle groups update
   sock.ev.on("groups.update", (groups) => {
-    updateGroups(groups);
+    if (connectionGeneration !== sessionGeneration) return;
+    void trackDirectoryWrite(updateGroups(groups));
   });
 
   // Handle group participants update
   sock.ev.on(
     "group-participants.update",
     async ({ id, participants, action }) => {
+      if (connectionGeneration !== sessionGeneration) return;
       logger.info(`Group ${id}: ${action} - ${participants.join(", ")}`);
       logEvent("group_participants_update", { id, participants, action });
 
       // Refresh group info
       try {
-        const groupMetadata = await sock.groupMetadata(id);
-        updateGroups([groupMetadata]);
+        const generation = sessionGeneration;
+        const groupMetadata = await runDirectoryRequest(() => {
+          if (generation !== sessionGeneration) return null;
+          return sock.groupMetadata(id);
+        });
+        if (groupMetadata) {
+          await trackDirectoryWrite(updateGroups([groupMetadata]));
+        }
       } catch (error) {
         logger.error({ err: error }, "Failed to refresh group metadata");
       }
@@ -997,10 +1275,14 @@ async function syncContactsAndGroups() {
 
   try {
     // Fetch groups
-    const groups = await sock.groupFetchAllParticipating();
+    const generation = sessionGeneration;
+    const groups = await runDirectoryRequest(() => {
+      if (generation !== sessionGeneration) return {};
+      return sock.groupFetchAllParticipating();
+    });
     const groupList = Object.values(groups);
     logger.info(`Synced ${groupList.length} groups`);
-    updateGroups(groupList);
+    await trackDirectoryWrite(updateGroups(groupList));
   } catch (error) {
     logger.error({ err: error }, "Failed to sync contacts/groups");
   }
@@ -1552,7 +1834,13 @@ export async function isOnWhatsApp(jid) {
   if (!normalized) return false;
 
   try {
-    const [result] = await sock.onWhatsApp(normalized.split("@")[0]);
+    const generation = sessionGeneration;
+    const [result] = await runDirectoryRequest(async () => {
+      if (generation !== sessionGeneration || !isConnected()) {
+        throw new Error("WhatsApp is not connected");
+      }
+      return sock.onWhatsApp(normalized.split("@")[0]);
+    });
     return result?.exists || false;
   } catch (error) {
     logger.error({ err: error }, `Failed to check if ${jid} is on WhatsApp`);
@@ -1571,11 +1859,29 @@ export async function refreshData() {
     throw new Error("WhatsApp is not connected");
   }
 
-  await syncContactsAndGroups();
+  const generation = sessionGeneration;
+  connectionState.directorySyncing = true;
+  broadcast("session", { status: "connected", directorySyncing: true });
+  try {
+    await syncContactsAndGroups();
+    await fetchChannelsFromWA(sock);
+  } finally {
+    if (
+      generation === sessionGeneration &&
+      connectionState.status === "connected"
+    ) {
+      connectionState.directorySyncing = false;
+      broadcast("sync", {
+        ...syncState,
+        directoryUpdatedAt: new Date().toISOString(),
+      });
+      broadcast("session", { status: "connected", directorySyncing: false });
+    }
+  }
   const [contacts, groups, channels] = await Promise.all([
     getContacts(),
     getGroups(),
-    getChannels(),
+    getChannels({ includeImages: false }),
   ]);
   return {
     contacts: contacts.length,
@@ -1597,6 +1903,19 @@ export async function deleteMessage(jid, messageKey) {
   if (!messageKey) {
     throw new Error("Message key is required");
   }
+  const generation = sessionGeneration;
+  const socket = sock;
+  const sendDelete = (payload, options) =>
+    runWhatsAppOperation(() => {
+      if (
+        generation !== sessionGeneration ||
+        socket !== sock ||
+        !isConnected()
+      ) {
+        throw new Error("WhatsApp connection changed before deletion");
+      }
+      return socket.sendMessage(jid, payload, options);
+    });
 
   // For status messages, we need special handling with participant JID
   if (jid === "status@broadcast") {
@@ -1612,15 +1931,13 @@ export async function deleteMessage(jid, messageKey) {
       },
     };
 
-    const result = await sock.sendMessage(jid, deletePayload, {
-      statusJidList,
-    });
+    const result = await sendDelete(deletePayload, { statusJidList });
     logger.info(`Status message deleted, id: ${messageKey.id}`);
     return result;
   }
 
   // Regular message deletion
-  const result = await sock.sendMessage(jid, { delete: messageKey });
+  const result = await sendDelete({ delete: messageKey });
   logger.info(`Message deleted from ${jid}`);
   return result;
 }

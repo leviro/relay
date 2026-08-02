@@ -139,6 +139,10 @@ export async function handleCreateCampaign(req, res) {
       cleanupFiles(mediaPaths);
       return sendValidationError(res, ["Campaign name is required"]);
     }
+    if (messageType === "text" && !String(text || "").trim()) {
+      cleanupFiles(mediaPaths);
+      return sendValidationError(res, ["Campaign message is required"]);
+    }
 
     // Parse recipients
     let recipients = [];
@@ -187,8 +191,11 @@ export async function handleCreateCampaign(req, res) {
 export async function handleQueueCampaign(req, res) {
   try {
     const { id } = req.params;
-    const { bypassWorkingHours = false } = req.body;
+    const { bypassWorkingHours = false, adjustToWorkingHours = false } =
+      req.body;
     const bypass = bypassWorkingHours === true || bypassWorkingHours === "true";
+    const adjust =
+      adjustToWorkingHours === true || adjustToWorkingHours === "true";
 
     // Working hours validation
     const campaign = await getCampaignById(id);
@@ -202,7 +209,7 @@ export async function handleQueueCampaign(req, res) {
     } = await checkWorkingHours(startTime);
 
     // If not within working hours and not bypassed, return warning
-    if (whSettings?.enabled && !within && !bypass) {
+    if (whSettings?.enabled && !within && !bypass && !adjust) {
       return res.status(200).json({
         success: false,
         warning: true,
