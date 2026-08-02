@@ -67,6 +67,7 @@ function defaultScheduleTime() {
 export default function Compose() {
   const [pageData, setPageData] = useState(null);
   const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(null);
 
   const [targetType, setTargetType] = useState("contact");
   const [target, setTarget] = useState("");
@@ -131,10 +132,6 @@ export default function Compose() {
     }
   }, [targetType]);
 
-  useEffect(() => {
-    if (targetType === "label" && target) loadLabelChats(target);
-  }, [target, targetType]);
-
   function initPhoneInput() {
     if (
       phoneInputInstanceRef.current ||
@@ -185,7 +182,7 @@ export default function Compose() {
     }
   }
 
-  async function loadLabelChats(labelId) {
+  const loadLabelChats = useCallback(async (labelId) => {
     if (!labelId) return setLabelChats([]);
     try {
       setLabelChats([]);
@@ -196,7 +193,19 @@ export default function Compose() {
     } catch {
       setLabelChats([]);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (targetType === "label" && target) loadLabelChats(target);
+  }, [loadLabelChats, target, targetType]);
+
+  const recurringCampaignTarget =
+    targetType === "label" ||
+    (targetType === "contact_group" && target.startsWith("lg_"));
+
+  useEffect(() => {
+    if (recurringCampaignTarget) setRecurrence("");
+  }, [recurringCampaignTarget]);
 
   function setMsgType(type) {
     setMessageType(type);
@@ -334,9 +343,29 @@ export default function Compose() {
     return true;
   })();
 
+  function resetComposeForm() {
+    destroyPhoneInput();
+    setTargetType("contact");
+    setTarget("");
+    setTargetName("");
+    setCustomNumber("");
+    setCustomJid("");
+    setIsPhoneValid(true);
+    setMessageType("text");
+    setText("");
+    clearAllMedia();
+    setPtt(false);
+    setIsScheduled(false);
+    setScheduleAt("");
+    setRecurrence("");
+    setLabelChats([]);
+    setViewingMedia(null);
+  }
+
   async function submit(event) {
     event.preventDefault();
     setLoading(true);
+    setSuccess(null);
     const formData = new FormData();
     formData.append("targetType", targetType);
     if (targetType === "custom")
@@ -366,7 +395,13 @@ export default function Compose() {
       const data = await response.json();
       if (data.success) {
         setError(null);
-        window.setTimeout(() => window.location.reload(), 2000);
+        resetComposeForm();
+        setSuccess(
+          data.message ||
+            (isScheduled
+              ? "Message scheduled successfully."
+              : "Message queued successfully."),
+        );
       } else {
         setError(data.error || "Failed to send message");
       }
@@ -380,7 +415,7 @@ export default function Compose() {
   if (!pageData) {
     return (
       <DashboardLayout>
-        <div className="container mx-auto px-4 py-8">
+        <div className="w-full py-2 sm:py-4">
           {error ? (
             <div className="alert alert-error">
               <span>{error}</span>
@@ -406,10 +441,10 @@ export default function Compose() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
-        <div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 md:mb-8 md:flex-row md:items-center">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-pen-to-square text-primary" />
               New Broadcast
             </h1>
@@ -435,8 +470,8 @@ export default function Compose() {
               </Link>
             </div>
           ) : (
-            <div className="badge badge-success gap-2 p-3 font-semibold text-white">
-              <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
+            <div className="badge badge-success gap-2 p-3 font-semibold text-success-content">
+              <div className="w-2 h-2 rounded-full bg-success-content animate-pulse" />
               Online
             </div>
           )}
@@ -444,7 +479,31 @@ export default function Compose() {
 
         {error && (
           <div className="alert alert-error mb-6">
+            <i className="fa-solid fa-circle-xmark" />
             <span>{error}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+            >
+              <i className="fa-solid fa-xmark" />
+            </button>
+          </div>
+        )}
+
+        {success && (
+          <div className="alert alert-success mb-6" role="status">
+            <i className="fa-solid fa-circle-check" />
+            <span>{success}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setSuccess(null)}
+              aria-label="Dismiss confirmation"
+            >
+              <i className="fa-solid fa-xmark" />
+            </button>
           </div>
         )}
 
@@ -913,7 +972,7 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      className={`tab transition-all duration-300 gap-2 ${messageType === "text" ? "tab-active bg-white shadow-sm text-primary" : ""}`}
+                      className={`tab transition-all duration-300 gap-2 ${messageType === "text" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
                       onClick={() => setMsgType("text")}
                     >
                       <i className="fa-solid fa-font" />
@@ -922,7 +981,7 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      className={`tab transition-all duration-300 gap-2 ${["image", "video", "audio", "document"].includes(messageType) ? "tab-active bg-white shadow-sm text-primary" : ""}`}
+                      className={`tab transition-all duration-300 gap-2 ${["image", "video", "audio", "document"].includes(messageType) ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
                       onClick={() => setMsgType("image")}
                     >
                       <i className="fa-solid fa-photo-film" />
@@ -1250,6 +1309,7 @@ export default function Compose() {
                           id="field"
                           className="select select-bordered w-full"
                           value={recurrence}
+                          disabled={recurringCampaignTarget}
                           onChange={(event) =>
                             setRecurrence(event.target.value)
                           }
@@ -1260,6 +1320,15 @@ export default function Compose() {
                           <option value="monthly">Monthly</option>
                           <option value="yearly">Yearly</option>
                         </select>
+                        {recurringCampaignTarget && (
+                          <div className="label">
+                            <span className="label-text-alt text-warning flex items-center gap-1">
+                              <i className="fa-solid fa-circle-info" />
+                              Recurrence is currently available for single
+                              targets, WhatsApp groups, channels, and status.
+                            </span>
+                          </div>
+                        )}
                         {recurrence && (
                           <div className="label">
                             <span className="label-text-alt text-info flex items-center gap-1">
@@ -1304,7 +1373,7 @@ export default function Compose() {
               <div className="display h-full w-full">
                 <div className="artboard h-full artboard-demo phone-1 whatsapp-bg justify-start pt-12 px-2 relative overflow-hidden">
                   {targetType !== "status" && (
-                    <div className="absolute top-0 left-0 w-full bg-[#075e54] h-14 flex items-center px-3 gap-2 text-white z-10 shadow-md">
+                    <div className="whatsapp-preview-header absolute top-0 left-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md">
                       <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs">
                         <i
                           className={`fa-solid ${["group", "contact_group"].includes(targetType) ? "fa-users" : targetType === "channel" ? "fa-bullhorn" : "fa-user"}`}
@@ -1372,7 +1441,7 @@ export default function Compose() {
                   {targetType !== "status" && (
                     <div className="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
                       <div className="flex justify-center my-2">
-                        <span className="bg-[#e1f3fb] text-[10px] px-2 py-0.5 rounded shadow-sm text-gray-600">
+                        <span className="whatsapp-date-chip text-[10px] px-2 py-0.5 rounded shadow-sm">
                           Today
                         </span>
                       </div>
@@ -1381,7 +1450,7 @@ export default function Compose() {
                         <div className="space-y-1">
                           {messageType === "text" && (
                             <div className="chat chat-end w-full">
-                              <div className="chat-bubble chat-bubble-success bg-[#d9fdd3] text-gray-800 shadow-sm max-w-[85%] break-words text-sm border border-black/5">
+                              <div className="whatsapp-outgoing-bubble chat-bubble chat-bubble-success shadow-sm max-w-[85%] break-words text-sm">
                                 <div className="whitespace-pre-wrap">
                                   {text}
                                 </div>
@@ -1402,7 +1471,7 @@ export default function Compose() {
                             mediaFiles.slice(0, 4).map((f, idx) => (
                               <div key={f.uid} className="chat chat-end w-full">
                                 <div
-                                  className={`chat-bubble chat-bubble-success bg-[#d9fdd3] p-1 shadow-sm max-w-[75%] border border-black/5 flex flex-col gap-1 ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
+                                  className={`whatsapp-outgoing-bubble chat-bubble chat-bubble-success p-1 shadow-sm max-w-[75%] flex flex-col gap-1 ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
                                 >
                                   {messageType === "image" && (
                                     <div
@@ -1517,17 +1586,17 @@ export default function Compose() {
                                     </div>
                                   )}
                                   {messageType === "document" && (
-                                    <div className="bg-white/40 p-3 rounded-lg flex items-center gap-3 min-w-[220px]">
-                                      <div className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-sm">
+                                    <div className="whatsapp-document-card p-3 rounded-lg flex items-center gap-3 min-w-[220px]">
+                                      <div className="whatsapp-document-icon w-10 h-10 flex items-center justify-center rounded-lg shadow-sm">
                                         <i
                                           className={`fa-solid ${f.file.type.includes("pdf") ? "fa-file-pdf text-red-500" : "fa-file-word text-blue-500"} text-xl`}
                                         />
                                       </div>
                                       <div className="flex-1 min-w-0">
-                                        <div className="text-sm font-medium text-gray-800 truncate">
+                                        <div className="text-sm font-medium truncate">
                                           {f.file.name}
                                         </div>
-                                        <div className="text-[10px] text-gray-500 flex items-center gap-1">
+                                        <div className="text-[10px] opacity-60 flex items-center gap-1">
                                           <span>
                                             {formatFileSize(f.file.size)}
                                           </span>
@@ -1544,7 +1613,7 @@ export default function Compose() {
                                       messageType,
                                     ) && (
                                       <div className="px-1 pb-1 pt-1">
-                                        <div className="text-sm text-gray-800 whitespace-pre-wrap break-words">
+                                        <div className="text-sm whitespace-pre-wrap break-words">
                                           {caption}
                                         </div>
                                       </div>
@@ -1575,7 +1644,7 @@ export default function Compose() {
                           )}
                         </div>
                       ) : (
-                        <div className="flex-1 flex items-center justify-center text-gray-400 text-sm">
+                        <div className="whatsapp-preview-muted flex-1 flex items-center justify-center text-sm">
                           <div className="text-center opacity-50">
                             <i className="fa-solid fa-message text-2xl mb-2" />
                             <p>Start typing to preview</p>

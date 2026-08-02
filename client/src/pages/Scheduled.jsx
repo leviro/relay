@@ -51,10 +51,10 @@ export default function Scheduled() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:mb-8 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-clock text-primary" />
               Scheduled Messages
             </h1>
@@ -62,7 +62,10 @@ export default function Scheduled() {
               View and manage your upcoming messages
             </p>
           </div>
-          <Link to="/compose" className="btn btn-primary gap-2">
+          <Link
+            to="/compose"
+            className="btn btn-primary w-full gap-2 sm:w-auto"
+          >
             <i className="fa-solid fa-plus" />
             Schedule New
           </Link>
@@ -118,7 +121,7 @@ export default function Scheduled() {
             </div>
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="xl:col-span-2">
             <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
               <div className="card-body">
                 <h2 className="card-title gap-2">
@@ -154,8 +157,8 @@ export default function Scheduled() {
                                 )}
                               </p>
                             </div>
-                            <div className="text-right shrink-0">
-                              <p className="text-sm font-semibold flex items-center gap-2 justify-end">
+                            <div className="shrink-0 text-left sm:text-right">
+                              <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
                                 <i className="fa-solid fa-clock text-warning" />
                                 {new Date(job.schedule_at).toLocaleString()}
                               </p>

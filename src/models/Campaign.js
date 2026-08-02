@@ -19,6 +19,8 @@ const RecipientSchema = new Schema(
     error: String,
     sentAt: Date,
     bullmqJobId: String,
+    personalizedText: String,
+    personalizedCaption: String,
   },
   { _id: false },
 );

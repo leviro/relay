@@ -5,6 +5,7 @@
 
 import { Queue } from "bullmq";
 import { redisConnection } from "../config/redis.js";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 
 const logger = createLogger("message-queue");
@@ -12,10 +13,10 @@ const logger = createLogger("message-queue");
 export const messageQueue = new Queue("messages", {
   connection: redisConnection,
   defaultJobOptions: {
-    attempts: 5,
+    attempts: config.queue.maxRetries,
     backoff: {
       type: "exponential",
-      delay: 30_000, // 30s initial backoff, doubles on each retry
+      delay: config.queue.retryDelayMs,
     },
     removeOnComplete: { count: 500, age: 60 * 60 * 24 * 7 }, // keep 7 days
     removeOnFail: { count: 200, age: 60 * 60 * 24 * 30 }, // keep 30 days
@@ -34,6 +35,90 @@ export const JobNames = {
   CAMPAIGN_BATCH: "campaign-batch",
 };
 
+function recordValue(record, camelCase, snakeCase) {
+  return record[camelCase] ?? record[snakeCase];
+}
+
+/**
+ * Enqueue a persisted MessageQueue record. The Mongo jobId is also the BullMQ
+ * job ID, giving the dashboard, API, worker, and calendar one shared identity.
+ */
+export async function addStoredMessageJob(record) {
+  const jobId = String(recordValue(record, "jobId", "job_id"));
+  const type = record.type || "text";
+  const scheduleAt = recordValue(record, "scheduleAt", "schedule_at");
+  const scheduledTime = scheduleAt
+    ? new Date(scheduleAt).getTime()
+    : Date.now();
+  const delay = Math.max(0, scheduledTime - Date.now());
+  const mediaPath = recordValue(record, "mediaPath", "media_path");
+  const mediaPaths = recordValue(record, "mediaPaths", "media_paths") || [];
+  const mediaUrl = recordValue(record, "mediaUrl", "media_url");
+  const maxAttempts =
+    recordValue(record, "maxAttempts", "max_attempts") ||
+    messageQueue.opts.defaultJobOptions?.attempts ||
+    5;
+
+  const name =
+    type === "text"
+      ? JobNames.SEND_TEXT
+      : type === "album"
+        ? JobNames.SEND_ALBUM
+        : JobNames.SEND_MEDIA;
+
+  return messageQueue.add(
+    name,
+    {
+      mongoJobId: jobId,
+      jid: record.jid,
+      type,
+      text: record.text || null,
+      mediaPath: mediaPath || null,
+      mediaPaths,
+      mediaUrl: mediaUrl || null,
+      caption: record.caption || "",
+      ptt: Boolean(record.ptt),
+      recurrence: record.recurrence || null,
+      seriesId: record.seriesId || null,
+      scheduleAt: scheduleAt ? new Date(scheduleAt).toISOString() : null,
+      source: record.source || "dashboard",
+    },
+    { delay, jobId, attempts: maxAttempts },
+  );
+}
+
+export async function removeStoredMessageJob(jobId) {
+  const job = await messageQueue.getJob(String(jobId));
+  if (!job) return false;
+  const state = await job.getState();
+  if (state === "active") {
+    throw new Error("Cannot modify a message while it is processing");
+  }
+  await job.remove();
+  return true;
+}
+
+export async function inspectStoredMessageJob(jobId) {
+  const job = await messageQueue.getJob(String(jobId));
+  if (!job) return null;
+  return {
+    state: await job.getState(),
+    attemptsMade: job.attemptsMade,
+    failedReason: job.failedReason,
+    result: job.returnvalue,
+  };
+}
+
+export async function replaceStoredMessageJob(record) {
+  const jobId = String(recordValue(record, "jobId", "job_id"));
+  await removeStoredMessageJob(jobId);
+  return addStoredMessageJob(record);
+}
+
+export async function closeMessageQueue() {
+  await messageQueue.close();
+}
+
 /**
  * Add a single send-text job
  */
@@ -43,10 +128,13 @@ export async function addTextJob({
   source = "dashboard",
   delayMs = 0,
   jobId,
+  recurrence = null,
+  seriesId = null,
+  scheduleAt = null,
 }) {
   return messageQueue.add(
     JobNames.SEND_TEXT,
-    { jid, text, source },
+    { jid, text, source, recurrence, seriesId, scheduleAt },
     {
       delay: delayMs,
       jobId,
@@ -65,12 +153,27 @@ export async function addMediaJob({
   ptt = false,
   source = "dashboard",
   delayMs = 0,
+  jobId,
+  recurrence = null,
+  seriesId = null,
+  scheduleAt = null,
 }) {
   return messageQueue.add(
     JobNames.SEND_MEDIA,
-    { jid, type, mediaPath, caption, ptt, source },
+    {
+      jid,
+      type,
+      mediaPath,
+      caption,
+      ptt,
+      source,
+      recurrence,
+      seriesId,
+      scheduleAt,
+    },
     {
       delay: delayMs,
+      jobId,
     },
   );
 }
@@ -84,12 +187,26 @@ export async function addAlbumJob({
   caption,
   source = "dashboard",
   delayMs = 0,
+  jobId,
+  recurrence = null,
+  seriesId = null,
+  scheduleAt = null,
 }) {
   return messageQueue.add(
     JobNames.SEND_ALBUM,
-    { jid, mediaPaths, caption, source },
+    {
+      jid,
+      type: "album",
+      mediaPaths,
+      caption,
+      source,
+      recurrence,
+      seriesId,
+      scheduleAt,
+    },
     {
       delay: delayMs,
+      jobId,
     },
   );
 }
@@ -115,6 +232,7 @@ export async function addCampaignBatch(
       jid: r.jid,
       name: r.name,
       ...messageData,
+      ...(r.messageData || {}),
     },
     opts: {
       delay: delays[i],

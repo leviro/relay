@@ -1,0 +1,52 @@
+import { getRetryState } from "./retry.js";
+
+const initialConnectionState = {
+  status: "disconnected",
+  qr: null,
+  phoneNumber: null,
+  name: null,
+  lastConnected: null,
+};
+
+const initialSyncState = {
+  isSyncing: false,
+  progress: 0,
+  contactsCount: 0,
+  chatsCount: 0,
+  messagesCount: 0,
+  isComplete: false,
+};
+
+// Exported mutable objects let the Baileys runtime update counters cheaply;
+// API code consumes snapshots through the getter functions below.
+export const connectionState = { ...initialConnectionState };
+export const syncState = { ...initialSyncState };
+
+function replace(target, initial, value) {
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, initial, value);
+}
+
+export function getConnectionState() {
+  return {
+    ...connectionState,
+    retry: getRetryState(),
+    sync: { ...syncState },
+  };
+}
+
+export function setConnectionState(partial = {}) {
+  Object.assign(connectionState, partial);
+}
+
+export function replaceConnectionState(value = {}) {
+  replace(connectionState, initialConnectionState, value);
+}
+
+export function setSyncState(partial = {}) {
+  Object.assign(syncState, partial);
+}
+
+export function replaceSyncState(value = {}) {
+  replace(syncState, initialSyncState, value);
+}

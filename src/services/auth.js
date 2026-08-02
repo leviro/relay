@@ -3,6 +3,7 @@
  * Replaces the SQLite admin_users table with the AdminUser model
  */
 
+import crypto from "node:crypto";
 import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 import { config } from "../lib/config.js";
@@ -20,12 +21,24 @@ const ARGON2_OPTIONS = {
 
 const JWT_OPTIONS = { expiresIn: "24h", issuer: "wa-scheduler" };
 
-// Dummy hash for constant-time auth (prevents username enumeration)
-const DUMMY_HASH =
-  "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQxMjM0NTY3OA$xvJP0aLJz3P6xvJP0aLJz3P6xvJP0aLJz3P6xvJP0aLJz3P6";
+// Generated with the same parameters as real passwords so an unknown username
+// takes the same expensive verification path as a known username.
+let dummyHash = null;
+let dummyHashPromise = null;
 
 export async function hashPassword(password) {
   return argon2.hash(password, ARGON2_OPTIONS);
+}
+
+export async function initializeAuth() {
+  if (dummyHash) return;
+  if (!dummyHashPromise) {
+    const randomPassword = crypto.randomBytes(32).toString("hex");
+    dummyHashPromise = hashPassword(randomPassword).then((hash) => {
+      dummyHash = hash;
+    });
+  }
+  await dummyHashPromise;
 }
 
 export async function verifyPassword(password, hash) {
@@ -53,6 +66,7 @@ export function verifyToken(token) {
  * Create default admin user if none exists
  */
 export async function ensureAdminExists() {
+  await initializeAuth();
   const existing = await AdminUser.findOne({
     username: config.adminUsername,
   }).lean();
@@ -67,9 +81,10 @@ export async function ensureAdminExists() {
  * Authenticate admin (constant-time to prevent timing attacks)
  */
 export async function authenticateAdmin(username, password, ipAddress = null) {
+  await initializeAuth();
   const user = await AdminUser.findOne({ username }).lean();
 
-  const hashToVerify = user ? user.passwordHash : DUMMY_HASH;
+  const hashToVerify = user ? user.passwordHash : dummyHash;
   const isValid = await verifyPassword(password, hashToVerify);
 
   if (!user || !isValid) {
@@ -140,6 +155,7 @@ export async function changeUsername(userId, currentPassword, newUsername) {
 }
 
 export default {
+  initializeAuth,
   hashPassword,
   verifyPassword,
   generateToken,

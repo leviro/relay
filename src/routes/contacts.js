@@ -33,7 +33,7 @@ const upload = multer({
   limits: { fileSize: config.upload.maxFileSize }, // 50MB from config
   fileFilter: (_req, file, cb) => {
     // Basic CSV/Excel check
-    const allowed = [".csv", ".xlsx", ".xls"];
+    const allowed = [".csv", ".xlsx"];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowed.includes(ext)) {
       cb(null, true);
@@ -55,6 +55,7 @@ router.delete("/:id", contactsController.remove);
 
 // Batch Operations
 router.post("/upload", upload.single("file"), contactsController.upload);
+router.post("/validate", contactsController.validateSelected);
 router.post("/validate-batch", contactsController.validateBatch);
 router.post("/:id/validate", contactsController.validateSingle);
 

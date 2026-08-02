@@ -1,12 +1,7 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "../lib/api.js";
-
-async function logout(event) {
-  event.preventDefault();
-  await api("/auth/logout");
-  window.location.href = "/auth/login";
-}
+import ThemeToggle from "./ThemeToggle.jsx";
 
 const navigation = [
   { label: "Dashboard", href: "/", icon: "fa-gauge-high" },
@@ -35,6 +30,7 @@ function NavigationItems({ items, pathname }) {
       <Link
         to={item.href}
         className={`gap-3${pathname === item.href ? " active" : ""}`}
+        aria-current={pathname === item.href ? "page" : undefined}
       >
         <i className={`fa-solid ${item.icon} icon-md`} />
         <span>{item.label}</span>
@@ -45,20 +41,33 @@ function NavigationItems({ items, pathname }) {
 
 export default function Sidebar() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  async function logout() {
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } finally {
+      navigate("/auth/login", { replace: true });
+    }
+  }
 
   return (
-    <aside className="menu bg-base-100 w-64 min-h-full border-r border-base-200">
-      <div className="p-4 border-b border-base-200">
+    <aside className="flex h-[100dvh] max-h-[100dvh] min-h-full w-[min(18rem,88vw)] flex-col border-r border-base-200 bg-base-100 lg:sticky lg:top-0 lg:w-64">
+      <div className="shrink-0 border-b border-base-200 p-4">
         <Link
           to="/"
           className="flex items-center gap-3 text-xl font-bold text-primary hover:opacity-80 transition-opacity"
         >
-          <i className="fa-brands fa-whatsapp text-2xl" />
+          <img
+            src="/images/pwa-icon.svg"
+            alt=""
+            className="h-8.5 w-8.5 rounded-lg shadow-sm"
+          />
           <span>WA Scheduler</span>
         </Link>
       </div>
 
-      <ul className="menu p-4 gap-1 w-full">
+      <ul className="menu w-full flex-1 gap-1 overflow-y-auto p-4">
         <li className="menu-title">
           <span className="text-xs uppercase tracking-wider opacity-60">
             Navigation
@@ -81,15 +90,16 @@ export default function Sidebar() {
         <NavigationItems items={systemNavigation} pathname={pathname} />
       </ul>
 
-      <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-base-200 bg-base-100">
-        <a
-          href="/auth/logout"
+      <div className="safe-area-bottom shrink-0 space-y-1 border-t border-base-200 bg-base-100 p-3">
+        <ThemeToggle />
+        <button
+          type="button"
           onClick={logout}
           className="btn btn-outline btn-error btn-sm w-full gap-2"
         >
           <i className="fa-solid fa-right-from-bracket" />
           <span>Logout</span>
-        </a>
+        </button>
       </div>
     </aside>
   );

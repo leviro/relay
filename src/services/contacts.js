@@ -4,10 +4,10 @@
  */
 
 import fs from "node:fs";
+import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { Contact } from "../models/Contact.js";
 import { ContactGroup } from "../models/ContactGroup.js";
-import { isOnWhatsApp, normalizeJid } from "./whatsapp.js";
 
 const logger = createLogger("contacts-service");
 
@@ -85,6 +85,7 @@ export async function validateContact(id) {
     await Contact.updateOne({ _id: id }, { validated: 3 });
     return { id, exists: false, invalid: true };
   }
+  const { isOnWhatsApp } = await import("./whatsapp.js");
   const result = await isOnWhatsApp(jid);
   const status = result ? 1 : 2;
   await Contact.updateOne({ _id: id }, { validated: status });
@@ -92,6 +93,7 @@ export async function validateContact(id) {
 }
 
 export async function batchValidateContacts() {
+  const { isOnWhatsApp } = await import("./whatsapp.js");
   const contacts = await Contact.find({ validated: 0 }).lean();
   let onWhatsApp = 0,
     notOnWhatsApp = 0,
@@ -115,6 +117,14 @@ export async function batchValidateContacts() {
     await new Promise((r) => setTimeout(r, 500));
   }
   return { onWhatsApp, notOnWhatsApp, invalidNumbers };
+}
+
+export async function getUnvalidatedContactIds(limit = 1000) {
+  const contacts = await Contact.find({ validated: 0 })
+    .select("_id")
+    .limit(limit)
+    .lean();
+  return contacts.map((contact) => contact._id.toString());
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -234,6 +244,7 @@ export default {
   deleteContact,
   validateContact,
   batchValidateContacts,
+  getUnvalidatedContactIds,
   getGroups,
   createGroup,
   deleteGroup,

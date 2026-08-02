@@ -1,0 +1,264 @@
+import { Worker } from "bullmq";
+import { createRedisPubSub, redisConnection } from "../config/redis.js";
+import { CHANNELS, COMMAND_QUEUE_NAME, COMMANDS } from "../events/channels.js";
+import { verifySignedCommand } from "../lib/commandAuth.js";
+import { createLogger } from "../lib/logger.js";
+import {
+  markBullJobCompleted,
+  markBullJobFailed,
+  reconcileBullMessageJobs,
+} from "../services/queue.js";
+import { processContactValidationJob } from "./contactValidationProcessor.js";
+import { processMessageJob } from "./messageProcessor.js";
+
+const logger = createLogger("worker-runtime");
+const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
+
+function track(backgroundTasks, task) {
+  const promise = Promise.resolve(task)
+    .catch((error) => {
+      logger.error({ err: error }, "Background worker event task failed");
+    })
+    .finally(() => {
+      backgroundTasks.delete(promise);
+    });
+  backgroundTasks.add(promise);
+}
+
+export async function startWorkerRuntime() {
+  const backgroundTasks = new Set();
+  const acceptedCommandNonces = new Map();
+  let commandWorker = null;
+  let messageWorker = null;
+  let closing = false;
+
+  await reconcileBullMessageJobs();
+  const publisher = createRedisPubSub();
+
+  const { initWhatsApp } = await import("../services/whatsapp.js");
+  const eventToChannel = {
+    session: CHANNELS.SESSION_UPDATE,
+    sync: CHANNELS.SYNC_PROGRESS,
+    qr: CHANNELS.QR_UPDATE,
+  };
+  const redisBroadcaster = {
+    publish: (event, data) => {
+      const channel = eventToChannel[event];
+      if (!channel) return;
+      publisher.publish(channel, JSON.stringify(data)).catch((error) => {
+        logger.error({ err: error, channel }, "Worker event publish failed");
+      });
+    },
+  };
+
+  await initWhatsApp(redisBroadcaster);
+
+  commandWorker = new Worker(
+    COMMAND_QUEUE_NAME,
+    async (job) => {
+      const { command, payload } = job.data || {};
+      const verified = verifySignedCommand(
+        payload,
+        command,
+        Date.now(),
+        DURABLE_COMMAND_MAX_AGE_MS,
+      );
+      if (!verified || !Object.values(COMMANDS).includes(command)) {
+        logger.warn(
+          { command, jobId: job.id },
+          "Rejected invalid or stale worker command",
+        );
+        return { rejected: true };
+      }
+
+      const now = Date.now();
+      for (const [nonce, entry] of acceptedCommandNonces) {
+        if (entry.expiresAt <= now) acceptedCommandNonces.delete(nonce);
+      }
+      const accepted = acceptedCommandNonces.get(verified.nonce);
+      if (accepted && accepted.jobId !== job.id) {
+        logger.warn(
+          { command, jobId: job.id },
+          "Rejected replayed worker command",
+        );
+        return { rejected: true };
+      }
+      acceptedCommandNonces.set(verified.nonce, {
+        jobId: job.id,
+        expiresAt: verified.timestamp + DURABLE_COMMAND_MAX_AGE_MS,
+      });
+
+      const {
+        deleteMessage,
+        deleteSession,
+        isOnWhatsApp,
+        refreshData,
+        startConnection,
+      } = await import("../services/whatsapp.js");
+      switch (command) {
+        case COMMANDS.CONNECT:
+          logger.info("Processing durable CONNECT command");
+          await startConnection(true);
+          break;
+        case COMMANDS.LOGOUT:
+          logger.info("Processing durable LOGOUT command");
+          await deleteSession();
+          break;
+        case COMMANDS.REFRESH:
+          logger.info("Processing durable REFRESH command");
+          await refreshData();
+          break;
+        case COMMANDS.VALIDATE_CONTACTS: {
+          const contactIds = verified.data?.contactIds;
+          if (
+            !Array.isArray(contactIds) ||
+            contactIds.length === 0 ||
+            contactIds.length > 1000 ||
+            contactIds.some((id) => typeof id !== "string")
+          ) {
+            throw new Error("Invalid contact validation request");
+          }
+          logger.info(
+            { count: contactIds.length },
+            "Processing durable contact validation command",
+          );
+          return processContactValidationJob(job, contactIds, publisher);
+        }
+        case COMMANDS.CHECK_JID: {
+          const jid = verified.data?.jid;
+          if (typeof jid !== "string" || !jid) {
+            throw new Error("Invalid JID check request");
+          }
+          return { exists: await isOnWhatsApp(jid) };
+        }
+        case COMMANDS.DELETE_MESSAGE: {
+          const { jid, messageKey } = verified.data || {};
+          if (typeof jid !== "string" || !messageKey?.id) {
+            throw new Error("Invalid message deletion request");
+          }
+          await deleteMessage(jid, messageKey);
+          return { deleted: true };
+        }
+      }
+      return { command, completedAt: new Date().toISOString() };
+    },
+    { connection: redisConnection, concurrency: 1 },
+  );
+
+  commandWorker.on("failed", (job, error) => {
+    const attempts = job?.attemptsMade || 1;
+    const maxAttempts = job?.opts?.attempts || 1;
+    const willRetry = attempts < maxAttempts;
+    logger.error(
+      { err: error, jobId: job?.id, command: job?.name, willRetry },
+      "Durable worker command failed",
+    );
+    if (job?.name === COMMANDS.VALIDATE_CONTACTS) {
+      track(
+        backgroundTasks,
+        publisher.publish(
+          CHANNELS.CONTACT_VALIDATION,
+          JSON.stringify({
+            event: "validation_error",
+            jobId: job.id,
+            data: { message: error.message, willRetry },
+          }),
+        ),
+      );
+    }
+  });
+
+  messageWorker = new Worker(
+    "messages",
+    async (job) => {
+      const { getSocket } = await import("../services/whatsapp.js");
+      return processMessageJob(job, getSocket(), publisher);
+    },
+    {
+      connection: redisConnection,
+      concurrency: 1,
+      limiter: { max: 30, duration: 60_000 },
+    },
+  );
+
+  messageWorker.on("completed", (job, result) => {
+    track(
+      backgroundTasks,
+      (async () => {
+        if (job.name !== "campaign-batch") {
+          try {
+            await markBullJobCompleted(job.id, result);
+          } catch (error) {
+            logger.error(
+              { err: error, jobId: job.id },
+              "Failed to finalize completed job state",
+            );
+          }
+        }
+
+        logger.info({ jobId: job.id, name: job.name }, "Job completed");
+        if (job.name !== "campaign-batch") {
+          await publisher.publish(
+            CHANNELS.JOB_COMPLETED,
+            JSON.stringify({
+              bullmqJobId: job.id,
+              jobName: job.name,
+              jid: job.data?.jid,
+              source: job.data?.source || "dashboard",
+            }),
+          );
+        }
+      })(),
+    );
+  });
+
+  messageWorker.on("failed", (job, error) => {
+    track(
+      backgroundTasks,
+      (async () => {
+        const attempts = job?.attemptsMade || 1;
+        const maxAttempts = job?.opts?.attempts || 1;
+        const willRetry = attempts < maxAttempts;
+        if (job && job.name !== "campaign-batch") {
+          await markBullJobFailed(job.id, error, attempts, willRetry);
+        }
+        logger.error(
+          { jobId: job?.id, name: job?.name, err: error, willRetry },
+          "Job failed",
+        );
+        await publisher.publish(
+          CHANNELS.JOB_FAILED,
+          JSON.stringify({
+            bullmqJobId: job?.id,
+            jobName: job?.name,
+            error: error.message,
+            jid: job?.data?.jid,
+            campaignId: job?.data?.campaignId,
+            willRetry,
+          }),
+        );
+      })().catch((stateError) => {
+        logger.error(
+          { err: stateError, jobId: job?.id },
+          "Failed to mirror failed job state",
+        );
+      }),
+    );
+  });
+
+  logger.info("Worker runtime started");
+
+  return {
+    async close() {
+      if (closing) return;
+      closing = true;
+      await messageWorker?.close();
+      await commandWorker?.close();
+      await Promise.allSettled([...backgroundTasks]);
+      const { getSocket } = await import("../services/whatsapp.js");
+      getSocket()?.end?.();
+      await publisher.quit();
+      logger.info("Worker runtime stopped");
+    },
+  };
+}

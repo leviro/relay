@@ -24,14 +24,23 @@ export const CHANNELS = {
 
   // Worker → API: Sync progress (contacts/groups)
   SYNC_PROGRESS: "wa:sync:progress",
+
+  // Worker → API: Local contact validation progress
+  CONTACT_VALIDATION: "wa:contact:validation",
 };
 
 /**
- * API → Worker command channels. Not bridged to Socket.io; only the worker
- * subscribes. Each message body is a JSON object (may be empty `{}`).
+ * Durable API → Worker command names. Each queued payload is timestamped and
+ * HMAC-signed with the application's session secret before the worker accepts
+ * it.
  */
 export const COMMANDS = {
   CONNECT: "wa:cmd:connect",
   LOGOUT: "wa:cmd:logout",
   REFRESH: "wa:cmd:refresh",
+  VALIDATE_CONTACTS: "wa:cmd:validate-contacts",
+  CHECK_JID: "wa:cmd:check-jid",
+  DELETE_MESSAGE: "wa:cmd:delete-message",
 };
+
+export const COMMAND_QUEUE_NAME = "worker-commands";

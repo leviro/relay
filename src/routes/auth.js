@@ -16,8 +16,8 @@ router.post(
   authController.processLogin,
 );
 
-// GET /auth/logout - Logout (redirect)
-router.get("/logout", authController.logoutAndRedirect);
+// POST /auth/logout - Clear the session cookie for the SPA
+router.post("/logout", authController.logoutAndRedirect);
 
 // GET /auth/me - Get current user info
 router.get("/me", requireAuth, authController.getCurrentUser);

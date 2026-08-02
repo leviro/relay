@@ -1,39 +1,65 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import ApiAccess from "./pages/ApiAccess.jsx";
-import Calendar from "./pages/Calendar.jsx";
-import Campaign from "./pages/Campaign.jsx";
-import Compose from "./pages/Compose.jsx";
-import Contacts from "./pages/Contacts.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
+import { lazy, useEffect } from "react";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useNavigate,
+} from "react-router-dom";
+import DashboardLayout from "./components/DashboardLayout.jsx";
+import PwaManager from "./components/PwaManager.jsx";
 import Login from "./pages/Login.jsx";
-import Logs from "./pages/Logs.jsx";
 import NotFound from "./pages/NotFound.jsx";
-import Queue from "./pages/Queue.jsx";
-import Scheduled from "./pages/Scheduled.jsx";
-import Session from "./pages/Session.jsx";
-import Settings from "./pages/Settings.jsx";
-import Templates from "./pages/Templates.jsx";
-import TemplatesV2 from "./pages/TemplatesV2.jsx";
+
+const ApiAccess = lazy(() => import("./pages/ApiAccess.jsx"));
+const Calendar = lazy(() => import("./pages/Calendar.jsx"));
+const Campaign = lazy(() => import("./pages/Campaign.jsx"));
+const Compose = lazy(() => import("./pages/Compose.jsx"));
+const Contacts = lazy(() => import("./pages/Contacts.jsx"));
+const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const Logs = lazy(() => import("./pages/Logs.jsx"));
+const Queue = lazy(() => import("./pages/Queue.jsx"));
+const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
+const Session = lazy(() => import("./pages/Session.jsx"));
+const Settings = lazy(() => import("./pages/Settings.jsx"));
+const Templates = lazy(() => import("./pages/Templates.jsx"));
+const TemplatesV2 = lazy(() => import("./pages/TemplatesV2.jsx"));
+
+function AuthRedirectBridge() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const redirect = () => navigate("/auth/login", { replace: true });
+    window.addEventListener("wa:auth-required", redirect);
+    return () => window.removeEventListener("wa:auth-required", redirect);
+  }, [navigate]);
+
+  return null;
+}
 
 export default function App() {
   return (
     <BrowserRouter>
+      <AuthRedirectBridge />
+      <PwaManager />
       <Routes>
         <Route path="/auth/login" element={<Login />} />
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/calendar" element={<Calendar />} />
-        <Route path="/templates" element={<Templates />} />
-        <Route path="/api-access" element={<ApiAccess />} />
-        <Route path="/session" element={<Session />} />
-        <Route path="/queue" element={<Queue />} />
-        <Route path="/logs" element={<Logs />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/campaign" element={<Campaign />} />
-        <Route path="/templates-v2" element={<TemplatesV2 />} />
-        <Route path="/audit" element={<Navigate to="/logs" replace />} />
-        <Route path="/scheduled" element={<Scheduled />} />
-        <Route path="/contacts" element={<Contacts />} />
-        <Route path="/compose" element={<Compose />} />
+        <Route element={<DashboardLayout />}>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/calendar" element={<Calendar />} />
+          <Route path="/templates" element={<Templates />} />
+          <Route path="/api-access" element={<ApiAccess />} />
+          <Route path="/session" element={<Session />} />
+          <Route path="/queue" element={<Queue />} />
+          <Route path="/logs" element={<Logs />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/campaign" element={<Campaign />} />
+          <Route path="/templates-v2" element={<TemplatesV2 />} />
+          <Route path="/audit" element={<Navigate to="/logs" replace />} />
+          <Route path="/scheduled" element={<Scheduled />} />
+          <Route path="/contacts" element={<Contacts />} />
+          <Route path="/compose" element={<Compose />} />
+        </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>

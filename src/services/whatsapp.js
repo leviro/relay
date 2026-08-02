@@ -22,7 +22,7 @@ import makeWASocket, {
 import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
 import pino from "pino";
 import QRCode from "qrcode";
-
+import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
@@ -37,31 +37,25 @@ import {
   handleConnectionFailure,
   resetRetryState,
 } from "./retry.js";
+import {
+  connectionState,
+  getConnectionState,
+  replaceConnectionState,
+  replaceSyncState,
+  syncState,
+} from "./sessionState.js";
 import { notifyConnectionRestored } from "./telegram.js";
+import { getChannels, getContacts, getGroups } from "./waDirectory.js";
+
+export { getConnectionState } from "./sessionState.js";
+export { getChannels, getContacts, getGroups } from "./waDirectory.js";
 
 const logger = createLogger("whatsapp");
 
 // Global state
 let sock = null;
-let wss = null;
-let connectionState = {
-  status: "disconnected",
-  qr: null,
-  phoneNumber: null,
-  name: null,
-  lastConnected: null,
-};
-
-// Sync state for tracking data synchronization progress
-let syncState = {
-  isSyncing: false,
-  progress: 0, // 0-100
-  contactsCount: 0,
-  chatsCount: 0,
-  messagesCount: 0,
-  isComplete: false,
-};
-
+let eventBroadcaster = null;
+let connectionStartPromise = null;
 /**
  * Get contacts from cache for status broadcasting.
  * Falls back to database if cache is empty.
@@ -351,30 +345,6 @@ async function sendViaSocket(jid, content, options = {}) {
 /**
  * Get current connection state
  */
-export function getConnectionState() {
-  return {
-    ...connectionState,
-    retry: getRetryState(),
-    sync: syncState,
-  };
-}
-
-/**
- * Overwrite the in-memory connection state. Used by the API process in
- * split mode, where Baileys runs in the worker and the state is mirrored
- * here from Redis Pub/Sub events and the WaSession MongoDB doc.
- */
-export function setConnectionState(partial = {}) {
-  connectionState = { ...connectionState, ...partial };
-}
-
-/**
- * Overwrite the in-memory sync state (same purpose as setConnectionState).
- */
-export function setSyncState(partial = {}) {
-  syncState = { ...syncState, ...partial };
-}
-
 /**
  * Get channels from WhatsApp
  */
@@ -520,30 +490,14 @@ export function getSocket() {
  * Check if WhatsApp is connected
  */
 export function isConnected() {
-  return connectionState.status === "connected" && sock;
+  return connectionState.status === "connected" && Boolean(sock);
 }
 
 /**
- * Broadcast message to all WebSocket clients
+ * Forward worker state to the configured cross-process event broadcaster.
  */
 function broadcast(event, data) {
-  if (!wss) return;
-
-  // Worker mode: route through Redis Pub/Sub adapter
-  if (typeof wss.publish === "function") {
-    wss.publish(event, data);
-    return;
-  }
-
-  // Single-process mode: write to raw WS clients
-  if (!wss.clients) return;
-  const message = JSON.stringify({ event, data });
-  wss.clients.forEach((client) => {
-    if (client.readyState === 1) {
-      // WebSocket.OPEN
-      client.send(message);
-    }
-  });
+  eventBroadcaster?.publish?.(event, data);
 }
 
 /**
@@ -619,23 +573,23 @@ export async function deleteSession() {
   }
 
   // Update state
-  connectionState = {
+  replaceConnectionState({
     status: "logged_out",
     qr: null,
     phoneNumber: null,
     name: null,
     lastConnected: null,
-  };
+  });
 
   // Reset sync state
-  syncState = {
+  replaceSyncState({
     isSyncing: false,
     progress: 0,
     contactsCount: 0,
     chatsCount: 0,
     messagesCount: 0,
     isComplete: false,
-  };
+  });
 
   await updateSessionInDb("logged_out");
   broadcast("session", { status: "logged_out", sync: syncState });
@@ -670,8 +624,8 @@ async function isSessionValid() {
 /**
  * Initialize WhatsApp service (but don't start connection automatically)
  */
-export async function initWhatsApp(websocketServer) {
-  wss = websocketServer;
+export async function initWhatsApp(broadcaster) {
+  eventBroadcaster = broadcaster;
 
   // Check if we have existing valid session
   const hasValidSession = await isSessionValid();
@@ -695,6 +649,29 @@ export async function initWhatsApp(websocketServer) {
  * @param {boolean} manual - Whether connection was manually started from UI (default: true)
  */
 export async function startConnection(manual = true) {
+  if (connectionStartPromise) return connectionStartPromise;
+  if (
+    sock &&
+    ["connecting", "qr", "connected"].includes(connectionState.status)
+  ) {
+    return sock;
+  }
+
+  connectionState.status = "connecting";
+  broadcast("session", { status: "connecting" });
+  connectionStartPromise = createConnection(manual);
+  try {
+    return await connectionStartPromise;
+  } catch (error) {
+    connectionState.status = "disconnected";
+    broadcast("session", { status: "disconnected", error: error.message });
+    throw error;
+  } finally {
+    connectionStartPromise = null;
+  }
+}
+
+async function createConnection(manual = true) {
   // Track if this is a manual start from UI
   isManualStart = manual;
   logger.info("Starting WhatsApp connection...");
@@ -738,7 +715,7 @@ export async function startConnection(manual = true) {
     if (qr) {
       logger.info("QR code received");
       connectionState.status = "qr";
-      connectionState.qr = qr;
+      connectionState.qr = null;
 
       // Generate QR code as data URL
       try {
@@ -746,6 +723,7 @@ export async function startConnection(manual = true) {
           width: 300,
           margin: 2,
         });
+        connectionState.qr = qrDataUrl;
         broadcast("qr", { qr: qrDataUrl, raw: qr });
       } catch (error) {
         logger.error({ err: error }, "Failed to generate QR code");
@@ -810,24 +788,24 @@ export async function startConnection(manual = true) {
       resetRetryState();
 
       // Start sync state - data is being synchronized
-      syncState = {
+      replaceSyncState({
         isSyncing: true,
         progress: 0,
         contactsCount: 0,
         chatsCount: 0,
         messagesCount: 0,
         isComplete: false,
-      };
+      });
 
       // Get user info
       const user = sock.user;
-      connectionState = {
+      replaceConnectionState({
         status: "connected",
         qr: null,
         phoneNumber: user?.id?.split(":")[0] || user?.id?.split("@")[0],
         name: user?.name || user?.verifiedName,
         lastConnected: new Date().toISOString(),
-      };
+      });
 
       broadcast("session", {
         status: "connected",
@@ -893,15 +871,7 @@ export async function startConnection(manual = true) {
   // Handle messaging history sync (captures contacts from chat history)
   sock.ev.on(
     "messaging-history.set",
-    ({
-      contacts,
-      chats,
-      messages,
-      isLatest,
-      progress,
-      labels,
-      labelAssociations,
-    }) => {
+    ({ contacts, chats, messages, isLatest, progress }) => {
       // Update sync state with counts
       syncState.contactsCount += contacts?.length || 0;
       syncState.chatsCount += chats?.length || 0;
@@ -1508,7 +1478,6 @@ export async function sendDocumentMessage(
     throw new Error("WhatsApp is not connected");
   }
 
-  const document = fs.readFileSync(documentPath);
   const displayFilename = filename || path.basename(documentPath);
 
   // Detect mimetype from extension
@@ -1529,7 +1498,7 @@ export async function sendDocumentMessage(
   const mimetype = mimetypes[ext] || "application/octet-stream";
 
   const result = await sendViaSocket(jid, {
-    document,
+    document: { url: documentPath },
     mimetype,
     fileName: displayFilename,
     caption,
@@ -1569,19 +1538,7 @@ export async function sendMediaFromUrl(jid, type, url, caption = "") {
 /**
  * Normalize JID to proper format
  */
-export function normalizeJid(jid) {
-  if (!jid) return null;
-
-  if (jid.includes("@")) {
-    return jid;
-  }
-
-  if (jid.includes("+")) {
-    return jid.replace("+", "");
-  }
-
-  return `${jid}@s.whatsapp.net`;
-}
+export { normalizeJid } from "../lib/jid.js";
 
 /**
  * Check if JID exists on WhatsApp
@@ -1606,24 +1563,6 @@ export async function isOnWhatsApp(jid) {
 /**
  * Get all contacts from database
  */
-export async function getContacts() {
-  return WaContact.find({}).sort({ name: 1 }).lean();
-}
-
-/**
- * Get all groups from database
- */
-export async function getGroups() {
-  return WaGroup.find({}).sort({ name: 1 }).lean();
-}
-
-/**
- * Get all channels from database
- */
-export async function getChannels() {
-  return WaChannel.find({}).sort({ name: 1 }).lean();
-}
-
 /**
  * Refresh contacts and groups from WhatsApp
  */

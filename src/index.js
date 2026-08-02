@@ -10,17 +10,20 @@ import helmet from "helmet";
 import morgan from "morgan";
 import { Server as SocketIO } from "socket.io";
 
-import { connectMongoDB } from "./config/mongoose.js";
-import { createRedisPubSub } from "./config/redis.js";
+import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
+import { createRedisPubSub, redisConnection } from "./config/redis.js";
 import { CHANNELS } from "./events/channels.js";
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
 import { auditMiddleware } from "./middleware/audit.js";
+import { requireAuth } from "./middleware/auth.js";
 import { internalOnly } from "./middleware/internalOnly.js";
 import { responseEnvelope } from "./middleware/responseEnvelope.js";
 // Security middleware
 import { sanitizeBody } from "./middleware/sanitize.js";
 import { WaSession } from "./models/WaSession.js";
+import { closeCommandQueue } from "./queues/commandQueue.js";
+import { closeMessageQueue } from "./queues/messageQueue.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 // Routes
 import authRoutes from "./routes/auth.js";
@@ -32,23 +35,23 @@ import sessionRoutes from "./routes/session.js";
 import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
 import { ensureAdminExists } from "./services/auth.js";
-import { startQueueProcessor } from "./services/queue.js";
-import { startScheduler } from "./services/scheduler.js";
-import {
-  initWhatsApp,
-  setConnectionState,
-  setSyncState,
-} from "./services/whatsapp.js";
-import { initWebSocket } from "./websocket/index.js";
+import { setConnectionState, setSyncState } from "./services/sessionState.js";
 
 // Exported for use in controllers
 export let io = null;
+let eventSubscriber = null;
+let embeddedWorkerRuntime = null;
+let shuttingDown = false;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const server = createServer(app);
+
+// Respect the real client IP only from explicitly trusted proxy hops. This is
+// required for per-client login throttling when deployed behind nginx/CDNs.
+app.set("trust proxy", config.trustProxy);
 
 // Security middleware
 app.use(
@@ -117,9 +120,10 @@ const csrfProtection = csrf({
   },
 });
 
-// Apply CSRF to all routes except WebSocket
+// API-key routes do not use browser cookies; all cookie-authenticated routes
+// remain behind CSRF protection.
 app.use((req, res, next) => {
-  if (req.path === "/ws" || req.path.startsWith("/api/v1/")) {
+  if (req.path.startsWith("/api/v1/")) {
     return next();
   }
   csrfProtection(req, res, next);
@@ -143,7 +147,11 @@ app.use(morgan("dev"));
 
 // Static files
 app.use(express.static(path.join(__dirname, "../public")));
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+app.use(
+  "/uploads",
+  requireAuth,
+  express.static(path.join(__dirname, "../uploads")),
+);
 
 // Audit logging — logs every API/mutation request to MongoDB
 app.use(auditMiddleware);
@@ -245,37 +253,33 @@ async function start() {
     });
     logger.info("Socket.io initialized");
 
-    // In split mode, seed the API's in-memory state from the WaSession doc
-    // (the worker keeps it up to date) so the first page render shows the
-    // real status instead of "disconnected".
-    if (process.env.WORKER_MODE === "separate") {
-      try {
-        const session = await WaSession.findOne({
-          sessionId: "default",
-        }).lean();
-        if (session) {
-          setConnectionState({
-            status: session.status || "disconnected",
-            phoneNumber: session.phoneNumber || null,
-            name: session.name || null,
-            lastConnected: session.updatedAt
-              ? new Date(session.updatedAt).toISOString()
-              : null,
-          });
-        }
-      } catch (seedErr) {
-        logger.warn(
-          { err: seedErr },
-          "Failed to seed session state from MongoDB",
-        );
+    // Seed the API's in-memory status from the state owned by the worker.
+    try {
+      const session = await WaSession.findOne({
+        sessionId: "default",
+      }).lean();
+      if (session) {
+        setConnectionState({
+          status: session.status || "disconnected",
+          phoneNumber: session.phoneNumber || null,
+          name: session.name || null,
+          lastConnected: session.updatedAt
+            ? new Date(session.updatedAt).toISOString()
+            : null,
+        });
       }
+    } catch (seedErr) {
+      logger.warn(
+        { err: seedErr },
+        "Failed to seed session state from MongoDB",
+      );
     }
 
     // Bridge Redis Pub/Sub events to Socket.io and mirror state locally
     try {
-      const sub = createRedisPubSub();
-      await sub.subscribe(...Object.values(CHANNELS));
-      sub.on("message", (channel, message) => {
+      eventSubscriber = createRedisPubSub();
+      await eventSubscriber.subscribe(...Object.values(CHANNELS));
+      eventSubscriber.on("message", (channel, message) => {
         try {
           const data = JSON.parse(message);
           io.emit(channel, data); // Broadcast to all connected browsers
@@ -302,17 +306,12 @@ async function start() {
       );
     }
 
-    // Initialize WhatsApp connection (API server mode — no Baileys in API process)
-    // Baileys runs in the worker process (src/worker.js)
-    // But keep legacy single-process support: if WORKER_MODE !== 'separate', start Baileys here too
-    if (process.env.WORKER_MODE !== "separate") {
-      const wss = initWebSocket(server);
-      await initWhatsApp(wss);
-      startScheduler();
-      startQueueProcessor();
-      logger.info("Baileys + queue started in single-process mode");
+    if (config.workerMode === "single") {
+      const { startWorkerRuntime } = await import("./workers/runtime.js");
+      embeddedWorkerRuntime = await startWorkerRuntime();
+      logger.info("Embedded BullMQ/WhatsApp worker runtime started");
     } else {
-      logger.info("Running in split-process mode — Baileys runs in worker.js");
+      logger.info("API ready — WhatsApp and BullMQ execution run in worker.js");
     }
 
     server.listen(config.port, () => {
@@ -325,18 +324,54 @@ async function start() {
   }
 }
 
-// Handle graceful shutdown
-process.on("SIGINT", async () => {
-  logger.info("Shutting down gracefully...");
-  server.close();
-  process.exit(0);
-});
+function closeHttpServer() {
+  if (!server.listening) return Promise.resolve();
+  return new Promise((resolve) => server.close(() => resolve()));
+}
 
-process.on("SIGTERM", async () => {
-  logger.info("Shutting down gracefully...");
-  server.close();
+function closeSocketIo() {
+  if (!io) return Promise.resolve();
+  io.disconnectSockets(true);
+  return io.close();
+}
+
+async function shutdown(signal) {
+  if (shuttingDown) {
+    logger.warn({ signal }, "Forced API shutdown requested");
+    process.exit(1);
+  }
+  shuttingDown = true;
+  logger.info({ signal }, "API shutting down gracefully...");
+
+  const results = await Promise.allSettled([eventSubscriber?.quit()]);
+  for (const result of results) {
+    if (result.status === "rejected") {
+      logger.warn({ err: result.reason }, "A network listener failed to close");
+    }
+  }
+
+  await closeSocketIo().catch((error) => {
+    logger.warn({ err: error }, "Socket.io failed to close");
+  });
+  await closeHttpServer().catch((error) => {
+    logger.warn({ err: error }, "HTTP server failed to close");
+  });
+
+  await embeddedWorkerRuntime?.close().catch((error) => {
+    logger.warn({ err: error }, "Embedded worker runtime failed to close");
+  });
+
+  await Promise.allSettled([closeCommandQueue(), closeMessageQueue()]);
+  await Promise.allSettled([
+    redisConnection.quit(),
+    getMongooseConnection().close(),
+  ]);
+  logger.info("API shutdown complete");
   process.exit(0);
-});
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 process.on("uncaughtException", (error) => {
   logger.fatal({ err: error }, "Uncaught exception — application crashing");
@@ -345,7 +380,6 @@ process.on("uncaughtException", (error) => {
 });
 
 process.on("unhandledRejection", (reason, promise) => {
-  console.log(reason);
   logger.error(
     {
       err: reason,
@@ -353,8 +387,6 @@ process.on("unhandledRejection", (reason, promise) => {
     },
     "Unhandled rejection detected",
   );
-  // Optional: In some critical apps you might want to exit, but here we'll just log
-  // process.exit(1);
 });
 
 // Start the application

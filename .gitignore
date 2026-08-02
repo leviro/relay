@@ -20,11 +20,11 @@ docs/.docusaurus/
 docs/build/
 docs/node_modules/
 
-# dist
-src/public/output.css
+# Generated frontend build
+public/app/
 
-# package-lock.json
-package-lock.json
+# Generated CSS
+src/public/output.css
 
 # Local MCP server config (developer-specific, contains absolute paths)
 .mcp.json

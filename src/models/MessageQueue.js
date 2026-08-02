@@ -13,6 +13,7 @@ const MessageQueueSchema = new Schema(
     type: { type: String, required: true, default: "text" },
     text: { type: String },
     mediaPath: { type: String },
+    mediaPaths: [{ type: String }],
     mediaUrl: { type: String },
     caption: { type: String },
     scheduleAt: { type: Date },
@@ -33,6 +34,8 @@ const MessageQueueSchema = new Schema(
     },
     lastError: { type: String },
     recurrence: { type: String },
+    seriesId: { type: String, index: true },
+    parentJobId: { type: String },
     ptt: { type: Boolean, default: false },
     source: { type: String, default: "dashboard" },
     messageKey: { type: String },
@@ -46,5 +49,11 @@ const MessageQueueSchema = new Schema(
 MessageQueueSchema.index({ status: 1 });
 MessageQueueSchema.index({ scheduleAt: 1 });
 MessageQueueSchema.index({ statusDeleted: 1 });
+// Only terminal jobs receive processedAt, so this TTL index retains active and
+// scheduled jobs while automatically pruning terminal history after 30 days.
+MessageQueueSchema.index(
+  { processedAt: 1 },
+  { expireAfterSeconds: 60 * 60 * 24 * 30 },
+);
 
 export const MessageQueue = model("MessageQueue", MessageQueueSchema);

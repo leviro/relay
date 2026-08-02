@@ -66,7 +66,7 @@ export default function Dashboard() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8">
+      <div className="w-full py-2 sm:py-4">
         {error && (
           <div className="alert alert-error mb-6">
             <i className="fa-solid fa-circle-xmark" />
@@ -75,7 +75,7 @@ export default function Dashboard() {
         )}
 
         <div
-          className={`alert mb-6 animate-fade-in-up ${statusClass(connectionState.status)}`}
+          className={`alert mb-6 flex-col items-start animate-fade-in-up sm:flex-row sm:items-center ${statusClass(connectionState.status)}`}
         >
           <i
             className={`fa-solid ${statusIcon(connectionState.status)} text-xl`}
@@ -86,7 +86,7 @@ export default function Dashboard() {
               {connectionState.phoneNumber || connectionState.name || ""}
             </div>
           </div>
-          <Link to="/session" className="btn btn-sm gap-2">
+          <Link to="/session" className="btn btn-sm w-full gap-2 sm:w-auto">
             <i className="fa-solid fa-mobile-screen" />
             Manage Session
           </Link>

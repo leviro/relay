@@ -3,10 +3,12 @@
  * All contactsService calls are now async (MongoDB)
  */
 
+import { COMMANDS } from "../events/channels.js";
 import { cleanupFile } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
+import { addWorkerCommand } from "../queues/commandQueue.js";
 import contactsService from "../services/contacts.js";
-import whatsappService from "../services/whatsapp.js";
+import { getChannels as getWaChannels } from "../services/waDirectory.js";
 
 const logger = createLogger("contacts-controller");
 
@@ -65,29 +67,63 @@ export const remove = async (req, res) => {
   }
 };
 
+async function queueContactValidation(contactIds, res) {
+  const uniqueIds = [
+    ...new Set(contactIds.filter((id) => typeof id === "string" && id)),
+  ].slice(0, 1000);
+  if (uniqueIds.length === 0) {
+    return res
+      .status(400)
+      .json({ success: false, error: "No contact IDs provided" });
+  }
+  const job = await addWorkerCommand(COMMANDS.VALIDATE_CONTACTS, {
+    contactIds: uniqueIds,
+  });
+  return res.status(202).json({
+    success: true,
+    data: { jobId: job.id, total: uniqueIds.length },
+    message: "Contact validation queued",
+  });
+}
+
 export const validateSingle = async (req, res) => {
   try {
-    const result = await contactsService.validateContact(req.params.id);
-    res.json({ success: true, data: result });
+    return await queueContactValidation([req.params.id], res);
   } catch (error) {
-    logger.error({ err: error }, "Error validating contact");
-    res.status(400).json({ success: false, error: error.message });
+    logger.error({ err: error }, "Error queueing contact validation");
+    return res.status(500).json({ success: false, error: error.message });
   }
 };
 
 export const validateBatch = async (_req, res) => {
   try {
-    const result = await contactsService.batchValidateContacts();
-    res.json({ success: true, data: result });
+    const contactIds = await contactsService.getUnvalidatedContactIds();
+    if (contactIds.length === 0) {
+      return res.json({
+        success: true,
+        data: { jobId: null, total: 0 },
+        message: "No contacts need validation",
+      });
+    }
+    return await queueContactValidation(contactIds, res);
   } catch (error) {
-    logger.error({ err: error }, "Error in batch validation");
-    res.status(500).json({ success: false, error: error.message });
+    logger.error({ err: error }, "Error queueing batch validation");
+    return res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const validateSelected = async (req, res) => {
+  try {
+    return await queueContactValidation(req.body.contactIds || [], res);
+  } catch (error) {
+    logger.error({ err: error }, "Error queueing selected contacts");
+    return res.status(500).json({ success: false, error: error.message });
   }
 };
 
 export const getChannels = async (_req, res) => {
   try {
-    const channels = await whatsappService.getChannels();
+    const channels = await getWaChannels();
     res.json({ success: true, data: { channels } });
   } catch (error) {
     logger.error({ err: error }, "Error fetching channels");

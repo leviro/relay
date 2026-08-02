@@ -147,10 +147,10 @@ export default function TemplatesV2() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8 max-w-6xl">
+      <div className="w-full py-2 sm:py-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-file-lines text-primary" />
               Templates
             </h1>
@@ -395,18 +395,18 @@ export default function TemplatesV2() {
               <div className="alert alert-info mb-4 text-sm">
                 <i className="fa-solid fa-circle-info" />
                 <span>
-                  Upload an Excel file with a <code>phone</code> or{" "}
-                  <code>phone_number</code> column.
+                  Upload CSV or XLSX with a <code>phone</code> or{" "}
+                  <code>phone_number</code> column (up to 1,000 rows).
                 </span>
               </div>
               <input
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 className="file-input file-input-bordered w-full"
                 onChange={(event) => setFile(event.target.files[0])}
                 required
               />
-              <div className="grid grid-cols-2 gap-3 my-3">
+              <div className="my-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="form-control">
                   <label htmlFor="min-delay-s" className="label py-0">
                     <span className="label-text text-xs">Min delay (s)</span>

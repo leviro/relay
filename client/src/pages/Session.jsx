@@ -104,9 +104,9 @@ export default function Session() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold flex items-center gap-3">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 sm:mb-8">
+          <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
             <i className="fa-solid fa-mobile-screen text-primary" />
             Session Management
           </h1>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { api } from "../lib/api.js";
@@ -110,11 +111,11 @@ function About() {
           Baileys v7. It provides a secure admin panel for managing WhatsApp
           sessions and scheduling messages.
         </p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
           {ABOUT_FACTS.map((fact) => (
             <div
               key={fact.label}
-              className="stat bg-base-200/50 rounded-lg p-4"
+              className="stat rounded-lg bg-base-200/50 p-3 sm:p-4"
             >
               <div className="stat-title text-xs">{fact.label}</div>
               <div className="stat-value text-lg flex items-center gap-2">
@@ -134,6 +135,7 @@ function About() {
 }
 
 export default function Settings() {
+  const navigate = useNavigate();
   const usernameModal = useRef(null);
   const [user, setUser] = useState({ username: "" });
   const [security, setSecurity] = useState({});
@@ -191,7 +193,7 @@ export default function Settings() {
         setNext("");
         setConfirm("");
         window.setTimeout(() => {
-          window.location.href = "/auth/login";
+          navigate("/auth/login", { replace: true });
         }, 2000);
       }
     } catch {
@@ -228,7 +230,7 @@ export default function Settings() {
       });
       if (data.success)
         window.setTimeout(() => {
-          window.location.href = "/auth/login";
+          navigate("/auth/login", { replace: true });
         }, 2000);
     } catch {
       setUsernameResult({ success: false, message: "An error occurred" });
@@ -251,9 +253,9 @@ export default function Settings() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold flex items-center gap-3">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 sm:mb-8">
+          <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
             <i className="fa-solid fa-gear text-primary" />
             Settings
           </h1>

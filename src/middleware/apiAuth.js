@@ -17,7 +17,7 @@ const rateLimits = new Map();
  * @returns {boolean} - True if allowed, false if limited
  */
 function checkRateLimit(token) {
-  const limit = token.rate_limit || 100; // Default 100 req/min
+  const limit = token.rateLimit ?? token.rate_limit ?? 100;
   const now = Date.now();
   const windowSize = 60 * 1000; // 1 minute
 
@@ -39,7 +39,7 @@ function checkRateLimit(token) {
 /**
  * Clean up old rate limit entries every hour
  */
-setInterval(
+const cleanupTimer = setInterval(
   () => {
     const now = Date.now();
     const windowSize = 60 * 1000;
@@ -51,53 +51,59 @@ setInterval(
   },
   60 * 60 * 1000,
 );
+cleanupTimer.unref?.();
 
 /**
  * API Key Authentication Middleware
  */
-export function requireApiKey(req, res, next) {
-  const apiKey = req.header("X-API-Key");
+export async function requireApiKey(req, res, next) {
+  try {
+    const apiKey = req.header("X-API-Key");
 
-  if (!apiKey) {
+    if (!apiKey) {
+      return res.apiError(
+        ApiErrorCodes.UNAUTHORIZED,
+        "Missing X-API-Key header",
+        401,
+      );
+    }
+
+    // Browser-origin restrictions use the Origin header. Falling back to the
+    // trusted client IP preserves support for server-to-server allowlists.
+    const origin = req.get("origin") || req.ip;
+    const token = await validateToken(apiKey, origin);
+
+    if (!token) {
+      return res.apiError(
+        ApiErrorCodes.UNAUTHORIZED,
+        "Invalid or expired API key",
+        401,
+      );
+    }
+
+    if (!checkRateLimit(token)) {
+      const limit = token.rateLimit ?? token.rate_limit ?? 100;
+      return res.apiError(
+        ApiErrorCodes.RATE_LIMITED,
+        "Rate limit exceeded",
+        429,
+        { limit, window: "1m" },
+      );
+    }
+
+    // Usage persistence is part of authentication accounting. Awaiting it
+    // prevents requests from escaping limits when the database update fails.
+    await incrementTokenUsage(token.id);
+    req.apiToken = token;
+    return next();
+  } catch (error) {
     return res.apiError(
-      ApiErrorCodes.UNAUTHORIZED,
-      "Missing X-API-Key header",
-      401,
+      ApiErrorCodes.INTERNAL_ERROR,
+      "API authentication failed",
+      500,
+      process.env.NODE_ENV === "production" ? null : error.message,
     );
   }
-
-  // Get client origin (IP or Referer domain)
-  // Simple check: createToken supports specific strings
-  // Here we pass IP. For strict domain checks we'd need to parse Referer/Origin header too in future
-  const origin = req.ip;
-
-  const token = validateToken(apiKey, origin);
-
-  if (!token) {
-    return res.apiError(
-      ApiErrorCodes.UNAUTHORIZED,
-      "Invalid or expired API key",
-      401,
-    );
-  }
-
-  // Check rate limit
-  if (!checkRateLimit(token)) {
-    return res.apiError(
-      ApiErrorCodes.RATE_LIMITED,
-      "Rate limit exceeded",
-      429,
-      { limit: token.rate_limit, window: "1m" },
-    );
-  }
-
-  // Increment usage count
-  incrementTokenUsage(token.id);
-
-  // Attach token to request
-  req.apiToken = token;
-
-  next();
 }
 
 export default {

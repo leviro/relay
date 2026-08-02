@@ -6,6 +6,7 @@
 import { CHANNELS } from "../events/channels.js";
 import { createLogger } from "../lib/logger.js";
 import { updateRecipientStatus } from "../services/campaign.js";
+import { markBullJobActive } from "../services/queue.js";
 
 const logger = createLogger("message-processor");
 
@@ -26,6 +27,7 @@ export async function processMessageJob(job, _sock, publisher) {
     sendAudioMessage,
     sendDocumentMessage,
     sendMediaAlbum,
+    sendMediaFromUrl,
     isConnected,
   } = await import("../services/whatsapp.js");
 
@@ -34,6 +36,12 @@ export async function processMessageJob(job, _sock, publisher) {
   }
 
   logger.info({ jobName: name, jid: data.jid, bullmqJobId }, "Processing job");
+  await markBullJobActive(bullmqJobId, job.attemptsMade + 1).catch((error) => {
+    logger.error(
+      { err: error, bullmqJobId },
+      "Failed to mirror active job state to MongoDB",
+    );
+  });
 
   let result = null;
 
@@ -49,6 +57,7 @@ export async function processMessageJob(job, _sock, publisher) {
         sendVideoMessage,
         sendAudioMessage,
         sendDocumentMessage,
+        sendMediaFromUrl,
       });
       break;
 
@@ -73,6 +82,7 @@ export async function processMessageJob(job, _sock, publisher) {
           sendAudioMessage,
           sendDocumentMessage,
           sendMediaAlbum,
+          sendMediaFromUrl,
         },
         publisher,
       );
@@ -80,19 +90,6 @@ export async function processMessageJob(job, _sock, publisher) {
 
     default:
       throw new Error(`Unknown job name: ${name}`);
-  }
-
-  // Publish JOB_COMPLETED for single-target jobs
-  if (publisher) {
-    await publisher.publish(
-      CHANNELS.JOB_COMPLETED,
-      JSON.stringify({
-        bullmqJobId,
-        jobName: name,
-        jid: data.jid,
-        source: data.source || "dashboard",
-      }),
-    );
   }
 
   return result;
@@ -103,27 +100,39 @@ export async function processMessageJob(job, _sock, publisher) {
  */
 async function _sendMedia(
   data,
-  { sendImageMessage, sendVideoMessage, sendAudioMessage, sendDocumentMessage },
+  {
+    sendImageMessage,
+    sendVideoMessage,
+    sendAudioMessage,
+    sendDocumentMessage,
+    sendMediaFromUrl,
+  },
 ) {
   switch (data.type || data.messageType) {
     case "image":
-      return sendImageMessage(
-        data.jid,
-        data.mediaPath || data.mediaPaths?.[0],
-        data.caption || "",
-      );
+      return data.mediaUrl
+        ? sendMediaFromUrl(data.jid, "image", data.mediaUrl, data.caption || "")
+        : sendImageMessage(
+            data.jid,
+            data.mediaPath || data.mediaPaths?.[0],
+            data.caption || "",
+          );
     case "video":
-      return sendVideoMessage(
-        data.jid,
-        data.mediaPath || data.mediaPaths?.[0],
-        data.caption || "",
-      );
+      return data.mediaUrl
+        ? sendMediaFromUrl(data.jid, "video", data.mediaUrl, data.caption || "")
+        : sendVideoMessage(
+            data.jid,
+            data.mediaPath || data.mediaPaths?.[0],
+            data.caption || "",
+          );
     case "audio":
-      return sendAudioMessage(
-        data.jid,
-        data.mediaPath || data.mediaPaths?.[0],
-        data.ptt || false,
-      );
+      return data.mediaUrl
+        ? sendMediaFromUrl(data.jid, "audio", data.mediaUrl)
+        : sendAudioMessage(
+            data.jid,
+            data.mediaPath || data.mediaPaths?.[0],
+            data.ptt || false,
+          );
     case "document":
       return sendDocumentMessage(
         data.jid,
@@ -195,16 +204,14 @@ async function _processCampaignBatch(job, data, senders, publisher) {
 
     return result;
   } catch (err) {
-    // Update MongoDB recipient status
-    const campaign = await updateRecipientStatus(
-      campaignId,
-      recipientIndex,
-      "failed",
-      {
-        error: err.message,
-        bullmqJobId,
-      },
-    );
+    const maxAttempts = job.opts.attempts || 1;
+    const willRetry = job.attemptsMade + 1 < maxAttempts;
+    const campaign = willRetry
+      ? null
+      : await updateRecipientStatus(campaignId, recipientIndex, "failed", {
+          error: err.message,
+          bullmqJobId,
+        });
 
     // Publish progress even on failure
     if (publisher && campaign) {

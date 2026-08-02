@@ -256,8 +256,11 @@ function SystemLogsTab() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.logs.map((log, index) => (
-                      <tr key={`${log.time}-${index}`} className="hover">
+                    {data.logs.map((log) => (
+                      <tr
+                        key={`${log.time}-${log.level}-${log.module || "app"}-${log.msg || "log"}`}
+                        className="hover"
+                      >
                         <td className="text-xs font-mono whitespace-nowrap">
                           <i className="fa-regular fa-clock mr-1 text-base-content/50" />
                           {new Date(log.time).toLocaleString()}
@@ -645,10 +648,10 @@ export default function Logs() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8">
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-scroll text-primary" />
               Logs
             </h1>
@@ -656,7 +659,7 @@ export default function Logs() {
               System events and the user-action audit trail
             </p>
           </div>
-          <div role="tablist" className="tabs tabs-boxed w-fit">
+          <div role="tablist" className="tabs tabs-boxed w-full sm:w-fit">
             <button
               type="button"
               role="tab"

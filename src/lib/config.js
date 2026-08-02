@@ -19,6 +19,15 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
   HOST: z.string().default("localhost"),
+  TRUST_PROXY: z
+    .string()
+    .default("loopback, linklocal, uniquelocal")
+    .transform((value) => {
+      if (value === "false") return false;
+      if (value === "true") return true;
+      if (/^\d+$/.test(value)) return Number(value);
+      return value;
+    }),
 
   // Security
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
@@ -31,9 +40,6 @@ const envSchema = z.object({
   ADMIN_PASSWORD: z
     .string()
     .min(8, "ADMIN_PASSWORD must be at least 8 characters"),
-
-  // Database
-  DATABASE_PATH: z.string().default("./data/database.sqlite"),
 
   // Telegram (optional)
   TELEGRAM_ENABLED: z
@@ -50,7 +56,7 @@ const envSchema = z.object({
   // Queue
   QUEUE_MAX_RETRIES: z.string().default("5").transform(Number),
   QUEUE_RETRY_DELAY_MS: z.string().default("5000").transform(Number),
-  QUEUE_PROCESS_INTERVAL_MS: z.string().default("10000").transform(Number),
+  WORKER_MODE: z.enum(["separate", "single"]).default("separate"),
 
   // File upload
   MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
@@ -88,11 +94,11 @@ try {
       PORT: 3000,
       NODE_ENV: "development",
       HOST: "localhost",
+      TRUST_PROXY: "loopback, linklocal, uniquelocal",
       JWT_SECRET: "development-jwt-secret-change-in-production-32chars",
       SESSION_SECRET: "development-session-secret-change-in-production",
       ADMIN_USERNAME: "admin",
       ADMIN_PASSWORD: "admin123",
-      DATABASE_PATH: "./data/database.sqlite",
       TELEGRAM_ENABLED: false,
       TELEGRAM_BOT_TOKEN: "",
       TELEGRAM_CHAT_ID: "",
@@ -100,7 +106,7 @@ try {
       RATE_LIMIT_MAX_REQUESTS: 100,
       QUEUE_MAX_RETRIES: 5,
       QUEUE_RETRY_DELAY_MS: 5000,
-      QUEUE_PROCESS_INTERVAL_MS: 10000,
+      WORKER_MODE: process.env.WORKER_MODE === "single" ? "single" : "separate",
       MAX_FILE_SIZE_MB: 50,
       ALLOWED_MIME_TYPES:
         "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
@@ -119,6 +125,7 @@ export const config = {
   port: parsedEnv.PORT,
   nodeEnv: parsedEnv.NODE_ENV,
   host: parsedEnv.HOST,
+  trustProxy: parsedEnv.TRUST_PROXY,
   isDev: parsedEnv.NODE_ENV === "development",
   isProd: parsedEnv.NODE_ENV === "production",
 
@@ -133,7 +140,6 @@ export const config = {
   // Paths
   rootDir: path.resolve(__dirname, "../.."),
   dataDir: path.resolve(__dirname, "../../data"),
-  databasePath: path.resolve(__dirname, "../..", parsedEnv.DATABASE_PATH),
   uploadsDir: path.resolve(__dirname, "../../uploads"),
 
   // Telegram
@@ -153,8 +159,9 @@ export const config = {
   queue: {
     maxRetries: parsedEnv.QUEUE_MAX_RETRIES,
     retryDelayMs: parsedEnv.QUEUE_RETRY_DELAY_MS,
-    processIntervalMs: parsedEnv.QUEUE_PROCESS_INTERVAL_MS,
   },
+
+  workerMode: parsedEnv.WORKER_MODE,
 
   // File upload
   upload: {

@@ -187,10 +187,10 @@ export default function Queue() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8 flex flex-col flex-1">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+      <div className="flex w-full flex-1 flex-col py-2 sm:py-4">
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:mb-8 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-list-check text-primary" />
               Message Queue
             </h1>
@@ -207,11 +207,11 @@ export default function Queue() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 md:mb-8 md:grid-cols-4">
           {STATS.map((stat) => (
             <div
               key={stat.key}
-              className="stat bg-base-100 rounded-box shadow-md p-4"
+              className="stat rounded-box bg-base-100 p-3 shadow-md sm:p-4"
             >
               <div className={`stat-figure ${stat.color}`}>
                 <i className={`fa-solid ${stat.icon} text-2xl`} />

@@ -201,10 +201,10 @@ export default function Campaign() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
-        <header className="flex flex-col md:flex-row justify-between md:items-center mb-8 gap-4">
+      <div className="w-full py-2 sm:py-4">
+        <header className="mb-6 flex flex-col justify-between gap-4 md:mb-8 md:flex-row md:items-center">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-bullhorn text-primary" />
               Campaigns
             </h1>
@@ -236,11 +236,11 @@ export default function Campaign() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 md:mb-8 md:grid-cols-4">
           {stats.map((stat) => (
             <div
               key={stat.label}
-              className="stat bg-base-100 rounded-xl border border-base-200 shadow-sm"
+              className="stat rounded-xl border border-base-200 bg-base-100 p-3 shadow-sm sm:p-4"
             >
               <div className={`stat-figure ${stat.color || "text-primary"}`}>
                 <i className={`fa-solid ${stat.icon} text-2xl`} />
@@ -274,8 +274,10 @@ export default function Campaign() {
                         colSpan="6"
                         className="text-center py-12 text-base-content/50"
                       >
-                        <i className="fa-solid fa-inbox text-4xl mb-3 block" />
-                        No campaigns yet. Create your first one!
+                        <div className="flex items-center justify-center gap-2">
+                          <i className="fa-solid fa-inbox text-4xl block" />
+                          No campaigns yet. Create your first one!
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -510,7 +512,7 @@ export default function Campaign() {
                 }
               />
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="form-control">
                   <label htmlFor="min-delay-s" className="label py-0">
                     <span className="label-text text-xs">Min delay (s)</span>

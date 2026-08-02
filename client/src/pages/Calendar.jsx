@@ -1,8 +1,41 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
-import { api } from "../lib/api.js";
+import { apiJson } from "../lib/api.js";
+
+const STATUS_META = {
+  scheduled: {
+    label: "Scheduled",
+    badge: "badge-primary",
+    icon: "fa-clock",
+  },
+  pending: {
+    label: "Pending",
+    badge: "badge-info",
+    icon: "fa-hourglass-half",
+  },
+  processing: {
+    label: "Processing",
+    badge: "badge-warning",
+    icon: "fa-spinner",
+  },
+  completed: {
+    label: "Completed",
+    badge: "badge-success",
+    icon: "fa-circle-check",
+  },
+  failed: {
+    label: "Failed",
+    badge: "badge-error",
+    icon: "fa-circle-xmark",
+  },
+  cancelled: {
+    label: "Cancelled",
+    badge: "badge-neutral",
+    icon: "fa-ban",
+  },
+};
 
 let fullCalendarPromise;
 
@@ -14,12 +47,26 @@ function loadFullCalendar() {
     const script = document.createElement("script");
     script.src =
       "https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js";
+    script.dataset.waFullcalendar = "true";
     script.onload = () => resolve(window.FullCalendar);
-    script.onerror = reject;
+    script.onerror = () => {
+      fullCalendarPromise = null;
+      script.remove();
+      reject(new Error("Could not load the calendar library"));
+    };
     document.head.appendChild(script);
   });
 
   return fullCalendarPromise;
+}
+
+function dateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function formatTime(date) {
@@ -40,248 +87,441 @@ function formatDate(date) {
   });
 }
 
-function statusClass(status) {
+function calendarEvent(event) {
+  const status = event.extendedProps?.status || "scheduled";
   return {
-    completed: "badge-success",
-    failed: "badge-error",
-    scheduled: "badge-warning",
-    pending: "badge-info",
-    cancelled: "badge-neutral",
-  }[status];
+    id: event.id,
+    title: event.title,
+    start: event.start,
+    end: event.end,
+    allDay: event.allDay || false,
+    extendedProps: event.extendedProps || {},
+    classNames: ["scheduler-event", `scheduler-event--${status}`],
+  };
+}
+
+function CalendarStat({ icon, label, value, tone = "text-primary" }) {
+  return (
+    <div className="rounded-2xl border border-base-200 bg-base-100 p-3 shadow-sm sm:p-4">
+      <div className="flex items-center gap-2 sm:gap-3">
+        <span
+          className={`flex size-8 shrink-0 items-center justify-center rounded-lg bg-base-200 sm:size-10 sm:rounded-xl ${tone}`}
+        >
+          <i className={`fa-solid ${icon}`} />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wider text-base-content/55">
+            {label}
+          </p>
+          <p className="truncate text-xl font-bold">{value}</p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function Calendar() {
   const calendarElement = useRef(null);
+  const calendarInstance = useRef(null);
   const modal = useRef(null);
-  const allEvents = useRef([]);
+  const eventsRef = useRef([]);
+  const [events, setEvents] = useState([]);
+  const [activeStatus, setActiveStatus] = useState("all");
   const [selectedDate, setSelectedDate] = useState(null);
   const [dayEvents, setDayEvents] = useState([]);
   const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [calendarReady, setCalendarReady] = useState(false);
+
+  const loadEvents = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiJson("/calendar/events");
+      const nextEvents = Array.isArray(data) ? data : [];
+      eventsRef.current = nextEvents;
+      setEvents(nextEvents);
+    } catch (loadError) {
+      setError(loadError.message || "Failed to load calendar events");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadEvents();
+  }, [loadEvents]);
 
   useEffect(() => {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
     stylesheet.href = "/css/fullcalendar-theme.css";
+    stylesheet.dataset.waCalendarTheme = "true";
     document.head.appendChild(stylesheet);
 
-    let calendar;
     let disposed = false;
     loadFullCalendar()
       .then((FullCalendar) => {
-        if (disposed) return;
-        calendar = new FullCalendar.Calendar(calendarElement.current, {
+        if (disposed || !calendarElement.current) return;
+
+        const openDay = (date) => {
+          const key = dateKey(date);
+          setSelectedDate(date);
+          setDayEvents(
+            eventsRef.current
+              .filter((event) => dateKey(event.start) === key)
+              .sort((a, b) => new Date(a.start) - new Date(b.start)),
+          );
+          modal.current?.showModal();
+        };
+
+        const calendar = new FullCalendar.Calendar(calendarElement.current, {
           initialView: "dayGridMonth",
           headerToolbar: {
             left: "prev,next today",
             center: "title",
-            right: "dayGridMonth,timeGridWeek,timeGridDay",
+            right: "dayGridMonth,timeGridWeek,listWeek",
           },
           buttonText: {
             today: "Today",
             month: "Month",
             week: "Week",
-            day: "Day",
+            list: "Agenda",
           },
-          events(_info, successCallback, failureCallback) {
-            api("/calendar/events")
-              .then((response) => response.json())
-              .then((data) => {
-                if (!data.success)
-                  throw new Error(data.error || "Failed to load events");
-                const events = data.data || [];
-                allEvents.current = events;
-                const eventsByDate = {};
-                events.forEach((event) => {
-                  const date = event.start.split("T")[0];
-                  if (!eventsByDate[date]) eventsByDate[date] = [];
-                  eventsByDate[date].push(event);
-                });
-                successCallback(
-                  Object.entries(eventsByDate).map(([date, eventsForDate]) => ({
-                    id: `count-${date}`,
-                    title: `${eventsForDate.length} scheduled`,
-                    start: date,
-                    allDay: true,
-                    display: "block",
-                    backgroundColor:
-                      eventsForDate.length > 3 ? "#f59e0b" : "#10b981",
-                    borderColor:
-                      eventsForDate.length > 3 ? "#d97706" : "#059669",
-                    extendedProps: {
-                      count: eventsForDate.length,
-                      events: eventsForDate,
-                    },
-                  })),
-                );
-              })
-              .catch((loadError) => {
-                setError(loadError.message || "Failed to load calendar events");
-                failureCallback(loadError);
-              });
-          },
+          events: [],
           themeSystem: "standard",
           height: "auto",
-          aspectRatio: 1.5,
+          fixedWeekCount: false,
+          dayMaxEvents: 3,
+          navLinks: true,
+          nowIndicator: true,
+          stickyHeaderDates: true,
+          eventDisplay: "block",
+          displayEventTime: true,
+          eventTimeFormat: {
+            hour: "2-digit",
+            minute: "2-digit",
+            meridiem: "short",
+          },
           eventClick(info) {
-            setDayEvents(info.event.extendedProps.events || []);
-            setSelectedDate(info.event.start);
-            modal.current?.showModal();
+            openDay(info.event.start);
           },
           dateClick(info) {
-            const eventsForDate = allEvents.current.filter((event) =>
-              event.start?.startsWith(info.dateStr),
+            openDay(info.date);
+          },
+          eventDidMount(info) {
+            const recipient = info.event.extendedProps.recipient || "Unknown";
+            info.el.setAttribute(
+              "aria-label",
+              `${formatTime(info.event.start)} message to ${recipient}`,
             );
-            if (eventsForDate.length > 0) {
-              setDayEvents(eventsForDate);
-              setSelectedDate(info.date);
-              modal.current?.showModal();
-            }
           },
         });
+
         calendar.render();
+        calendarInstance.current = calendar;
+        setCalendarReady(true);
       })
-      .catch(() =>
-        setError(
-          "Could not load the calendar library. Check your connection and reload.",
-        ),
-      );
+      .catch((loadError) => {
+        setError(`${loadError.message}. Check your connection and try again.`);
+      });
 
     return () => {
       disposed = true;
-      calendar?.destroy();
+      calendarInstance.current?.destroy();
+      calendarInstance.current = null;
       stylesheet.remove();
     };
   }, []);
 
+  const filteredEvents = useMemo(
+    () =>
+      activeStatus === "all"
+        ? events
+        : events.filter(
+            (event) => event.extendedProps?.status === activeStatus,
+          ),
+    [activeStatus, events],
+  );
+
+  useEffect(() => {
+    if (!calendarReady || !calendarInstance.current) return;
+    calendarInstance.current.removeAllEvents();
+    calendarInstance.current.addEventSource(filteredEvents.map(calendarEvent));
+  }, [calendarReady, filteredEvents]);
+
+  const presentStatuses = useMemo(
+    () =>
+      Object.keys(STATUS_META).filter((status) =>
+        events.some((event) => event.extendedProps?.status === status),
+      ),
+    [events],
+  );
+
+  const now = new Date();
+  const monthCount = events.filter((event) => {
+    const start = new Date(event.start);
+    return (
+      start.getMonth() === now.getMonth() &&
+      start.getFullYear() === now.getFullYear()
+    );
+  }).length;
+  const upcoming = events
+    .filter(
+      (event) =>
+        new Date(event.start) >= now &&
+        !["completed", "failed", "cancelled"].includes(
+          event.extendedProps?.status,
+        ),
+    )
+    .sort((a, b) => new Date(a.start) - new Date(b.start));
+  const failedCount = events.filter(
+    (event) => event.extendedProps?.status === "failed",
+  ).length;
+
   return (
     <DashboardLayout>
-      <div>
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6">
+      <div className="space-y-6">
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
+              <span className="h-px w-8 bg-primary" />
+              Scheduling overview
+            </div>
+            <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-calendar-days text-primary" />
               Schedule Calendar
             </h1>
-            <p className="text-base-content/70 mt-1">
-              Visualize your message schedule.
+            <p className="mt-1 text-base-content/60">
+              See every delivery at a glance and inspect a day without leaving
+              the page.
             </p>
           </div>
-          <Link
-            to="/compose"
-            className="btn btn-primary gap-2 w-full sm:w-auto"
-          >
-            <i className="fa-solid fa-plus" />
-            Schedule New
-          </Link>
-        </div>
+          <div className="flex w-full gap-2 sm:w-auto">
+            <button
+              type="button"
+              className="btn btn-ghost flex-1 gap-2 sm:flex-none"
+              onClick={loadEvents}
+              disabled={loading}
+            >
+              <i
+                className={`fa-solid fa-arrows-rotate ${loading ? "fa-spin" : ""}`}
+              />
+              Refresh
+            </button>
+            <Link
+              to="/compose"
+              className="btn btn-primary flex-1 gap-2 sm:flex-none"
+            >
+              <i className="fa-solid fa-plus" />
+              Schedule New
+            </Link>
+          </div>
+        </header>
+
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <CalendarStat
+            icon="fa-layer-group"
+            label="All messages"
+            value={events.length}
+          />
+          <CalendarStat
+            icon="fa-calendar-check"
+            label="This month"
+            value={monthCount}
+            tone="text-info"
+          />
+          <CalendarStat
+            icon="fa-forward"
+            label="Next delivery"
+            value={upcoming[0] ? formatTime(upcoming[0].start) : "None"}
+            tone="text-success"
+          />
+          <CalendarStat
+            icon="fa-triangle-exclamation"
+            label="Failed"
+            value={failedCount}
+            tone={failedCount ? "text-error" : "text-base-content/45"}
+          />
+        </section>
+
         {error && (
-          <div className="alert alert-error mb-6">
+          <div className="alert alert-error">
             <i className="fa-solid fa-circle-xmark" />
-            <span>{error}</span>
+            <span className="flex-1">{error}</span>
             <button
               type="button"
               className="btn btn-sm btn-ghost"
-              onClick={() => setError(null)}
+              onClick={loadEvents}
             >
-              <i className="fa-solid fa-xmark" />
+              Try again
             </button>
           </div>
         )}
-        <div className="card bg-base-100 shadow-xl border border-base-200 animate-fade-in-up">
-          <div className="card-body p-4 sm:p-6">
-            <div
-              ref={calendarElement}
-              className="w-full min-h-[600px] sm:min-h-[800px]"
-            />
-          </div>
-        </div>
 
-        <dialog ref={modal} className="modal">
-          <div className="modal-box max-w-2xl">
-            <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
-              <i className="fa-solid fa-calendar-day text-primary" />
-              <span>{formatDate(selectedDate)}</span>
-            </h3>
-            <div className="mb-4 flex items-center gap-2">
-              <span className="badge badge-primary badge-lg">
-                {dayEvents.length} scheduled
-              </span>
+        <section className="overflow-hidden rounded-2xl border border-base-200 bg-base-100 shadow-xl">
+          <div className="flex flex-col gap-3 border-b border-base-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div>
+              <h2 className="font-semibold">Delivery timeline</h2>
+              <p className="text-xs text-base-content/50">
+                Select a date or message to inspect its schedule.
+              </p>
             </div>
-            <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-2">
-              {dayEvents.map((event) => {
-                const props = event.extendedProps || {};
+            <div className="flex max-w-full gap-2 overflow-x-auto pb-1 sm:pb-0">
+              <button
+                type="button"
+                className={`btn btn-sm whitespace-nowrap ${activeStatus === "all" ? "btn-primary" : "btn-ghost"}`}
+                onClick={() => setActiveStatus("all")}
+              >
+                All
+                <span className="badge badge-sm">{events.length}</span>
+              </button>
+              {presentStatuses.map((status) => {
+                const meta = STATUS_META[status];
+                const count = events.filter(
+                  (event) => event.extendedProps?.status === status,
+                ).length;
                 return (
-                  <div
-                    key={event.id}
-                    className="card bg-base-200 shadow-sm hover:shadow-md transition-shadow"
+                  <button
+                    type="button"
+                    key={status}
+                    className={`btn btn-sm whitespace-nowrap ${activeStatus === status ? "btn-primary" : "btn-ghost"}`}
+                    onClick={() => setActiveStatus(status)}
                   >
-                    <div className="card-body p-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-2">
-                            <i
-                              className={`fa-solid ${props.isGroup ? "fa-users" : "fa-user"} text-primary`}
-                            />
-                            <span className="font-semibold truncate">
-                              {props.recipient || "Unknown"}
-                            </span>
-                            <span
-                              className={`badge badge-xs ${props.isGroup ? "badge-secondary" : "badge-ghost"}`}
-                            >
-                              {props.isGroup ? "Group" : "Contact"}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-3 text-sm text-base-content/70">
-                            <span className="flex items-center gap-1">
-                              <i className="fa-solid fa-clock" />
-                              <span>{formatTime(event.start)}</span>
-                            </span>
-                            <span className="badge badge-outline badge-sm uppercase">
-                              {props.messageType}
-                            </span>
-                            <span
-                              className={`badge badge-sm ${statusClass(props.status) || ""}`}
-                            >
-                              {props.status}
-                            </span>
-                          </div>
-                          {props.messageText && (
-                            <p className="text-sm text-base-content/60 mt-2 line-clamp-2">
-                              {props.messageText}
-                            </p>
-                          )}
-                        </div>
-                        <Link
-                          to="/scheduled"
-                          className="btn btn-sm btn-primary gap-1 shrink-0"
-                        >
-                          <i className="fa-solid fa-eye" />
-                          View
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
+                    <i className={`fa-solid ${meta.icon}`} />
+                    {meta.label}
+                    <span className="badge badge-sm">{count}</span>
+                  </button>
                 );
               })}
+            </div>
+          </div>
+
+          <div className="relative p-3 sm:p-6">
+            {loading && events.length === 0 && (
+              <div className="absolute inset-0 z-10 flex min-h-96 items-center justify-center rounded-b-2xl bg-base-100/80 backdrop-blur-sm">
+                <div className="flex items-center gap-3 text-base-content/60">
+                  <span className="loading loading-spinner loading-md text-primary" />
+                  Loading schedule…
+                </div>
+              </div>
+            )}
+            <div
+              ref={calendarElement}
+              className="scheduler-calendar min-h-[34rem] w-full"
+            />
+          </div>
+        </section>
+
+        <dialog ref={modal} className="modal modal-bottom sm:modal-middle">
+          <div className="modal-box max-w-2xl overflow-hidden p-0">
+            <div className="border-b border-base-200 bg-base-200/50 p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-primary">
+                    Daily schedule
+                  </p>
+                  <h3 className="text-xl font-bold">
+                    {formatDate(selectedDate)}
+                  </h3>
+                  <p className="mt-1 text-sm text-base-content/55">
+                    {dayEvents.length}{" "}
+                    {dayEvents.length === 1 ? "message" : "messages"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-circle btn-sm"
+                  onClick={() => modal.current?.close()}
+                  aria-label="Close daily schedule"
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-[60vh] space-y-3 overflow-y-auto p-5 sm:p-6">
+              {dayEvents.map((event) => {
+                const props = event.extendedProps || {};
+                const status = props.status || "scheduled";
+                const meta = STATUS_META[status] || STATUS_META.scheduled;
+                return (
+                  <article
+                    key={event.id}
+                    className="group rounded-xl border border-base-200 bg-base-100 p-4 transition hover:border-primary/35 hover:shadow-md"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                        <i
+                          className={`fa-solid ${props.isGroup ? "fa-users" : "fa-user"}`}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="truncate font-semibold">
+                            {props.recipient || "Unknown recipient"}
+                          </h4>
+                          <span className={`badge badge-sm ${meta.badge}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/55">
+                          <span>
+                            <i className="fa-regular fa-clock mr-1" />
+                            {formatTime(event.start)}
+                          </span>
+                          <span>
+                            <i className="fa-regular fa-message mr-1" />
+                            {props.messageType || "text"}
+                          </span>
+                          <span>{props.isGroup ? "Group" : "Contact"}</span>
+                        </div>
+                        {props.messageText && (
+                          <p className="mt-3 line-clamp-2 rounded-lg bg-base-200/60 p-3 text-sm text-base-content/70">
+                            {props.messageText}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
               {dayEvents.length === 0 && (
-                <div className="text-center py-8 text-base-content/50">
-                  <i className="fa-solid fa-calendar-xmark text-4xl mb-2" />
-                  <p>No scheduled messages for this day.</p>
+                <div className="py-10 text-center text-base-content/45">
+                  <i className="fa-regular fa-calendar-xmark mb-3 text-4xl" />
+                  <p className="font-medium">Nothing scheduled for this day</p>
+                  <p className="mt-1 text-sm">
+                    Choose another date or create a new schedule.
+                  </p>
                 </div>
               )}
             </div>
-            <div className="modal-action">
-              <form method="dialog">
-                <button type="button" className="btn btn-ghost gap-2">
-                  <i className="fa-solid fa-xmark" />
-                  Close
-                </button>
-              </form>
+
+            <div className="flex items-center justify-end gap-2 border-t border-base-200 p-4 sm:px-6">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => modal.current?.close()}
+              >
+                Close
+              </button>
+              <Link
+                to="/scheduled"
+                className="btn btn-primary gap-2"
+                onClick={() => modal.current?.close()}
+              >
+                <i className="fa-solid fa-list-check" />
+                Manage schedules
+              </Link>
             </div>
           </div>
-          <form method="dialog" className="modal-backdrop">
-            <button type="button">close</button>
-          </form>
+          <button
+            type="button"
+            className="modal-backdrop"
+            onClick={() => modal.current?.close()}
+            aria-label="Close daily schedule"
+          />
         </dialog>
       </div>
     </DashboardLayout>

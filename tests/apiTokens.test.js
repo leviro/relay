@@ -115,5 +115,29 @@ describe("API Tokens Service", () => {
       const result = await apiTokens.validateToken("wask_test123");
       expect(result).toBeNull();
     });
+
+    it("should enforce an exact origin allowlist", async () => {
+      const mockKey = {
+        _id: "mock_id",
+        isActive: true,
+        expiresAt: null,
+        maxRequests: null,
+        usageCount: 0,
+        allowedOrigins: ["https://scheduler.example.com"],
+      };
+      ApiKey.findOne.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockKey),
+      });
+
+      await expect(
+        apiTokens.validateToken("wask_test123", "https://evil.example"),
+      ).resolves.toBeNull();
+      await expect(
+        apiTokens.validateToken(
+          "wask_test123",
+          "https://scheduler.example.com",
+        ),
+      ).resolves.toMatchObject({ id: "mock_id" });
+    });
   });
 });

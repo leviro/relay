@@ -8,8 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fileTypeFromFile } from "file-type";
-import xlsx from "xlsx";
 import { createLogger } from "../lib/logger.js";
+import { readSpreadsheetRows } from "./spreadsheet.js";
 import { parsePhoneNumber } from "./validation.js";
 
 const logger = createLogger("file-parser");
@@ -23,7 +23,7 @@ const UPLOADS_DIR = path.join(PROJECT_ROOT, "uploads");
 /**
  * Supported file extensions
  */
-export const SUPPORTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
+export const SUPPORTED_EXTENSIONS = [".csv", ".xlsx"];
 
 /**
  * Allowed MIME types for uploaded files
@@ -56,7 +56,8 @@ export function validateFilePath(filePath) {
     const absolutePath = path.resolve(filePath);
 
     // Check if path is within uploads directory
-    if (!absolutePath.startsWith(UPLOADS_DIR)) {
+    const relative = path.relative(UPLOADS_DIR, absolutePath);
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
       logger.error(
         `Path traversal attempt detected: ${filePath} resolves to ${absolutePath}`,
       );
@@ -84,12 +85,12 @@ export async function validateMimeType(filePath) {
     if (!fileType) {
       // For CSV files, validate content
       if (ext === ".csv") {
+        let file;
         try {
-          const buffer = fs.readFileSync(filePath, {
-            encoding: "utf8",
-            flag: "r",
-          });
-          const sample = buffer.substring(0, 2000);
+          file = await fs.promises.open(filePath, "r");
+          const buffer = Buffer.alloc(2000);
+          const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+          const sample = buffer.toString("utf8", 0, bytesRead);
 
           // Check if it looks like CSV (printable text with delimiters)
           const isTextLike = /^[\x20-\x7E\r\n\t,;"']+$/.test(sample);
@@ -100,17 +101,16 @@ export async function validateMimeType(filePath) {
         } catch (e) {
           logger.error({ err: e }, "Error reading CSV file");
           return false;
+        } finally {
+          await file?.close();
         }
       }
 
-      // For .xls and .xlsx files, try to parse with xlsx library as validation
-      if (ext === ".xls" || ext === ".xlsx") {
+      if (ext === ".xlsx") {
         try {
-          const workbook = xlsx.readFile(filePath, { sheetRows: 1 });
-          if (workbook?.SheetNames && workbook.SheetNames.length > 0) {
-            logger.info(`File validated as Excel: ${path.basename(filePath)}`);
-            return true;
-          }
+          await readSpreadsheetRows(filePath);
+          logger.info(`File validated as Excel: ${path.basename(filePath)}`);
+          return true;
         } catch (e) {
           logger.warn(`File failed Excel validation: ${e.message}`);
           return false;
@@ -177,15 +177,7 @@ export async function parseFile(filePath) {
   }
 
   try {
-    const workbook = xlsx.readFile(filePath);
-    const sheetName = workbook.SheetNames[0];
-
-    if (!sheetName) {
-      throw new Error("No sheets found in file");
-    }
-
-    const sheet = workbook.Sheets[sheetName];
-    const rows = xlsx.utils.sheet_to_json(sheet);
+    const rows = await readSpreadsheetRows(filePath);
 
     logger.info(`Parsed ${rows.length} rows from ${path.basename(filePath)}`);
     return rows;

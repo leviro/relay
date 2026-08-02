@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">WA Scheduler</title>
+  <desc id="description">A message bubble with a scheduled calendar check mark</desc>
+  <defs>
+    <linearGradient id="background" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#10b981" />
+      <stop offset="1" stop-color="#047857" />
+    </linearGradient>
+    <filter id="shadow" x="94" y="84" width="324" height="344" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#064e3b" flood-opacity=".28" />
+    </filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#background)" />
+  <circle cx="72" cy="82" r="104" fill="#fff" opacity=".08" />
+  <circle cx="470" cy="448" r="148" fill="#022c22" opacity=".12" />
+  <g filter="url(#shadow)">
+    <path fill="#fff" d="M130 112h252a34 34 0 0 1 34 34v190a34 34 0 0 1-34 34h-94l-57 50c-12 10-30 2-30-14v-36h-71a34 34 0 0 1-34-34V146a34 34 0 0 1 34-34Z" />
+    <rect x="154" y="165" width="204" height="154" rx="24" fill="#ecfdf5" />
+    <path fill="#059669" d="M178 150a12 12 0 0 1 12 12v17h132v-17a12 12 0 1 1 24 0v22a19 19 0 0 1-19 19H185a19 19 0 0 1-19-19v-22a12 12 0 0 1 12-12Z" />
+    <path fill="none" stroke="#059669" stroke-linecap="round" stroke-linejoin="round" stroke-width="22" d="m207 258 31 31 67-71" />
+  </g>
+</svg>

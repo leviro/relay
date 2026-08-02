@@ -3,12 +3,13 @@
  * Handles campaign creation, queuing with random delays and working hours support
  */
 
+import { cleanupFiles } from "../lib/fileCleanup.js";
+import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { Campaign } from "../models/Campaign.js";
 import { Label } from "../models/Label.js";
 import { getSettings } from "../models/Settings.js";
 import { addCampaignBatch } from "../queues/messageQueue.js";
-import { normalizeJid } from "./whatsapp.js";
 import { buildCampaignDelays } from "./workingHours.js";
 
 const logger = createLogger("campaign-service");
@@ -119,13 +120,34 @@ export async function queueCampaign(
     jid: r.jid,
     name: r.name,
     index: i,
+    messageData:
+      r.personalizedText || r.personalizedCaption
+        ? {
+            text: r.personalizedText || campaign.text,
+            caption: r.personalizedCaption || campaign.caption,
+          }
+        : null,
   }));
-  await addCampaignBatch(
-    campaignId.toString(),
-    recipients,
-    messageData,
-    delays,
-  );
+  try {
+    await addCampaignBatch(
+      campaignId.toString(),
+      recipients,
+      messageData,
+      delays,
+    );
+  } catch (error) {
+    campaign.status = "draft";
+    campaign.recipients.forEach((recipient) => {
+      recipient.status = "pending";
+    });
+    await campaign.save().catch((rollbackError) => {
+      logger.error(
+        { err: rollbackError, campaignId },
+        "Failed to roll back campaign after queue handoff failure",
+      );
+    });
+    throw error;
+  }
 
   logger.info(
     `Campaign ${campaignId} queued: ${recipients.length} jobs, first at ${adjustedStart.toISOString()}`,
@@ -166,6 +188,7 @@ export async function deleteCampaign(id) {
   if (["queued", "running"].includes(campaign.status)) {
     throw new Error("Cannot delete a running or queued campaign");
   }
+  if (campaign.source !== "template") cleanupFiles(campaign.mediaPaths);
   await campaign.deleteOne();
   return true;
 }
@@ -191,8 +214,11 @@ export async function updateRecipientStatus(
   const sentInc = status === "sent" ? 1 : 0;
   const failedInc = status === "failed" ? 1 : 0;
 
-  const campaign = await Campaign.findByIdAndUpdate(
-    campaignId,
+  let campaign = await Campaign.findOneAndUpdate(
+    {
+      _id: campaignId,
+      [`recipients.${recipientIndex}.status`]: { $nin: ["sent", "failed"] },
+    },
     {
       $set: update,
       $inc: { sentCount: sentInc, failedCount: failedInc },
@@ -200,13 +226,17 @@ export async function updateRecipientStatus(
     { new: true, lean: true },
   );
 
-  if (!campaign) return null;
+  if (!campaign) {
+    campaign = await Campaign.findById(campaignId).lean();
+    return campaign;
+  }
 
   // Check if all done
   const allDone =
     campaign.sentCount + campaign.failedCount >= campaign.totalRecipients;
   if (allDone) {
     await Campaign.findByIdAndUpdate(campaignId, { $set: { status: "done" } });
+    if (campaign.source !== "template") cleanupFiles(campaign.mediaPaths);
   }
 
   return campaign;
@@ -222,17 +252,23 @@ export async function createCampaignFromLabel(labelId, messageData, options) {
     throw new Error("Label has no associated chats");
 
   const recipientJids = label.associatedJids.map((jid) => ({ jid }));
-  const campaign = await createCampaign({
-    name: `Label: ${label.name}`,
-    source: "label",
-    sourceId: labelId,
-    recipientJids,
-    ...messageData,
-    ...options,
-  });
+  let campaign = null;
+  try {
+    campaign = await createCampaign({
+      name: `Label: ${label.name}`,
+      source: "label",
+      sourceId: labelId,
+      recipientJids,
+      ...messageData,
+      ...options,
+    });
 
-  await queueCampaign(campaign._id, options);
-  return campaign;
+    await queueCampaign(campaign._id, options);
+    return campaign;
+  } catch (error) {
+    error.mediaPersisted = Boolean(campaign);
+    throw error;
+  }
 }
 
 /**
@@ -245,15 +281,21 @@ export async function createCampaignFromLocalGroup(
   options,
 ) {
   const recipientJids = memberPhones.map((p) => ({ jid: p.phone_number }));
-  const campaign = await createCampaign({
-    name: `Group Broadcast #${groupId}`,
-    source: "local_group",
-    sourceId: groupId.toString(),
-    recipientJids,
-    ...messageData,
-    ...options,
-  });
+  let campaign = null;
+  try {
+    campaign = await createCampaign({
+      name: `Group Broadcast #${groupId}`,
+      source: "local_group",
+      sourceId: groupId.toString(),
+      recipientJids,
+      ...messageData,
+      ...options,
+    });
 
-  await queueCampaign(campaign._id, options);
-  return campaign;
+    await queueCampaign(campaign._id, options);
+    return campaign;
+  } catch (error) {
+    error.mediaPersisted = Boolean(campaign);
+    throw error;
+  }
 }

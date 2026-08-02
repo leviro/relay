@@ -108,13 +108,13 @@ router.get("/compose/label-chats", requireAuth, async (req, res) => {
     const label = await Label.findOne({ waId: labelId }).lean();
     if (!label)
       return res.json({ success: true, data: { label: null, chats: [] } });
-    // Try to get display names from WA contacts/groups
-    const { getContactName, getGroupName } = await import(
-      "../services/whatsapp.js"
-    ).catch(() => ({}));
+    const { getRecipientNameMap } = await import(
+      "../services/recipientDirectory.js"
+    );
+    const names = await getRecipientNameMap(label.associatedJids || []);
     const chats = (label.associatedJids || []).map((jid) => ({
       jid,
-      name: (getGroupName?.(jid) || getContactName?.(jid) || jid).toString(),
+      name: names.get(jid) || jid,
     }));
     return res.json({ success: true, data: { label, chats } });
   } catch (err) {

@@ -4,34 +4,25 @@
  * Handles WhatsApp session management HTTP requests
  */
 
-import { redisConnection } from "../config/redis.js";
 import { COMMANDS } from "../events/channels.js";
 import { createLogger } from "../lib/logger.js";
 import { sendError, sendSuccess } from "../lib/responseHelpers.js";
+import { addWorkerCommand } from "../queues/commandQueue.js";
+import { getConnectionState } from "../services/sessionState.js";
 import {
-  deleteSession,
   getChannels,
-  getConnectionState,
   getContacts,
   getGroups,
-  refreshData,
-  startConnection,
-} from "../services/whatsapp.js";
+} from "../services/waDirectory.js";
 
 const logger = createLogger("session-controller");
 
-const isSplitMode = process.env.WORKER_MODE === "separate";
-
 /**
- * In split-process mode the worker owns Baileys, so the API publishes a
- * command to Redis instead of running the action locally.
+ * The worker owns Baileys, so the API records a durable command instead of
+ * opening a second WhatsApp connection in the HTTP process.
  */
-async function dispatchOrRun(commandChannel, localAction) {
-  if (isSplitMode) {
-    await redisConnection.publish(commandChannel, "{}");
-    return;
-  }
-  await localAction();
+async function dispatch(command) {
+  await addWorkerCommand(command);
 }
 
 /**
@@ -53,7 +44,7 @@ export function getStatus(_req, res) {
 export async function connect(_req, res) {
   try {
     logger.info("Manual connection request from admin");
-    await dispatchOrRun(COMMANDS.CONNECT, () => startConnection());
+    await dispatch(COMMANDS.CONNECT);
     return sendSuccess(res, null, "Connection initiated. Watch for QR code.");
   } catch (error) {
     logger.error({ err: error }, "Connect error");
@@ -67,7 +58,7 @@ export async function connect(_req, res) {
 export async function logout(_req, res) {
   try {
     logger.info("Logout request from admin");
-    await dispatchOrRun(COMMANDS.LOGOUT, () => deleteSession());
+    await dispatch(COMMANDS.LOGOUT);
     return sendSuccess(res, null, "Session logged out and deleted.");
   } catch (error) {
     logger.error({ err: error }, "Logout error");
@@ -80,12 +71,8 @@ export async function logout(_req, res) {
  */
 export async function refresh(_req, res) {
   try {
-    if (isSplitMode) {
-      await redisConnection.publish(COMMANDS.REFRESH, "{}");
-      return sendSuccess(res, null, "Refresh requested");
-    }
-    const counts = await refreshData();
-    return sendSuccess(res, counts, "Data refreshed successfully");
+    await dispatch(COMMANDS.REFRESH);
+    return sendSuccess(res, null, "Refresh requested");
   } catch (error) {
     logger.error({ err: error }, "Refresh error");
     return sendError(res, error, 500);

@@ -2,6 +2,45 @@
 
 **Date:** 2026-05-29 · **Auditor:** AI Code Audit · **Scope:** Worker process (`src/worker.js`, `src/workers/`, `src/services/whatsapp.js`, `src/queues/`, `src/services/campaign.js`, `src/services/scheduler.js`, `src/services/queue.js`) **and** the admin dashboard (EJS views, `src/controllers/{auth,dashboard,session,campaign,calendar,contacts,templatesMg,audit}Controller.js`, the routes that mount them, and `src/middleware/`). The public REST API (`/api/v1/messages/*`, `/api/v1/templates/*` with `X-API-Key`) is **out of scope** at the user's request, as are hardcoded-credentials findings (project is pre-production). `/api/v1/tokens/*` is in scope because it is the dashboard's admin-only token-management UI — only the JWT-cookie-protected, browser-driven endpoints are reviewed.
 
+## Validation and remediation update — 2026-08-01
+
+The report below is retained as the original audit record. It predates the React/Vite dashboard migration, so its EJS/Alpine snapshot and some locations are no longer current. Each finding was checked against this checkout before remediation.
+
+| Finding | Validation | Disposition |
+| ------- | ---------- | ----------- |
+| SEC-001 | Previously valid | Already fixed: the CSRF exemption is limited to header-authenticated `/api/v1/*`; cookie-authenticated dashboard APIs remain protected. |
+| BUG-001 | Valid at remaining token/settings call sites | Fixed: all audited async getters are awaited. |
+| DEP-001 | Invalid for this checkout | No dependency downgrade applied: the lockfile and installed tree resolve Mongoose 9.9.0 successfully. |
+| SEC-002 | Valid | Fixed: log filenames are constrained to direct `.log` children of the log directory using resolved-path containment checks. |
+| SEC-003 | Valid | Fixed: `TRUST_PROXY` is explicit, configurable, and defaults to trusted local proxy ranges. |
+| SEC-004 | Valid | Fixed: API → worker actions use a durable BullMQ command queue with timestamped, nonce-bearing HMAC payloads; command data is signature-bound and short-lived replays are rejected. |
+| BUG-002 | Previously valid | Already fixed: `refreshData()` awaits all async collections with `Promise.all`. |
+| REL-001 | Valid | Fixed: shutdown drains the BullMQ worker before closing WhatsApp, Redis, and MongoDB resources. |
+| SEC-005 | Valid | Fixed: the dummy Argon2 hash is generated with the production hashing parameters during auth initialization. |
+| PERF-001 | Valid | Fixed: document sends stream from a file URL rather than synchronously reading the whole file. |
+| PERF-002 | Valid | Fixed: queue, scheduler, and calendar recipient labels now use bounded bulk lookups instead of per-row queries. |
+| DATA-001 | Valid architectural risk | Deferred: moving campaign recipients to a separate collection requires a data migration. |
+| DATA-002 | Valid | Fixed: terminal queue records receive `processedAt` and a 30-day TTL index. |
+| BUG-003 | Valid | Fixed: single-process QR state stores the generated data URL. |
+| REL-002 | Valid architectural debt | Fixed: BullMQ is now the sole message execution engine. `start:single` embeds the same worker runtime instead of starting the MongoDB poller. Mongo/Bull records share one job ID and are reconciled when the worker starts. |
+| PERF-003 | Valid | Fixed: log pagination and counts now stream lines instead of loading the complete file. |
+| NAME-001 | Valid maintainability debt | Deferred: removing the normalization shim requires an API field migration. |
+| QUAL-001 | Valid maintainability debt | Deferred: splitting the WhatsApp service is a larger refactor, not a safe audit patch. |
+| BP-001 | Partly valid | Deferred for targeted review because several silent catches intentionally guard optional cleanup or browser capabilities. |
+| CONF-001 | Superseded | The dashboard is a React SPA; Express view caching is no longer configured. |
+| DEP-002 | Valid migration item | Deferred: Multer major-version migration needs upload compatibility testing. |
+| INFO-001 | Valid | Fixed: `.env.example` documents MongoDB/Redis and no longer references SQLite. |
+| INFO-002 | Valid reproducibility concern | Fixed in repository configuration: `package-lock.json` is no longer ignored and is ready to track. |
+| INFO-003 | Valid | Fixed: the limiter comment now matches the configured five attempts. |
+
+Additional validated fixes include terminal-only campaign failure counters, deterministic recurring jobs, queue-aware cancel/reschedule operations, upload cleanup, and worker-owned contact/JID validation. Regression coverage now includes signed commands and payload tampering, queue reconciliation/rollback, recurrence calendar edges, campaign retries, JID normalization, request timeouts, and log-path containment. The original health score and counts below are historical and have not been recomputed.
+
+During the later deployment/documentation review, the formerly out-of-scope public API middleware was also validated. Its asynchronous API-key lookup and usage accounting are now awaited, invalid keys fail closed, configured rate limits use the stored camelCase field, and Origin/IP allowlists are enforced. Dedicated middleware regression tests cover those paths.
+
+### Dependency audit follow-up
+
+The vulnerable SheetJS package was replaced with a bounded CSV/XLSX reader, Vite was upgraded to 6.4.3, and direct/transitive UUID use is pinned to a patched release. `npm audit` now reports two high-severity package entries for one React Router advisory affecting RSC action handling. This SPA uses only `BrowserRouter` and defines no React Server Components, data routers, actions, or server-action endpoints, so the vulnerable execution path is not present. The latest installed 7.x release is retained because the registry's suggested downgrade reintroduces several older XSS, redirect, deserialization, and denial-of-service advisories; no patched 8.3.0 package is currently published.
+
 ## 1. Executive Summary
 
 The worker process and admin dashboard are functionally complete and architecturally clean — the API/worker split, the BullMQ message pipeline, and the Redis → Socket.io broadcast bridge are all sensibly designed. The main blocker for the next deploy is a class of **bugs introduced by the SQLite → MongoDB migration**: several dashboard controllers and worker helpers still call functions as if they were synchronous, but the implementations now return Promises. The Token-management page, the `/session/*` JSON endpoints, the queue listing, and `refreshData()` all silently render `Promise` literals into JSON / HTML.

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import Footer from "./Footer.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 export default function AuthLayout({ children }) {
   const [loading, setLoading] = useState(true);
@@ -12,9 +14,10 @@ export default function AuthLayout({ children }) {
     const bodyClasses = [
       "min-h-screen",
       "bg-base-200",
-      "flex",
-      "items-center",
-      "justify-center",
+      "text-base-content",
+      "font-sans",
+      "antialiased",
+      "overflow-x-hidden",
     ];
     document.body.classList.add(...bodyClasses);
     return () => document.body.classList.remove(...bodyClasses);
@@ -22,6 +25,9 @@ export default function AuthLayout({ children }) {
 
   return (
     <>
+      <div className="safe-area-top fixed right-3 top-3 z-40 sm:right-4 sm:top-4">
+        <ThemeToggle compact className="bg-base-100 shadow-sm" />
+      </div>
       {loading && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-base-200/95 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-4">
@@ -42,9 +48,12 @@ export default function AuthLayout({ children }) {
       )}
 
       {!loading && (
-        <main className="w-full flex items-center justify-center">
-          {children}
-        </main>
+        <div className="flex min-h-[100dvh] w-full flex-col">
+          <main className="flex w-full flex-1 items-center justify-center px-4 py-16 sm:py-20">
+            {children}
+          </main>
+          <Footer compact />
+        </div>
       )}
     </>
   );

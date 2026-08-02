@@ -10,7 +10,6 @@ process.env.JWT_SECRET = "test-jwt-secret-for-testing-purposes-32chars";
 process.env.SESSION_SECRET = "test-session-secret-for-testing-32chars";
 process.env.ADMIN_USERNAME = "admin";
 process.env.ADMIN_PASSWORD = "testpassword";
-process.env.DATABASE_PATH = ":memory:";
 process.env.TELEGRAM_ENABLED = "false";
 
 // Global test timeout

@@ -8,6 +8,7 @@ import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { config } from "../lib/config.js";
+import { cleanupFiles } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
 import {
   sendError,
@@ -23,7 +24,7 @@ import {
   queueCampaign,
 } from "../services/campaign.js";
 import * as contactsService from "../services/contacts.js";
-import { getContacts, getGroups } from "../services/whatsapp.js";
+import { getContacts, getGroups } from "../services/waDirectory.js";
 import { checkWorkingHours } from "../services/workingHours.js";
 
 const logger = createLogger("campaign-controller");
@@ -91,10 +92,8 @@ export async function showCampaigns(req, res) {
  */
 export async function showNewCampaign(req, res) {
   try {
-    const contacts = await (
-      await import("../services/whatsapp.js")
-    ).getContacts();
-    const groups = await (await import("../services/whatsapp.js")).getGroups();
+    const contacts = await getContacts();
+    const groups = await getGroups();
     const localContacts = await contactsService.getContacts();
     const localGroups = await contactsService.getGroups();
     const settings = await getSettings();
@@ -120,6 +119,8 @@ export async function showNewCampaign(req, res) {
  * POST /campaign — Create a new campaign (draft)
  */
 export async function handleCreateCampaign(req, res) {
+  const mediaPaths = (req.files || []).map((file) => file.path);
+  let persisted = false;
   try {
     const {
       name,
@@ -134,20 +135,23 @@ export async function handleCreateCampaign(req, res) {
       recipientJids, // JSON string array from multipart
     } = req.body;
 
-    if (!name) return sendValidationError(res, ["Campaign name is required"]);
+    if (!name) {
+      cleanupFiles(mediaPaths);
+      return sendValidationError(res, ["Campaign name is required"]);
+    }
 
     // Parse recipients
     let recipients = [];
     try {
       recipients = JSON.parse(recipientJids || "[]");
     } catch {
+      cleanupFiles(mediaPaths);
       return sendValidationError(res, ["Invalid recipients format"]);
     }
     if (recipients.length === 0) {
+      cleanupFiles(mediaPaths);
       return sendValidationError(res, ["At least one recipient is required"]);
     }
-
-    const mediaPaths = req.files ? req.files.map((f) => f.path) : [];
 
     const campaign = await createCampaign({
       name,
@@ -163,6 +167,7 @@ export async function handleCreateCampaign(req, res) {
       recipientJids: recipients,
       createdBy: req.user?.username || "admin",
     });
+    persisted = true;
 
     return sendSuccess(
       res,
@@ -170,6 +175,7 @@ export async function handleCreateCampaign(req, res) {
       "Campaign created",
     );
   } catch (err) {
+    if (!persisted) cleanupFiles(mediaPaths);
     logger.error({ err }, "handleCreateCampaign error");
     return sendError(res, err.message, 500);
   }

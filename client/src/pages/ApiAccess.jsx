@@ -9,9 +9,26 @@ const emptyCreate = {
   expiresIn: "",
   maxRequests: "",
   rateLimit: 100,
+  allowedOrigins: "",
   password: "",
 };
-const emptyEdit = { name: "", maxRequests: "", rateLimit: "" };
+const emptyEdit = {
+  name: "",
+  maxRequests: "",
+  rateLimit: "",
+  allowedOrigins: "",
+};
+
+function parseAllowedOrigins(value) {
+  return [
+    ...new Set(
+      value
+        .split(/[\n,]/)
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 
 function errorMessage(data, fallback) {
   return data?.error?.message || data?.error || fallback;
@@ -73,6 +90,7 @@ export default function ApiAccess() {
         expiresIn: form.expiresIn ? parseInt(form.expiresIn, 10) : null,
         maxRequests: form.maxRequests ? parseInt(form.maxRequests, 10) : null,
         rateLimit: form.rateLimit ? parseInt(form.rateLimit, 10) : 100,
+        allowedOrigins: parseAllowedOrigins(form.allowedOrigins),
         password: form.password,
       };
       const response = await api("/api/auth/tokens", {
@@ -107,6 +125,7 @@ export default function ApiAccess() {
         name: token.name || "",
         maxRequests: token.max_requests || "",
         rateLimit: token.rate_limit || "",
+        allowedOrigins: (token.allowed_origins || []).join(", "),
       });
       editModal.current?.showModal();
     } catch (error) {
@@ -127,6 +146,7 @@ export default function ApiAccess() {
           ? parseInt(editForm.maxRequests, 10)
           : null,
         rateLimit: editForm.rateLimit ? parseInt(editForm.rateLimit, 10) : 100,
+        allowedOrigins: parseAllowedOrigins(editForm.allowedOrigins),
       };
       const response = await api(`/api/auth/tokens/${editTokenId}`, {
         method: "PATCH",
@@ -194,10 +214,10 @@ export default function ApiAccess() {
 
   return (
     <DashboardLayout>
-      <div>
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-key text-primary" />
               API Access
             </h1>
@@ -207,7 +227,7 @@ export default function ApiAccess() {
           </div>
           <button
             type="button"
-            className="btn btn-primary gap-2"
+            className="btn btn-primary w-full gap-2 sm:w-auto"
             onClick={openCreateModal}
           >
             <i className="fa-solid fa-plus" />
@@ -220,8 +240,92 @@ export default function ApiAccess() {
             <span>{errorMsg}</span>
           </div>
         )}
-        <div className="card bg-base-100 shadow-xl border border-base-200">
-          <div className="overflow-visible">
+        <div className="card border border-base-200 bg-base-100 shadow-xl">
+          <div className="divide-y divide-base-200 md:hidden">
+            {tokens.length === 0 && (
+              <div className="px-4 py-10 text-center text-base-content/60">
+                <i className="fa-solid fa-key mb-2 block text-4xl opacity-20" />
+                No API keys found.
+              </div>
+            )}
+            {tokens.map((token) => (
+              <article key={token.id} className="space-y-4 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="truncate font-bold">{token.name}</h2>
+                    <code className="text-xs text-base-content/60">
+                      {token.key_prefix || "N/A"}
+                    </code>
+                  </div>
+                  {token.is_active ? (
+                    <span className="badge badge-success badge-sm shrink-0 gap-1">
+                      <i className="fa-solid fa-check" /> Active
+                    </span>
+                  ) : (
+                    <span className="badge badge-error badge-sm shrink-0 gap-1">
+                      <i className="fa-solid fa-ban" /> Revoked
+                    </span>
+                  )}
+                </div>
+
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                  <div>
+                    <dt className="text-xs text-base-content/55">Created</dt>
+                    <dd>{new Date(token.created_at).toLocaleDateString()}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-base-content/55">Expires</dt>
+                    <dd>
+                      {token.expires_at
+                        ? new Date(token.expires_at).toLocaleDateString()
+                        : "Never"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-base-content/55">Usage</dt>
+                    <dd>
+                      {token.usage_count} / {token.max_requests || "∞"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-base-content/55">Rate limit</dt>
+                    <dd>
+                      {token.rate_limit ? `${token.rate_limit}/min` : "—"}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap gap-2">
+                  {token.is_active && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-xs gap-1"
+                        onClick={() => openEditModal(token.id)}
+                      >
+                        <i className="fa-solid fa-pen" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-warning btn-xs gap-1"
+                        onClick={() => regenerateToken(token.id, token.name)}
+                      >
+                        <i className="fa-solid fa-rotate" /> Regenerate
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-error btn-xs gap-1"
+                    onClick={() => deleteToken(token.id, token.name)}
+                  >
+                    <i className="fa-solid fa-trash" /> Delete
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="hidden overflow-visible md:block">
             <table className="table">
               <thead>
                 <tr>
@@ -290,6 +394,7 @@ export default function ApiAccess() {
                         <button
                           type="button"
                           className="btn btn-ghost btn-xs btn-circle"
+                          aria-label={`Actions for ${token.name}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             setMenuId(menuId === token.id ? null : token.id);
@@ -342,7 +447,10 @@ export default function ApiAccess() {
             </table>
           </div>
         </div>
-        <dialog ref={createModal} className="modal">
+        <dialog
+          ref={createModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4">Create New API Key</h3>
             <form onSubmit={createToken}>
@@ -354,7 +462,7 @@ export default function ApiAccess() {
                   onChange={(name) => setForm({ ...form, name })}
                   placeholder="e.g. Mobile App"
                 />
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
                     label="Expires In (Days)"
                     type="number"
@@ -378,6 +486,14 @@ export default function ApiAccess() {
                   value={form.rateLimit}
                   onChange={(rateLimit) => setForm({ ...form, rateLimit })}
                   placeholder="Default: 100"
+                />
+                <Input
+                  label="Allowed Origins or IPs"
+                  value={form.allowedOrigins}
+                  onChange={(allowedOrigins) =>
+                    setForm({ ...form, allowedOrigins })
+                  }
+                  placeholder="Empty = any; comma-separated"
                 />
                 <Input
                   label="Admin Password"
@@ -412,7 +528,7 @@ export default function ApiAccess() {
             <button type="button">close</button>
           </form>
         </dialog>
-        <dialog ref={editModal} className="modal">
+        <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4">Edit API Key Settings</h3>
             <form onSubmit={updateToken}>
@@ -423,7 +539,7 @@ export default function ApiAccess() {
                   value={editForm.name}
                   onChange={(name) => setEditForm({ ...editForm, name })}
                 />
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
                     label="Max Requests"
                     type="number"
@@ -442,6 +558,14 @@ export default function ApiAccess() {
                     }
                   />
                 </div>
+                <Input
+                  label="Allowed Origins or IPs"
+                  value={editForm.allowedOrigins}
+                  onChange={(allowedOrigins) =>
+                    setEditForm({ ...editForm, allowedOrigins })
+                  }
+                  placeholder="Empty = any; comma-separated"
+                />
                 {editErrorMsg && (
                   <div className="label">
                     <span className="label-text-alt text-error">
@@ -473,7 +597,10 @@ export default function ApiAccess() {
             <button type="button">close</button>
           </form>
         </dialog>
-        <dialog ref={successModal} className="modal">
+        <dialog
+          ref={successModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
           <div className="modal-box border border-success">
             <h3 className="font-bold text-lg text-success flex items-center gap-2">
               <i className="fa-solid fa-check-circle" /> API Key Created

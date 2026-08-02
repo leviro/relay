@@ -1,0 +1,67 @@
+# syntax=docker/dockerfile:1.7
+
+ARG NODE_IMAGE=node:24-bookworm-slim
+
+FROM ${NODE_IMAGE} AS build
+
+ENV NODE_ENV=development \
+    NPM_CONFIG_UPDATE_NOTIFIER=false
+
+WORKDIR /app
+
+# Native fallbacks are required by argon2 and a few optional performance
+# dependencies when a prebuilt binary is unavailable for the target platform.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+COPY scripts/apply-baileys-patch.mjs ./scripts/apply-baileys-patch.mjs
+
+RUN --mount=type=cache,target=/root/.npm npm ci
+
+COPY client ./client
+COPY public ./public
+COPY src ./src
+COPY vite.config.js ./vite.config.js
+
+RUN npm run build \
+    && npm prune --omit=dev \
+    && npm cache clean --force
+
+FROM ${NODE_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.title="WA Scheduler" \
+      org.opencontainers.image.description="WhatsApp scheduling dashboard and BullMQ worker" \
+      org.opencontainers.image.source="https://github.com/Abdodiab2005/wa-scheduler"
+
+ENV NODE_ENV=production \
+    HOST=localhost \
+    PORT=3000 \
+    WORKER_MODE=single
+
+WORKDIR /app
+
+# ffmpeg/ffprobe power audio and video processing. dumb-init forwards signals
+# so the API and worker can drain their queues during container shutdown.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates dumb-init ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/src ./src
+COPY --from=build --chown=node:node /app/public ./public
+
+RUN mkdir -p /app/logs /app/uploads/templates \
+    && chown -R node:node /app/logs /app/uploads
+
+USER node
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
+
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["node", "src/index.js"]

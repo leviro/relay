@@ -8,17 +8,22 @@ import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
+import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
+import { cleanupFiles } from "../lib/fileCleanup.js";
+import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import {
   sendError,
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
 import {
+  addJob,
   cancelJob,
   deleteJob,
   getJob,
@@ -31,17 +36,14 @@ import {
   getUpcomingScheduled,
   rescheduleMessage,
 } from "../services/scheduler.js";
+import { getConnectionState } from "../services/sessionState.js";
 import * as templatesService from "../services/templates.js";
 import * as validationService from "../services/validation.js";
 import {
-  deleteMessage,
   getChannels,
-  getConnectionState,
   getContacts,
   getGroups,
-  isOnWhatsApp,
-  normalizeJid,
-} from "../services/whatsapp.js";
+} from "../services/waDirectory.js";
 
 const logger = createLogger("dashboard-controller");
 
@@ -161,6 +163,14 @@ export async function showCompose(req, res) {
  * POST /compose - Send/schedule message
  */
 export async function handleCompose(req, res) {
+  const uploadedPaths = (req.files || []).map((file) => file.path);
+  const claimedPaths = new Set();
+  const cleanupUnclaimedUploads = () => {
+    cleanupFiles(
+      uploadedPaths.filter((filePath) => !claimedPaths.has(filePath)),
+    );
+  };
+
   try {
     const {
       targetType,
@@ -175,6 +185,18 @@ export async function handleCompose(req, res) {
       delayMaxSeconds = 8,
       bypassWorkingHours = false,
     } = req.body;
+
+    if (
+      recurrence &&
+      (targetType === "label" ||
+        (targetType === "contact_group" &&
+          String(target || "").startsWith("lg_")))
+    ) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        "Recurring campaigns are not supported yet. Use a single recipient, WhatsApp group, channel, or status target.",
+      ]);
+    }
 
     // ============================================================
     // AUTO-CAMPAIGN: label + local_group → always create a campaign
@@ -198,6 +220,7 @@ export async function handleCompose(req, res) {
         },
         { bypassWorkingHours: bypassWorkingHours === "true" },
       );
+      for (const filePath of uploadedPaths) claimedPaths.add(filePath);
       return sendSuccess(
         res,
         {
@@ -211,14 +234,19 @@ export async function handleCompose(req, res) {
     }
 
     // local_group → also auto-campaign
-    if (targetType === "contact_group" && target.startsWith("lg_")) {
+    if (
+      targetType === "contact_group" &&
+      String(target || "").startsWith("lg_")
+    ) {
       const { createCampaignFromLocalGroup } = await import(
         "../services/campaign.js"
       );
       const groupId = parseInt(target.replace("lg_", ""), 10);
       const members = await contactsService.getGroupContactPhones(groupId);
-      if (members.length === 0)
+      if (members.length === 0) {
+        cleanupUnclaimedUploads();
         return sendError(res, "Selected group has no members", 400);
+      }
       const campaign = await createCampaignFromLocalGroup(
         groupId,
         members,
@@ -234,6 +262,7 @@ export async function handleCompose(req, res) {
         },
         { bypassWorkingHours: bypassWorkingHours === "true" },
       );
+      for (const filePath of uploadedPaths) claimedPaths.add(filePath);
       return sendSuccess(
         res,
         {
@@ -252,9 +281,13 @@ export async function handleCompose(req, res) {
     let jid;
     if (targetType === "custom") {
       const cleaned = target.replace(/[^\d]/g, "");
-      const onWhatsApp = await isOnWhatsApp(cleaned);
-      if (!onWhatsApp)
+      const validation = await runWorkerCommand(COMMANDS.CHECK_JID, {
+        jid: cleaned,
+      });
+      if (!validation.exists) {
+        cleanupUnclaimedUploads();
         return sendError(res, "The number is not registered on WhatsApp.", 400);
+      }
       jid = target;
     } else if (targetType === "jid") {
       jid = target;
@@ -265,29 +298,52 @@ export async function handleCompose(req, res) {
     }
 
     const normalizedJid = normalizeJid(jid);
-    if (!normalizedJid) return sendError(res, "Invalid target", 400);
+    if (!normalizedJid) {
+      cleanupUnclaimedUploads();
+      return sendError(res, "Invalid target", 400);
+    }
+
+    const supportedTypes = new Set([
+      "text",
+      "image",
+      "video",
+      "audio",
+      "document",
+      "album",
+    ]);
+    if (!supportedTypes.has(messageType)) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, ["Invalid message type"]);
+    }
+    if (messageType === "text" && uploadedPaths.length > 0) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        "Remove media files before sending a text message",
+      ]);
+    }
 
     // Album type — single BullMQ job
     if (messageType === "album") {
       const mediaPaths = req.files ? req.files.map((f) => f.path) : [];
-      if (mediaPaths.length === 0)
+      if (mediaPaths.length < 2) {
+        cleanupUnclaimedUploads();
         return sendValidationError(res, [
-          "At least one image or video is required for album",
+          "At least two images or videos are required for an album",
         ]);
-      const { addAlbumJob } = await import("../queues/messageQueue.js");
-      const delayMs = scheduleAt
-        ? Math.max(0, new Date(scheduleAt).getTime() - Date.now())
-        : 0;
-      await addAlbumJob({
+      }
+      const job = await addJob({
         jid: normalizedJid,
+        type: "album",
         mediaPaths,
         caption: caption || "",
-        delayMs,
+        scheduleAt: scheduleAt || null,
+        recurrence: recurrence || null,
         source: "dashboard",
       });
+      for (const filePath of mediaPaths) claimedPaths.add(filePath);
       return sendSuccess(
         res,
-        { type: "album", jid: normalizedJid },
+        { type: "album", jid: normalizedJid, job },
         `Album (${mediaPaths.length} images) queued`,
       );
     }
@@ -301,12 +357,14 @@ export async function handleCompose(req, res) {
       const mediaPath = file ? file.path : null;
 
       if (messageType === "text" && !text) {
+        cleanupUnclaimedUploads();
         return sendValidationError(res, ["Text is required for text messages"]);
       }
       if (
         ["image", "video", "audio", "document"].includes(messageType) &&
         !mediaPath
       ) {
+        cleanupUnclaimedUploads();
         return sendValidationError(res, ["Media file is required"]);
       }
 
@@ -318,44 +376,21 @@ export async function handleCompose(req, res) {
         ).toISOString();
       }
 
-      const delayMs = jobScheduleAt
-        ? Math.max(0, new Date(jobScheduleAt).getTime() - Date.now())
-        : 0;
-
-      // Enqueue via BullMQ so the worker picks it up. Recurrence is not yet
-      // ported to BullMQ — if set, log a warning and proceed as one-shot.
-      if (fileIndex === 0 && recurrence) {
-        logger.warn(
-          `Recurrence "${recurrence}" requested but not supported on BullMQ — sending once`,
-        );
-      }
-
-      const { addTextJob, addMediaJob } = await import(
-        "../queues/messageQueue.js"
-      );
-
-      let job;
-      if (messageType === "text") {
-        job = await addTextJob({
-          jid: normalizedJid,
-          text,
-          source: "dashboard",
-          delayMs,
-        });
-      } else {
-        job = await addMediaJob({
-          jid: normalizedJid,
-          type: messageType,
-          mediaPath,
-          caption: ["image", "video"].includes(messageType)
-            ? caption || text
-            : null,
-          ptt,
-          source: "dashboard",
-          delayMs,
-        });
-      }
-      jobs.push({ job_id: job.id, jid: normalizedJid, type: messageType });
+      const job = await addJob({
+        jid: normalizedJid,
+        type: messageType,
+        text: messageType === "text" ? text : null,
+        mediaPath,
+        caption: ["image", "video", "document"].includes(messageType)
+          ? caption || text
+          : null,
+        ptt: ptt === "true" || ptt === true,
+        scheduleAt: jobScheduleAt,
+        recurrence: recurrence || null,
+        source: "dashboard",
+      });
+      jobs.push(job);
+      if (mediaPath) claimedPaths.add(mediaPath);
     }
 
     if (jobs.length === 0) return sendError(res, "No valid targets found", 400);
@@ -370,6 +405,10 @@ export async function handleCompose(req, res) {
         : "Message queued for sending",
     );
   } catch (error) {
+    if (error.mediaPersisted) {
+      for (const filePath of uploadedPaths) claimedPaths.add(filePath);
+    }
+    cleanupUnclaimedUploads();
     logger.error({ err: error }, "Compose error");
     return sendError(res, error, 500);
   }
@@ -404,7 +443,10 @@ export async function validateRecipient(req, res) {
 
         // Check if on WhatsApp
         try {
-          onWhatsApp = await isOnWhatsApp(formatted);
+          const validation = await runWorkerCommand(COMMANDS.CHECK_JID, {
+            jid: formatted,
+          });
+          onWhatsApp = validation.exists;
         } catch (err) {
           logger.warn({ err }, "Failed to check WhatsApp status");
           // If WhatsApp check fails, just return format validation
@@ -424,7 +466,10 @@ export async function validateRecipient(req, res) {
         // Check if on WhatsApp (only for s.whatsapp.net JIDs)
         if (target.endsWith("@s.whatsapp.net")) {
           try {
-            onWhatsApp = await isOnWhatsApp(target);
+            const validation = await runWorkerCommand(COMMANDS.CHECK_JID, {
+              jid: target,
+            });
+            onWhatsApp = validation.exists;
           } catch (err) {
             logger.warn({ err }, "Failed to check WhatsApp status");
           }
@@ -565,7 +610,10 @@ export async function handleDeleteStatus(req, res) {
     const messageKey = JSON.parse(job.message_key);
 
     // Delete the status from WhatsApp
-    await deleteMessage(job.jid, messageKey);
+    await runWorkerCommand(COMMANDS.DELETE_MESSAGE, {
+      jid: job.jid,
+      messageKey,
+    });
 
     // Mark the job as status deleted in the database
     await markStatusDeleted(req.params.jobId);
@@ -671,7 +719,7 @@ export async function showSettings(req, res) {
   try {
     // Import getSecurityStatus
     const { getSecurityStatus } = await import("../services/auth.js");
-    const securityStatus = getSecurityStatus(req.user.userId) || {
+    const securityStatus = (await getSecurityStatus(req.user.userId)) || {
       lastLogin: null,
       lastLoginIp: "N/A",
       passwordChangedAt: null,

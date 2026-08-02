@@ -4,12 +4,14 @@
  * Handles API endpoints for messages, templates, and tokens
  */
 
+import { cleanupFile } from "../lib/fileCleanup.js";
+import { normalizeJid } from "../lib/jid.js";
+import { normalizeRecurrence } from "../lib/recurrence.js";
 import { ApiErrorCodes } from "../middleware/apiResponse.js";
 import apiTokens from "../services/apiTokens.js";
-// checking import: import { addJob, getJob, cancelJob } from "../services/queue.js";
 import { addJob, cancelJob, getJob, MessageType } from "../services/queue.js";
+import { getConnectionState } from "../services/sessionState.js";
 import templatesService from "../services/templates.js";
-import whatsappService from "../services/whatsapp.js";
 
 /**
  * Send a message (Immediate or Scheduled)
@@ -23,20 +25,34 @@ export async function sendMessage(req, res) {
       caption,
       scheduleAt,
       recurrence,
+      ptt,
     } = req.body;
     const file = req.file;
+    const rejectValidation = (messageText) => {
+      if (file?.path) cleanupFile(file.path);
+      return res.apiError(ApiErrorCodes.VALIDATION_ERROR, messageText, 400);
+    };
 
     // Validation
     if (!to) {
-      return res.apiError(
-        ApiErrorCodes.VALIDATION_ERROR,
-        "Recipient 'to' is required",
-        400,
-      );
+      return rejectValidation("Recipient 'to' is required");
     }
 
     // Normalize JID
-    const jid = whatsappService.normalizeJid(to);
+    const jid = normalizeJid(to);
+    if (!jid) return rejectValidation("Recipient 'to' is invalid");
+
+    const scheduledDate = scheduleAt ? new Date(scheduleAt) : null;
+    if (scheduledDate && Number.isNaN(scheduledDate.getTime())) {
+      return rejectValidation("scheduleAt must be a valid date");
+    }
+
+    let normalizedRecurrence = null;
+    try {
+      normalizedRecurrence = normalizeRecurrence(recurrence);
+    } catch (error) {
+      return rejectValidation(error.message);
+    }
 
     // Check if on WhatsApp (optional, but good for immediate feedback)
     // Note: This is an async check that might slow down the API.
@@ -59,13 +75,33 @@ export async function sendMessage(req, res) {
           msgType = MessageType.VIDEO;
         else if (file.mimetype.startsWith("audio/"))
           msgType = MessageType.AUDIO;
+        else msgType = MessageType.DOCUMENT;
       }
     } else if (message && !req.body.type) {
       msgType = MessageType.TEXT;
     }
 
+    const supportedTypes = new Set(
+      Object.values(MessageType).filter((value) => value !== MessageType.ALBUM),
+    );
+    if (!supportedTypes.has(msgType)) {
+      return rejectValidation(`Unsupported message type: ${msgType}`);
+    }
+    if (
+      msgType === MessageType.TEXT &&
+      (typeof message !== "string" || !message.trim())
+    ) {
+      return rejectValidation("Text messages require 'message'");
+    }
+    if (msgType === MessageType.TEXT && file) {
+      return rejectValidation("Text messages cannot include a media file");
+    }
+    if (msgType !== MessageType.TEXT && !file) {
+      return rejectValidation(`${msgType} messages require a media file`);
+    }
+
     // Check WhatsApp connection
-    if (!whatsappService.isConnected()) {
+    if (getConnectionState().status !== "connected") {
       // We can still queue scheduled messages, but immediate ones might fail?
       // Actually queue handles connection check during processing.
       // But for API `503` requirement:
@@ -74,6 +110,7 @@ export async function sendMessage(req, res) {
         // But let's queue it anyway, as it might reconnect.
         // User asked to handle 503.
         // "Handle 503... carefully"
+        if (file?.path) cleanupFile(file.path);
         return res.apiError(
           ApiErrorCodes.SERVICE_UNAVAILABLE,
           "WhatsApp is currently disconnected",
@@ -82,14 +119,15 @@ export async function sendMessage(req, res) {
       }
     }
 
-    const job = addJob({
+    const job = await addJob({
       jid,
       type: msgType,
       text: message, // 'text' param for text messages
       mediaPath,
       caption,
       scheduleAt,
-      recurrence,
+      recurrence: normalizedRecurrence,
+      ptt: ptt === true || ptt === "true",
       source: "api",
     });
 
@@ -104,6 +142,7 @@ export async function sendMessage(req, res) {
       201,
     );
   } catch (error) {
+    if (req.file?.path) cleanupFile(req.file.path);
     res.apiError(ApiErrorCodes.INTERNAL_ERROR, error.message);
   }
 }
@@ -114,7 +153,7 @@ export async function sendMessage(req, res) {
 export async function getMessage(req, res) {
   try {
     const { jobId } = req.params;
-    const job = getJob(jobId);
+    const job = await getJob(jobId);
 
     if (!job) {
       return res.apiError(ApiErrorCodes.NOT_FOUND, "Message not found", 404);
@@ -132,7 +171,7 @@ export async function getMessage(req, res) {
 export async function deleteMessage(req, res) {
   try {
     const { jobId } = req.params;
-    const job = getJob(jobId);
+    const job = await getJob(jobId);
 
     if (!job) {
       return res.apiError(ApiErrorCodes.NOT_FOUND, "Message not found", 404);
@@ -146,7 +185,7 @@ export async function deleteMessage(req, res) {
       );
     }
 
-    cancelJob(jobId);
+    await cancelJob(jobId);
     res.apiSuccess({ jobId, status: "cancelled" }, "Message cancelled");
   } catch (error) {
     res.apiError(ApiErrorCodes.INTERNAL_ERROR, error.message);
@@ -181,7 +220,15 @@ export async function sendTemplate(req, res) {
       );
     }
 
-    const template = templatesService.getTemplateById(id);
+    if (scheduleAt && Number.isNaN(new Date(scheduleAt).getTime())) {
+      return res.apiError(
+        ApiErrorCodes.VALIDATION_ERROR,
+        "scheduleAt must be a valid date",
+        400,
+      );
+    }
+
+    const template = await templatesService.getTemplateById(id);
     if (!template) {
       return res.apiError(ApiErrorCodes.NOT_FOUND, "Template not found", 404);
     }
@@ -189,17 +236,23 @@ export async function sendTemplate(req, res) {
     // Variable substitution ({{var}})
     let content = template.content;
     for (const [key, value] of Object.entries(variables)) {
-      const regex = new RegExp(`{{${key}}}`, "g");
-      content = content.replace(regex, value);
+      content = content.split(`{{${key}}}`).join(String(value ?? ""));
     }
 
     // TODO: Handle media templates if they exist in future (currently only text/json structure in content?)
     // Assuming template.type is 'text' for now as per schema logic
 
-    const jid = whatsappService.normalizeJid(to);
+    const jid = normalizeJid(to);
+    if (!jid) {
+      return res.apiError(
+        ApiErrorCodes.VALIDATION_ERROR,
+        "Recipient 'to' is invalid",
+        400,
+      );
+    }
 
     // Connection Check
-    if (!whatsappService.isConnected() && !scheduleAt) {
+    if (getConnectionState().status !== "connected" && !scheduleAt) {
       return res.apiError(
         ApiErrorCodes.SERVICE_UNAVAILABLE,
         "WhatsApp is currently disconnected",
@@ -207,7 +260,7 @@ export async function sendTemplate(req, res) {
       );
     }
 
-    const job = addJob({
+    const job = await addJob({
       jid,
       type: MessageType.TEXT,
       text: content,
@@ -285,7 +338,7 @@ export async function createApiToken(req, res) {
       return res.apiError(ApiErrorCodes.UNAUTHORIZED, "Invalid password", 401);
     }
 
-    const tokenData = apiTokens.createToken({
+    const tokenData = await apiTokens.createToken({
       name,
       expiresIn,
       maxRequests,
@@ -307,7 +360,7 @@ export async function createApiToken(req, res) {
 export async function regenerateApiToken(req, res) {
   try {
     const { id } = req.params;
-    const result = apiTokens.regenerateKey(id);
+    const result = await apiTokens.regenerateKey(id);
 
     if (!result) {
       return res.apiError(
@@ -327,7 +380,7 @@ export async function regenerateApiToken(req, res) {
 export async function deleteApiToken(req, res) {
   try {
     const { id } = req.params;
-    const success = apiTokens.deleteToken(id);
+    const success = await apiTokens.deleteToken(id);
 
     if (!success) {
       return res.apiError(ApiErrorCodes.NOT_FOUND, "Token not found", 404);
@@ -342,7 +395,7 @@ export async function deleteApiToken(req, res) {
 export async function getApiToken(req, res) {
   try {
     const { id } = req.params;
-    const token = apiTokens.getToken(id);
+    const token = await apiTokens.getToken(id);
 
     if (!token) {
       return res.apiError(ApiErrorCodes.NOT_FOUND, "Token not found", 404);
@@ -359,7 +412,7 @@ export async function updateApiToken(req, res) {
     const { id } = req.params;
     const data = req.body;
 
-    const success = apiTokens.updateToken(id, data);
+    const success = await apiTokens.updateToken(id, data);
 
     if (!success) {
       return res.apiError(

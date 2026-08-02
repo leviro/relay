@@ -8,6 +8,8 @@ import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { config } from "../lib/config.js";
+import { cleanupFile } from "../lib/fileCleanup.js";
+import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import {
   sendError,
@@ -25,7 +27,6 @@ import {
   parseExcelFile,
   updateTemplate,
 } from "../services/templatesService.js";
-import { normalizeJid } from "../services/whatsapp.js";
 
 const logger = createLogger("templates-controller-mongo");
 
@@ -138,7 +139,7 @@ export async function handleBulkSend(req, res) {
     if (!req.file) return sendValidationError(res, ["Excel file is required"]);
 
     const variableNames = tpl.variables.map((v) => v.name);
-    const { rows, errors } = parseExcelFile(req.file.path, variableNames);
+    const { rows, errors } = await parseExcelFile(req.file.path, variableNames);
     if (errors.length) return sendValidationError(res, errors);
     if (rows.length === 0)
       return sendValidationError(res, ["Excel file has no data rows"]);
@@ -161,16 +162,23 @@ export async function handleBulkSend(req, res) {
 
     // Create a campaign from the bulk jobs
     const { createCampaign } = await import("../services/campaign.js");
-    const recipientJids = jobs
-      .map((j) => ({ jid: normalizeJid(j.jid), name: j.row?.name || "" }))
-      .filter((r) => r.jid);
+    const validJobs = jobs
+      .map((job) => ({ ...job, normalizedJid: normalizeJid(job.jid) }))
+      .filter((job) => job.normalizedJid);
+    const recipientJids = validJobs.map((job) => ({
+      jid: job.normalizedJid,
+      name: job.row?.name || "",
+    }));
+    if (recipientJids.length === 0) {
+      return sendValidationError(res, ["No valid recipient phone numbers"]);
+    }
 
     const campaign = await createCampaign({
       name: `Template Bulk: ${tpl.name} (${new Date().toLocaleDateString()})`,
       source: "template",
       sourceId: tpl._id.toString(),
       messageType: tpl.messageType,
-      text: "", // Individual texts handled per-recipient via personalization
+      text: tpl.text,
       mediaPaths: tpl.mediaPath ? [tpl.mediaPath] : [],
       delayMinSeconds: delayMin,
       delayMaxSeconds: delayMax,
@@ -178,20 +186,21 @@ export async function handleBulkSend(req, res) {
       createdBy: req.user?.username || "admin",
     });
 
-    // Store personalized text per-recipient in the campaign
+    // Store all personalized texts in one update before queueing recipients.
     const { Campaign: CampaignModel } = await import("../models/Campaign.js");
-    for (const [i, job] of jobs.entries()) {
-      await CampaignModel.findByIdAndUpdate(campaign._id, {
-        [`recipients.${i}.personalizedText`]: job.text,
-      });
-    }
+    const personalized = Object.fromEntries(
+      validJobs.flatMap((job, index) => [
+        [`recipients.${index}.personalizedText`, job.text],
+        [`recipients.${index}.personalizedCaption`, job.caption],
+      ]),
+    );
+    await CampaignModel.findByIdAndUpdate(campaign._id, {
+      $set: personalized,
+    });
 
     await queueCampaign(campaign._id, {
       bypassWorkingHours: req.body.bypassWorkingHours === "true",
     });
-
-    // Clean up uploaded Excel file
-    fs.unlink(req.file.path, () => {});
 
     return sendSuccess(
       res,
@@ -205,6 +214,8 @@ export async function handleBulkSend(req, res) {
   } catch (err) {
     logger.error({ err }, "handleBulkSend");
     return sendError(res, err.message, 500);
+  } finally {
+    cleanupFile(req.file?.path);
   }
 }
 

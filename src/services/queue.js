@@ -3,28 +3,16 @@
  * Replaces the SQLite message_queue table with the MessageQueue model
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import { config } from "../lib/config.js";
-import { cleanupFile } from "../lib/fileCleanup.js";
+import { cleanupFiles } from "../lib/fileCleanup.js";
+import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
-import { Contact } from "../models/Contact.js";
+import { getNextOccurrence, normalizeRecurrence } from "../lib/recurrence.js";
 import { MessageQueue } from "../models/MessageQueue.js";
-import {
-  getContacts,
-  isConnected,
-  normalizeJid,
-  sendAudioMessage,
-  sendDocumentMessage,
-  sendImageMessage,
-  sendMediaFromUrl,
-  sendTextMessage,
-  sendVideoMessage,
-} from "./whatsapp.js";
+import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 
 const logger = createLogger("queue");
-
-let processingInterval = null;
-let isProcessing = false;
 
 export const JobStatus = {
   PENDING: "pending",
@@ -41,28 +29,52 @@ export const MessageType = {
   VIDEO: "video",
   AUDIO: "audio",
   DOCUMENT: "document",
+  ALBUM: "album",
 };
+
+async function enqueuePersistedJob(record) {
+  const { addStoredMessageJob } = await import("../queues/messageQueue.js");
+  return addStoredMessageJob(record);
+}
+
+function cleanupJobMedia(job) {
+  cleanupFiles(
+    [
+      job?.mediaPath || job?.media_path,
+      ...(job?.mediaPaths || job?.media_paths || []),
+    ].filter(Boolean),
+  );
+}
 
 // ──────────────────────────────────────────────────────────────
 // CRUD
 // ──────────────────────────────────────────────────────────────
 
 export async function addJob({
+  jobId = uuidv4(),
   jid,
   type = MessageType.TEXT,
   text = null,
   mediaPath = null,
+  mediaPaths = [],
   mediaUrl = null,
   caption = null,
   scheduleAt = null,
   recurrence = null,
   ptt = null,
   source = "dashboard",
+  seriesId = null,
+  parentJobId = null,
 }) {
-  const jobId = uuidv4();
   const normalizedJid = normalizeJid(jid);
   if (!normalizedJid) throw new Error("Invalid JID provided");
-  const status = scheduleAt ? JobStatus.SCHEDULED : JobStatus.PENDING;
+  const normalizedRecurrence = normalizeRecurrence(recurrence);
+  const normalizedScheduleAt = scheduleAt ? new Date(scheduleAt) : null;
+  if (normalizedScheduleAt && Number.isNaN(normalizedScheduleAt.getTime())) {
+    throw new Error("Invalid schedule time");
+  }
+  const status = normalizedScheduleAt ? JobStatus.SCHEDULED : JobStatus.PENDING;
+  const effectiveSeriesId = normalizedRecurrence ? seriesId || jobId : null;
 
   const doc = await MessageQueue.create({
     jobId,
@@ -70,27 +82,39 @@ export async function addJob({
     type,
     text,
     mediaPath,
+    mediaPaths,
     mediaUrl,
     caption,
-    scheduleAt: scheduleAt ? new Date(scheduleAt) : null,
+    scheduleAt: normalizedScheduleAt,
     status,
-    recurrence,
+    recurrence: normalizedRecurrence,
+    seriesId: effectiveSeriesId,
+    parentJobId,
     ptt: !!ptt,
     maxAttempts: config.queue?.maxRetries ?? 5,
     source,
   });
 
+  const record = doc.toObject ? doc.toObject() : doc;
+  try {
+    await enqueuePersistedJob(record);
+  } catch (error) {
+    await MessageQueue.updateOne(
+      { jobId },
+      {
+        $set: {
+          status: JobStatus.FAILED,
+          lastError: `Queue handoff failed: ${error.message}`,
+          processedAt: new Date(),
+        },
+      },
+    );
+    cleanupJobMedia(record);
+    throw error;
+  }
+
   logger.info(`Job ${jobId} added to queue (${type} to ${normalizedJid})`);
-  return {
-    job_id: doc.jobId,
-    jid: normalizedJid,
-    type,
-    status,
-    schedule_at: scheduleAt,
-    recurrence,
-    ptt,
-    source,
-  };
+  return _normalize(record);
 }
 
 export async function getJob(jobId) {
@@ -106,57 +130,23 @@ export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
     .limit(limit)
     .lean();
 
-  // Enrich with contact names
-  const waContacts = await getContacts();
-  return Promise.all(
-    docs.map(async (job) => {
-      const norm = _normalize(job);
-      const phoneNumber = job.jid?.split("@")[0];
-      let contactName = null;
-
-      // Try WA contact cache first
-      const waC = waContacts.find((c) => c.jid === job.jid);
-      if (waC?.name) {
-        contactName = waC.name;
-      }
-
-      // Fallback to local MongoDB contacts
-      if (!contactName && phoneNumber) {
-        const local = await Contact.findOne({
-          $or: [
-            { phoneNumber },
-            { phoneNumber: { $regex: `${phoneNumber}$` } },
-          ],
-        }).lean();
-        if (local?.name) contactName = local.name;
-      }
-
-      return {
-        ...norm,
-        recipient_name: contactName,
-        recipient_phone: phoneNumber,
-      };
-    }),
-  );
-}
-
-export async function getPendingJobs() {
-  return (
-    await MessageQueue.find({
-      status: { $in: ["pending", "scheduled"] },
-      $or: [{ scheduleAt: null }, { scheduleAt: { $lte: new Date() } }],
-      $expr: { $lt: ["$attempts", "$maxAttempts"] },
-    })
-      .sort({ createdAt: 1 })
-      .limit(10)
-      .lean()
-  ).map(_normalize);
+  const recipientNames = await getRecipientNameMap(docs.map((job) => job.jid));
+  return docs.map((job) => ({
+    ..._normalize(job),
+    recipient_name: recipientNames.get(job.jid) || null,
+    recipient_phone: recipientPhone(job.jid),
+  }));
 }
 
 export async function updateJobStatus(jobId, status, error = null) {
   const update = { status, lastError: error };
-  if (["completed", "failed"].includes(status)) update.processedAt = new Date();
-  await MessageQueue.updateOne({ jobId }, update);
+  const terminal = ["completed", "failed", "cancelled"].includes(status);
+  await MessageQueue.updateOne(
+    { jobId },
+    terminal
+      ? { $set: { ...update, processedAt: new Date() } }
+      : { $set: update, $unset: { processedAt: "" } },
+  );
 }
 
 export async function updateMessageKey(jobId, messageKey) {
@@ -173,15 +163,57 @@ export async function incrementAttempts(jobId) {
 export async function cancelJob(jobId) {
   const job = await getJob(jobId);
   if (!job) throw new Error("Job not found");
-  if (job.status === JobStatus.COMPLETED)
-    throw new Error("Cannot cancel completed job");
-  await updateJobStatus(jobId, JobStatus.CANCELLED);
+  if ([JobStatus.PROCESSING, JobStatus.COMPLETED].includes(job.status)) {
+    throw new Error(`Cannot cancel a ${job.status} job`);
+  }
+  const { removeStoredMessageJob } = await import("../queues/messageQueue.js");
+  const removed = await removeStoredMessageJob(jobId);
+  try {
+    await updateJobStatus(jobId, JobStatus.CANCELLED);
+  } catch (error) {
+    if (removed) {
+      await enqueuePersistedJob(job).catch((rollbackError) => {
+        logger.error(
+          { err: rollbackError, jobId },
+          "Failed to restore BullMQ job after cancellation rollback",
+        );
+      });
+    }
+    throw error;
+  }
+  cleanupJobMedia(job);
   logger.info(`Job ${jobId} cancelled`);
   return true;
 }
 
 export async function deleteJob(jobId) {
-  const result = await MessageQueue.deleteOne({ jobId });
+  const job = await getJob(jobId);
+  if (!job) return false;
+  if (job.status === JobStatus.PROCESSING) {
+    throw new Error("Cannot delete a job while it is processing");
+  }
+  const { removeStoredMessageJob } = await import("../queues/messageQueue.js");
+  const removed = await removeStoredMessageJob(jobId);
+  let result;
+  try {
+    result = await MessageQueue.deleteOne({ jobId });
+  } catch (error) {
+    if (removed) {
+      await enqueuePersistedJob(job).catch((rollbackError) => {
+        logger.error(
+          { err: rollbackError, jobId },
+          "Failed to restore BullMQ job after deletion rollback",
+        );
+      });
+    }
+    throw error;
+  }
+  if (
+    result.deletedCount > 0 &&
+    !(job.recurrence && job.status === JobStatus.COMPLETED)
+  ) {
+    cleanupJobMedia(job);
+  }
   return result.deletedCount > 0;
 }
 
@@ -197,197 +229,136 @@ export async function markStatusDeleted(jobId) {
 // Queue Processor
 // ──────────────────────────────────────────────────────────────
 
-async function handleRecurrence(job) {
-  if (!job.recurrence) return;
-  try {
-    const nextRun = new Date();
-    switch (job.recurrence.toLowerCase()) {
-      case "daily":
-        nextRun.setDate(nextRun.getDate() + 1);
-        break;
-      case "weekly":
-        nextRun.setDate(nextRun.getDate() + 7);
-        break;
-      case "monthly":
-        nextRun.setMonth(nextRun.getMonth() + 1);
-        break;
-      case "yearly":
-        nextRun.setFullYear(nextRun.getFullYear() + 1);
-        break;
-      default:
-        logger.warn(`Unknown recurrence pattern: ${job.recurrence}`);
-        return;
-    }
-    if (job.schedule_at) {
-      const orig = new Date(job.schedule_at);
-      nextRun.setHours(orig.getHours(), orig.getMinutes(), orig.getSeconds());
-    }
-    const nextJob = await addJob({
-      jid: job.jid,
-      type: job.type,
-      text: job.text,
-      mediaPath: job.media_path,
-      mediaUrl: job.media_url,
-      caption: job.caption,
-      scheduleAt: nextRun.toISOString(),
-      recurrence: job.recurrence,
-      ptt: job.ptt,
-    });
-    logger.info(
-      `Recurring job created: ${nextJob.job_id} for ${nextRun.toISOString()}`,
-    );
-  } catch (error) {
-    logger.error("Error handling recurrence:", error);
+export async function createNextRecurringJob(job, { now = new Date() } = {}) {
+  if (!job?.recurrence) return null;
+
+  const jobId = job.jobId || job.job_id;
+  const seriesId = job.seriesId || job.series_id || jobId;
+  const scheduleAt = job.scheduleAt || job.schedule_at || job.createdAt;
+  const nextRun = getNextOccurrence(job.recurrence, scheduleAt, now);
+  const nextJobId = uuidv5(`${seriesId}:${nextRun.toISOString()}`, uuidv5.URL);
+
+  const existing = await MessageQueue.findOne({ jobId: nextJobId }).lean();
+  if (existing) {
+    await enqueuePersistedJob(existing);
+    return _normalize(existing);
   }
-}
 
-async function processJob(job) {
-  const {
-    job_id: jobId,
-    jid,
-    type,
-    text,
-    media_path: mediaPath,
-    media_url: mediaUrl,
-    caption,
-    ptt = false,
-  } = job;
-  logger.info(`Processing job ${jobId} (${type} to ${jid})`);
-  await updateJobStatus(jobId, JobStatus.PROCESSING);
-  await incrementAttempts(jobId);
-
-  try {
-    if (!isConnected()) throw new Error("WhatsApp is not connected");
-    if (jid === "status@broadcast" && type === MessageType.DOCUMENT)
-      throw new Error("Documents cannot be sent as status");
-
-    let result = null;
-    switch (type) {
-      case MessageType.TEXT:
-        if (!text) throw new Error("Text content is required");
-        result = await sendTextMessage(jid, text);
-        break;
-      case MessageType.IMAGE:
-        result = mediaUrl
-          ? await sendMediaFromUrl(
-              jid,
-              "image",
-              mediaUrl,
-              caption || text || "",
-            )
-          : await sendImageMessage(jid, mediaPath, caption || text || "");
-        break;
-      case MessageType.VIDEO:
-        result = mediaUrl
-          ? await sendMediaFromUrl(
-              jid,
-              "video",
-              mediaUrl,
-              caption || text || "",
-            )
-          : await sendVideoMessage(jid, mediaPath, caption || text || "");
-        break;
-      case MessageType.AUDIO:
-        result = mediaUrl
-          ? await sendMediaFromUrl(jid, "audio", mediaUrl)
-          : await sendAudioMessage(jid, mediaPath, ptt);
-        break;
-      case MessageType.DOCUMENT:
-        if (!mediaPath) throw new Error("Document path is required");
-        result = await sendDocumentMessage(
-          jid,
-          mediaPath,
-          caption || text || "",
-        );
-        break;
-      default:
-        throw new Error(`Unknown message type: ${type}`);
-    }
-
-    if (result?.key) {
-      await updateMessageKey(jobId, result.key);
-    }
-    await updateJobStatus(jobId, JobStatus.COMPLETED);
-    logger.info(`Job ${jobId} completed successfully`);
-    if (mediaPath) cleanupFile(mediaPath);
-    await handleRecurrence(job);
-  } catch (error) {
-    logger.error(
-      { err: error, jobId },
-      `Job ${jobId} failed: ${error.message}`,
-    );
-    const updated = await getJob(jobId);
-    if (updated && updated.attempts >= updated.max_attempts) {
-      await updateJobStatus(jobId, JobStatus.FAILED, error.message);
-      if (mediaPath) cleanupFile(mediaPath);
-    } else {
-      await updateJobStatus(jobId, JobStatus.PENDING, error.message);
-    }
-  }
-}
-
-async function processPendingJobs() {
-  if (isProcessing) {
-    logger.debug("Queue processor already running, skipping...");
-    return;
-  }
-  isProcessing = true;
-  try {
-    // Atomic lock: mark as processing before running
-    const pending = await MessageQueue.find({
-      status: { $in: ["pending", "scheduled"] },
-      $or: [{ scheduleAt: null }, { scheduleAt: { $lte: new Date() } }],
-      $expr: { $lt: ["$attempts", "$maxAttempts"] },
-    })
-      .sort({ createdAt: 1 })
-      .limit(10)
-      .lean();
-
-    if (pending.length === 0) {
-      logger.debug("No pending jobs to process");
-      return;
-    }
-
-    // Lock them atomically
-    const jobIds = pending.map((j) => j.jobId);
-    await MessageQueue.updateMany(
-      { jobId: { $in: jobIds } },
-      { status: "processing" },
-    );
-
-    logger.info(`Processing ${pending.length} pending jobs...`);
-    for (const job of pending) {
-      await processJob(_normalize(job));
-      await new Promise((r) => setTimeout(r, 3000));
-    }
-  } catch (error) {
-    logger.error({ err: error }, "Error processing queue");
-  } finally {
-    isProcessing = false;
-  }
-}
-
-export function startQueueProcessor() {
-  if (processingInterval) {
-    logger.warn("Queue processor already running");
-    return;
-  }
+  const nextJob = await addJob({
+    jobId: nextJobId,
+    jid: job.jid,
+    type: job.type,
+    text: job.text,
+    mediaPath: job.mediaPath || job.media_path,
+    mediaPaths: job.mediaPaths || job.media_paths || [],
+    mediaUrl: job.mediaUrl || job.media_url,
+    caption: job.caption,
+    scheduleAt: nextRun,
+    recurrence: job.recurrence,
+    ptt: job.ptt,
+    source: job.source,
+    seriesId,
+    parentJobId: jobId,
+  });
   logger.info(
-    `Starting queue processor (interval: ${config.queue?.processIntervalMs ?? 10000}ms)`,
+    `Recurring job created: ${nextJob.job_id} for ${nextRun.toISOString()}`,
   );
-  processPendingJobs();
-  processingInterval = setInterval(
-    processPendingJobs,
-    config.queue?.processIntervalMs ?? 10000,
+  return nextJob;
+}
+
+export async function markBullJobActive(jobId, attempts) {
+  await MessageQueue.updateOne(
+    { jobId: String(jobId) },
+    {
+      $set: {
+        status: JobStatus.PROCESSING,
+        attempts: Math.max(1, Number(attempts) || 1),
+        lastError: null,
+      },
+      $unset: { processedAt: "" },
+    },
   );
 }
 
-export function stopQueueProcessor() {
-  if (processingInterval) {
-    clearInterval(processingInterval);
-    processingInterval = null;
-    logger.info("Queue processor stopped");
+export async function markBullJobCompleted(jobId, result = null) {
+  const update = {
+    status: JobStatus.COMPLETED,
+    lastError: null,
+    processedAt: new Date(),
+  };
+  if (result?.key) update.messageKey = JSON.stringify(result.key);
+
+  const job = await MessageQueue.findOneAndUpdate(
+    { jobId: String(jobId) },
+    { $set: update },
+    { new: true },
+  ).lean();
+  if (job?.recurrence) {
+    await createNextRecurringJob(job);
+  } else if (job) {
+    cleanupJobMedia(job);
   }
+  return job;
+}
+
+export async function markBullJobFailed(jobId, error, attempts, willRetry) {
+  const status = willRetry ? JobStatus.PENDING : JobStatus.FAILED;
+  const update = {
+    status,
+    attempts: Math.max(1, Number(attempts) || 1),
+    lastError: error?.message || String(error || "Message failed"),
+  };
+  const job = await MessageQueue.findOneAndUpdate(
+    { jobId: String(jobId) },
+    willRetry
+      ? { $set: update, $unset: { processedAt: "" } }
+      : { $set: { ...update, processedAt: new Date() } },
+    { new: true },
+  ).lean();
+  if (!willRetry && job && !job.recurrence) cleanupJobMedia(job);
+}
+
+/**
+ * Repair MongoDB/BullMQ drift before the worker starts consuming jobs. MongoDB
+ * remains the dashboard record while BullMQ is the sole execution engine.
+ */
+export async function reconcileBullMessageJobs({ limit = 1000 } = {}) {
+  const records = await MessageQueue.find({
+    status: {
+      $in: [JobStatus.PENDING, JobStatus.SCHEDULED, JobStatus.PROCESSING],
+    },
+  })
+    .sort({ createdAt: 1 })
+    .limit(limit)
+    .lean();
+  const { addStoredMessageJob, inspectStoredMessageJob } = await import(
+    "../queues/messageQueue.js"
+  );
+  const summary = { checked: records.length, restored: 0, finalized: 0 };
+
+  for (const record of records) {
+    const queued = await inspectStoredMessageJob(record.jobId);
+    if (!queued) {
+      await addStoredMessageJob(record);
+      summary.restored++;
+      continue;
+    }
+    if (queued.state === "completed") {
+      await markBullJobCompleted(record.jobId, queued.result);
+      summary.finalized++;
+    } else if (queued.state === "failed") {
+      await markBullJobFailed(
+        record.jobId,
+        queued.failedReason,
+        queued.attemptsMade,
+        false,
+      );
+      summary.finalized++;
+    }
+  }
+
+  logger.info(summary, "BullMQ message records reconciled");
+  return summary;
 }
 
 export async function getQueueStats() {
@@ -436,11 +407,58 @@ export async function getUpcomingScheduledJobs(limit = 20) {
 }
 
 export async function rescheduleJob(jobId, newScheduleAt) {
-  const result = await MessageQueue.updateOne(
-    { jobId },
-    { scheduleAt: new Date(newScheduleAt), status: JobStatus.SCHEDULED },
-  );
-  return result.modifiedCount > 0;
+  const job = await MessageQueue.findOne({ jobId }).lean();
+  if (!job) throw new Error("Job not found");
+  if ([JobStatus.PROCESSING, JobStatus.COMPLETED].includes(job.status)) {
+    throw new Error(`Cannot reschedule a ${job.status} job`);
+  }
+
+  const scheduleAt = new Date(newScheduleAt);
+  if (Number.isNaN(scheduleAt.getTime()))
+    throw new Error("Invalid schedule time");
+  const updatedJob = {
+    ...job,
+    scheduleAt,
+    status: JobStatus.SCHEDULED,
+    processedAt: null,
+    lastError: null,
+  };
+
+  const { replaceStoredMessageJob } = await import("../queues/messageQueue.js");
+  try {
+    await replaceStoredMessageJob(updatedJob);
+  } catch (error) {
+    await enqueuePersistedJob(job).catch((rollbackError) => {
+      logger.error(
+        { err: rollbackError, jobId },
+        "Failed to restore BullMQ job after reschedule handoff failure",
+      );
+    });
+    throw error;
+  }
+
+  try {
+    await MessageQueue.updateOne(
+      { jobId },
+      {
+        $set: {
+          scheduleAt,
+          status: JobStatus.SCHEDULED,
+          lastError: null,
+        },
+        $unset: { processedAt: "" },
+      },
+    );
+  } catch (error) {
+    await replaceStoredMessageJob(job).catch((rollbackError) => {
+      logger.error(
+        { err: rollbackError, jobId },
+        "Failed to roll back BullMQ reschedule",
+      );
+    });
+    throw error;
+  }
+  return _normalize(updatedJob);
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -453,6 +471,7 @@ function _normalize(doc) {
     id: doc._id?.toString(),
     job_id: doc.jobId,
     media_path: doc.mediaPath,
+    media_paths: doc.mediaPaths,
     media_url: doc.mediaUrl,
     schedule_at: doc.scheduleAt,
     max_attempts: doc.maxAttempts,
@@ -461,6 +480,8 @@ function _normalize(doc) {
     status_deleted: doc.statusDeleted,
     status_deleted_at: doc.statusDeletedAt,
     processed_at: doc.processedAt,
+    series_id: doc.seriesId,
+    parent_job_id: doc.parentJobId,
     created_at: doc.createdAt,
     updated_at: doc.updatedAt,
   };
@@ -470,14 +491,16 @@ export default {
   addJob,
   getJob,
   getJobs,
-  getPendingJobs,
   updateJobStatus,
   updateMessageKey,
+  markBullJobActive,
+  markBullJobCompleted,
+  markBullJobFailed,
+  reconcileBullMessageJobs,
+  createNextRecurringJob,
   markStatusDeleted,
   cancelJob,
   deleteJob,
-  startQueueProcessor,
-  stopQueueProcessor,
   getQueueStats,
   cleanOldJobs,
   getUpcomingScheduledJobs,

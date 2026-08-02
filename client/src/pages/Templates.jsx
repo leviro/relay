@@ -130,10 +130,10 @@ export default function Templates() {
 
   return (
     <DashboardLayout>
-      <div>
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6">
+      <div className="w-full py-2 sm:py-4">
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-bold flex items-center gap-3">
+            <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-file-lines text-primary" />
               Message Templates
             </h1>
@@ -143,7 +143,7 @@ export default function Templates() {
           </div>
           <button
             type="button"
-            className="btn btn-primary gap-2"
+            className="btn btn-primary w-full gap-2 sm:w-auto"
             onClick={openTemplateModal}
           >
             <i className="fa-solid fa-plus" />
@@ -241,7 +241,7 @@ export default function Templates() {
           ))}
         </div>
 
-        <dialog ref={modal} className="modal">
+        <dialog ref={modal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box w-11/12 max-w-2xl">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-file-circle-plus text-primary" />

@@ -69,7 +69,7 @@ export function optionalAuth(req, _res, next) {
 }
 
 /**
- * Login rate limiter - 10 attempts per 15 minutes
+ * Login rate limiter - 5 attempts per 15 minutes
  */
 export const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes

@@ -59,7 +59,7 @@ export async function processLogin(req, res) {
 }
 
 /**
- * GET /auth/logout - Logout (redirect)
+ * POST /auth/logout - Clear the session cookie
  */
 export function logoutAndRedirect(_req, res) {
   res.clearCookie("auth_token");

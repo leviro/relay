@@ -4,23 +4,22 @@
  * 1. Connects to MongoDB
  * 2. Initializes Baileys WhatsApp socket
  * 3. Consumes BullMQ jobs from the 'messages' queue
- * 4. Publishes events to Redis Pub/Sub
+ * 4. Consumes durable API commands and publishes real-time events
  *
  * Start with: node src/worker.js
  */
 
 import "dotenv/config";
-import { Worker } from "bullmq";
-import { connectMongoDB } from "./config/mongoose.js";
-import { createRedisPubSub, redisConnection } from "./config/redis.js";
-import { CHANNELS, COMMANDS } from "./events/channels.js";
+import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
+import { redisConnection } from "./config/redis.js";
 import { createLogger } from "./lib/logger.js";
-import { processMessageJob } from "./workers/messageProcessor.js";
+import { closeMessageQueue } from "./queues/messageQueue.js";
+import { startWorkerRuntime } from "./workers/runtime.js";
 
 const workerLogger = createLogger("worker");
 
-let _sock = null;
-let publisher = null;
+let runtime = null;
+let shuttingDown = false;
 
 async function startWorker() {
   try {
@@ -30,104 +29,8 @@ async function startWorker() {
     await connectMongoDB();
     workerLogger.info("MongoDB connected");
 
-    // 2. Create Redis publisher (separate connection for pub/sub)
-    publisher = createRedisPubSub();
-
-    // 3. Initialize Baileys socket
-    const { initWhatsApp } = await import("./services/whatsapp.js");
-
-    // Worker has no WS clients — broadcasts are forwarded via Redis Pub/Sub
-    // and re-emitted on Socket.io by the API server.
-    const eventToChannel = {
-      session: CHANNELS.SESSION_UPDATE,
-      sync: CHANNELS.SYNC_PROGRESS,
-      qr: CHANNELS.QR_UPDATE,
-    };
-    const redisBroadcaster = {
-      publish: (event, data) => {
-        const channel = eventToChannel[event];
-        if (!channel) return;
-        publisher.publish(channel, JSON.stringify(data)).catch(() => {});
-      },
-    };
-
-    _sock = await initWhatsApp(redisBroadcaster);
-    workerLogger.info("Baileys socket initialized");
-
-    // 3b. Subscribe to API → Worker command channels
-    const cmdSub = createRedisPubSub();
-    await cmdSub.subscribe(...Object.values(COMMANDS));
-    cmdSub.on("message", async (channel) => {
-      try {
-        const { startConnection, deleteSession, refreshData } = await import(
-          "./services/whatsapp.js"
-        );
-
-        switch (channel) {
-          case COMMANDS.CONNECT:
-            workerLogger.info("Received CONNECT command from API");
-            await startConnection(true);
-            break;
-          case COMMANDS.LOGOUT:
-            workerLogger.info("Received LOGOUT command from API");
-            await deleteSession();
-            break;
-          case COMMANDS.REFRESH:
-            workerLogger.info("Received REFRESH command from API");
-            await refreshData();
-            break;
-        }
-      } catch (err) {
-        workerLogger.error(
-          { err, channel },
-          "Failed to handle command from API",
-        );
-      }
-    });
-    workerLogger.info("Subscribed to API command channels");
-
-    // 4. Start BullMQ worker
-    const worker = new Worker(
-      "messages",
-      async (job) => {
-        const { getSocket } = await import("./services/whatsapp.js");
-        const currentSock = getSocket();
-        return processMessageJob(job, currentSock, publisher);
-      },
-      {
-        connection: redisConnection,
-        concurrency: 1, // One message at a time (WA rate limit safety)
-        limiter: {
-          max: 30,
-          duration: 60_000, // Max 30 messages per minute
-        },
-      },
-    );
-
-    worker.on("completed", (job) => {
-      workerLogger.info({ jobId: job.id, name: job.name }, "Job completed");
-    });
-
-    worker.on("failed", (job, err) => {
-      workerLogger.error(
-        { jobId: job?.id, name: job?.name, err },
-        "Job failed",
-      );
-      publisher
-        .publish(
-          CHANNELS.JOB_FAILED,
-          JSON.stringify({
-            bullmqJobId: job?.id,
-            jobName: job?.name,
-            error: err.message,
-            jid: job?.data?.jid,
-            campaignId: job?.data?.campaignId,
-          }),
-        )
-        .catch(() => {});
-    });
-
-    workerLogger.info("BullMQ worker started — waiting for jobs...");
+    runtime = await startWorkerRuntime();
+    workerLogger.info("Background worker ready — waiting for jobs...");
   } catch (error) {
     workerLogger.error({ err: error }, "Worker failed to start");
     process.exit(1);
@@ -135,15 +38,34 @@ async function startWorker() {
 }
 
 // Graceful shutdown
-process.on("SIGINT", async () => {
-  workerLogger.info("Worker shutting down...");
-  process.exit(0);
-});
+async function shutdown(signal) {
+  if (shuttingDown) {
+    workerLogger.warn({ signal }, "Forced worker shutdown requested");
+    process.exit(1);
+  }
+  shuttingDown = true;
+  workerLogger.info(
+    { signal },
+    "Worker shutting down; waiting for the active job to finish...",
+  );
 
-process.on("SIGTERM", async () => {
-  workerLogger.info("Worker shutting down...");
-  process.exit(0);
-});
+  try {
+    await runtime?.close();
+    await closeMessageQueue();
+    await Promise.allSettled([
+      redisConnection.quit(),
+      getMongooseConnection().close(),
+    ]);
+    workerLogger.info("Worker shutdown complete");
+    process.exit(0);
+  } catch (error) {
+    workerLogger.error({ err: error }, "Worker shutdown failed");
+    process.exit(1);
+  }
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 process.on("uncaughtException", (error) => {
   workerLogger.error({ err: error }, "Uncaught exception in worker");

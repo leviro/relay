@@ -1,6 +1,6 @@
-import xlsx from "xlsx";
 import { createLogger } from "../lib/logger.js";
 import { Template } from "../models/Template.js";
+import { readSpreadsheetRows } from "./spreadsheet.js";
 
 const logger = createLogger("templates-service");
 
@@ -82,7 +82,7 @@ export async function deleteTemplate(id) {
 export function applyVariables(templateText, data = {}) {
   let result = templateText || "";
   for (const [key, value] of Object.entries(data)) {
-    result = result.replace(new RegExp(`\\{\\{${key}\\}\\}`, "g"), value ?? "");
+    result = result.split(`{{${key}}}`).join(String(value ?? ""));
   }
   // Clear any unreplaced placeholders
   return result.replace(/\{\{[^}]+\}\}/g, "");
@@ -94,11 +94,8 @@ export function applyVariables(templateText, data = {}) {
  * @param {string[]} expectedVariables - Expected column names to validate
  * @returns {{ rows: object[], headers: string[], errors: string[] }}
  */
-export function parseExcelFile(filePath, expectedVariables = []) {
-  const workbook = xlsx.readFile(filePath);
-  const sheetName = workbook.SheetNames[0];
-  const sheet = workbook.Sheets[sheetName];
-  const rows = xlsx.utils.sheet_to_json(sheet, { defval: "" });
+export async function parseExcelFile(filePath, expectedVariables = []) {
+  const rows = await readSpreadsheetRows(filePath, { maxRows: 1000 });
   const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
 
   const errors = [];

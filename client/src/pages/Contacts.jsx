@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
+import socket from "../lib/socket.js";
 
 function contactId(contact) {
   return contact.id || contact._id;
@@ -58,7 +59,6 @@ export default function Contacts() {
   const editModal = useRef(null);
   const uploadResultModal = useRef(null);
   const channelModal = useRef(null);
-  const wsRef = useRef(null);
 
   const [contacts, setContacts] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -108,71 +108,78 @@ export default function Contacts() {
     errors: [],
   });
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const data = await apiJson("/contacts");
-        setContacts(data.contacts || []);
-        setGroups(data.groups || []);
-      } catch (err) {
-        setError(err.message || "Failed to load contacts");
-      }
+  const loadContacts = useCallback(async () => {
+    try {
+      const data = await apiJson("/contacts");
+      setContacts(data.contacts || []);
+      setGroups(data.groups || []);
+    } catch (err) {
+      setError(err.message || "Failed to load contacts");
     }
-    load();
   }, []);
 
-  const handleWebSocketEvent = useCallback(
-    (evt, data) => {
+  useEffect(() => {
+    loadContacts();
+  }, [loadContacts]);
+
+  const handleValidationEvent = useCallback(
+    ({ event: evt, data } = {}) => {
+      if (!evt || !data) return;
       if (evt === "contact_validated") {
         setContacts((current) =>
           current.map((c) =>
             contactId(c) === data.id ? { ...c, validated: data.validated } : c,
           ),
         );
+        setValidatingId((current) => (current === data.id ? null : current));
       } else if (evt === "validation_started") {
         setValidationProgress({ current: 0, total: data.total, active: true });
       } else if (evt === "validation_progress") {
         setValidationProgress((p) => ({ ...p, current: data.current }));
       } else if (evt === "validation_complete") {
         setValidationProgress((p) => ({ ...p, active: false }));
+        setValidatingId(null);
         notify(
           `Validated: ${data.onWhatsApp} on WhatsApp, ${data.notOnWhatsApp} not found`,
           "success",
         );
+      } else if (evt === "validation_error" && !data.willRetry) {
+        setValidationProgress((p) => ({ ...p, active: false }));
+        setValidatingId(null);
+        notify(data.message || "Contact validation failed", "error");
       }
     },
     [notify],
   );
 
   useEffect(() => {
-    let cancelled = false;
-    function connect() {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-      wsRef.current = ws;
-      ws.onmessage = (event) => {
-        const { event: evt, data } = JSON.parse(event.data);
-        handleWebSocketEvent(evt, data);
-      };
-      ws.onclose = () => {
-        if (!cancelled) window.setTimeout(connect, 3000);
-      };
-    }
-    connect();
+    socket.connect();
+    socket.on("wa:contact:validation", handleValidationEvent);
     return () => {
-      cancelled = true;
-      wsRef.current?.close();
+      socket.off("wa:contact:validation", handleValidationEvent);
     };
-  }, [handleWebSocketEvent]);
+  }, [handleValidationEvent]);
 
-  function triggerValidation(contactIds) {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      notify("WebSocket not connected", "error");
-      return;
+  async function triggerValidation(contactIds) {
+    setValidationProgress({
+      current: 0,
+      total: contactIds.length,
+      active: true,
+    });
+    try {
+      const response = await api("/contacts/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contactIds }),
+      });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error || "Validation failed");
+      return true;
+    } catch (validationError) {
+      setValidationProgress((current) => ({ ...current, active: false }));
+      notify(validationError.message || "Validation error", "error");
+      return false;
     }
-    wsRef.current.send(
-      JSON.stringify({ event: "validate_contacts", data: { contactIds } }),
-    );
   }
 
   function filterContact(contact) {
@@ -207,7 +214,7 @@ export default function Contacts() {
         setContacts((current) => [data.data, ...current]);
         contactModal.current?.close();
         notify("Contact created! Validating...", "success");
-        triggerValidation([contactId(data.data)]);
+        void triggerValidation([contactId(data.data)]);
       } else {
         notify(data.error || "Failed to create contact", "error");
       }
@@ -246,13 +253,14 @@ export default function Contacts() {
       const data = await response.json();
       if (data.success) {
         setUploadResult(data.data);
+        await loadContacts();
         uploadResultModal.current?.showModal();
         if (data.data.insertedIds?.length > 0) {
           notify(
             `Validating ${data.data.insertedIds.length} new contacts...`,
             "info",
           );
-          triggerValidation(data.data.insertedIds);
+          void triggerValidation(data.data.insertedIds);
         }
       } else {
         notify(data.error || "Upload failed", "error");
@@ -267,6 +275,11 @@ export default function Contacts() {
   async function validateAll() {
     if (validating) return;
     setValidating(true);
+    setValidationProgress((current) => ({
+      ...current,
+      current: 0,
+      active: true,
+    }));
     try {
       notify("Validating contacts...", "info");
       const response = await api("/contacts/validate-batch", {
@@ -276,14 +289,18 @@ export default function Contacts() {
       });
       const data = await response.json();
       if (data.success) {
-        notify(
-          `Validated: ${data.data.onWhatsApp} on WhatsApp, ${data.data.notOnWhatsApp} not found`,
-          "success",
-        );
+        if (data.data.total === 0) {
+          setValidationProgress((current) => ({ ...current, active: false }));
+          notify("All contacts are already validated", "info");
+        } else {
+          notify(`Queued ${data.data.total} contacts for validation`, "info");
+        }
       } else {
+        setValidationProgress((current) => ({ ...current, active: false }));
         notify(data.error || "Validation failed", "error");
       }
     } catch {
+      setValidationProgress((current) => ({ ...current, active: false }));
       notify("Validation error", "error");
     } finally {
       setValidating(false);
@@ -293,24 +310,8 @@ export default function Contacts() {
   async function validateSingle(id) {
     if (validatingId === id) return;
     setValidatingId(id);
-    try {
-      const response = await api(`/contacts/${id}/validate`, {
-        method: "POST",
-      });
-      const data = await response.json();
-      if (data.success) {
-        notify(
-          `Contact: ${data.data.exists ? "On WhatsApp" : "Not found"}`,
-          data.data.exists ? "success" : "warning",
-        );
-      } else {
-        notify(data.error || "Validation failed", "error");
-      }
-    } catch {
-      notify("Validation error", "error");
-    } finally {
-      setValidatingId(null);
-    }
+    const queued = await triggerValidation([id]);
+    if (!queued) setValidatingId(null);
   }
 
   function openEditModal(contact) {
@@ -470,7 +471,7 @@ export default function Contacts() {
 
   return (
     <DashboardLayout>
-      <div className="container mx-auto px-4 py-8">
+      <div className="w-full py-2 sm:py-4">
         {error && (
           <div className="alert alert-error mb-6">
             <i className="fa-solid fa-circle-xmark" />
@@ -637,7 +638,7 @@ export default function Contacts() {
                                   Upload CSV/Excel
                                   <input
                                     type="file"
-                                    accept=".csv,.xlsx,.xls"
+                                    accept=".csv,.xlsx"
                                     className="hidden"
                                     onChange={handleFileUpload}
                                   />
@@ -886,7 +887,10 @@ export default function Contacts() {
           </div>
         </div>
 
-        <dialog ref={contactModal} className="modal">
+        <dialog
+          ref={contactModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-user-plus text-primary" />
@@ -977,7 +981,7 @@ export default function Contacts() {
           </form>
         </dialog>
 
-        <dialog ref={groupModal} className="modal">
+        <dialog ref={groupModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-folder-plus text-primary" />
@@ -1021,7 +1025,10 @@ export default function Contacts() {
           </form>
         </dialog>
 
-        <dialog ref={membersModal} className="modal">
+        <dialog
+          ref={membersModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
           <div className="modal-box w-11/12 max-w-3xl">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-users-gear text-primary" />
@@ -1108,7 +1115,7 @@ export default function Contacts() {
           </form>
         </dialog>
 
-        <dialog ref={editModal} className="modal">
+        <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-user-pen text-warning" />
@@ -1197,7 +1204,10 @@ export default function Contacts() {
           </form>
         </dialog>
 
-        <dialog ref={uploadResultModal} className="modal">
+        <dialog
+          ref={uploadResultModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-file-import text-success" />
@@ -1229,8 +1239,10 @@ export default function Contacts() {
                   <div>
                     <h4 className="font-bold">Errors:</h4>
                     <ul className="text-xs mt-1 list-disc list-inside">
-                      {uploadResult.errors.slice(0, 5).map((err, i) => (
-                        <li key={i}>
+                      {uploadResult.errors.slice(0, 5).map((err) => (
+                        <li
+                          key={`${err.row || err.name || "error"}-${err.reason || err.error || "unknown"}`}
+                        >
                           {err.name
                             ? `${err.name}: ${err.error}`
                             : `Row ${err.row}: ${err.reason}`}
@@ -1247,7 +1259,6 @@ export default function Contacts() {
                 className="btn btn-primary"
                 onClick={() => {
                   uploadResultModal.current?.close();
-                  window.location.reload();
                 }}
               >
                 Done
@@ -1259,7 +1270,10 @@ export default function Contacts() {
           </form>
         </dialog>
 
-        <dialog ref={channelModal} className="modal">
+        <dialog
+          ref={channelModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
           <div className="modal-box max-w-lg">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-bullhorn text-primary" />
