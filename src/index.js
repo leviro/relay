@@ -24,6 +24,7 @@ import { sanitizeBody } from "./middleware/sanitize.js";
 import { WaSession } from "./models/WaSession.js";
 import { closeCommandQueue } from "./queues/commandQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
+import { closeTelegramQueue } from "./queues/telegramQueue.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 // Routes
 import authRoutes from "./routes/auth.js";
@@ -34,6 +35,7 @@ import dashboardRoutes from "./routes/dashboard.js";
 import galleryRoutes from "./routes/gallery.js";
 import mediaRoutes from "./routes/media.js";
 import sessionRoutes from "./routes/session.js";
+import telegramRoutes from "./routes/telegram.js";
 import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
 import { ensureAdminExists } from "./services/auth.js";
@@ -169,6 +171,7 @@ app.use("/api/simple-templates", templatesRoutes);
 app.use("/api/calendar", calendarRoutes);
 app.use("/api/campaign", campaignRoutes);
 app.use("/api/templates", templatesMgRoutes);
+app.use("/api/telegram", telegramRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/api", dashboardRoutes);
 
@@ -358,7 +361,11 @@ async function shutdown(signal) {
     logger.warn({ err: error }, "Embedded worker runtime failed to close");
   });
 
-  await Promise.allSettled([closeCommandQueue(), closeMessageQueue()]);
+  await Promise.allSettled([
+    closeCommandQueue(),
+    closeMessageQueue(),
+    closeTelegramQueue(),
+  ]);
   await Promise.allSettled([
     redisConnection.quit(),
     getMongooseConnection().close(),

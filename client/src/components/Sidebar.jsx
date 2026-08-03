@@ -14,6 +14,7 @@ const dataNavigation = [
   { label: "Gallery", href: "/gallery", icon: "fa-images" },
   { label: "Calendar", href: "/calendar", icon: "fa-calendar-days" },
   { label: "Campaigns", href: "/campaign", icon: "fa-rocket" },
+  { label: "Telegram", href: "/telegram", icon: "fa-paper-plane" },
 ];
 
 const systemNavigation = [

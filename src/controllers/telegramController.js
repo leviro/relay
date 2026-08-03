@@ -1,0 +1,434 @@
+/**
+ * Telegram HTTP handlers: bot setup, chat directory, link rules, sends and
+ * the cross-platform message preview.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import multer from "multer";
+import { v4 as uuidv4 } from "uuid";
+import {
+  TELEGRAM_ACCOUNT_PROJECTION,
+  toTelegramAccountDto,
+} from "../dto/index.js";
+import { COMMANDS } from "../events/channels.js";
+import { config } from "../lib/config.js";
+import { cleanupFiles } from "../lib/fileCleanup.js";
+import { createLogger } from "../lib/logger.js";
+import {
+  sendError,
+  sendSuccess,
+  sendValidationError,
+} from "../lib/responseHelpers.js";
+import { renderPreview } from "../lib/richText.js";
+import { writeAudit } from "../models/AuditLog.js";
+import {
+  getTelegramAccount,
+  TelegramAccount,
+  updateTelegramAccount,
+} from "../models/TelegramAccount.js";
+import { addWorkerCommand } from "../queues/commandQueue.js";
+import {
+  deleteLink,
+  listLinks,
+  updateLink,
+  upsertLink,
+} from "../services/channelLinks.js";
+import { mirrorToWhatsApp } from "../services/messageMirror.js";
+import { tokenHintOf, verifyToken } from "../services/telegramApi.js";
+import {
+  addChatManually,
+  listChats,
+  removeChat,
+} from "../services/telegramDirectory.js";
+import {
+  addTelegramMessage,
+  cancelTelegramMessage,
+  getTelegramStats,
+  listTelegramMessages,
+  rescheduleTelegramMessage,
+} from "../services/telegramMessages.js";
+
+const logger = createLogger("telegram-controller");
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    if (!fs.existsSync(config.uploadsDir)) {
+      fs.mkdirSync(config.uploadsDir, { recursive: true, mode: 0o700 });
+    }
+    cb(null, config.uploadsDir);
+  },
+  filename: (_req, file, cb) =>
+    cb(null, `${uuidv4()}${path.extname(file.originalname)}`),
+});
+
+export const uploadTelegramMedia = multer({
+  storage,
+  limits: { fileSize: config.upload.maxFileSize },
+});
+
+function actorOf(req) {
+  return req.user?.username || "admin";
+}
+
+/**
+ * GET /api/telegram — bot status, chats, links and queue stats
+ */
+export async function showTelegram(req, res) {
+  try {
+    const [account, chats, links, stats] = await Promise.all([
+      TelegramAccount.findOne(
+        { key: "default" },
+        TELEGRAM_ACCOUNT_PROJECTION,
+      ).lean(),
+      listChats(),
+      listLinks(),
+      getTelegramStats(),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        user: req.user,
+        account: toTelegramAccountDto(account) ?? {
+          configured: false,
+          isActive: false,
+        },
+        chats,
+        links,
+        stats,
+      },
+    });
+  } catch (err) {
+    logger.error({ err }, "showTelegram error");
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/connect — verify and store a bot token
+ *
+ * The token is verified against getMe before being stored, so a typo is
+ * rejected at setup rather than silently failing on the first send.
+ */
+export async function connectBot(req, res) {
+  try {
+    const token = String(req.body.botToken || "").trim();
+    if (!token) return sendValidationError(res, ["A bot token is required"]);
+
+    const bot = await verifyToken(token);
+    const account = await updateTelegramAccount({
+      botToken: token,
+      tokenHint: tokenHintOf(token),
+      botId: bot.id,
+      botUsername: bot.username,
+      botName: bot.name,
+      isActive: true,
+      lastVerifiedAt: new Date(),
+    });
+
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.connect",
+      category: "settings",
+      // The token is never recorded, only which bot it belongs to.
+      details: { botUsername: bot.username, botId: bot.id },
+    });
+
+    return sendSuccess(
+      res,
+      { account: toTelegramAccountDto(account) },
+      `Connected as @${bot.username}`,
+    );
+  } catch (err) {
+    logger.error({ err: err.message }, "connectBot failed");
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/telegram/disconnect — forget the token
+ */
+export async function disconnectBot(req, res) {
+  try {
+    await updateTelegramAccount({
+      botToken: null,
+      tokenHint: null,
+      isActive: false,
+    });
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.disconnect",
+      category: "settings",
+    });
+    return sendSuccess(res, null, "Telegram disconnected");
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/sync — discover chats from pending updates
+ *
+ * Queued as a durable worker command rather than run inline: `getUpdates` is
+ * destructive (acknowledging an offset drops those updates permanently), so it
+ * must happen in exactly one process.
+ */
+export async function syncChats(_req, res) {
+  try {
+    const account = await getTelegramAccount();
+    if (!account?.isActive) {
+      return sendError(res, "Telegram is not connected", 400);
+    }
+    const job = await addWorkerCommand(COMMANDS.TELEGRAM_SYNC);
+    return res.status(202).json({
+      success: true,
+      data: { jobId: job.id },
+      message:
+        "Chat sync queued. A chat appears once someone messages the bot or the bot is added to a group or channel.",
+    });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * GET /api/telegram/chats
+ */
+export async function getChats(req, res) {
+  try {
+    const chats = await listChats({
+      search: req.query.search,
+      type: req.query.type,
+      activeOnly: req.query.activeOnly === "true",
+    });
+    return sendSuccess(res, { chats });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/chats — add a chat by id or @username
+ */
+export async function addChat(req, res) {
+  try {
+    const account = await getTelegramAccount();
+    if (!account?.isActive) {
+      return sendError(res, "Telegram is not connected", 400);
+    }
+    const chat = await addChatManually(account.botToken, req.body.identifier);
+    return sendSuccess(res, { chat }, `Added ${chat.label}`);
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * DELETE /api/telegram/chats/:chatId
+ */
+export async function deleteChat(req, res) {
+  try {
+    const removed = await removeChat(req.params.chatId);
+    if (!removed) return sendError(res, "Chat not found", 404);
+    return sendSuccess(res, null, "Chat removed");
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * GET /api/telegram/links
+ */
+export async function getLinks(req, res) {
+  try {
+    const links = await listLinks({
+      waJid: req.query.waJid,
+      telegramChatId: req.query.telegramChatId,
+    });
+    return sendSuccess(res, { links });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/links — create or update a mirroring rule
+ */
+export async function saveLink(req, res) {
+  try {
+    const link = await upsertLink({
+      waJid: req.body.waJid,
+      waLabel: req.body.waLabel,
+      telegramChatId: req.body.telegramChatId,
+      telegramLabel: req.body.telegramLabel,
+      direction: req.body.direction,
+      note: req.body.note,
+      enabled: req.body.enabled !== false,
+      createdBy: actorOf(req),
+    });
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.link",
+      category: "settings",
+      details: {
+        waJid: link.waJid,
+        telegramChatId: link.telegramChatId,
+        direction: link.direction,
+      },
+    });
+    return sendSuccess(res, { link }, "Link saved");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * PATCH /api/telegram/links/:id
+ */
+export async function patchLink(req, res) {
+  try {
+    const link = await updateLink(req.params.id, {
+      direction: req.body.direction,
+      enabled: req.body.enabled,
+      note: req.body.note,
+    });
+    if (!link) return sendError(res, "Link not found or no changes", 404);
+    return sendSuccess(res, { link }, "Link updated");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * DELETE /api/telegram/links/:id
+ */
+export async function removeLink(req, res) {
+  try {
+    const removed = await deleteLink(req.params.id);
+    if (!removed) return sendError(res, "Link not found", 404);
+    return sendSuccess(res, null, "Link removed");
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/preview — render a draft for both platforms
+ *
+ * Lets the compose form show exactly what each platform will receive, since
+ * the two disagree on markdown syntax and only Telegram requires escaping.
+ */
+export function previewMessage(req, res) {
+  try {
+    return sendSuccess(res, renderPreview(req.body.text || ""));
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/telegram/send — send or schedule a Telegram message
+ */
+export async function sendMessage(req, res) {
+  const uploaded = req.file?.path ? [req.file.path] : [];
+  let claimed = false;
+  try {
+    const account = await getTelegramAccount();
+    if (!account?.isActive) {
+      return sendError(res, "Telegram is not connected", 400);
+    }
+
+    const { chatId, type = "text", text, caption, scheduleAt } = req.body;
+    if (!chatId) return sendValidationError(res, ["A chat is required"]);
+
+    const message = await addTelegramMessage({
+      chatId,
+      type,
+      text,
+      caption,
+      mediaPath: req.file?.path || null,
+      scheduleAt: scheduleAt || null,
+      source: "dashboard",
+    });
+    claimed = true;
+
+    // Mirror to any linked WhatsApp targets. Non-fatal by design.
+    const { mirrored } = await mirrorToWhatsApp({
+      chatId,
+      type,
+      text,
+      caption,
+      mediaPath: req.file?.path || null,
+      source: "dashboard",
+      scheduleAt: scheduleAt || null,
+    });
+
+    return sendSuccess(
+      res,
+      { message, mirroredToWhatsApp: mirrored },
+      mirrored > 0
+        ? `Message queued, and mirrored to ${mirrored} linked WhatsApp target(s)`
+        : scheduleAt
+          ? "Message scheduled"
+          : "Message queued",
+    );
+  } catch (err) {
+    logger.error({ err }, "Telegram send failed");
+    return sendError(res, err.message, 500);
+  } finally {
+    if (!claimed) cleanupFiles(uploaded);
+  }
+}
+
+/**
+ * GET /api/telegram/messages
+ */
+export async function getMessages(req, res) {
+  try {
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const [{ messages, total }, stats] = await Promise.all([
+      listTelegramMessages({
+        status: req.query.status,
+        chatId: req.query.chatId,
+        limit,
+        offset,
+      }),
+      getTelegramStats(),
+    ]);
+    return sendSuccess(res, { messages, total, limit, offset, stats });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/messages/:jobId/cancel
+ */
+export async function cancelMessage(req, res) {
+  try {
+    await cancelTelegramMessage(req.params.jobId);
+    return sendSuccess(res, null, "Message cancelled");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/telegram/messages/:jobId/reschedule
+ */
+export async function rescheduleMessage(req, res) {
+  try {
+    if (!req.body.scheduleAt) {
+      return sendValidationError(res, ["A schedule time is required"]);
+    }
+    const message = await rescheduleTelegramMessage(
+      req.params.jobId,
+      req.body.scheduleAt,
+    );
+    return sendSuccess(res, { message }, "Message rescheduled");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}

@@ -31,7 +31,20 @@ const publisher = {
   quit: jest.fn().mockResolvedValue(undefined),
 };
 
-jest.unstable_mockModule("bullmq", () => ({ Worker: MockWorker }));
+class MockQueue {
+  constructor(name) {
+    this.name = name;
+  }
+  on() {}
+  add = jest.fn().mockResolvedValue({ id: "queued" });
+  getJob = jest.fn().mockResolvedValue(null);
+  close = jest.fn().mockResolvedValue(undefined);
+}
+
+jest.unstable_mockModule("bullmq", () => ({
+  Worker: MockWorker,
+  Queue: MockQueue,
+}));
 jest.unstable_mockModule("../src/config/redis.js", () => ({
   redisConnection: {},
   createRedisPubSub: () => publisher,
@@ -44,8 +57,29 @@ jest.unstable_mockModule("../src/lib/config.js", () => ({
       rateLimitDurationMs: 60_000,
       messageMinIntervalMs: 0,
       messageIntervalJitterMs: 0,
+      maxRetries: 5,
+      retryDelayMs: 5_000,
+    },
+    telegramQueue: {
+      concurrency: 3,
+      rateLimitMax: 20,
+      rateLimitDurationMs: 60_000,
     },
   },
+}));
+jest.unstable_mockModule("../src/queues/telegramQueue.js", () => ({
+  TELEGRAM_QUEUE_NAME: "telegram",
+  telegramQueue: new MockQueue("telegram"),
+  addTelegramJob: jest.fn(),
+  removeTelegramJob: jest.fn(),
+  closeTelegramQueue: jest.fn(),
+}));
+jest.unstable_mockModule("../src/services/telegramMessages.js", () => ({
+  markTelegramJobCompleted: jest.fn(),
+  markTelegramJobFailed: jest.fn(),
+}));
+jest.unstable_mockModule("../src/workers/telegramProcessor.js", () => ({
+  processTelegramJob: jest.fn().mockResolvedValue({ messageId: 1 }),
 }));
 jest.unstable_mockModule("../src/lib/commandAuth.js", () => ({
   verifySignedCommand: jest.fn(),

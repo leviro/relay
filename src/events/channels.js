@@ -27,6 +27,15 @@ export const CHANNELS = {
 
   // Worker → API: Local contact validation progress
   CONTACT_VALIDATION: "wa:contact:validation",
+
+  // Worker → API: A Telegram send completed
+  TELEGRAM_JOB_COMPLETED: "tg:job:completed",
+
+  // Worker → API: A Telegram send failed
+  TELEGRAM_JOB_FAILED: "tg:job:failed",
+
+  // Worker → API: Telegram chat directory changed
+  TELEGRAM_SYNC: "tg:sync",
 };
 
 /**
@@ -36,6 +45,7 @@ export const CHANNELS = {
  */
 export const COMMANDS = {
   CONNECT: "wa:cmd:connect",
+  TELEGRAM_SYNC: "tg:cmd:sync",
   LOGOUT: "wa:cmd:logout",
   REFRESH: "wa:cmd:refresh",
   VALIDATE_CONTACTS: "wa:cmd:validate-contacts",

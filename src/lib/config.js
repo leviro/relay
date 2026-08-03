@@ -93,6 +93,24 @@ const envSchema = z.object({
     .pipe(z.number().int().nonnegative()),
   WORKER_MODE: z.enum(["separate", "single"]).default("separate"),
 
+  // Telegram send queue. Telegram's documented ceiling is ~30 messages/second
+  // overall and ~20/minute per group, so the defaults stay well under both.
+  TELEGRAM_QUEUE_CONCURRENCY: z
+    .string()
+    .default("3")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  TELEGRAM_RATE_LIMIT_MAX: z
+    .string()
+    .default("20")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  TELEGRAM_RATE_LIMIT_DURATION_MS: z
+    .string()
+    .default("60000")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+
   // File upload
   MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
   // Default ceiling for the media gallery. The effective limit is stored in
@@ -162,6 +180,9 @@ try {
       CONTACT_LOOKUP_MIN_DELAY_MS: 1800,
       CONTACT_LOOKUP_JITTER_MS: 1200,
       WORKER_MODE: process.env.WORKER_MODE === "single" ? "single" : "separate",
+      TELEGRAM_QUEUE_CONCURRENCY: 3,
+      TELEGRAM_RATE_LIMIT_MAX: 20,
+      TELEGRAM_RATE_LIMIT_DURATION_MS: 60000,
       MAX_FILE_SIZE_MB: 50,
       GALLERY_MAX_MB: 2048,
       GALLERY_MAX_LIMIT_MB: 51200,
@@ -233,6 +254,13 @@ export const config = {
   },
 
   workerMode: parsedEnv.WORKER_MODE,
+
+  // Telegram send queue (separate from the WhatsApp message queue).
+  telegramQueue: {
+    concurrency: parsedEnv.TELEGRAM_QUEUE_CONCURRENCY,
+    rateLimitMax: parsedEnv.TELEGRAM_RATE_LIMIT_MAX,
+    rateLimitDurationMs: parsedEnv.TELEGRAM_RATE_LIMIT_DURATION_MS,
+  },
 
   // File upload
   upload: {
