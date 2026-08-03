@@ -8,8 +8,10 @@ import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
+import { LABEL_PROJECTION, toLabelDtoList, toUserDto } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
+import { hoursBetween } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
@@ -26,7 +28,7 @@ import {
   addJob,
   cancelJob,
   deleteJob,
-  getJob,
+  getJobRecord,
   getJobs,
   getQueueStats,
   markStatusDeleted,
@@ -81,12 +83,20 @@ export const upload = multer({
  */
 export async function showDashboard(req, res) {
   const state = getConnectionState();
-  const stats = await getQueueStats();
-  const upcoming = await getUpcomingScheduled(5);
+  // Independent reads — issued together rather than one after the other.
+  const [stats, upcoming] = await Promise.all([
+    getQueueStats(),
+    getUpcomingScheduled(5),
+  ]);
 
   res.json({
     success: true,
-    data: { user: req.user, connectionState: state, stats, upcoming },
+    data: {
+      user: toUserDto(req.user),
+      connectionState: state,
+      stats,
+      upcoming,
+    },
   });
 }
 
@@ -96,41 +106,45 @@ export async function showDashboard(req, res) {
 export function showSession(req, res) {
   const state = getConnectionState();
 
-  res.json({ success: true, data: { user: req.user, connectionState: state } });
+  res.json({
+    success: true,
+    data: { user: toUserDto(req.user), connectionState: state },
+  });
 }
 
 /**
  * GET /compose - Compose message page
  */
 export async function showCompose(req, res) {
-  // WhatsApp Data
-  const allContacts = await getContacts();
-  const allGroups = await getGroups();
-  const channelsList = await getChannels({ includeImages: false });
-
-  // Local Data from services
-  const localContacts = await contactsService.getContacts();
-  const contactGroups = await contactsService.getGroups();
-  const templates = await templatesService.getAllTemplates();
+  // Every read here is independent; running them together turns seven
+  // sequential round trips into one.
+  const [
+    allContacts,
+    allGroups,
+    channels,
+    localContacts,
+    contactGroups,
+    templates,
+    labels,
+  ] = await Promise.all([
+    getContacts(),
+    getGroups(),
+    // Filtered in MongoDB — only channels the account can post to are usable
+    // here, and their avatars are fetched separately by URL.
+    getChannels({ sendableOnly: true }),
+    contactsService.getContacts({ limit: 1000 }),
+    contactsService.getGroups(),
+    templatesService.getAllTemplates(),
+    loadLabels(),
+  ]);
 
   const state = getConnectionState();
 
-  // Labels from MongoDB (safe fallback if MongoDB not connected)
-  let labels = [];
-  try {
-    const { Label } = await import("../models/Label.js");
-    labels = await Label.find().sort({ name: 1 }).lean();
-  } catch {
-    /* MongoDB not available — label dropdown will be empty */
-  }
-
-  // Filter contacts to exclude system accounts (like WhatsApp official: 0@s.whatsapp.net)
-  // and those without names
+  // Exclude the WhatsApp system account and unnamed entries, which can't be
+  // meaningfully picked from a dropdown.
   const contacts = allContacts.filter((contact) => {
     const jid = contact.jid || "";
-    // Exclude system JIDs (0@s.whatsapp.net is WhatsApp official)
     if (jid === "0@s.whatsapp.net") return false;
-    // Exclude contacts without a name or notify (pushName)
     if (!contact.name && !contact.notify) return false;
     return true;
   });
@@ -138,19 +152,15 @@ export async function showCompose(req, res) {
   // Filter groups to only those where user can send messages
   const groups = allGroups.filter((group) => group.canSend !== false);
 
-  // Filter channels to only those where user is ADMIN or OWNER (can post)
-  const channels = channelsList.filter(
-    (channel) => channel.role === "ADMIN" || channel.role === "OWNER",
-  );
-
   res.json({
     success: true,
     data: {
-      user: req.user,
+      user: toUserDto(req.user),
       contacts,
       groups,
       channels,
-      localContacts,
+      localContacts: localContacts.contacts,
+      localContactsTotal: localContacts.total,
       contactGroups,
       templates,
       labels,
@@ -160,15 +170,34 @@ export async function showCompose(req, res) {
 }
 
 /**
+ * Labels for the compose dropdown. A MongoDB hiccup here should empty the
+ * dropdown, not fail the whole page.
+ *
+ * @returns {Promise<object[]>}
+ */
+async function loadLabels() {
+  try {
+    const { Label } = await import("../models/Label.js");
+    const labels = await Label.find({}, LABEL_PROJECTION)
+      .sort({ name: 1 })
+      .lean();
+    return toLabelDtoList(labels);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * POST /compose - Send/schedule message
  */
 export async function handleCompose(req, res) {
   const uploadedPaths = (req.files || []).map((file) => file.path);
+  // Media the message will actually send: freshly uploaded files plus copies
+  // of any gallery items the user picked. Filled in below.
+  let mediaPaths = [...uploadedPaths];
   const claimedPaths = new Set();
   const cleanupUnclaimedUploads = () => {
-    cleanupFiles(
-      uploadedPaths.filter((filePath) => !claimedPaths.has(filePath)),
-    );
+    cleanupFiles(mediaPaths.filter((filePath) => !claimedPaths.has(filePath)));
   };
 
   try {
@@ -184,7 +213,24 @@ export async function handleCompose(req, res) {
       delayMinSeconds = 3,
       delayMaxSeconds = 8,
       bypassWorkingHours = false,
+      saveToGallery = false,
+      galleryItemIds,
     } = req.body;
+
+    // "Save to gallery" runs before anything is queued, because the queue
+    // deletes a message's media once it has been delivered.
+    if (saveToGallery === "true" || saveToGallery === true) {
+      await saveUploadsToGallery(req);
+    }
+
+    // Gallery picks are copied into uploads/ rather than sent from their
+    // original path, so the post-send cleanup removes the copy and leaves the
+    // saved original in place.
+    const galleryIds = parseGalleryIds(galleryItemIds);
+    if (galleryIds.length > 0) {
+      const { materializeForSend } = await import("../services/gallery.js");
+      mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
+    }
 
     if (
       recurrence &&
@@ -212,7 +258,7 @@ export async function handleCompose(req, res) {
           messageType,
           text,
           caption,
-          mediaPaths: req.files ? req.files.map((f) => f.path) : [],
+          mediaPaths,
           ptt: ptt === "true" || ptt === true,
           delayMinSeconds: parseInt(delayMinSeconds, 10),
           delayMaxSeconds: parseInt(delayMaxSeconds, 10),
@@ -220,7 +266,7 @@ export async function handleCompose(req, res) {
         },
         { bypassWorkingHours: bypassWorkingHours === "true" },
       );
-      for (const filePath of uploadedPaths) claimedPaths.add(filePath);
+      for (const filePath of mediaPaths) claimedPaths.add(filePath);
       return sendSuccess(
         res,
         {
@@ -254,7 +300,7 @@ export async function handleCompose(req, res) {
           messageType,
           text,
           caption,
-          mediaPaths: req.files ? req.files.map((f) => f.path) : [],
+          mediaPaths,
           ptt: ptt === "true" || ptt === true,
           delayMinSeconds: parseInt(delayMinSeconds, 10),
           delayMaxSeconds: parseInt(delayMaxSeconds, 10),
@@ -262,7 +308,7 @@ export async function handleCompose(req, res) {
         },
         { bypassWorkingHours: bypassWorkingHours === "true" },
       );
-      for (const filePath of uploadedPaths) claimedPaths.add(filePath);
+      for (const filePath of mediaPaths) claimedPaths.add(filePath);
       return sendSuccess(
         res,
         {
@@ -315,7 +361,7 @@ export async function handleCompose(req, res) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, ["Invalid message type"]);
     }
-    if (messageType === "text" && uploadedPaths.length > 0) {
+    if (messageType === "text" && mediaPaths.length > 0) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, [
         "Remove media files before sending a text message",
@@ -324,7 +370,6 @@ export async function handleCompose(req, res) {
 
     // Album type — single BullMQ job
     if (messageType === "album") {
-      const mediaPaths = req.files ? req.files.map((f) => f.path) : [];
       if (mediaPaths.length < 2) {
         cleanupUnclaimedUploads();
         return sendValidationError(res, [
@@ -350,11 +395,11 @@ export async function handleCompose(req, res) {
 
     const jobs = [];
     const MULTI_FILE_DELAY_MS = 3000;
-    const mediaFiles = req.files && req.files.length > 0 ? req.files : [null];
+    // A text message still needs one pass through the loop, hence the [null].
+    const mediaFiles = mediaPaths.length > 0 ? mediaPaths : [null];
 
     for (let fileIndex = 0; fileIndex < mediaFiles.length; fileIndex++) {
-      const file = mediaFiles[fileIndex];
-      const mediaPath = file ? file.path : null;
+      const mediaPath = mediaFiles[fileIndex];
 
       if (messageType === "text" && !text) {
         cleanupUnclaimedUploads();
@@ -406,11 +451,64 @@ export async function handleCompose(req, res) {
     );
   } catch (error) {
     if (error.mediaPersisted) {
-      for (const filePath of uploadedPaths) claimedPaths.add(filePath);
+      for (const filePath of mediaPaths) claimedPaths.add(filePath);
     }
     cleanupUnclaimedUploads();
     logger.error({ err: error }, "Compose error");
     return sendError(res, error, 500);
+  }
+}
+
+/**
+ * Accepts either a JSON array or a comma-separated list, since the compose
+ * form posts multipart rather than JSON.
+ *
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+function parseGalleryIds(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.filter(Boolean).map(String);
+  const raw = String(value).trim();
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(Boolean).map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Copy this request's uploads into the gallery. Failures are logged rather
+ * than thrown: not being able to keep a copy should not stop the message from
+ * being sent.
+ *
+ * @param {import("express").Request} req
+ * @returns {Promise<void>}
+ */
+async function saveUploadsToGallery(req) {
+  if (!req.files?.length) return;
+  const { addToGallery } = await import("../services/gallery.js");
+  for (const file of req.files) {
+    try {
+      await addToGallery({
+        filePath: file.path,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        uploadedBy: req.user?.username || "admin",
+      });
+    } catch (error) {
+      logger.warn(
+        { err: error, file: file.originalname },
+        "Could not save upload to gallery",
+      );
+    }
   }
 }
 
@@ -501,22 +599,28 @@ export async function validateRecipient(req, res) {
  * GET /queue - Message queue page
  */
 export async function showQueue(req, res) {
-  const { status, page = 1, limit = 20 } = req.query;
-  const offset = (page - 1) * limit;
+  const { status } = req.query;
+  const currentPage = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const pageSize = Math.min(
+    Math.max(parseInt(req.query.limit, 10) || 20, 1),
+    200,
+  );
+  const offset = (currentPage - 1) * pageSize;
 
-  const jobs = await getJobs({
-    status: status || null,
-    limit: parseInt(limit, 10),
-    offset,
-  });
-  const stats = await getQueueStats();
+  const [{ jobs, total }, stats] = await Promise.all([
+    getJobs({ status: status || null, limit: pageSize, offset }),
+    getQueueStats(),
+  ]);
 
   res.json({
     success: true,
     data: {
       jobs,
       stats,
-      currentPage: parseInt(page, 10),
+      total,
+      pageSize,
+      pages: Math.max(Math.ceil(total / pageSize), 1),
+      currentPage,
       currentStatus: status || "all",
     },
   });
@@ -577,7 +681,9 @@ export async function handleRescheduleJob(req, res) {
  */
 export async function handleDeleteStatus(req, res) {
   try {
-    const job = await getJob(req.params.jobId);
+    // The raw record is needed here: the DTO deliberately reduces `messageKey`
+    // to a boolean, and this handler needs the key itself.
+    const job = await getJobRecord(req.params.jobId);
 
     if (!job) {
       return sendError(res, "Job not found", 404);
@@ -589,7 +695,7 @@ export async function handleDeleteStatus(req, res) {
     }
 
     // Check if message key exists
-    if (!job.message_key) {
+    if (!job.messageKey) {
       return sendError(
         res,
         "Message key not available. Cannot delete status.",
@@ -597,17 +703,14 @@ export async function handleDeleteStatus(req, res) {
       );
     }
 
-    // Check if within 24 hours
-    const createdAt = new Date(job.created_at);
-    const now = new Date();
-    const hoursDiff = (now - createdAt) / (1000 * 60 * 60);
-
-    if (hoursDiff > 24) {
+    // WhatsApp only allows a status to be revoked within 24 hours.
+    const hoursDiff = hoursBetween(job.createdAt, new Date());
+    if (hoursDiff === null || hoursDiff > 24) {
       return sendError(res, "Status can only be deleted within 24 hours", 400);
     }
 
     // Parse the message key
-    const messageKey = JSON.parse(job.message_key);
+    const messageKey = JSON.parse(job.messageKey);
 
     // Delete the status from WhatsApp
     await runWorkerCommand(COMMANDS.DELETE_MESSAGE, {
@@ -630,10 +733,15 @@ export async function handleDeleteStatus(req, res) {
  * GET /scheduled - Scheduled messages page
  */
 export async function showScheduled(req, res) {
-  const upcoming = await getUpcomingScheduled(50);
-  const countByDate = await getScheduledCountByDate();
+  const [upcoming, countByDate] = await Promise.all([
+    getUpcomingScheduled(50),
+    getScheduledCountByDate(),
+  ]);
 
-  res.json({ success: true, data: { user: req.user, upcoming, countByDate } });
+  res.json({
+    success: true,
+    data: { user: toUserDto(req.user), upcoming, countByDate },
+  });
 }
 
 /**
@@ -726,7 +834,10 @@ export async function showSettings(req, res) {
       activeSessions: 1,
     };
 
-    res.json({ success: true, data: { user: req.user, securityStatus } });
+    res.json({
+      success: true,
+      data: { user: toUserDto(req.user), securityStatus },
+    });
   } catch (error) {
     logger.error({ err: error }, "Error rendering settings page");
     res.status(500).json({ success: false, error: error.message });
@@ -739,7 +850,7 @@ export async function showSettings(req, res) {
 export async function showApiAccess(req, res) {
   const tokens = await apiTokens.listTokens();
 
-  res.json({ success: true, data: { user: req.user, tokens } });
+  res.json({ success: true, data: { user: toUserDto(req.user), tokens } });
 }
 
 export default {

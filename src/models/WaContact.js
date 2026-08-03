@@ -3,6 +3,7 @@
  * Mirrors WhatsApp contacts synced from Baileys events (replaces SQLite contacts table)
  */
 import mongoose from "mongoose";
+import { withUniformTimestamps } from "./timestamps.js";
 
 const { Schema, model } = mongoose;
 const WaContactSchema = new Schema(
@@ -16,6 +17,13 @@ const WaContactSchema = new Schema(
     imgUrl: { type: String },
     isBusiness: { type: Boolean, default: false },
   },
-  { timestamps: { updatedAt: "lastUpdated", createdAt: false } },
+  { timestamps: true },
 );
+
+withUniformTimestamps(WaContactSchema);
+
+// Contact pickers list alphabetically and resolve recipients by phone number.
+WaContactSchema.index({ name: 1 });
+WaContactSchema.index({ phoneNumber: 1 });
+
 export const WaContact = model("WaContact", WaContactSchema);

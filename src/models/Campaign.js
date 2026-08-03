@@ -65,6 +65,12 @@ const CampaignSchema = new Schema(
     },
     sourceId: String, // Label waId or LocalGroup id if applicable
 
+    // Template provenance. `templateVersion` pins the exact TemplateVersion
+    // snapshot this campaign was built from, so editing the template afterwards
+    // cannot change what a queued or running campaign sends.
+    templateId: { type: Schema.Types.ObjectId, ref: "Template" },
+    templateVersion: { type: Number, min: 1 },
+
     // Status
     status: {
       type: String,
@@ -86,7 +92,9 @@ const CampaignSchema = new Schema(
 );
 
 // Indexes
-CampaignSchema.index({ status: 1 });
+CampaignSchema.index({ status: 1, createdAt: -1 });
 CampaignSchema.index({ createdAt: -1 });
+// "Which campaigns used this template?" — asked before archiving a template.
+CampaignSchema.index({ templateId: 1, templateVersion: 1 });
 
 export const Campaign = model("Campaign", CampaignSchema);

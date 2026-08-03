@@ -2,9 +2,12 @@ import intlTelInput from "intl-tel-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
+import ActionMenu from "../components/ActionMenu.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import GalleryPicker from "../components/GalleryPicker.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
+import { formatCount } from "../lib/date.js";
 
 const TARGET_OPTIONS = [
   { id: "contact", label: "WA Contact", icon: "fa-solid fa-user" },
@@ -81,6 +84,10 @@ export default function Compose() {
   const [messageType, setMessageType] = useState("text");
   const [text, setText] = useState("");
   const [mediaFiles, setMediaFiles] = useState([]); // [{file, preview}]
+  // Media picked from the gallery: sent by id, so nothing is re-uploaded.
+  const [galleryPicks, setGalleryPicks] = useState([]);
+  const [saveToGallery, setSaveToGallery] = useState(false);
+  const galleryModal = useRef(null);
   const [caption, setCaption] = useState("");
   const [ptt, setPtt] = useState(false);
 
@@ -290,8 +297,9 @@ export default function Compose() {
     event.target.value = "";
   }
 
+  const attachmentCount = mediaFiles.length + galleryPicks.length;
   const hasContent =
-    messageType === "text" ? text.length > 0 : mediaFiles.length > 0;
+    messageType === "text" ? text.length > 0 : attachmentCount > 0;
   const acceptTypes = ACCEPT_TYPES[messageType] || "";
 
   const displayTargetName = (() => {
@@ -326,7 +334,7 @@ export default function Compose() {
     }
     if (!hasTarget) return false;
     if (messageType === "text" && !text) return false;
-    if (messageType !== "text" && mediaFiles.length === 0) return false;
+    if (messageType !== "text" && attachmentCount === 0) return false;
     if (isScheduled && !scheduleAt) return false;
     return true;
   })();
@@ -348,6 +356,8 @@ export default function Compose() {
     setRecurrence("");
     setLabelChats([]);
     setViewingMedia(null);
+    setGalleryPicks([]);
+    setSaveToGallery(false);
   }
 
   async function submit(event) {
@@ -369,6 +379,15 @@ export default function Compose() {
     formData.append("ptt", ptt);
     for (const f of mediaFiles) {
       formData.append("media", f.file);
+    }
+    if (galleryPicks.length > 0) {
+      formData.append(
+        "galleryItemIds",
+        JSON.stringify(galleryPicks.map((item) => item.id)),
+      );
+    }
+    if (saveToGallery && mediaFiles.length > 0) {
+      formData.append("saveToGallery", "true");
     }
     if (isScheduled && scheduleAt) {
       formData.append("scheduleAt", new Date(scheduleAt).toISOString());
@@ -757,7 +776,7 @@ export default function Compose() {
                               >
                                 {channel.name}
                                 {channel.subscriberCount
-                                  ? ` (${new Intl.NumberFormat().format(channel.subscriberCount)} subs)`
+                                  ? ` (${formatCount(channel.subscriberCount)} subs)`
                                   : ""}
                               </option>
                             ))}
@@ -909,48 +928,43 @@ export default function Compose() {
                       <i className="fa-solid fa-message text-primary" />
                       2. Message Content
                     </h2>
-                    <div className="dropdown dropdown-end">
-                      <div
-                        tabIndex={0}
-                        role="button"
-                        className="btn btn-sm btn-ghost gap-2"
-                      >
-                        <i className="fa-solid fa-file-lines" />
-                        Load Template
-                      </div>
-                      <ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-48 sm:w-64 max-h-60 overflow-y-auto border border-base-200">
-                        {templates.length === 0 ? (
-                          <li>
-                            <span className="disabled opacity-50">
-                              No templates found
-                            </span>
-                          </li>
-                        ) : (
-                          templates.map((template) => (
-                            <li key={template._id}>
-                              <button
-                                type="button"
-                                onClick={() => loadTemplate(template)}
-                                className="gap-2"
-                              >
-                                <i className="fa-solid fa-file-alt text-primary" />
-                                {template.title}
-                              </button>
-                            </li>
-                          ))
-                        )}
-                        <div className="divider my-1" />
+                    <ActionMenu
+                      label="Load template"
+                      icon="fa-file-lines"
+                      buttonClassName="btn btn-sm btn-ghost gap-2"
+                      menuClassName="w-48 sm:w-64 max-h-60 overflow-y-auto"
+                    >
+                      {templates.length === 0 ? (
                         <li>
-                          <Link
-                            to="/templates"
-                            className="text-primary text-xs justify-center gap-1"
-                          >
-                            <i className="fa-solid fa-gear" />
-                            Manage Templates
-                          </Link>
+                          <span className="disabled opacity-50">
+                            No templates found
+                          </span>
                         </li>
-                      </ul>
-                    </div>
+                      ) : (
+                        templates.map((template) => (
+                          <li key={template.id ?? template._id}>
+                            <button
+                              type="button"
+                              onClick={() => loadTemplate(template)}
+                              className="gap-2"
+                            >
+                              <i className="fa-solid fa-file-alt text-primary" />
+                              {template.title}
+                            </button>
+                          </li>
+                        ))
+                      )}
+                      <div className="divider my-1" />
+                      <li>
+                        <Link
+                          to="/templates"
+                          className="text-primary text-xs justify-center gap-1"
+                        >
+                          <i className="fa-solid fa-gear" />
+                          Manage Templates
+                        </Link>
+                      </li>
+                    </ActionMenu>
                   </div>
 
                   <div
@@ -1183,6 +1197,65 @@ export default function Compose() {
                             </p>
                           </div>
                         </div>
+
+                        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm gap-2"
+                            onClick={() => galleryModal.current?.showModal()}
+                          >
+                            <i className="fa-solid fa-images" />
+                            Choose from gallery
+                          </button>
+                          <label className="label cursor-pointer justify-start gap-2">
+                            <input
+                              type="checkbox"
+                              className="checkbox checkbox-sm"
+                              checked={saveToGallery}
+                              disabled={mediaFiles.length === 0}
+                              onChange={(event) =>
+                                setSaveToGallery(event.target.checked)
+                              }
+                            />
+                            <span className="text-sm">
+                              Save uploads to gallery
+                            </span>
+                          </label>
+                        </div>
+
+                        {galleryPicks.length > 0 && (
+                          <div className="mt-3 rounded-box border border-base-200 p-3">
+                            <p className="mb-2 text-xs font-medium opacity-70">
+                              From gallery ({galleryPicks.length})
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {galleryPicks.map((item) => (
+                                <span
+                                  key={item.id}
+                                  className="badge badge-outline gap-2 py-3"
+                                >
+                                  <i className="fa-solid fa-image text-xs" />
+                                  <span className="max-w-32 truncate">
+                                    {item.title}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${item.title}`}
+                                    onClick={() =>
+                                      setGalleryPicks((current) =>
+                                        current.filter(
+                                          (entry) => entry.id !== item.id,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    <i className="fa-solid fa-xmark" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {["image", "video", "document"].includes(
                           messageType,
@@ -1747,6 +1820,20 @@ export default function Compose() {
             </div>
           </div>
         )}
+
+        <GalleryPicker
+          modalRef={galleryModal}
+          onConfirm={(picked) =>
+            setGalleryPicks((current) => {
+              // Picking the same item twice would queue it twice.
+              const seen = new Set(current.map((entry) => entry.id));
+              return [
+                ...current,
+                ...picked.filter((item) => !seen.has(item.id)),
+              ];
+            })
+          }
+        />
       </div>
     </DashboardLayout>
   );

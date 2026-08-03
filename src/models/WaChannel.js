@@ -4,6 +4,7 @@
  * (replaces SQLite channels_list table)
  */
 import mongoose from "mongoose";
+import { withUniformTimestamps } from "./timestamps.js";
 
 const { Schema, model } = mongoose;
 const WaChannelSchema = new Schema(
@@ -15,10 +16,19 @@ const WaChannelSchema = new Schema(
     role: { type: String },
     isVerified: { type: Boolean, default: false },
     inviteCode: { type: String },
+    // Base64 data URI of the channel avatar. Never sent inside list payloads —
+    // clients load it through the cached /api/media/channel/:jid/avatar route.
     image: { type: String },
     imageId: { type: String },
+    imageUpdatedAt: { type: Date },
     isMuted: { type: Boolean, default: false },
   },
-  { timestamps: { createdAt: "createdAt", updatedAt: "lastUpdated" } },
+  { timestamps: true },
 );
+
+withUniformTimestamps(WaChannelSchema);
+
+// The channel list is always rendered alphabetically.
+WaChannelSchema.index({ name: 1 });
+
 export const WaChannel = model("WaChannel", WaChannelSchema);

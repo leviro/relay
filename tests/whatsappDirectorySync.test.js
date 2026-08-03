@@ -11,16 +11,18 @@ const rawChannels = ["one", "two", "three"].map((id) => ({
   viewer_metadata: { role: "ADMIN", mute: "OFF" },
 }));
 
+// The sync reads cached channels through an aggregation that reports only
+// whether an avatar exists, so the base64 payload never leaves MongoDB.
 const cachedChannels = rawChannels.map((channel) => ({
   jid: channel.id,
   name: channel.thread_metadata.name.text,
-  image: "data:image/jpeg;base64,YWJj",
+  hasImage: true,
   imageId: channel.thread_metadata.preview.id,
 }));
 
 const findOneAndUpdate = jest.fn(async ({ jid }, update) => ({
   jid,
-  ...update,
+  ...(update.$set ?? update),
 }));
 const deleteMany = jest.fn().mockResolvedValue({ deletedCount: 0 });
 const deleteContacts = jest.fn().mockResolvedValue({ deletedCount: 4 });
@@ -31,9 +33,10 @@ const clearAuthState = jest.fn().mockResolvedValue(undefined);
 jest.unstable_mockModule("baileys/lib/Socket/mex.js", () => ({
   executeWMexQuery: jest.fn().mockResolvedValue(rawChannels),
 }));
+const aggregate = jest.fn(async () => cachedChannels);
 jest.unstable_mockModule("../src/models/WaChannel.js", () => ({
   WaChannel: {
-    find: () => ({ lean: () => Promise.resolve(cachedChannels) }),
+    aggregate,
     findOneAndUpdate,
     deleteMany,
   },

@@ -4,15 +4,41 @@
  */
 
 import fs from "node:fs";
+import {
+  SIMPLE_TEMPLATE_PROJECTION,
+  toSimpleTemplateDto,
+  toSimpleTemplateDtoList,
+} from "../dto/index.js";
 import { createLogger } from "../lib/logger.js";
 import { SimpleTemplate } from "../models/SimpleTemplate.js";
 
 const logger = createLogger("templates-service");
 
 export async function getAllTemplates() {
-  return SimpleTemplate.find().sort({ createdAt: -1 }).lean();
+  const docs = await SimpleTemplate.find({}, SIMPLE_TEMPLATE_PROJECTION)
+    .sort({ createdAt: -1 })
+    .lean();
+  return toSimpleTemplateDtoList(docs);
 }
 
+/**
+ * @param {string} id
+ * @returns {Promise<object|null>} a DTO, without the server-side media path
+ */
+export async function getTemplate(id) {
+  const doc = await SimpleTemplate.findById(
+    id,
+    SIMPLE_TEMPLATE_PROJECTION,
+  ).lean();
+  return toSimpleTemplateDto(doc);
+}
+
+/**
+ * The raw document, for code that needs `mediaPath` (sending, deleting).
+ *
+ * @param {string} id
+ * @returns {Promise<object|null>}
+ */
 export async function getTemplateById(id) {
   return SimpleTemplate.findById(id).lean();
 }
@@ -29,7 +55,7 @@ export async function createTemplate({
     type,
     mediaPath: media_path,
   });
-  return { id: doc._id.toString(), title, content, type, media_path };
+  return toSimpleTemplateDto(doc.toObject());
 }
 
 export async function updateTemplate(id, { title, content, type, media_path }) {
@@ -61,6 +87,7 @@ export async function deleteTemplate(id) {
 
 export default {
   getAllTemplates,
+  getTemplate,
   getTemplateById,
   createTemplate,
   updateTemplate,

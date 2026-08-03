@@ -11,6 +11,9 @@ node_modules/
 data/
 uploads/
 
+# Saved media gallery (user content, quota-bounded)
+gallery/
+
 # Logs
 logs/*
 !logs/.gitkeep

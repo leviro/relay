@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { apiJson } from "../lib/api.js";
+import { formatDateTime, formatDayShort, parseDate } from "../lib/date.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -12,7 +13,11 @@ const typeIcon = {
 };
 
 function CountdownBadge({ scheduleAt }) {
-  const diff = new Date(scheduleAt) - Date.now();
+  const target = parseDate(scheduleAt);
+  if (!target) {
+    return <span className="badge badge-ghost badge-sm">no schedule</span>;
+  }
+  const diff = target.getTime() - Date.now();
   if (diff <= 0) {
     return (
       <span className="badge badge-info badge-sm gap-1">
@@ -92,11 +97,7 @@ export default function Scheduled() {
                         <div className="flex justify-between items-center">
                           <span className="flex items-center gap-2">
                             <i className="fa-solid fa-calendar-day text-primary" />
-                            {new Date(item.date).toLocaleDateString("en-US", {
-                              weekday: "short",
-                              month: "short",
-                              day: "numeric",
-                            })}
+                            {formatDayShort(item.date)}
                           </span>
                           <span className="badge badge-primary">
                             {item.count}
@@ -166,7 +167,7 @@ export default function Scheduled() {
                             <div className="shrink-0 text-left sm:text-right">
                               <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
                                 <i className="fa-solid fa-clock text-warning" />
-                                {new Date(job.schedule_at).toLocaleString()}
+                                {formatDateTime(job.schedule_at)}
                               </p>
                               <p className="text-xs text-base-content/60 mt-1">
                                 <CountdownBadge scheduleAt={job.schedule_at} />

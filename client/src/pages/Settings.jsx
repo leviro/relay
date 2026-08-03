@@ -6,6 +6,7 @@ import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api } from "../lib/api.js";
+import { formatDateTime } from "../lib/date.js";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
   const [show, setShow] = useState(false);
@@ -323,7 +324,7 @@ export default function Settings() {
                       label="Last login:"
                       value={
                         security.lastLogin
-                          ? new Date(security.lastLogin).toLocaleString()
+                          ? formatDateTime(security.lastLogin)
                           : "Never"
                       }
                     />

@@ -95,6 +95,19 @@ const envSchema = z.object({
 
   // File upload
   MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
+  // Default ceiling for the media gallery. The effective limit is stored in
+  // Settings and editable from the UI; this is the value a fresh install
+  // starts with and the hard maximum an administrator can raise it to.
+  GALLERY_MAX_MB: z
+    .string()
+    .default("2048")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+  GALLERY_MAX_LIMIT_MB: z
+    .string()
+    .default("51200")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
   ALLOWED_MIME_TYPES: z
     .string()
     .default(
@@ -150,6 +163,8 @@ try {
       CONTACT_LOOKUP_JITTER_MS: 1200,
       WORKER_MODE: process.env.WORKER_MODE === "single" ? "single" : "separate",
       MAX_FILE_SIZE_MB: 50,
+      GALLERY_MAX_MB: 2048,
+      GALLERY_MAX_LIMIT_MB: 51200,
       ALLOWED_MIME_TYPES:
         "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
       MAX_RECONNECT_ATTEMPTS: 5,
@@ -183,6 +198,10 @@ export const config = {
   rootDir: path.resolve(__dirname, "../.."),
   dataDir: path.resolve(__dirname, "../../data"),
   uploadsDir: path.resolve(__dirname, "../../uploads"),
+  // Kept outside uploadsDir so the send-path cleanup, which sweeps transient
+  // uploads, can never reach a file the user chose to keep.
+  galleryDir: path.resolve(__dirname, "../../gallery"),
+  logsDir: path.resolve(__dirname, "../../logs"),
 
   // Telegram
   telegram: {
@@ -220,6 +239,14 @@ export const config = {
     maxFileSizeMb: parsedEnv.MAX_FILE_SIZE_MB,
     maxFileSize: parsedEnv.MAX_FILE_SIZE_MB * 1024 * 1024,
     allowedMimeTypes: parsedEnv.ALLOWED_MIME_TYPES.split(","),
+  },
+
+  // Media gallery
+  gallery: {
+    defaultMaxBytes: parsedEnv.GALLERY_MAX_MB * 1024 * 1024,
+    // Upper bound on what the Settings page may set, so a typo can't be used
+    // to fill the disk.
+    hardMaxBytes: parsedEnv.GALLERY_MAX_LIMIT_MB * 1024 * 1024,
   },
 
   // Connection retry

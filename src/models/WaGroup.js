@@ -3,6 +3,7 @@
  * Mirrors WhatsApp groups synced from Baileys events (replaces SQLite groups table)
  */
 import mongoose from "mongoose";
+import { withUniformTimestamps } from "./timestamps.js";
 
 const { Schema, model } = mongoose;
 const WaGroupSchema = new Schema(
@@ -19,6 +20,13 @@ const WaGroupSchema = new Schema(
     userIsAdmin: { type: Boolean, default: false },
     canSend: { type: Boolean, default: true },
   },
-  { timestamps: { updatedAt: "lastUpdated", createdAt: false } },
+  { timestamps: true },
 );
+
+withUniformTimestamps(WaGroupSchema);
+
+// The compose/campaign group pickers list alphabetically and filter on canSend.
+WaGroupSchema.index({ name: 1 });
+WaGroupSchema.index({ canSend: 1 });
+
 export const WaGroup = model("WaGroup", WaGroupSchema);

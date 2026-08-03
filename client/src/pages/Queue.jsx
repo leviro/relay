@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
+import {
+  formatDateTime,
+  parseDate,
+  toDateTimeLocalValue,
+} from "../lib/date.js";
 import socket from "../lib/socket.js";
 
 const FILTERS = [
@@ -66,12 +72,6 @@ const STATS = [
   },
 ];
 
-function localDateTimeValue(date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
-
 export default function Queue() {
   const [searchParams, setSearchParams] = useSearchParams();
   const modal = useRef(null);
@@ -82,7 +82,6 @@ export default function Queue() {
     currentStatus: "all",
   });
   const [error, setError] = useState(null);
-  const [menuId, setMenuId] = useState(null);
   const [selectedJobId, setSelectedJobId] = useState(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const { toasts, notify, dismiss } = useToast();
@@ -117,14 +116,6 @@ export default function Queue() {
       socket.off("wa:job:failed", refresh);
     };
   }, [loadQueue]);
-
-  // Close the row action menu on any outside click.
-  useEffect(() => {
-    if (menuId === null) return;
-    const close = () => setMenuId(null);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [menuId]);
 
   function setFilter(nextStatus) {
     setSearchParams(nextStatus === "all" ? {} : { status: nextStatus });
@@ -172,7 +163,7 @@ export default function Queue() {
   function openReschedule(jobId) {
     setMenuId(null);
     setSelectedJobId(jobId);
-    setRescheduleDate(localDateTimeValue(new Date()));
+    setRescheduleDate(toDateTimeLocalValue(new Date()));
     modal.current?.showModal();
   }
 
@@ -188,7 +179,7 @@ export default function Queue() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          scheduleAt: new Date(rescheduleDate).toISOString(),
+          scheduleAt: parseDate(rescheduleDate)?.toISOString(),
         }),
       },
       "Job rescheduled successfully",
@@ -198,10 +189,12 @@ export default function Queue() {
   function canDeleteStatus(job) {
     return (
       job.jid === "status@broadcast" &&
-      job.message_key &&
+      job.hasMessageKey &&
       job.status === "completed" &&
       !job.status_deleted &&
-      (Date.now() - new Date(job.created_at).getTime()) / 36e5 <= 24
+      (parseDate(job.created_at)
+        ? (Date.now() - parseDate(job.created_at).getTime()) / 36e5
+        : Number.POSITIVE_INFINITY) <= 24
     );
   }
 
@@ -295,11 +288,6 @@ export default function Queue() {
                 <JobRow
                   key={job.job_id}
                   job={job}
-                  menuOpen={menuId === job.job_id}
-                  onMenu={(event) => {
-                    event.stopPropagation();
-                    setMenuId(menuId === job.job_id ? null : job.job_id);
-                  }}
                   onCancel={() =>
                     confirmMutation({
                       title: job.recurrence
@@ -394,7 +382,7 @@ export default function Queue() {
                 type="datetime-local"
                 className="input "
                 value={rescheduleDate}
-                min={localDateTimeValue(new Date())}
+                min={toDateTimeLocalValue(new Date())}
                 onChange={(event) => setRescheduleDate(event.target.value)}
               />
             </div>
@@ -427,8 +415,6 @@ export default function Queue() {
 
 function JobRow({
   job,
-  menuOpen,
-  onMenu,
   onCancel,
   onDelete,
   onStatusDelete,
@@ -496,64 +482,53 @@ function JobRow({
           {job.attempts}/{job.max_attempts}
         </td>
         <td className="hidden md:table-cell text-sm max-w-[200px] truncate">
-          {new Date(job.created_at).toLocaleString()}
+          {formatDateTime(job.created_at)}
         </td>
         <td className="text-right">
-          <div
-            className={`dropdown dropdown-end${menuOpen ? " dropdown-open" : ""}`}
-          >
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onMenu}
-            >
-              <i className="fa-solid fa-ellipsis-vertical" />
-            </button>
-            <ul className="dropdown-content z-50 menu p-2 shadow-lg bg-base-100 rounded-box w-48 border border-base-200">
-              {["pending", "scheduled"].includes(job.status) && (
-                <>
-                  <li>
-                    <button type="button" className="gap-2" onClick={onCancel}>
-                      <i className="fa-solid fa-ban text-warning" />
-                      Cancel
-                    </button>
-                  </li>
-                  <li>
-                    <button
-                      type="button"
-                      className="gap-2"
-                      onClick={onReschedule}
-                    >
-                      <i className="fa-solid fa-calendar-pen text-info" />
-                      Reschedule
-                    </button>
-                  </li>
-                </>
-              )}
-              {showStatusDelete && (
+          <ActionMenu label={`Actions for message ${job.job_id}`}>
+            {["pending", "scheduled"].includes(job.status) && (
+              <>
+                <li>
+                  <button type="button" className="gap-2" onClick={onCancel}>
+                    <i className="fa-solid fa-ban text-warning" />
+                    Cancel
+                  </button>
+                </li>
                 <li>
                   <button
                     type="button"
-                    className="gap-2 text-warning"
-                    onClick={onStatusDelete}
+                    className="gap-2"
+                    onClick={onReschedule}
                   >
-                    <i className="fa-solid fa-eye-slash" />
-                    Delete Status
+                    <i className="fa-solid fa-calendar-pen text-info" />
+                    Reschedule
                   </button>
                 </li>
-              )}
+              </>
+            )}
+            {showStatusDelete && (
               <li>
                 <button
                   type="button"
-                  className="gap-2 text-error"
-                  onClick={onDelete}
+                  className="gap-2 text-warning"
+                  onClick={onStatusDelete}
                 >
-                  <i className="fa-solid fa-trash" />
-                  Delete
+                  <i className="fa-solid fa-eye-slash" />
+                  Delete Status
                 </button>
               </li>
-            </ul>
-          </div>
+            )}
+            <li>
+              <button
+                type="button"
+                className="gap-2 text-error"
+                onClick={onDelete}
+              >
+                <i className="fa-solid fa-trash" />
+                Delete
+              </button>
+            </li>
+          </ActionMenu>
         </td>
       </tr>
       {job.last_error && (

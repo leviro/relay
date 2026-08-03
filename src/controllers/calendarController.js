@@ -20,9 +20,14 @@ export function showCalendar(req, res) {
 /**
  * GET /calendar/events - JSON events for calendar
  */
-export async function getEvents(_req, res) {
+export async function getEvents(req, res) {
   try {
-    const events = await calendarService.getCalendarEvents();
+    // FullCalendar sends `start`/`end` for the visible window; honouring them
+    // keeps the query bounded instead of loading every scheduled job.
+    const events = await calendarService.getCalendarEvents({
+      from: req.query.start,
+      to: req.query.end,
+    });
     // Return raw array for FullCalendar compatibility
     res.json(events);
   } catch (error) {

@@ -7,7 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
+import { toSettingsDto, toUserDto } from "../dto/index.js";
 import { config } from "../lib/config.js";
+import { toIso } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
 import {
@@ -20,6 +22,7 @@ import {
   createCampaign,
   deleteCampaign,
   getCampaignById,
+  getCampaignRecord,
   getCampaigns,
   queueCampaign,
 } from "../services/campaign.js";
@@ -50,33 +53,30 @@ export const uploadCampaign = multer({
  */
 export async function showCampaigns(req, res) {
   try {
-    const { page = 1, status } = req.query;
-    const { campaigns, total, pages } = await getCampaigns({
-      page: parseInt(page, 10),
-      status,
-    });
-    const settings = await getSettings();
+    const { status } = req.query;
+    const currentPage = Math.max(parseInt(req.query.page, 10) || 1, 1);
 
-    // Get WA groups/contacts for campaign creation modal (safe fallback)
-    let waGroups = [],
-      waContacts = [];
-    try {
-      waGroups = (await getGroups()) || [];
-      waContacts = (await getContacts()) || [];
-    } catch {
-      /* WA not connected yet */
-    }
+    // Independent reads. The WhatsApp directory lookups are allowed to fail
+    // on their own (the account may not be connected yet) without taking the
+    // campaign list down with them.
+    const [{ campaigns, total, pages }, settings, waGroups, waContacts] =
+      await Promise.all([
+        getCampaigns({ page: currentPage, status }),
+        getSettings(),
+        getGroups().catch(() => []),
+        getContacts().catch(() => []),
+      ]);
 
     res.json({
       success: true,
       data: {
-        user: req.user,
+        user: toUserDto(req.user),
         campaigns,
         total,
         pages,
-        currentPage: parseInt(page, 10),
+        currentPage,
         currentStatus: status || "all",
-        settings,
+        settings: toSettingsDto(settings),
         waGroups,
         waContacts,
       },
@@ -92,21 +92,25 @@ export async function showCampaigns(req, res) {
  */
 export async function showNewCampaign(req, res) {
   try {
-    const contacts = await getContacts();
-    const groups = await getGroups();
-    const localContacts = await contactsService.getContacts();
-    const localGroups = await contactsService.getGroups();
-    const settings = await getSettings();
+    const [contacts, groups, localContacts, localGroups, settings] =
+      await Promise.all([
+        getContacts(),
+        getGroups(),
+        contactsService.getContacts({ limit: 1000 }),
+        contactsService.getGroups(),
+        getSettings(),
+      ]);
 
     res.json({
       success: true,
       data: {
-        user: req.user,
+        user: toUserDto(req.user),
         contacts,
         groups,
-        localContacts,
+        localContacts: localContacts.contacts,
+        localContactsTotal: localContacts.total,
         localGroups,
-        settings,
+        settings: toSettingsDto(settings),
       },
     });
   } catch (err) {
@@ -116,10 +120,35 @@ export async function showNewCampaign(req, res) {
 }
 
 /**
+ * Accepts a JSON array or a comma-separated list, since the campaign form
+ * posts multipart rather than JSON.
+ *
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+function parseGalleryIds(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.filter(Boolean).map(String);
+  const raw = String(value).trim();
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(Boolean).map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+/**
  * POST /campaign — Create a new campaign (draft)
  */
 export async function handleCreateCampaign(req, res) {
-  const mediaPaths = (req.files || []).map((file) => file.path);
+  let mediaPaths = (req.files || []).map((file) => file.path);
   let persisted = false;
   try {
     const {
@@ -133,7 +162,36 @@ export async function handleCreateCampaign(req, res) {
       delayMaxSeconds = 8,
       scheduledStartTime,
       recipientJids, // JSON string array from multipart
+      saveToGallery,
+      galleryItemIds,
     } = req.body;
+
+    // Keep a copy before queueing — campaign media is deleted once the last
+    // recipient has been processed.
+    if (saveToGallery === "true" || saveToGallery === true) {
+      const { addToGallery } = await import("../services/gallery.js");
+      for (const file of req.files || []) {
+        await addToGallery({
+          filePath: file.path,
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+          uploadedBy: req.user?.username || "admin",
+        }).catch((error) =>
+          logger.warn(
+            { err: error },
+            "Could not save campaign media to gallery",
+          ),
+        );
+      }
+    }
+
+    // Gallery picks are copied into uploads/ so the campaign owns a
+    // throwaway copy and the saved original survives.
+    const galleryIds = parseGalleryIds(galleryItemIds);
+    if (galleryIds.length > 0) {
+      const { materializeForSend } = await import("../services/gallery.js");
+      mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
+    }
 
     if (!name) {
       cleanupFiles(mediaPaths);
@@ -197,8 +255,9 @@ export async function handleQueueCampaign(req, res) {
     const adjust =
       adjustToWorkingHours === true || adjustToWorkingHours === "true";
 
-    // Working hours validation
-    const campaign = await getCampaignById(id);
+    // Working hours validation. The raw record is enough here — this handler
+    // never renders the campaign.
+    const campaign = await getCampaignRecord(id);
     if (!campaign) return sendError(res, "Campaign not found", 404);
 
     const startTime = campaign.scheduledStartTime || new Date();
@@ -216,8 +275,8 @@ export async function handleQueueCampaign(req, res) {
         code: "OUTSIDE_WORKING_HOURS",
         message:
           `This campaign starts outside working hours (${whSettings.startHour}:00 – ${whSettings.endHour}:00). ` +
-          `Next available slot: ${nextSlot?.toLocaleString() || "unknown"}.`,
-        nextSlot: nextSlot?.toISOString(),
+          `Next available slot: ${toIso(nextSlot) || "unknown"}.`,
+        nextSlot: toIso(nextSlot),
         options: ["adjust", "bypass"],
       });
     }
@@ -243,10 +302,18 @@ export async function handleQueueCampaign(req, res) {
  */
 export async function showCampaign(req, res) {
   try {
-    const campaign = await getCampaignById(req.params.id);
+    // Recipients are paginated: a campaign can hold tens of thousands, and
+    // sending them all in one response was the slowest page in the app.
+    const campaign = await getCampaignById(req.params.id, {
+      recipientOffset: Math.max(Number(req.query.recipientOffset) || 0, 0),
+      recipientLimit: Math.min(
+        Math.max(Number(req.query.recipientLimit) || 500, 1),
+        2000,
+      ),
+    });
     if (!campaign) return sendError(res, "Campaign not found", 404);
 
-    res.json({ success: true, data: { user: req.user, campaign } });
+    res.json({ success: true, data: { user: toUserDto(req.user), campaign } });
   } catch (err) {
     logger.error({ err }, "showCampaign error");
     return sendError(res, err.message, 500);
@@ -276,7 +343,9 @@ export async function handleDeleteCampaign(req, res) {
 export async function getWorkingHoursSettings(_req, res) {
   try {
     const settings = await getSettings();
-    return sendSuccess(res, { workingHours: settings.workingHours });
+    return sendSuccess(res, {
+      workingHours: toSettingsDto(settings).workingHours,
+    });
   } catch (err) {
     return sendError(res, err.message, 500);
   }

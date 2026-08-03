@@ -3,6 +3,7 @@
  * All contactsService calls are now async (MongoDB)
  */
 
+import { toUserDto } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { cleanupFile } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
@@ -14,11 +15,23 @@ const logger = createLogger("contacts-controller");
 
 export const renderContactsPage = async (req, res) => {
   try {
-    const contacts = await contactsService.getContacts({ limit: 1000 });
-    const groups = await contactsService.getGroups();
+    const limit = Math.min(Math.max(Number(req.query.limit) || 500, 1), 1000);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const [{ contacts, total }, groups] = await Promise.all([
+      contactsService.getContacts({ search: req.query.search, limit, offset }),
+      contactsService.getGroups(),
+    ]);
     res.json({
       success: true,
-      data: { contacts, groups, user: req.user, path: "/contacts" },
+      data: {
+        contacts,
+        total,
+        limit,
+        offset,
+        groups,
+        user: toUserDto(req.user),
+        path: "/contacts",
+      },
     });
   } catch (error) {
     logger.error({ err: error }, "Error rendering contacts page");

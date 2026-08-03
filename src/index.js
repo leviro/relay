@@ -31,6 +31,8 @@ import calendarRoutes from "./routes/calendar.js";
 import campaignRoutes from "./routes/campaign.js";
 import contactsRoutes from "./routes/contacts.js";
 import dashboardRoutes from "./routes/dashboard.js";
+import galleryRoutes from "./routes/gallery.js";
+import mediaRoutes from "./routes/media.js";
 import sessionRoutes from "./routes/session.js";
 import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
@@ -140,6 +142,11 @@ app.use(
   express.static(path.join(__dirname, "../uploads")),
 );
 
+// Cached binary media (channel avatars). Mounted ahead of the audit log and
+// the `internalOnly` gate because these URLs are loaded by <img> tags, which
+// cannot send custom headers and would otherwise flood the audit collection.
+app.use("/api/media", mediaRoutes);
+
 // Audit logging — logs every API/mutation request to MongoDB
 app.use(auditMiddleware);
 app.use("/api", responseEnvelope);
@@ -157,6 +164,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/auth", tokenRoutes);
 app.use("/api/session", sessionRoutes);
 app.use("/api/contacts", contactsRoutes);
+app.use("/api/gallery", galleryRoutes);
 app.use("/api/simple-templates", templatesRoutes);
 app.use("/api/calendar", calendarRoutes);
 app.use("/api/campaign", campaignRoutes);

@@ -332,7 +332,9 @@ export async function createApiToken(req, res) {
     const { verifyPassword } = await import("../services/auth.js");
     const { AdminUser } = await import("../models/AdminUser.js");
 
-    const user = await AdminUser.findById(req.user.userId).lean();
+    const user = await AdminUser.findById(req.user.userId, {
+      passwordHash: 1,
+    }).lean();
 
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return res.apiError(ApiErrorCodes.UNAUTHORIZED, "Invalid password", 401);

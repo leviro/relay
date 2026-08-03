@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
+import { formatDate } from "../lib/date.js";
 
 const emptyCreate = {
   name: "",
@@ -51,15 +53,7 @@ export default function ApiAccess() {
   const [errorMsg, setErrorMsg] = useState("");
   const [editErrorMsg, setEditErrorMsg] = useState("");
   const [copied, setCopied] = useState(false);
-  const [menuId, setMenuId] = useState(null);
   const { toasts, notify, dismiss } = useToast();
-
-  useEffect(() => {
-    if (menuId === null) return;
-    const close = () => setMenuId(null);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [menuId]);
 
   const loadTokens = useCallback(async () => {
     try {
@@ -276,13 +270,13 @@ export default function ApiAccess() {
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                   <div>
                     <dt className="text-xs text-base-content/55">Created</dt>
-                    <dd>{new Date(token.created_at).toLocaleDateString()}</dd>
+                    <dd>{formatDate(token.created_at)}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-base-content/55">Expires</dt>
                     <dd>
                       {token.expires_at
-                        ? new Date(token.expires_at).toLocaleDateString()
+                        ? formatDate(token.expires_at)
                         : "Never"}
                     </dd>
                   </div>
@@ -352,13 +346,9 @@ export default function ApiAccess() {
                   <td className="font-mono text-xs">
                     {token.key_prefix || "N/A"}
                   </td>
+                  <td className="text-sm">{formatDate(token.created_at)}</td>
                   <td className="text-sm">
-                    {new Date(token.created_at).toLocaleDateString()}
-                  </td>
-                  <td className="text-sm">
-                    {token.expires_at
-                      ? new Date(token.expires_at).toLocaleDateString()
-                      : "Never"}
+                    {token.expires_at ? formatDate(token.expires_at) : "Never"}
                   </td>
                   <td>
                     <div className="flex flex-col gap-1">
@@ -384,57 +374,46 @@ export default function ApiAccess() {
                     )}
                   </td>
                   <td>
-                    <div
-                      className={`dropdown dropdown-end${menuId === token.id ? " dropdown-open" : ""}`}
+                    <ActionMenu
+                      label={`Actions for ${token.name}`}
+                      buttonClassName="btn btn-ghost btn-xs btn-circle"
+                      menuClassName="w-44"
                     >
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs btn-circle"
-                        aria-label={`Actions for ${token.name}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setMenuId(menuId === token.id ? null : token.id);
-                        }}
-                      >
-                        <i className="fa-solid fa-ellipsis-vertical" />
-                      </button>
-                      <ul className="dropdown-content z-50 menu p-2 shadow bg-base-100 rounded-box w-44 border border-base-200">
-                        {token.is_active && (
-                          <>
-                            <li>
-                              <button
-                                type="button"
-                                className="gap-2"
-                                onClick={() => openEditModal(token.id)}
-                              >
-                                <i className="fa-solid fa-pen" /> Edit Settings
-                              </button>
-                            </li>
-                            <li>
-                              <button
-                                type="button"
-                                className="gap-2 text-warning"
-                                onClick={() =>
-                                  regenerateToken(token.id, token.name)
-                                }
-                              >
-                                <i className="fa-solid fa-rotate" /> Regenerate
-                                Key
-                              </button>
-                            </li>
-                          </>
-                        )}
-                        <li>
-                          <button
-                            type="button"
-                            className="text-error gap-2"
-                            onClick={() => deleteToken(token.id, token.name)}
-                          >
-                            <i className="fa-solid fa-trash" /> Delete
-                          </button>
-                        </li>
-                      </ul>
-                    </div>
+                      {token.is_active && (
+                        <>
+                          <li>
+                            <button
+                              type="button"
+                              className="gap-2"
+                              onClick={() => openEditModal(token.id)}
+                            >
+                              <i className="fa-solid fa-pen" /> Edit Settings
+                            </button>
+                          </li>
+                          <li>
+                            <button
+                              type="button"
+                              className="gap-2 text-warning"
+                              onClick={() =>
+                                regenerateToken(token.id, token.name)
+                              }
+                            >
+                              <i className="fa-solid fa-rotate" /> Regenerate
+                              Key
+                            </button>
+                          </li>
+                        </>
+                      )}
+                      <li>
+                        <button
+                          type="button"
+                          className="text-error gap-2"
+                          onClick={() => deleteToken(token.id, token.name)}
+                        >
+                          <i className="fa-solid fa-trash" /> Delete
+                        </button>
+                      </li>
+                    </ActionMenu>
                   </td>
                 </tr>
               ))}

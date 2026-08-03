@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api } from "../lib/api.js";
+import { formatDate } from "../lib/date.js";
 
 const mediaHelp = {
   image: "Supports: JPG, PNG, GIF, WebP",
@@ -16,6 +18,13 @@ const mediaAccept = {
   video: "video/*",
   audio: "audio/*",
   document: ".pdf,.doc,.docx,.xls,.xlsx,.txt",
+};
+
+const VARIABLE_LABELS = {
+  name: "Name",
+  phone: "Phone Number",
+  email: "Email",
+  custom: "Custom...",
 };
 
 const typeIcons = {
@@ -38,7 +47,6 @@ export default function Templates() {
   const [body, setBody] = useState("");
   const [media, setMedia] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [menuId, setMenuId] = useState(null);
 
   const loadTemplates = useCallback(async () => {
     setLoading(true);
@@ -196,33 +204,22 @@ export default function Templates() {
                     />
                     {template.type}
                   </div>
-                  <div
-                    className={`dropdown dropdown-end${menuId === template.id ? " dropdown-open" : ""}`}
+                  <ActionMenu
+                    label={`Actions for ${template.title}`}
+                    buttonClassName="btn btn-ghost btn-xs btn-circle"
+                    menuClassName="w-40"
                   >
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-xs btn-circle"
-                      onClick={() =>
-                        setMenuId((current) =>
-                          current === template.id ? null : template.id,
-                        )
-                      }
-                    >
-                      <i className="fa-solid fa-ellipsis-vertical" />
-                    </button>
-                    <ul className="dropdown-content z-10 menu p-2 shadow-lg bg-base-100 rounded-box w-40 border border-base-200">
-                      <li>
-                        <button
-                          type="button"
-                          className="text-error gap-2"
-                          onClick={() => deleteTemplate(template.id)}
-                        >
-                          <i className="fa-solid fa-trash" />
-                          Delete
-                        </button>
-                      </li>
-                    </ul>
-                  </div>
+                    <li>
+                      <button
+                        type="button"
+                        className="text-error gap-2"
+                        onClick={() => deleteTemplate(template.id)}
+                      >
+                        <i className="fa-solid fa-trash" />
+                        Delete
+                      </button>
+                    </li>
+                  </ActionMenu>
                 </div>
                 <h2 className="card-title mt-2">{template.title}</h2>
                 <p className="text-base-content/70 line-clamp-3 text-sm flex-grow bg-base-200 p-3 rounded-lg mt-2 font-mono">
@@ -231,7 +228,7 @@ export default function Templates() {
                 <div className="card-actions justify-between items-center mt-4">
                   <span className="text-xs text-base-content/50">
                     <i className="fa-regular fa-clock mr-1" />
-                    {new Date(template.created_at).toLocaleDateString()}
+                    {formatDate(template.created_at)}
                   </span>
                   <button
                     type="button"
@@ -318,54 +315,29 @@ export default function Templates() {
                 </div>
               )}
               <div className="form-control">
-                <label className="label">
+                <label className="label" htmlFor="template-content">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-align-left text-base-content/50" />
                     {type === "text" ? "Content" : "Caption"}
                   </span>
                   <span className="flex items-center gap-2">
-                    <span className="dropdown dropdown-end">
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-ghost gap-1 font-normal text-primary"
-                      >
-                        <i className="fa-solid fa-code" /> Insert Variable
-                      </button>
-                      <ul className="dropdown-content z-[1] menu p-2 shadow bg-base-100 rounded-box w-52 border border-base-200">
-                        <li>
+                    <ActionMenu
+                      label="Insert variable"
+                      icon="fa-code"
+                      buttonClassName="btn btn-xs btn-ghost gap-1 font-normal text-primary"
+                      menuClassName="w-52"
+                    >
+                      {["name", "phone", "email", "custom"].map((variable) => (
+                        <li key={variable}>
                           <button
                             type="button"
-                            onClick={() => insertVariable("name")}
+                            onClick={() => insertVariable(variable)}
                           >
-                            Name
+                            {VARIABLE_LABELS[variable]}
                           </button>
                         </li>
-                        <li>
-                          <button
-                            type="button"
-                            onClick={() => insertVariable("phone")}
-                          >
-                            Phone Number
-                          </button>
-                        </li>
-                        <li>
-                          <button
-                            type="button"
-                            onClick={() => insertVariable("email")}
-                          >
-                            Email
-                          </button>
-                        </li>
-                        <li>
-                          <button
-                            type="button"
-                            onClick={() => insertVariable("custom")}
-                          >
-                            Custom...
-                          </button>
-                        </li>
-                      </ul>
-                    </span>
+                      ))}
+                    </ActionMenu>
                     <span
                       className="text-sm text-info tooltip"
                       data-tip="Use {{variable}} for dynamic content. Click 'Insert Variable' to add."
@@ -375,6 +347,7 @@ export default function Templates() {
                   </span>
                 </label>
                 <textarea
+                  id="template-content"
                   ref={content}
                   className="textarea  h-40 text-sm leading-relaxed font-mono"
                   placeholder={
