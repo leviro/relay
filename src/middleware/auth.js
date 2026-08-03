@@ -4,11 +4,22 @@
  * JWT and API key authentication for routes
  */
 
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
 
 const logger = createLogger("auth-middleware");
+
+export function loginRateLimitKey(req) {
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  const rawUsername = req.body?.username;
+  const username =
+    typeof rawUsername === "string"
+      ? rawUsername.trim().toLowerCase().slice(0, 50) || "unknown"
+      : "unknown";
+
+  return JSON.stringify([ipKeyGenerator(clientIp), username]);
+}
 
 /**
  * Middleware to require admin authentication (JWT in cookie or header)
@@ -80,10 +91,9 @@ export const loginRateLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => {
-    // Use IP + username for more granular limiting
-    return `${req.ip}:${req.body?.username || "unknown"}`;
-  },
+  // Keep account-specific login limits while grouping IPv6 addresses by the
+  // helper's safe subnet, preventing address rotation from bypassing limits.
+  keyGenerator: loginRateLimitKey,
   handler: (req, res, _next, options) => {
     logger.warn(`Login rate limit exceeded for ${req.ip}`);
     res.status(429).json(options.message);

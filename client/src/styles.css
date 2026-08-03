@@ -1,3 +1,16 @@
-@import "@fortawesome/fontawesome-free/css/all.min.css";
-@import "intl-tel-input/styles";
 @import "../../public/css/output.css";
+
+/* Reserve icon space before the deferred Font Awesome stylesheet arrives so
+   loading icons after first paint does not shift controls or navigation. */
+.fa,
+.fa-brands,
+.fa-regular,
+.fa-solid,
+.fab,
+.far,
+.fas {
+  display: inline-block;
+  inline-size: 1.25em;
+  line-height: 1;
+  text-align: center;
+}

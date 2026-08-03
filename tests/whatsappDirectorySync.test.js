@@ -90,7 +90,12 @@ describe("WhatsApp channel thumbnail safety", () => {
       const id = jid.split("@")[0];
       return {
         id: jid,
-        name: id,
+        name: { id: `${id}-name`, text: id, update_time: "1" },
+        description: {
+          id: `${id}-description`,
+          text: `${id} description`,
+          update_time: "1",
+        },
         subscribers: 10,
         picture: { id: `picture-${id}` },
       };
@@ -112,6 +117,17 @@ describe("WhatsApp channel thumbnail safety", () => {
     expect(maximumConcurrency).toBe(1);
     expect(profilePictureUrl).not.toHaveBeenCalled();
     expect(findOneAndUpdate).toHaveBeenCalledTimes(3);
+    expect(findOneAndUpdate).toHaveBeenNthCalledWith(
+      1,
+      { jid: "one@newsletter" },
+      {
+        $set: expect.objectContaining({
+          name: "one",
+          description: "one description",
+        }),
+      },
+      expect.objectContaining({ returnDocument: "after" }),
+    );
     expect(deleteMany).toHaveBeenCalledTimes(1);
   });
 

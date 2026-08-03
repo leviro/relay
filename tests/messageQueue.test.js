@@ -1,10 +1,12 @@
 import { jest } from "@jest/globals";
 
 const addBulk = jest.fn();
+let queueOptions;
 
 jest.unstable_mockModule("bullmq", () => ({
   Queue: class {
-    constructor() {
+    constructor(_name, options) {
+      queueOptions = options;
       this.opts = { defaultJobOptions: { attempts: 5 } };
     }
 
@@ -16,7 +18,10 @@ jest.unstable_mockModule("bullmq", () => ({
 }));
 
 jest.unstable_mockModule("../src/config/redis.js", () => ({
-  redisConnection: {},
+  bullMqConnectionOptions: () => ({
+    connection: {},
+    skipVersionCheck: true,
+  }),
 }));
 
 jest.unstable_mockModule("../src/lib/logger.js", () => ({
@@ -29,6 +34,10 @@ jest.unstable_mockModule("../src/lib/logger.js", () => ({
 const { addCampaignBatch } = await import("../src/queues/messageQueue.js");
 
 describe("campaign queue payloads", () => {
+  test("uses the centrally validated Redis connection", () => {
+    expect(queueOptions).toMatchObject({ skipVersionCheck: true });
+  });
+
   test("rejects a batch whose schedule does not match its recipients", async () => {
     await expect(
       addCampaignBatch(

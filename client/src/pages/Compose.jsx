@@ -1,4 +1,5 @@
 import intlTelInput from "intl-tel-input";
+import "intl-tel-input/styles";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 

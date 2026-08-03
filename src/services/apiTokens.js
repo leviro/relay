@@ -110,7 +110,7 @@ export async function regenerateKey(id) {
   const result = await ApiKey.findOneAndUpdate(
     { _id: id, isActive: true },
     { keyHash: hash, keyPrefix: prefix },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   if (result) {
     logger.info({ keyId: id }, "API token regenerated");

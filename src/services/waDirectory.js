@@ -14,6 +14,7 @@ import {
   WA_CONTACT_PROJECTION,
   WA_GROUP_PROJECTION,
 } from "../dto/index.js";
+import { cachedRasterImage } from "../lib/profileImage.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
 import { WaGroup } from "../models/WaGroup.js";
@@ -75,9 +76,10 @@ export async function getChannelAvatar(jid) {
     { jid },
     { image: 1, imageId: 1, imageUpdatedAt: 1, updatedAt: 1 },
   ).lean();
-  if (!doc?.image) return null;
+  const image = cachedRasterImage(doc?.image);
+  if (!image) return null;
   return {
-    image: doc.image,
+    image,
     imageId: doc.imageId ?? null,
     updatedAt: doc.imageUpdatedAt ?? doc.updatedAt ?? null,
   };

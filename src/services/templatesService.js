@@ -148,7 +148,7 @@ export async function updateTemplate(
   const template = await Template.findByIdAndUpdate(
     id,
     { $set: { ...patch, updatedBy }, $inc: { version: 1 } },
-    { new: true, lean: true },
+    { returnDocument: "after", lean: true },
   );
 
   await recordTemplateVersion(template, {

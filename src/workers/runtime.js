@@ -1,5 +1,5 @@
 import { Worker } from "bullmq";
-import { createRedisPubSub, redisConnection } from "../config/redis.js";
+import { bullMqConnectionOptions, createRedisPubSub } from "../config/redis.js";
 import {
   CHANNELS,
   COMMAND_QUEUE_NAME,
@@ -131,9 +131,8 @@ export async function startWorkerRuntime() {
         const { getActiveToken } = await import("../services/telegramApi.js");
         const token = await getActiveToken();
         if (!token) throw new Error("Telegram is not connected");
-        const { syncFromUpdates } = await import(
-          "../services/telegramDirectory.js"
-        );
+        const { syncFromUpdates } =
+          await import("../services/telegramDirectory.js");
         const summary = await syncFromUpdates(token);
         await publisher.publish(
           CHANNELS.TELEGRAM_SYNC,
@@ -177,12 +176,12 @@ export async function startWorkerRuntime() {
   };
 
   commandWorker = new Worker(COMMAND_QUEUE_NAME, processCommand, {
-    connection: redisConnection,
+    ...bullMqConnectionOptions(),
     autorun: false,
     concurrency: 1,
   });
   validationWorker = new Worker(CONTACT_VALIDATION_QUEUE_NAME, processCommand, {
-    connection: redisConnection,
+    ...bullMqConnectionOptions(),
     autorun: false,
     concurrency: 1,
   });
@@ -217,9 +216,8 @@ export async function startWorkerRuntime() {
   messageWorker = new Worker(
     "messages",
     async (job) => {
-      const { getSocket, isReadyForMessages } = await import(
-        "../services/whatsapp.js"
-      );
+      const { getSocket, isReadyForMessages } =
+        await import("../services/whatsapp.js");
       if (!isReadyForMessages()) {
         await messageWorker.rateLimit(config.queue.disconnectedPauseMs);
         throw Worker.RateLimitError();
@@ -245,7 +243,7 @@ export async function startWorkerRuntime() {
       return processMessageJob(job, getSocket(), publisher);
     },
     {
-      connection: redisConnection,
+      ...bullMqConnectionOptions(),
       autorun: false,
       concurrency: 1,
       limiter: {

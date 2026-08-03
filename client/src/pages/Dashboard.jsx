@@ -102,9 +102,11 @@ export default function Dashboard() {
             <div className="stat-figure text-primary">
               <i className="fa-solid fa-clock-rotate-left text-3xl" />
             </div>
-            <div className="stat-title">Pending</div>
+            <div className="stat-title text-base-content/75">Pending</div>
             <div className="stat-value text-primary">{stats.pending || 0}</div>
-            <div className="stat-desc">Messages in queue</div>
+            <div className="stat-desc text-base-content/75">
+              Messages in queue
+            </div>
           </div>
 
           <div
@@ -114,11 +116,13 @@ export default function Dashboard() {
             <div className="stat-figure text-warning">
               <i className="fa-solid fa-calendar-check text-3xl" />
             </div>
-            <div className="stat-title">Scheduled</div>
+            <div className="stat-title text-base-content/75">Scheduled</div>
             <div className="stat-value text-warning">
               {stats.scheduled || 0}
             </div>
-            <div className="stat-desc">Upcoming messages</div>
+            <div className="stat-desc text-base-content/75">
+              Upcoming messages
+            </div>
           </div>
 
           <div
@@ -128,11 +132,11 @@ export default function Dashboard() {
             <div className="stat-figure text-success">
               <i className="fa-solid fa-circle-check text-3xl" />
             </div>
-            <div className="stat-title">Completed</div>
+            <div className="stat-title text-base-content/75">Completed</div>
             <div className="stat-value text-success">
               {stats.completed || 0}
             </div>
-            <div className="stat-desc">Messages sent</div>
+            <div className="stat-desc text-base-content/75">Messages sent</div>
           </div>
 
           <div
@@ -142,9 +146,11 @@ export default function Dashboard() {
             <div className="stat-figure text-error">
               <i className="fa-solid fa-circle-xmark text-3xl" />
             </div>
-            <div className="stat-title">Failed</div>
+            <div className="stat-title text-base-content/75">Failed</div>
             <div className="stat-value text-error">{stats.failed || 0}</div>
-            <div className="stat-desc">Failed deliveries</div>
+            <div className="stat-desc text-base-content/75">
+              Failed deliveries
+            </div>
           </div>
         </div>
 

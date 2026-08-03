@@ -271,7 +271,7 @@ export async function updateRecipientStatus(
       $set: update,
       $inc: { sentCount: sentInc, failedCount: failedInc },
     },
-    { new: true, lean: true, projection: progressProjection },
+    { returnDocument: "after", lean: true, projection: progressProjection },
   );
 
   if (!campaign) {

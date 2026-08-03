@@ -643,7 +643,7 @@ export default function Contacts() {
                     <div className="tabs tabs-box">
                       <button
                         type="button"
-                        className={`tab ${curTab === "contacts" ? "tab-active" : ""}`}
+                        className={`tab mr-2 ${curTab === "contacts" ? "tab-active" : ""}`}
                         onClick={() => setCurTab("contacts")}
                       >
                         Contacts

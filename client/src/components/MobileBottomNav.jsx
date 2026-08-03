@@ -37,7 +37,7 @@ export default function MobileBottomNav({ onOpenMenu }) {
           type="button"
           className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[0.68rem] font-medium text-base-content/55 transition-colors hover:text-base-content"
           onClick={onOpenMenu}
-          aria-label="Open all navigation"
+          aria-label="Open menu"
         >
           <i className="fa-solid fa-bars text-lg" />
           <span>Menu</span>

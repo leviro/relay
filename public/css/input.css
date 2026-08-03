@@ -352,7 +352,7 @@ label,
 /* ===== WhatsApp Background ===== */
 .whatsapp-bg {
   background-color: #e5ddd5;
-  background-image: url("/images/bg.webp");
+  background-image: url("../images/bg.webp");
   background-blend-mode: overlay;
 }
 

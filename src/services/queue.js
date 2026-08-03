@@ -319,7 +319,7 @@ export async function markBullJobCompleted(jobId, result = null) {
   const job = await MessageQueue.findOneAndUpdate(
     { jobId: String(jobId) },
     { $set: update },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   if (job?.recurrence) {
     await createNextRecurringJob(job);
@@ -341,7 +341,7 @@ export async function markBullJobFailed(jobId, error, attempts, willRetry) {
     willRetry
       ? { $set: update, $unset: { processedAt: "" } }
       : { $set: { ...update, processedAt: new Date() } },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   if (!willRetry && job?.recurrence) {
     // A failed delivery is one failed occurrence, not an implicit cancellation

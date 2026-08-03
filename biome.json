@@ -11,6 +11,7 @@
       "**",
       "!public/app",
       "!public/css/output.css",
+      "!localhost_*.json",
       "!docs",
       "!data",
       "!logs",

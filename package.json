@@ -46,6 +46,7 @@
     "argon2": "^0.45.1",
     "baileys": "7.0.0-rc14",
     "bullmq": "^6.0.5",
+    "compression": "^1.8.1",
     "concurrently": "^10.0.4",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",

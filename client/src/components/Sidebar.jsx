@@ -28,7 +28,7 @@ function NavigationItems({ items, pathname, onNavigate, collapsed }) {
     <li key={item.href}>
       <Link
         to={item.href}
-        className={`gap-3 lg:min-h-11 ${collapsed ? "lg:justify-center lg:px-0" : ""}${pathname === item.href ? " menu-active" : ""}`}
+        className={`flex w-full items-center gap-3 lg:min-h-11 ${collapsed ? "lg:justify-center lg:px-0" : ""}${pathname === item.href ? " menu-active" : ""}`}
         aria-current={pathname === item.href ? "page" : undefined}
         onClick={onNavigate}
         title={collapsed ? item.label : undefined}
@@ -45,15 +45,15 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
 
   return (
     <aside
-      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-[min(18rem,88vw)] flex-col border-r border-base-200 bg-base-100 transition-[width] duration-200 lg:sticky lg:top-0 ${collapsed ? "lg:w-20" : "lg:w-64"}`}
+      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-[min(15rem,70vw)] flex-col border-r border-base-200 bg-base-100 transition-[width] duration-200 lg:sticky lg:top-0 ${collapsed ? "lg:w-20" : "lg:w-64"}`}
     >
       <div
-        className={`shrink-0 border-b border-base-200 ${collapsed ? "lg:p-3" : "p-4"}`}
+        className={`h-16 shrink-0 border-b border-base-200 py-0 pl-6 ${collapsed ? "lg:px-2" : "px-4"}`}
       >
         <Link
           to="/"
           onClick={onNavigate}
-          className={`flex min-h-9 items-center gap-3 text-xl font-bold text-primary transition-opacity hover:opacity-80 ${collapsed ? "lg:justify-center" : ""}`}
+          className={`flex h-full items-center gap-3 text-xl font-bold text-primary transition-opacity hover:opacity-80 ${collapsed ? "lg:justify-center" : ""}`}
           title={collapsed ? "WA Scheduler" : undefined}
         >
           <img

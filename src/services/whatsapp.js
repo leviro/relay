@@ -24,6 +24,7 @@ import pino from "pino";
 import QRCode from "qrcode";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import { cachedRasterImage } from "../lib/profileImage.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
@@ -113,9 +114,11 @@ function runDirectoryRequest(task) {
 }
 
 function disconnectStatusCode(error) {
+  const dataStatus =
+    typeof error?.data === "number" ? error.data : error?.data?.statusCode;
   const value =
+    dataStatus ??
     error?.output?.statusCode ??
-    error?.data?.statusCode ??
     error?.statusCode ??
     error?.cause?.output?.statusCode;
   const parsed = Number(value);
@@ -124,7 +127,7 @@ function disconnectStatusCode(error) {
 
 async function downloadProfileImage(url) {
   if (!url || typeof url !== "string") return null;
-  if (url.startsWith("data:image/")) return url;
+  if (url.startsWith("data:image/")) return cachedRasterImage(url);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
@@ -183,7 +186,11 @@ async function fetchOwnProfileImage(socket, jid) {
     });
     return downloadProfileImage(url);
   } catch (error) {
-    logger.warn({ err: error }, "Could not load the connected profile image");
+    if (disconnectStatusCode(error) === 404) {
+      logger.debug("Connected WhatsApp account has no profile image");
+    } else {
+      logger.warn({ err: error }, "Could not load the connected profile image");
+    }
     return null;
   }
 }
@@ -492,6 +499,23 @@ function extractInviteCode(value) {
   return value.includes("/") ? value.split("/").filter(Boolean).at(-1) : value;
 }
 
+function newsletterText(value) {
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text || null;
+  }
+  if (!value || typeof value !== "object") return null;
+  return newsletterText(value.text);
+}
+
+function firstNewsletterText(...values) {
+  for (const value of values) {
+    const text = newsletterText(value);
+    if (text) return text;
+  }
+  return null;
+}
+
 async function synchronizeChannels(socket, generation) {
   const result = await runDirectoryRequest(() => {
     if (generation !== sessionGeneration) return [];
@@ -578,10 +602,17 @@ async function synchronizeChannels(socket, generation) {
             return socket.profilePictureUrl(jid, "preview", 10_000);
           });
         } catch (error) {
-          logger.warn(
-            { err: error, channelId: jid },
-            "Failed to resolve channel profile image",
-          );
+          if (disconnectStatusCode(error) === 408) {
+            logger.debug(
+              { channelId: jid },
+              "Channel profile image request timed out; keeping the cached or default icon",
+            );
+          } else {
+            logger.warn(
+              { err: error, channelId: jid },
+              "Failed to resolve channel profile image",
+            );
+          }
         }
       }
       if (imageUrl) {
@@ -594,16 +625,18 @@ async function synchronizeChannels(socket, generation) {
     if (generation !== sessionGeneration) return [];
 
     const name =
-      metadata?.name ||
-      metadata?.thread_metadata?.name ||
-      rawThread.name?.text ||
-      cached?.name ||
-      "Unknown Channel";
+      firstNewsletterText(
+        metadata?.name,
+        metadata?.thread_metadata?.name,
+        rawThread.name,
+        cached?.name,
+      ) || "Unknown Channel";
     const description =
-      metadata?.description ||
-      metadata?.thread_metadata?.description ||
-      rawThread.description?.text ||
-      null;
+      firstNewsletterText(
+        metadata?.description,
+        metadata?.thread_metadata?.description,
+        rawThread.description,
+      ) || null;
     const subscriberCount =
       Number(metadata?.subscribers) || Number(rawThread.subscribers_count) || 0;
     const verification = metadata?.verification || rawThread.verification;
@@ -628,18 +661,25 @@ async function synchronizeChannels(socket, generation) {
     }
     if (imageId) update.imageId = imageId;
 
-    const savedChannel = await WaChannel.findOneAndUpdate(
-      { jid },
-      { $set: update },
-      {
-        upsert: true,
-        new: true,
-        lean: true,
-        // Exclude the avatar blob from the write's return value.
-        projection: { image: 0 },
-      },
-    );
-    saved.push(savedChannel);
+    try {
+      const savedChannel = await WaChannel.findOneAndUpdate(
+        { jid },
+        { $set: update },
+        {
+          upsert: true,
+          returnDocument: "after",
+          lean: true,
+          // Exclude the avatar blob from the write's return value.
+          projection: { image: 0 },
+        },
+      );
+      saved.push(savedChannel);
+    } catch (error) {
+      logger.warn(
+        { err: error, channelId: jid },
+        "Failed to persist WhatsApp channel; continuing directory sync",
+      );
+    }
   }
 
   if (generation !== sessionGeneration) return [];
@@ -952,7 +992,6 @@ async function createConnection(manual = true) {
   bindStoreToSocket(sock.ev, {
     isActive: () => connectionGeneration === sessionGeneration,
   });
-  logger.info("Contacts store bound to socket events");
 
   // Handle credentials update
   sock.ev.on("creds.update", saveCreds);
@@ -1031,7 +1070,7 @@ async function createConnection(manual = true) {
         });
       }
     } else if (connection === "connecting") {
-      logger.info("Connecting to WhatsApp...");
+      logger.debug("WhatsApp transport entered the connecting state");
       connectionState.status = "connecting";
       connectionState.directorySyncing = false;
       broadcast("session", { status: "connecting", directorySyncing: false });
@@ -1249,7 +1288,7 @@ async function createConnection(manual = true) {
       await Label.findOneAndUpdate(
         { waId: label.id },
         { name: label.name, color: label.color ?? 0 },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: "after" },
       );
       logger.info(`Label synced: ${label.id} — "${label.name}"`);
     } catch (err) {
@@ -1316,13 +1355,14 @@ async function syncContactsAndGroups() {
   try {
     // Fetch groups
     const generation = sessionGeneration;
-    const groups = await runDirectoryRequest(() => {
+    await runDirectoryRequest(() => {
       if (generation !== sessionGeneration) return {};
       return sock.groupFetchAllParticipating();
     });
-    const groupList = Object.values(groups);
-    logger.info(`Synced ${groupList.length} groups`);
-    await trackDirectoryWrite(updateGroups(groupList));
+    // Baileys emits `groups.update` synchronously from
+    // groupFetchAllParticipating(). The event handler above owns persistence;
+    // wait for that write rather than storing and logging the same rows twice.
+    await Promise.allSettled([...directoryWrites]);
   } catch (error) {
     logger.error({ err: error }, "Failed to sync contacts/groups");
   }

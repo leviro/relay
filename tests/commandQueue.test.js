@@ -4,8 +4,9 @@ const queues = new Map();
 
 jest.unstable_mockModule("bullmq", () => ({
   Queue: class {
-    constructor(name) {
+    constructor(name, options) {
       this.name = name;
+      this.options = options;
       this.add = jest
         .fn()
         .mockImplementation((jobName, data, options) =>
@@ -30,7 +31,10 @@ jest.unstable_mockModule("bullmq", () => ({
 
 jest.unstable_mockModule("uuid", () => ({ v4: () => "job-id" }));
 jest.unstable_mockModule("../src/config/redis.js", () => ({
-  redisConnection: {},
+  bullMqConnectionOptions: () => ({
+    connection: {},
+    skipVersionCheck: true,
+  }),
 }));
 jest.unstable_mockModule("../src/lib/commandAuth.js", () => ({
   createSignedCommand: (command, _timestamp, data) => ({ command, data }),
@@ -65,5 +69,11 @@ describe("durable command queue routing", () => {
       expect.any(Object),
       expect.any(Object),
     );
+    expect(queues.get("worker-contact-validation").options).toMatchObject({
+      skipVersionCheck: true,
+    });
+    expect(queues.get("worker-commands").options).toMatchObject({
+      skipVersionCheck: true,
+    });
   });
 });

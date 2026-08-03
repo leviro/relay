@@ -46,7 +46,10 @@ jest.unstable_mockModule("bullmq", () => ({
   Queue: MockQueue,
 }));
 jest.unstable_mockModule("../src/config/redis.js", () => ({
-  redisConnection: {},
+  bullMqConnectionOptions: () => ({
+    connection: {},
+    skipVersionCheck: true,
+  }),
   createRedisPubSub: () => publisher,
 }));
 jest.unstable_mockModule("../src/lib/config.js", () => ({
@@ -132,14 +135,20 @@ describe("BullMQ worker safety", () => {
     );
     const messages = workers.find((worker) => worker.name === "messages");
 
-    expect(control.options).toMatchObject({ autorun: false, concurrency: 1 });
+    expect(control.options).toMatchObject({
+      autorun: false,
+      concurrency: 1,
+      skipVersionCheck: true,
+    });
     expect(validation.options).toMatchObject({
       autorun: false,
       concurrency: 1,
+      skipVersionCheck: true,
     });
     expect(messages.options).toMatchObject({
       autorun: false,
       concurrency: 1,
+      skipVersionCheck: true,
       limiter: { max: 20, duration: 60_000 },
     });
 

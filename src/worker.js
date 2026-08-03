@@ -11,7 +11,7 @@
 
 import "dotenv/config";
 import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
-import { redisConnection } from "./config/redis.js";
+import { ensureRedisCompatibility, redisConnection } from "./config/redis.js";
 import { createLogger } from "./lib/logger.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { startWorkerRuntime } from "./workers/runtime.js";
@@ -25,9 +25,10 @@ async function startWorker() {
   try {
     workerLogger.info("Starting background worker...");
 
+    await ensureRedisCompatibility();
+
     // 1. Connect to MongoDB
     await connectMongoDB();
-    workerLogger.info("MongoDB connected");
 
     runtime = await startWorkerRuntime();
     workerLogger.info("Background worker ready — waiting for jobs...");

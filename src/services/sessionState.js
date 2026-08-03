@@ -1,3 +1,4 @@
+import { cachedRasterImage } from "../lib/profileImage.js";
 import { getRetryState } from "./retry.js";
 
 const initialConnectionState = {
@@ -19,6 +20,11 @@ const initialSyncState = {
   isComplete: false,
 };
 
+function sanitizeConnectionState(value = {}) {
+  if (!Object.hasOwn(value, "profileImage")) return value;
+  return { ...value, profileImage: cachedRasterImage(value.profileImage) };
+}
+
 // Exported mutable objects let the Baileys runtime update counters cheaply;
 // API code consumes snapshots through the getter functions below.
 export const connectionState = { ...initialConnectionState };
@@ -32,17 +38,22 @@ function replace(target, initial, value) {
 export function getConnectionState() {
   return {
     ...connectionState,
+    profileImage: cachedRasterImage(connectionState.profileImage),
     retry: getRetryState(),
     sync: { ...syncState },
   };
 }
 
 export function setConnectionState(partial = {}) {
-  Object.assign(connectionState, partial);
+  Object.assign(connectionState, sanitizeConnectionState(partial));
 }
 
 export function replaceConnectionState(value = {}) {
-  replace(connectionState, initialConnectionState, value);
+  replace(
+    connectionState,
+    initialConnectionState,
+    sanitizeConnectionState(value),
+  );
 }
 
 export function setSyncState(partial = {}) {

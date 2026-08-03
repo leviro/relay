@@ -1,6 +1,6 @@
 import { Queue, QueueEvents } from "bullmq";
 import { v4 as uuidv4 } from "uuid";
-import { redisConnection } from "../config/redis.js";
+import { bullMqConnectionOptions } from "../config/redis.js";
 import {
   COMMAND_QUEUE_NAME,
   COMMANDS,
@@ -13,7 +13,7 @@ const logger = createLogger("command-queue");
 
 function queueOptions() {
   return {
-    connection: redisConnection,
+    ...bullMqConnectionOptions(),
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: "exponential", delay: 1_000 },
@@ -53,7 +53,7 @@ async function eventsFor(queue) {
       queueName,
       (async () => {
         const events = new QueueEvents(queueName, {
-          connection: redisConnection,
+          ...bullMqConnectionOptions(),
         });
         events.on("error", (error) => {
           logger.error({ err: error, queueName }, "Worker event stream error");

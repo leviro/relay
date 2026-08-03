@@ -4,14 +4,14 @@
  */
 
 import { Queue } from "bullmq";
-import { redisConnection } from "../config/redis.js";
+import { bullMqConnectionOptions } from "../config/redis.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 
 const logger = createLogger("message-queue");
 
 export const messageQueue = new Queue("messages", {
-  connection: redisConnection,
+  ...bullMqConnectionOptions(),
   defaultJobOptions: {
     attempts: config.queue.maxRetries,
     backoff: {

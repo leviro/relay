@@ -122,6 +122,8 @@ function DashboardShell({ children }) {
           id="drawer"
           type="checkbox"
           className="drawer-toggle"
+          aria-label="Toggle navigation drawer"
+          aria-controls="dashboard-navigation"
           checked={drawerOpen}
           onChange={(event) => setDrawerOpen(event.target.checked)}
         />
@@ -213,7 +215,7 @@ function DashboardShell({ children }) {
           <button
             type="button"
             aria-label="close sidebar"
-            className="drawer-overlay border-0 p-0"
+            className="drawer-overlay border-0 p-0 lg:hidden"
             onClick={() => setDrawerOpen(false)}
           />
           <Sidebar

@@ -15,7 +15,7 @@ export function EmptyTableRow({ colSpan, icon, text }) {
   return (
     <tr>
       <td colSpan={colSpan} className="px-4 py-12 text-center">
-        <div className="flex flex-col items-center justify-center gap-3 text-base-content/55">
+        <div className="flex flex-col items-center justify-center gap-3 text-base-content/75">
           <i
             className={`fa-solid ${icon} text-4xl opacity-35`}
             aria-hidden="true"
@@ -45,7 +45,10 @@ export default function DataTable({
         <thead>
           <tr>
             {normalizedColumns.map((column) => (
-              <th key={column.key} className={column.className}>
+              <th
+                key={column.key}
+                className={`text-base-content/75 ${column.className}`}
+              >
                 {column.label}
               </th>
             ))}

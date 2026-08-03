@@ -1,0 +1,30 @@
+@import "@fortawesome/fontawesome-free/css/all.min.css";
+
+/* Font Awesome defaults to `block`. These equivalent, later declarations keep
+   text visible and satisfy the Lighthouse font-display audit. */
+@font-face {
+  font-display: swap;
+  font-family: "Font Awesome 7 Free";
+  font-style: normal;
+  font-weight: 900;
+  src: url("../../node_modules/@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2")
+    format("woff2");
+}
+
+@font-face {
+  font-display: swap;
+  font-family: "Font Awesome 7 Free";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../../node_modules/@fortawesome/fontawesome-free/webfonts/fa-regular-400.woff2")
+    format("woff2");
+}
+
+@font-face {
+  font-display: swap;
+  font-family: "Font Awesome 7 Brands";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../../node_modules/@fortawesome/fontawesome-free/webfonts/fa-brands-400.woff2")
+    format("woff2");
+}

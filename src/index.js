@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import csrf from "@dr.pogodin/csurf";
+import compression from "compression";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -11,7 +12,11 @@ import morgan from "morgan";
 import { Server as SocketIO } from "socket.io";
 
 import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
-import { createRedisPubSub, redisConnection } from "./config/redis.js";
+import {
+  createRedisPubSub,
+  ensureRedisCompatibility,
+  redisConnection,
+} from "./config/redis.js";
 import { CHANNELS } from "./events/channels.js";
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
@@ -67,10 +72,9 @@ app.use(
         styleSrc: [
           "'self'",
           "'unsafe-inline'", // DaisyUI/Tailwind inline styles + React style props
-          "fonts.googleapis.com",
         ],
         styleSrcAttr: ["'unsafe-inline'"],
-        fontSrc: ["'self'", "fonts.gstatic.com", "data:"],
+        fontSrc: ["'self'", "data:"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
         connectSrc: ["'self'", "ws:", "wss:", "https://api.country.is"],
@@ -78,6 +82,7 @@ app.use(
     },
   }),
 );
+app.use(compression());
 
 app.use(
   cors({
@@ -236,9 +241,10 @@ async function start() {
     const { cleanOldLogs } = await import("./lib/logger.js");
     cleanOldLogs(30);
 
+    await ensureRedisCompatibility();
+
     // Connect to MongoDB (all data is now in MongoDB)
     await connectMongoDB();
-    logger.info("MongoDB connected");
 
     // Ensure admin user exists
     await ensureAdminExists();

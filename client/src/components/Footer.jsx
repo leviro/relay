@@ -45,7 +45,7 @@ export default function Footer({ compact = false }) {
           />
           <div>
             <p className="text-sm font-semibold">WA Scheduler</p>
-            <p className="text-xs text-base-content/55">
+            <p className="text-xs text-base-content/75">
               Reliable scheduling from any screen.
             </p>
           </div>
@@ -53,7 +53,7 @@ export default function Footer({ compact = false }) {
 
         {!compact && (
           <nav
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-base-content/65"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-base-content/75"
             aria-label="Footer navigation"
           >
             <Link className="link-hover" to="/">
@@ -95,7 +95,7 @@ export default function Footer({ compact = false }) {
           )}
         </div>
       </div>
-      <div className="border-t border-base-200 px-4 py-3 text-center text-xs text-base-content/50">
+      <div className="border-t border-base-200 px-4 py-3 text-center text-xs text-base-content/75">
         &copy; {new Date().getFullYear()} WA Scheduler. Self-hosted messaging
         operations.
       </div>

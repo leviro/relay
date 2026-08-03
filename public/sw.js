@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "wa-scheduler";
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const SHELL_CACHE = `${CACHE_PREFIX}-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `${CACHE_PREFIX}-assets-${CACHE_VERSION}`;
 const APP_SHELL = "/app/index.html";
