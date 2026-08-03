@@ -127,7 +127,9 @@ function DashboardShell({ children }) {
           checked={drawerOpen}
           onChange={(event) => setDrawerOpen(event.target.checked)}
         />
-        <div className="drawer-content flex min-h-screen min-w-0 flex-col">
+        <div
+          className={`drawer-content flex min-h-screen min-w-0 flex-col transition-[margin-left] duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+        >
           <header className="safe-area-top sticky top-0 z-40 border-b border-base-200 bg-base-100/95 shadow-sm backdrop-blur">
             <div className="flex min-h-16 items-center gap-2 px-3 sm:px-4 lg:px-6">
               <button

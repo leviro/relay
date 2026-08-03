@@ -45,10 +45,10 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
 
   return (
     <aside
-      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-[min(15rem,70vw)] flex-col border-r border-base-200 bg-base-100 transition-[width] duration-200 lg:sticky lg:top-0 ${collapsed ? "lg:w-20" : "lg:w-64"}`}
+      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-64 flex-col border-r border-base-200 bg-base-100 transition-[width] duration-200 lg:fixed lg:top-0 lg:left-0 lg:z-30 lg:h-screen ${collapsed ? "lg:w-20" : "lg:w-64"}`}
     >
       <div
-        className={`h-16 shrink-0 border-b border-base-200 py-0 pl-6 ${collapsed ? "lg:px-2" : "px-4"}`}
+        className={`flex h-16 shrink-0 items-center border-b border-base-200 px-4 ${collapsed ? "lg:justify-center lg:px-2" : ""}`}
       >
         <Link
           to="/"
@@ -66,7 +66,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
       </div>
 
       <ul
-        className={`menu w-full flex-1 gap-1 overflow-y-auto ${collapsed ? "lg:px-2 lg:py-4" : "p-4"}`}
+        className={`menu flex-nowrap w-full flex-1 gap-1 overflow-y-auto custom-scrollbar ${collapsed ? "lg:px-2 lg:py-4" : "p-4"}`}
       >
         <li className={`menu-title ${collapsed ? "lg:hidden" : ""}`}>
           <span
@@ -81,7 +81,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
           onNavigate={onNavigate}
           collapsed={collapsed}
         />
-        <div className="divider my-2" />
+        <li className="divider h-0.5! bg-[#b6b6b638] my-1" />
         <li className={`menu-title ${collapsed ? "lg:hidden" : ""}`}>
           <span
             className={`text-xs uppercase tracking-wider opacity-60 ${collapsed ? "lg:sr-only" : ""}`}
@@ -95,7 +95,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
           onNavigate={onNavigate}
           collapsed={collapsed}
         />
-        <div className="divider my-2" />
+        <li className="divider h-0.5! bg-[#b6b6b638] my-1" />
         <li className={`menu-title ${collapsed ? "lg:hidden" : ""}`}>
           <span
             className={`text-xs uppercase tracking-wider opacity-60 ${collapsed ? "lg:sr-only" : ""}`}
