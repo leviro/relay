@@ -48,6 +48,11 @@ const envSchema = z.object({
     .transform((v) => v === "true"),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
+  // Personal-account (MTProto) login, separate from the bot above. From
+  // https://my.telegram.org/apps — required only if a Telegram user session
+  // is actually connected, so left optional here rather than gating startup.
+  TELEGRAM_API_ID: z.string().optional(),
+  TELEGRAM_API_HASH: z.string().optional(),
 
   // Rate limiting
   RATE_LIMIT_WINDOW_MS: z.string().default("900000").transform(Number),
@@ -168,6 +173,8 @@ try {
       TELEGRAM_ENABLED: false,
       TELEGRAM_BOT_TOKEN: "",
       TELEGRAM_CHAT_ID: "",
+      TELEGRAM_API_ID: "",
+      TELEGRAM_API_HASH: "",
       RATE_LIMIT_WINDOW_MS: 900000,
       RATE_LIMIT_MAX_REQUESTS: 100,
       QUEUE_MAX_RETRIES: 5,
@@ -229,6 +236,9 @@ export const config = {
     enabled: parsedEnv.TELEGRAM_ENABLED,
     botToken: parsedEnv.TELEGRAM_BOT_TOKEN,
     chatId: parsedEnv.TELEGRAM_CHAT_ID,
+    // Personal-account (MTProto) API credentials, from my.telegram.org.
+    apiId: parsedEnv.TELEGRAM_API_ID ? Number(parsedEnv.TELEGRAM_API_ID) : null,
+    apiHash: parsedEnv.TELEGRAM_API_HASH || null,
   },
 
   // Rate limiting

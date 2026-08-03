@@ -195,7 +195,45 @@ export function toTelegramMessageDto(doc) {
   };
 }
 
+export const TELEGRAM_USER_CHAT_FIELDS = [
+  "chatId",
+  "type",
+  "title",
+  "username",
+  "unreadCount",
+  "lastSyncAt",
+];
+
+export const TELEGRAM_USER_CHAT_PROJECTION = projection(
+  TELEGRAM_USER_CHAT_FIELDS,
+);
+
+/**
+ * A dialog of the connected Telegram *personal account*. Never includes
+ * `inputPeer` — that's an internal addressing detail for the MTProto client,
+ * not something the UI needs.
+ *
+ * @param {object|null} doc
+ * @returns {object|null}
+ */
+export function toTelegramUserChatDto(doc) {
+  if (!doc) return null;
+  const label =
+    doc.title || (doc.username ? `@${doc.username}` : String(doc.chatId ?? ""));
+  return {
+    chatId: String(doc.chatId ?? ""),
+    type: doc.type,
+    title: doc.title ?? null,
+    username: doc.username ?? null,
+    label,
+    unreadCount: num(doc.unreadCount),
+    lastSyncAt: iso(doc.lastSyncAt),
+  };
+}
+
 export const toTelegramChatDtoList = (docs) => mapList(docs, toTelegramChatDto);
+export const toTelegramUserChatDtoList = (docs) =>
+  mapList(docs, toTelegramUserChatDto);
 export const toChannelLinkDtoList = (docs) => mapList(docs, toChannelLinkDto);
 export const toTelegramMessageDtoList = (docs) =>
   mapList(docs, toTelegramMessageDto);
@@ -204,6 +242,8 @@ export default {
   toTelegramAccountDto,
   toTelegramChatDto,
   toTelegramChatDtoList,
+  toTelegramUserChatDto,
+  toTelegramUserChatDtoList,
   toChannelLinkDto,
   toChannelLinkDtoList,
   toTelegramMessageDto,

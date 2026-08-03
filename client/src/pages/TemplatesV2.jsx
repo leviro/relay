@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatDateTime } from "../lib/date.js";
@@ -464,13 +465,13 @@ export default function TemplatesV2() {
                 }
                 required
               />
-              <textarea
-                className="textarea  h-28 w-full"
-                placeholder="Message text — use {{name}} for variables"
+              <MarkdownEditor
                 value={form.text}
-                onChange={(event) =>
-                  setForm({ ...form, text: event.target.value })
-                }
+                onChange={(value) => setForm({ ...form, text: value })}
+                label="Message text"
+                rows={5}
+                platform="whatsapp"
+                placeholder="Message text — use {{name}} for variables"
               />
               {detectedVars.length > 0 && (
                 <p className="text-xs text-primary mt-1">
@@ -502,14 +503,16 @@ export default function TemplatesV2() {
                 />
               </div>
               {form.messageType !== "text" && (
-                <input
-                  className="input  w-full mt-3"
-                  placeholder="Caption"
-                  value={form.caption}
-                  onChange={(event) =>
-                    setForm({ ...form, caption: event.target.value })
-                  }
-                />
+                <div className="mt-3">
+                  <MarkdownEditor
+                    value={form.caption}
+                    onChange={(value) => setForm({ ...form, caption: value })}
+                    label="Caption"
+                    rows={3}
+                    platform="whatsapp"
+                    placeholder="Caption"
+                  />
+                </div>
               )}
               <div className="modal-action">
                 <button
@@ -553,13 +556,13 @@ export default function TemplatesV2() {
                 }
                 required
               />
-              <textarea
-                className="textarea h-40 w-full font-mono text-sm"
-                placeholder="Message text — use {{name}} for variables"
+              <MarkdownEditor
                 value={editForm.text}
-                onChange={(event) =>
-                  setEditForm({ ...editForm, text: event.target.value })
-                }
+                onChange={(value) => setEditForm({ ...editForm, text: value })}
+                label="Message text"
+                rows={7}
+                platform="whatsapp"
+                placeholder="Message text — use {{name}} for variables"
               />
               {editDetectedVars.length > 0 && (
                 <p className="text-xs text-primary mt-1">
@@ -594,14 +597,18 @@ export default function TemplatesV2() {
                 />
               </div>
               {editForm.messageType !== "text" && (
-                <input
-                  className="input w-full mt-3"
-                  placeholder="Caption"
-                  value={editForm.caption}
-                  onChange={(event) =>
-                    setEditForm({ ...editForm, caption: event.target.value })
-                  }
-                />
+                <div className="mt-3">
+                  <MarkdownEditor
+                    value={editForm.caption}
+                    onChange={(value) =>
+                      setEditForm({ ...editForm, caption: value })
+                    }
+                    label="Caption"
+                    rows={3}
+                    platform="whatsapp"
+                    placeholder="Caption"
+                  />
+                </div>
               )}
               <input
                 className="input w-full mt-3"

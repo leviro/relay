@@ -36,6 +36,9 @@ export const CHANNELS = {
 
   // Worker → API: Telegram chat directory changed
   TELEGRAM_SYNC: "tg:sync",
+
+  // Worker → API: Telegram personal-account (MTProto) connection state changed
+  TELEGRAM_USER_SESSION: "tgu:session",
 };
 
 /**
@@ -51,6 +54,15 @@ export const COMMANDS = {
   VALIDATE_CONTACTS: "wa:cmd:validate-contacts",
   CHECK_JID: "wa:cmd:check-jid",
   DELETE_MESSAGE: "wa:cmd:delete-message",
+
+  // Telegram personal-account (MTProto) login and use
+  TELEGRAM_USER_START_LOGIN: "tgu:cmd:start-login",
+  TELEGRAM_USER_SUBMIT_CODE: "tgu:cmd:submit-code",
+  TELEGRAM_USER_SUBMIT_PASSWORD: "tgu:cmd:submit-password",
+  TELEGRAM_USER_LOGOUT: "tgu:cmd:logout",
+  TELEGRAM_USER_STATUS: "tgu:cmd:status",
+  TELEGRAM_USER_SYNC_DIALOGS: "tgu:cmd:sync-dialogs",
+  TELEGRAM_USER_SEND: "tgu:cmd:send",
 };
 
 export const COMMAND_QUEUE_NAME = "worker-commands";

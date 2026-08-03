@@ -6,9 +6,11 @@ import { Link } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import GalleryPicker from "../components/GalleryPicker.jsx";
+import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
 import { formatCount } from "../lib/date.js";
+import { toWhatsApp } from "../lib/richText.js";
 
 const TARGET_OPTIONS = [
   { id: "contact", label: "WA Contact", icon: "fa-solid fa-user" },
@@ -74,6 +76,9 @@ export default function Compose() {
   const [pageData, setPageData] = useState(null);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+
+  const [sendPlatforms, setSendPlatforms] = useState("whatsapp");
+  const [telegramChatId, setTelegramChatId] = useState("");
 
   const [targetType, setTargetType] = useState("contact");
   const [target, setTarget] = useState("");
@@ -203,6 +208,20 @@ export default function Compose() {
     if (recurringCampaignTarget) setRecurrence("");
   }, [recurringCampaignTarget]);
 
+  const wantsTelegram = sendPlatforms !== "whatsapp";
+  const wantsWhatsAppTarget = sendPlatforms !== "telegram";
+
+  // Telegram doesn't support recurrence or albums yet — dropping back to
+  // WhatsApp-only recurrence/album state rather than letting the form hold a
+  // combination the backend will reject.
+  useEffect(() => {
+    if (wantsTelegram && recurrence) setRecurrence("");
+  }, [wantsTelegram, recurrence]);
+
+  useEffect(() => {
+    if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
+  }, [messageType, wantsTelegram]);
+
   function setMsgType(type) {
     setMessageType(type);
     if (type === "text") clearAllMedia();
@@ -301,6 +320,10 @@ export default function Compose() {
   const attachmentCount = mediaFiles.length + galleryPicks.length;
   const hasContent =
     messageType === "text" ? text.length > 0 : attachmentCount > 0;
+  // Canonical markdown rendered to WhatsApp's own single-marker syntax, so the
+  // phone mockup shows the literal text WhatsApp will receive and format.
+  const previewText = toWhatsApp(text);
+  const previewCaption = toWhatsApp(caption);
   const acceptTypes = ACCEPT_TYPES[messageType] || "";
 
   const displayTargetName = (() => {
@@ -314,26 +337,29 @@ export default function Compose() {
   })();
 
   const isValid = (() => {
-    let hasTarget = false;
-    if (
-      [
-        "contact",
-        "group",
-        "channel",
-        "local_contact",
-        "contact_group",
-        "label",
-      ].includes(targetType)
-    ) {
-      hasTarget = !!target;
-    } else if (targetType === "custom") {
-      hasTarget = !!customNumber && isPhoneValid;
-    } else if (targetType === "jid") {
-      hasTarget = !!customJid;
-    } else if (targetType === "status") {
-      hasTarget = true;
+    if (wantsWhatsAppTarget) {
+      let hasTarget = false;
+      if (
+        [
+          "contact",
+          "group",
+          "channel",
+          "local_contact",
+          "contact_group",
+          "label",
+        ].includes(targetType)
+      ) {
+        hasTarget = !!target;
+      } else if (targetType === "custom") {
+        hasTarget = !!customNumber && isPhoneValid;
+      } else if (targetType === "jid") {
+        hasTarget = !!customJid;
+      } else if (targetType === "status") {
+        hasTarget = true;
+      }
+      if (!hasTarget) return false;
     }
-    if (!hasTarget) return false;
+    if (wantsTelegram && !telegramChatId) return false;
     if (messageType === "text" && !text) return false;
     if (messageType !== "text" && attachmentCount === 0) return false;
     if (isScheduled && !scheduleAt) return false;
@@ -342,6 +368,8 @@ export default function Compose() {
 
   function resetComposeForm() {
     destroyPhoneInput();
+    setSendPlatforms("whatsapp");
+    setTelegramChatId("");
     setTargetType("contact");
     setTarget("");
     setTargetName("");
@@ -366,13 +394,18 @@ export default function Compose() {
     setLoading(true);
     setSuccess(null);
     const formData = new FormData();
-    formData.append("targetType", targetType);
-    if (targetType === "custom")
-      formData.append("target", getFullPhoneNumber());
-    else if (targetType === "jid") formData.append("target", customJid);
-    else if (targetType === "status")
-      formData.append("target", "status@broadcast");
-    else formData.append("target", target);
+    formData.append("sendPlatforms", sendPlatforms);
+    if (wantsTelegram) formData.append("telegramChatId", telegramChatId);
+
+    if (wantsWhatsAppTarget) {
+      formData.append("targetType", targetType);
+      if (targetType === "custom")
+        formData.append("target", getFullPhoneNumber());
+      else if (targetType === "jid") formData.append("target", customJid);
+      else if (targetType === "status")
+        formData.append("target", "status@broadcast");
+      else formData.append("target", target);
+    }
 
     formData.append("messageType", messageType);
     formData.append("text", text);
@@ -403,12 +436,16 @@ export default function Compose() {
       const data = await response.json();
       if (data.success) {
         setError(null);
+        const baseMessage =
+          data.message ||
+          (isScheduled
+            ? "Message scheduled successfully."
+            : "Message queued successfully.");
         resetComposeForm();
         setSuccess(
-          data.message ||
-            (isScheduled
-              ? "Message scheduled successfully."
-              : "Message queued successfully."),
+          data.data?.telegramWarning
+            ? `${baseMessage} ${data.data.telegramWarning}`
+            : baseMessage,
         );
       } else {
         setError(data.error || "Failed to send message");
@@ -445,6 +482,8 @@ export default function Compose() {
     templates,
     labels,
     connectionState,
+    telegramChats = [],
+    telegramConnected = false,
   } = pageData;
 
   return (
@@ -524,401 +563,528 @@ export default function Compose() {
                     <i className="fa-solid fa-users text-primary" />
                     1. Select Recipient
                   </h2>
-                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4">
-                    {TARGET_OPTIONS.map((type) => (
-                      <button
-                        type="button"
-                        key={type.id}
-                        onClick={() => {
-                          setTargetType(type.id);
-                          setTarget("");
-                        }}
-                        className={`btn h-auto py-3 px-2 flex-col gap-2 relative min-h-[5rem] transition-all duration-200 ${targetType === type.id ? "btn-primary" : "btn-outline border-base-300 hover:bg-base-200 hover:border-base-300 text-base-content"}`}
-                      >
-                        <i className={`${type.icon} text-xl`} />
-                        <span className="text-xs font-normal">
-                          {type.label}
-                        </span>
-                        {targetType === type.id && (
-                          <div className="absolute top-2 right-2 text-primary-content">
-                            <i className="fa-solid fa-circle-check" />
-                          </div>
-                        )}
-                      </button>
-                    ))}
+
+                  <div
+                    role="tablist"
+                    className="tabs tabs-box bg-base-200 p-1 mb-1 w-full sm:w-fit"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      className={`tab gap-2 ${sendPlatforms === "whatsapp" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
+                      onClick={() => setSendPlatforms("whatsapp")}
+                    >
+                      <i className="fa-brands fa-whatsapp" />
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      disabled={messageType === "album" || !telegramConnected}
+                      title={
+                        !telegramConnected
+                          ? "Connect Telegram first"
+                          : messageType === "album"
+                            ? "Albums are WhatsApp-only"
+                            : undefined
+                      }
+                      className={`tab gap-2 ${sendPlatforms === "both" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
+                      onClick={() => setSendPlatforms("both")}
+                    >
+                      <i className="fa-brands fa-whatsapp" />
+                      <span>+</span>
+                      <i className="fa-brands fa-telegram" />
+                      Both
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      disabled={messageType === "album" || !telegramConnected}
+                      title={
+                        !telegramConnected
+                          ? "Connect Telegram first"
+                          : messageType === "album"
+                            ? "Albums are WhatsApp-only"
+                            : undefined
+                      }
+                      className={`tab gap-2 ${sendPlatforms === "telegram" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
+                      onClick={() => setSendPlatforms("telegram")}
+                    >
+                      <i className="fa-brands fa-telegram" />
+                      Telegram
+                    </button>
                   </div>
+                  {!telegramConnected && (
+                    <p className="text-xs text-base-content/50 mb-4">
+                      <i className="fa-solid fa-circle-info" /> Telegram isn't
+                      connected yet.{" "}
+                      <Link to="/telegram" className="link link-primary">
+                        Set it up
+                      </Link>{" "}
+                      to send there too.
+                    </p>
+                  )}
 
-                  <div className="mt-6 p-4 bg-base-200/50 rounded-lg overflow-visible">
-                    <div className="relative min-h-[80px]">
-                      {targetType === "contact" && (
-                        <div className="form-control">
-                          <label htmlFor="field-9" className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-user text-primary" />
-                              WhatsApp Contact
-                            </span>
-                          </label>
-                          <select
-                            id="field-9"
-                            className="select  w-full"
-                            value={target}
-                            onChange={(event) => {
-                              setTarget(event.target.value);
-                              setTargetName(
-                                event.target.options[event.target.selectedIndex]
-                                  .dataset.name || "",
-                              );
+                  {wantsWhatsAppTarget && (
+                    <>
+                      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4 mt-4">
+                        {TARGET_OPTIONS.map((type) => (
+                          <button
+                            type="button"
+                            key={type.id}
+                            onClick={() => {
+                              setTargetType(type.id);
+                              setTarget("");
                             }}
+                            className={`btn h-auto py-3 px-2 flex-col gap-2 relative min-h-[5rem] transition-all duration-200 ${targetType === type.id ? "btn-primary" : "btn-outline border-base-300 hover:bg-base-200 hover:border-base-300 text-base-content"}`}
                           >
-                            <option value="">Select a contact...</option>
-                            {contacts.map((contact) => {
-                              const label =
-                                contact.name ||
-                                contact.notify ||
-                                contact.phoneNumber ||
-                                (contact.jid ? contact.jid.split("@")[0] : "");
-                              return (
-                                <option
-                                  key={contact.jid}
-                                  value={contact.jid}
-                                  data-name={label}
-                                >
-                                  {label}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-                      )}
-
-                      {targetType === "group" && (
-                        <div className="form-control">
-                          <label htmlFor="field-8" className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-users text-primary" />
-                              WhatsApp Group
+                            <i className={`${type.icon} text-xl`} />
+                            <span className="text-xs font-normal">
+                              {type.label}
                             </span>
-                          </label>
-                          <select
-                            id="field-8"
-                            className="select  w-full"
-                            value={target}
-                            onChange={(event) => {
-                              setTarget(event.target.value);
-                              setTargetName(
-                                event.target.options[event.target.selectedIndex]
-                                  .dataset.name || "",
-                              );
-                            }}
-                          >
-                            <option value="" data-name="">
-                              Select a group...
-                            </option>
-                            {groups.map((group) => (
-                              <option
-                                key={group.jid}
-                                value={group.jid}
-                                data-name={group.name || group.subject}
-                              >
-                                {group.name || group.subject}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {targetType === "local_contact" && (
-                        <div className="form-control">
-                          <label htmlFor="field-7" className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-address-book text-primary" />
-                              Local Contact
-                            </span>
-                          </label>
-                          <select
-                            id="field-7"
-                            className="select  w-full"
-                            value={target}
-                            onChange={(event) => {
-                              setTarget(event.target.value);
-                              setTargetName(
-                                event.target.options[event.target.selectedIndex]
-                                  .dataset.name || "",
-                              );
-                            }}
-                          >
-                            <option value="" data-name="">
-                              Select a contact...
-                            </option>
-                            {localContacts.map((contact) => (
-                              <option
-                                key={contact._id}
-                                value={contact.phoneNumber}
-                                data-name={contact.name}
-                              >
-                                {contact.name} ({contact.phoneNumber})
-                              </option>
-                            ))}
-                          </select>
-                          <div className="label">
-                            <Link
-                              to="/contacts"
-                              className="text-sm link link-primary gap-1"
-                            >
-                              <i className="fa-solid fa-gear" />
-                              Manage Contacts
-                            </Link>
-                          </div>
-                        </div>
-                      )}
-
-                      {targetType === "contact_group" && (
-                        <div className="form-control">
-                          <label htmlFor="field-6" className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-folder-open text-primary" />
-                              Local Group
-                            </span>
-                          </label>
-                          <select
-                            id="field-6"
-                            className="select  w-full"
-                            value={target}
-                            onChange={(event) => {
-                              setTarget(event.target.value);
-                              setTargetName(
-                                event.target.options[event.target.selectedIndex]
-                                  .dataset.name || "",
-                              );
-                            }}
-                          >
-                            <option value="" data-name="">
-                              Select a group...
-                            </option>
-                            {contactGroups.map((group) => (
-                              <option
-                                key={group.id}
-                                value={`lg_${group.id}`}
-                                data-name={group.name}
-                              >
-                                {group.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {targetType === "custom" && (
-                        <div className="form-control">
-                          <div className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-phone text-primary" />
-                              Phone Number
-                            </span>
-                          </div>
-                          <div className="flex gap-2">
-                            <div className="flex-1">
-                              <input
-                                type="tel"
-                                ref={(el) => {
-                                  phoneInputRef.current = el;
-                                  if (el) initPhoneInput();
-                                }}
-                                className="input  w-full pl-10"
-                                placeholder="Enter phone number"
-                                value={customNumber}
-                                onBlur={validatePhone}
-                                onChange={(event) => {
-                                  setCustomNumber(event.target.value);
-                                  validatePhone();
-                                }}
-                              />
-                            </div>
-                          </div>
-                          <div className="label">
-                            <span className="text-sm opacity-70 text-wrap text-center">
-                              Select your country, then enter the number.
-                            </span>
-                            {!isPhoneValid && customNumber && (
-                              <span className="text-error text-xs">
-                                Invalid format
-                              </span>
+                            {targetType === type.id && (
+                              <div className="absolute top-2 right-2 text-primary-content">
+                                <i className="fa-solid fa-circle-check" />
+                              </div>
                             )}
-                          </div>
-                        </div>
-                      )}
+                          </button>
+                        ))}
+                      </div>
 
-                      {targetType === "channel" && (
-                        <div className="form-control">
-                          <label htmlFor="field-5" className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-bullhorn text-primary" />
-                              Channel
-                            </span>
-                          </label>
-                          <select
-                            id="field-5"
-                            className="select  w-full"
-                            value={target}
-                            onChange={(event) => {
-                              setTarget(event.target.value);
-                              setTargetName(
-                                event.target.options[event.target.selectedIndex]
-                                  .dataset.name || "",
-                              );
-                            }}
-                          >
-                            <option value="">Select a channel...</option>
-                            {channels.map((channel) => (
-                              <option
-                                key={channel.jid}
-                                value={channel.jid}
-                                data-name={channel.name}
+                      <div className="mt-6 p-4 bg-base-200/50 rounded-lg overflow-visible">
+                        <div className="relative min-h-[80px]">
+                          {targetType === "contact" && (
+                            <div className="form-control">
+                              <label htmlFor="field-9" className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-user text-primary" />
+                                  WhatsApp Contact
+                                </span>
+                              </label>
+                              <select
+                                id="field-9"
+                                className="select  w-full"
+                                value={target}
+                                onChange={(event) => {
+                                  setTarget(event.target.value);
+                                  setTargetName(
+                                    event.target.options[
+                                      event.target.selectedIndex
+                                    ].dataset.name || "",
+                                  );
+                                }}
                               >
-                                {channel.name}
-                                {channel.subscriberCount
-                                  ? ` (${formatCount(channel.subscriberCount)} subs)`
-                                  : ""}
-                              </option>
-                            ))}
-                          </select>
-                          <div
-                            role="alert"
-                            className="alert alert-info mt-3 text-sm"
-                          >
-                            <i className="fa-solid fa-circle-info" />
-                            <div>
-                              <span className="font-semibold">
-                                Channel Posting:
-                              </span>{" "}
-                              <span>
-                                Channels accept{" "}
-                                <strong>
-                                  text, image, video, audio, and albums
-                                </strong>
-                                . Documents are not supported by WhatsApp
-                                channels.
-                              </span>
+                                <option value="">Select a contact...</option>
+                                {contacts.map((contact) => {
+                                  const label =
+                                    contact.name ||
+                                    contact.notify ||
+                                    contact.phoneNumber ||
+                                    (contact.jid
+                                      ? contact.jid.split("@")[0]
+                                      : "");
+                                  return (
+                                    <option
+                                      key={contact.jid}
+                                      value={contact.jid}
+                                      data-name={label}
+                                    >
+                                      {label}
+                                    </option>
+                                  );
+                                })}
+                              </select>
                             </div>
-                          </div>
-                        </div>
-                      )}
+                          )}
 
-                      {targetType === "jid" && (
-                        <div className="form-control">
-                          <div
-                            role="alert"
-                            className="alert alert-error mb-3 text-sm"
-                          >
-                            <i className="fa-solid fa-skull-crossbones" />
-                            <div>
-                              <span className="font-bold">
-                                ⚠️ Developers Only!
-                              </span>
-                              <p className="text-xs mt-1">
-                                This feature is for advanced users who
-                                understand WhatsApp JID formats. Incorrect JIDs
-                                may cause errors or unexpected behavior.
-                              </p>
-                            </div>
-                          </div>
-                          <div className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-code text-primary" />
-                              Custom JID
-                            </span>
-                          </div>
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              className="input  w-full font-mono flex-1"
-                              placeholder="e.g. 201000000000@s.whatsapp.net"
-                              value={customJid}
-                              onChange={(event) =>
-                                setCustomJid(event.target.value)
-                              }
-                            />
-                          </div>
-                          <div className="label">
-                            <span className="text-sm opacity-70 text-wrap text-center">
-                              Valid formats:{" "}
-                              <code className="text-xs">
-                                number@s.whatsapp.net
-                              </code>
-                              , <code className="text-xs">groupid@g.us</code>,{" "}
-                              <code className="text-xs">
-                                newsletter@newsletter
-                              </code>
-                            </span>
-                          </div>
-                        </div>
-                      )}
-
-                      {targetType === "status" && (
-                        <div className="alert alert-info gap-2">
-                          <i className="fa-solid fa-circle-info" />
-                          Selected: My Status
-                        </div>
-                      )}
-
-                      {targetType === "label" && (
-                        <div className="form-control">
-                          <label htmlFor="field-4" className="label">
-                            <span className=" font-medium flex items-center gap-2">
-                              <i className="fa-solid fa-tag text-primary" />
-                              WhatsApp Label
-                            </span>
-                          </label>
-                          <select
-                            id="field-4"
-                            className="select  w-full"
-                            value={target}
-                            onChange={(event) => setTarget(event.target.value)}
-                          >
-                            <option value="">Select a label...</option>
-                            {(labels || []).map((label) => (
-                              <option key={label.waId} value={label.waId}>
-                                {label.name}
-                              </option>
-                            ))}
-                          </select>
-                          {labelChats.length > 0 && (
-                            <div className="mt-3">
-                              <p className="text-xs text-base-content/60 mb-2">
-                                <i className="fa-solid fa-users text-primary" />{" "}
-                                {labelChats.length} chats will receive this
-                                message (auto-campaign)
-                              </p>
-                              <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                                {labelChats.map((c) => (
-                                  <span
-                                    key={c.jid}
-                                    className="badge badge-sm badge-ghost"
+                          {targetType === "group" && (
+                            <div className="form-control">
+                              <label htmlFor="field-8" className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-users text-primary" />
+                                  WhatsApp Group
+                                </span>
+                              </label>
+                              <select
+                                id="field-8"
+                                className="select  w-full"
+                                value={target}
+                                onChange={(event) => {
+                                  setTarget(event.target.value);
+                                  setTargetName(
+                                    event.target.options[
+                                      event.target.selectedIndex
+                                    ].dataset.name || "",
+                                  );
+                                }}
+                              >
+                                <option value="" data-name="">
+                                  Select a group...
+                                </option>
+                                {groups.map((group) => (
+                                  <option
+                                    key={group.jid}
+                                    value={group.jid}
+                                    data-name={group.name || group.subject}
                                   >
-                                    {c.name || c.jid}
-                                  </span>
+                                    {group.name || group.subject}
+                                  </option>
                                 ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {targetType === "local_contact" && (
+                            <div className="form-control">
+                              <label htmlFor="field-7" className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-address-book text-primary" />
+                                  Local Contact
+                                </span>
+                              </label>
+                              <select
+                                id="field-7"
+                                className="select  w-full"
+                                value={target}
+                                onChange={(event) => {
+                                  setTarget(event.target.value);
+                                  setTargetName(
+                                    event.target.options[
+                                      event.target.selectedIndex
+                                    ].dataset.name || "",
+                                  );
+                                }}
+                              >
+                                <option value="" data-name="">
+                                  Select a contact...
+                                </option>
+                                {localContacts.map((contact) => (
+                                  <option
+                                    key={contact._id}
+                                    value={contact.phoneNumber}
+                                    data-name={contact.name}
+                                  >
+                                    {contact.name} ({contact.phoneNumber})
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="label">
+                                <Link
+                                  to="/contacts"
+                                  className="text-sm link link-primary gap-1"
+                                >
+                                  <i className="fa-solid fa-gear" />
+                                  Manage Contacts
+                                </Link>
                               </div>
                             </div>
                           )}
-                          {target && labelChats.length === 0 && (
-                            <p className="text-xs text-base-content/50 mt-1">
-                              <i className="fa-solid fa-spinner fa-spin" />{" "}
-                              Loading chats...
-                            </p>
+
+                          {targetType === "contact_group" && (
+                            <div className="form-control">
+                              <label htmlFor="field-6" className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-folder-open text-primary" />
+                                  Local Group
+                                </span>
+                              </label>
+                              <select
+                                id="field-6"
+                                className="select  w-full"
+                                value={target}
+                                onChange={(event) => {
+                                  setTarget(event.target.value);
+                                  setTargetName(
+                                    event.target.options[
+                                      event.target.selectedIndex
+                                    ].dataset.name || "",
+                                  );
+                                }}
+                              >
+                                <option value="" data-name="">
+                                  Select a group...
+                                </option>
+                                {contactGroups.map((group) => (
+                                  <option
+                                    key={group.id}
+                                    value={`lg_${group.id}`}
+                                    data-name={group.name}
+                                  >
+                                    {group.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           )}
-                          <div
-                            role="alert"
-                            className="alert alert-info mt-3 text-xs"
-                          >
-                            <i className="fa-solid fa-shield-halved" />
-                            Sending to a label auto-creates a campaign with
-                            random delays to reduce ban risk.
-                          </div>
+
+                          {targetType === "custom" && (
+                            <div className="form-control">
+                              <div className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-phone text-primary" />
+                                  Phone Number
+                                </span>
+                              </div>
+                              <div className="flex gap-2">
+                                <div className="flex-1">
+                                  <input
+                                    type="tel"
+                                    ref={(el) => {
+                                      phoneInputRef.current = el;
+                                      if (el) initPhoneInput();
+                                    }}
+                                    className="input  w-full pl-10"
+                                    placeholder="Enter phone number"
+                                    value={customNumber}
+                                    onBlur={validatePhone}
+                                    onChange={(event) => {
+                                      setCustomNumber(event.target.value);
+                                      validatePhone();
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                              <div className="label">
+                                <span className="text-sm opacity-70 text-wrap text-center">
+                                  Select your country, then enter the number.
+                                </span>
+                                {!isPhoneValid && customNumber && (
+                                  <span className="text-error text-xs">
+                                    Invalid format
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {targetType === "channel" && (
+                            <div className="form-control">
+                              <label htmlFor="field-5" className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-bullhorn text-primary" />
+                                  Channel
+                                </span>
+                              </label>
+                              <select
+                                id="field-5"
+                                className="select  w-full"
+                                value={target}
+                                onChange={(event) => {
+                                  setTarget(event.target.value);
+                                  setTargetName(
+                                    event.target.options[
+                                      event.target.selectedIndex
+                                    ].dataset.name || "",
+                                  );
+                                }}
+                              >
+                                <option value="">Select a channel...</option>
+                                {channels.map((channel) => (
+                                  <option
+                                    key={channel.jid}
+                                    value={channel.jid}
+                                    data-name={channel.name}
+                                  >
+                                    {channel.name}
+                                    {channel.subscriberCount
+                                      ? ` (${formatCount(channel.subscriberCount)} subs)`
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                              <div
+                                role="alert"
+                                className="alert alert-info mt-3 text-sm"
+                              >
+                                <i className="fa-solid fa-circle-info" />
+                                <div>
+                                  <span className="font-semibold">
+                                    Channel Posting:
+                                  </span>{" "}
+                                  <span>
+                                    Channels accept{" "}
+                                    <strong>
+                                      text, image, video, audio, and albums
+                                    </strong>
+                                    . Documents are not supported by WhatsApp
+                                    channels.
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {targetType === "jid" && (
+                            <div className="form-control">
+                              <div
+                                role="alert"
+                                className="alert alert-error mb-3 text-sm"
+                              >
+                                <i className="fa-solid fa-skull-crossbones" />
+                                <div>
+                                  <span className="font-bold">
+                                    ⚠️ Developers Only!
+                                  </span>
+                                  <p className="text-xs mt-1">
+                                    This feature is for advanced users who
+                                    understand WhatsApp JID formats. Incorrect
+                                    JIDs may cause errors or unexpected
+                                    behavior.
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-code text-primary" />
+                                  Custom JID
+                                </span>
+                              </div>
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  className="input  w-full font-mono flex-1"
+                                  placeholder="e.g. 201000000000@s.whatsapp.net"
+                                  value={customJid}
+                                  onChange={(event) =>
+                                    setCustomJid(event.target.value)
+                                  }
+                                />
+                              </div>
+                              <div className="label">
+                                <span className="text-sm opacity-70 text-wrap text-center">
+                                  Valid formats:{" "}
+                                  <code className="text-xs">
+                                    number@s.whatsapp.net
+                                  </code>
+                                  ,{" "}
+                                  <code className="text-xs">groupid@g.us</code>,{" "}
+                                  <code className="text-xs">
+                                    newsletter@newsletter
+                                  </code>
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {targetType === "status" && (
+                            <div className="alert alert-info gap-2">
+                              <i className="fa-solid fa-circle-info" />
+                              Selected: My Status
+                            </div>
+                          )}
+
+                          {targetType === "label" && (
+                            <div className="form-control">
+                              <label htmlFor="field-4" className="label">
+                                <span className=" font-medium flex items-center gap-2">
+                                  <i className="fa-solid fa-tag text-primary" />
+                                  WhatsApp Label
+                                </span>
+                              </label>
+                              <select
+                                id="field-4"
+                                className="select  w-full"
+                                value={target}
+                                onChange={(event) =>
+                                  setTarget(event.target.value)
+                                }
+                              >
+                                <option value="">Select a label...</option>
+                                {(labels || []).map((label) => (
+                                  <option key={label.waId} value={label.waId}>
+                                    {label.name}
+                                  </option>
+                                ))}
+                              </select>
+                              {labelChats.length > 0 && (
+                                <div className="mt-3">
+                                  <p className="text-xs text-base-content/60 mb-2">
+                                    <i className="fa-solid fa-users text-primary" />{" "}
+                                    {labelChats.length} chats will receive this
+                                    message (auto-campaign)
+                                  </p>
+                                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                                    {labelChats.map((c) => (
+                                      <span
+                                        key={c.jid}
+                                        className="badge badge-sm badge-ghost"
+                                      >
+                                        {c.name || c.jid}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              {target && labelChats.length === 0 && (
+                                <p className="text-xs text-base-content/50 mt-1">
+                                  <i className="fa-solid fa-spinner fa-spin" />{" "}
+                                  Loading chats...
+                                </p>
+                              )}
+                              <div
+                                role="alert"
+                                className="alert alert-info mt-3 text-xs"
+                              >
+                                <i className="fa-solid fa-shield-halved" />
+                                Sending to a label auto-creates a campaign with
+                                random delays to reduce ban risk.
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
+                    </>
+                  )}
+
+                  {wantsTelegram && (
+                    <div
+                      className={
+                        wantsWhatsAppTarget
+                          ? "mt-6 p-4 bg-base-200/50 rounded-lg"
+                          : ""
+                      }
+                    >
+                      <div className="form-control">
+                        <label htmlFor="telegram-chat" className="label">
+                          <span className="font-medium flex items-center gap-2">
+                            <i className="fa-brands fa-telegram text-primary" />
+                            Telegram Chat
+                          </span>
+                        </label>
+                        <select
+                          id="telegram-chat"
+                          className="select w-full"
+                          value={telegramChatId}
+                          onChange={(event) =>
+                            setTelegramChatId(event.target.value)
+                          }
+                        >
+                          <option value="">Select a chat...</option>
+                          {telegramChats
+                            .filter((chat) => chat.canPost)
+                            .map((chat) => (
+                              <option key={chat.chatId} value={chat.chatId}>
+                                {chat.label}
+                              </option>
+                            ))}
+                        </select>
+                        {telegramChats.length === 0 && (
+                          <div className="label">
+                            <span className="text-sm opacity-70">
+                              No Telegram chats yet.{" "}
+                              <Link
+                                to="/telegram"
+                                className="link link-primary"
+                              >
+                                Sync or add one
+                              </Link>
+                              .
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -1061,19 +1227,15 @@ export default function Compose() {
                   <div className="relative min-h-[200px]">
                     {messageType === "text" ? (
                       <div>
-                        <textarea
-                          className="textarea  w-full h-48 text-lg leading-relaxed"
-                          placeholder="Type your message here..."
+                        <MarkdownEditor
                           value={text}
-                          onChange={(event) => setText(event.target.value)}
+                          onChange={setText}
+                          label="Message"
+                          placeholder="Type your message here..."
+                          rows={7}
+                          platform="whatsapp"
                         />
-                        <div className="flex justify-between items-center mt-2 px-1">
-                          <div
-                            className="tooltip"
-                            data-tip="Add bold: *text*, Italic: _text_, Mono: ```text```"
-                          >
-                            <i className="fa-solid fa-circle-question text-base-content/50 hover:text-primary cursor-help" />
-                          </div>
+                        <div className="flex justify-end mt-1 px-1">
                           <span className="text-xs opacity-50">
                             {text.length} chars
                           </span>
@@ -1262,20 +1424,13 @@ export default function Compose() {
                           messageType,
                         ) && (
                           <div className="mt-4">
-                            <label htmlFor="field-3" className="label">
-                              <span className=" flex items-center gap-2">
-                                <i className="fa-solid fa-closed-captioning text-base-content/50" />
-                                Caption
-                              </span>
-                            </label>
-                            <textarea
-                              id="field-3"
-                              className="textarea  w-full h-20"
-                              placeholder="Add a caption..."
+                            <MarkdownEditor
                               value={caption}
-                              onChange={(event) =>
-                                setCaption(event.target.value)
-                              }
+                              onChange={setCaption}
+                              label="Caption"
+                              placeholder="Add a caption..."
+                              rows={3}
+                              platform="whatsapp"
                             />
                           </div>
                         )}
@@ -1463,7 +1618,7 @@ export default function Compose() {
                       {messageType === "text" && (
                         <div className="w-full h-full flex items-center justify-center p-8 text-center bg-black">
                           <div className="font-sans text-xl font-bold text-white break-words">
-                            {text || "Type a status..."}
+                            {previewText || "Type a status..."}
                           </div>
                         </div>
                       )}
@@ -1485,7 +1640,7 @@ export default function Compose() {
                           {caption && (
                             <div className="absolute bottom-10 left-0 w-full p-2 text-center">
                               <span className="bg-black/50 text-white px-2 py-1 rounded text-sm">
-                                {caption}
+                                {previewCaption}
                               </span>
                             </div>
                           )}
@@ -1514,7 +1669,7 @@ export default function Compose() {
                             <div className="chat chat-end w-full">
                               <div className="whatsapp-outgoing-bubble chat-bubble chat-bubble-success shadow-sm max-w-[85%] break-words text-sm">
                                 <div className="whitespace-pre-wrap">
-                                  {text}
+                                  {previewText}
                                 </div>
                                 <div className="text-[9px] text-right mt-0.5 opacity-60 flex justify-end gap-1 items-center">
                                   <span>
@@ -1676,7 +1831,7 @@ export default function Compose() {
                                     ) && (
                                       <div className="px-1 pb-1 pt-1">
                                         <div className="text-sm whitespace-pre-wrap break-words">
-                                          {caption}
+                                          {previewCaption}
                                         </div>
                                       </div>
                                     )}

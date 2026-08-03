@@ -5,6 +5,7 @@
 
 import { CHANNELS } from "../events/channels.js";
 import { createLogger } from "../lib/logger.js";
+import { toWhatsApp } from "../lib/richText.js";
 import { updateRecipientStatus } from "../services/campaign.js";
 import { markBullJobActive } from "../services/queue.js";
 
@@ -48,7 +49,7 @@ export async function processMessageJob(job, _sock, publisher) {
   switch (name) {
     case "send-text":
       if (!data.text) throw new Error("Missing text content");
-      result = await sendTextMessage(data.jid, data.text);
+      result = await sendTextMessage(data.jid, toWhatsApp(data.text));
       break;
 
     case "send-media":
@@ -67,7 +68,7 @@ export async function processMessageJob(job, _sock, publisher) {
       result = await sendMediaAlbum(
         data.jid,
         data.mediaPaths,
-        data.caption || "",
+        toWhatsApp(data.caption || ""),
       );
       break;
 
@@ -122,22 +123,23 @@ async function _sendMedia(
     sendMediaFromUrl,
   },
 ) {
+  const caption = toWhatsApp(data.caption || "");
   switch (data.type || data.messageType) {
     case "image":
       return data.mediaUrl
-        ? sendMediaFromUrl(data.jid, "image", data.mediaUrl, data.caption || "")
+        ? sendMediaFromUrl(data.jid, "image", data.mediaUrl, caption)
         : sendImageMessage(
             data.jid,
             data.mediaPath || data.mediaPaths?.[0],
-            data.caption || "",
+            caption,
           );
     case "video":
       return data.mediaUrl
-        ? sendMediaFromUrl(data.jid, "video", data.mediaUrl, data.caption || "")
+        ? sendMediaFromUrl(data.jid, "video", data.mediaUrl, caption)
         : sendVideoMessage(
             data.jid,
             data.mediaPath || data.mediaPaths?.[0],
-            data.caption || "",
+            caption,
           );
     case "audio":
       return data.mediaUrl
@@ -151,7 +153,7 @@ async function _sendMedia(
       return sendDocumentMessage(
         data.jid,
         data.mediaPath || data.mediaPaths?.[0],
-        data.caption || "",
+        caption,
       );
     default:
       throw new Error(`Unknown media type: ${data.type}`);
@@ -169,13 +171,13 @@ async function _processCampaignBatch(job, data, senders, publisher) {
     let result;
     switch (data.messageType) {
       case "text":
-        result = await senders.sendTextMessage(jid, data.text);
+        result = await senders.sendTextMessage(jid, toWhatsApp(data.text));
         break;
       case "album":
         result = await senders.sendMediaAlbum(
           jid,
           data.mediaPaths,
-          data.caption,
+          toWhatsApp(data.caption || ""),
         );
         break;
       default:

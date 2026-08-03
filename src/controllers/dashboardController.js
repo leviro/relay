@@ -39,6 +39,9 @@ import {
   rescheduleMessage,
 } from "../services/scheduler.js";
 import { getConnectionState } from "../services/sessionState.js";
+import { getActiveToken as getActiveTelegramToken } from "../services/telegramApi.js";
+import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
+import { addTelegramMessage } from "../services/telegramMessages.js";
 import * as templatesService from "../services/templates.js";
 import * as validationService from "../services/validation.js";
 import {
@@ -126,6 +129,8 @@ export async function showCompose(req, res) {
     contactGroups,
     templates,
     labels,
+    telegramChats,
+    telegramToken,
   ] = await Promise.all([
     getContacts(),
     getGroups(),
@@ -136,6 +141,8 @@ export async function showCompose(req, res) {
     contactsService.getGroups(),
     templatesService.getAllTemplates(),
     loadLabels(),
+    listTelegramChats({ activeOnly: true }),
+    getActiveTelegramToken(),
   ]);
 
   const state = getConnectionState();
@@ -165,6 +172,8 @@ export async function showCompose(req, res) {
       templates,
       labels,
       connectionState: state,
+      telegramChats,
+      telegramConnected: Boolean(telegramToken),
     },
   });
 }
@@ -215,7 +224,18 @@ export async function handleCompose(req, res) {
       bypassWorkingHours = false,
       saveToGallery = false,
       galleryItemIds,
+      sendPlatforms = "whatsapp",
+      telegramChatId,
     } = req.body;
+
+    // Telegram is an independent destination picked directly in Compose (its
+    // own chat picker), not derived from the WhatsApp target or any
+    // ChannelLink mirror — so it applies regardless of which WhatsApp target
+    // path (single target, label campaign, local-group campaign) is taken
+    // below, and "telegram only" skips WhatsApp entirely.
+    const wantsTelegram =
+      sendPlatforms === "both" || sendPlatforms === "telegram";
+    const wantsWhatsApp = sendPlatforms !== "telegram";
 
     // "Save to gallery" runs before anything is queued, because the queue
     // deletes a message's media once it has been delivered.
@@ -230,6 +250,72 @@ export async function handleCompose(req, res) {
     if (galleryIds.length > 0) {
       const { materializeForSend } = await import("../services/gallery.js");
       mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
+    }
+
+    if (wantsTelegram && !telegramChatId) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, ["Select a Telegram chat"]);
+    }
+    if (wantsTelegram && messageType === "album") {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        "Albums are not supported for Telegram yet — send to WhatsApp only, or send the images as separate messages",
+      ]);
+    }
+    if (wantsTelegram && recurrence) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        "Recurring schedules are not supported for Telegram sends",
+      ]);
+    }
+
+    // Telegram-only: none of the WhatsApp target/campaign logic below applies.
+    if (!wantsWhatsApp) {
+      const supportedTelegramTypes = new Set([
+        "text",
+        "image",
+        "video",
+        "audio",
+        "document",
+      ]);
+      if (!supportedTelegramTypes.has(messageType)) {
+        cleanupUnclaimedUploads();
+        return sendValidationError(res, ["Invalid message type"]);
+      }
+      if (messageType === "text" && !text) {
+        cleanupUnclaimedUploads();
+        return sendValidationError(res, ["Text is required for text messages"]);
+      }
+      if (messageType !== "text" && mediaPaths.length === 0) {
+        cleanupUnclaimedUploads();
+        return sendValidationError(res, ["Media file is required"]);
+      }
+
+      try {
+        const messages = await sendTelegramForCompose({
+          chatId: telegramChatId,
+          messageType,
+          text,
+          caption,
+          mediaPaths,
+          scheduleAt: scheduleAt || null,
+        });
+        for (const filePath of mediaPaths) claimedPaths.add(filePath);
+        logger.info(
+          `Dashboard: ${messages.length} Telegram job(s) created by ${req.user.username}`,
+        );
+        return sendSuccess(
+          res,
+          { type: "telegram", telegramChatId, count: messages.length },
+          scheduleAt
+            ? "Message scheduled successfully"
+            : "Message queued for sending",
+        );
+      } catch (error) {
+        cleanupUnclaimedUploads();
+        logger.error({ err: error }, "Telegram compose error");
+        return sendError(res, error, 500);
+      }
     }
 
     if (
@@ -267,6 +353,16 @@ export async function handleCompose(req, res) {
         { bypassWorkingHours: bypassWorkingHours === "true" },
       );
       for (const filePath of mediaPaths) claimedPaths.add(filePath);
+      const telegramWarning = wantsTelegram
+        ? await sendTelegramSideEffect({
+            chatId: telegramChatId,
+            messageType,
+            text,
+            caption,
+            mediaPaths,
+            scheduleAt: scheduleAt || null,
+          })
+        : null;
       return sendSuccess(
         res,
         {
@@ -274,6 +370,7 @@ export async function handleCompose(req, res) {
           campaignId: campaign._id.toString(),
           totalRecipients: campaign.totalRecipients,
           redirectTo: `/campaign/${campaign._id}`,
+          telegramWarning,
         },
         `Campaign created for ${campaign.totalRecipients} label recipients`,
       );
@@ -309,6 +406,16 @@ export async function handleCompose(req, res) {
         { bypassWorkingHours: bypassWorkingHours === "true" },
       );
       for (const filePath of mediaPaths) claimedPaths.add(filePath);
+      const telegramWarning = wantsTelegram
+        ? await sendTelegramSideEffect({
+            chatId: telegramChatId,
+            messageType,
+            text,
+            caption,
+            mediaPaths,
+            scheduleAt: scheduleAt || null,
+          })
+        : null;
       return sendSuccess(
         res,
         {
@@ -316,6 +423,7 @@ export async function handleCompose(req, res) {
           campaignId: campaign._id.toString(),
           totalRecipients: campaign.totalRecipients,
           redirectTo: `/campaign/${campaign._id}`,
+          telegramWarning,
         },
         `Campaign created for ${members.length} group members`,
       );
@@ -442,9 +550,19 @@ export async function handleCompose(req, res) {
     logger.info(
       `Dashboard: ${jobs.length} Job(s) created by ${req.user.username}`,
     );
+    const telegramWarning = wantsTelegram
+      ? await sendTelegramSideEffect({
+          chatId: telegramChatId,
+          messageType,
+          text,
+          caption,
+          mediaPaths,
+          scheduleAt: scheduleAt || null,
+        })
+      : null;
     return sendSuccess(
       res,
-      { job: jobs[0], count: jobs.length },
+      { job: jobs[0], count: jobs.length, telegramWarning },
       scheduleAt
         ? "Message scheduled successfully"
         : "Message queued for sending",
@@ -456,6 +574,102 @@ export async function handleCompose(req, res) {
     cleanupUnclaimedUploads();
     logger.error({ err: error }, "Compose error");
     return sendError(res, error, 500);
+  }
+}
+
+/**
+ * Copy an uploaded/gallery file so a "both" send can hand Telegram its own
+ * path — the WhatsApp queue deletes its media on delivery, and Telegram's
+ * queue does the same, so the two destinations cannot share one file.
+ *
+ * @param {string} mediaPath
+ * @returns {Promise<string>}
+ */
+async function duplicateForTelegram(mediaPath) {
+  const destPath = path.join(
+    config.uploadsDir,
+    `${uuidv4()}${path.extname(mediaPath)}`,
+  );
+  await fs.promises.copyFile(mediaPath, destPath);
+  return destPath;
+}
+
+/**
+ * Queue the Telegram side of a compose send. One message for text, or one
+ * per media file (mirroring how the WhatsApp loop above sends one job per
+ * file), all as canonical markdown rendered at actual send time.
+ *
+ * @param {object} params
+ * @param {string} params.chatId
+ * @param {string} params.messageType
+ * @param {string} [params.text]
+ * @param {string} [params.caption]
+ * @param {string[]} params.mediaPaths already-resolved local file paths
+ * @param {string|null} params.scheduleAt
+ * @param {boolean} [params.duplicateMedia] copy each file first — required
+ *   whenever the same paths are also queued for WhatsApp
+ * @returns {Promise<object[]>} the created TelegramMessage DTOs
+ */
+async function sendTelegramForCompose({
+  chatId,
+  messageType,
+  text,
+  caption,
+  mediaPaths,
+  scheduleAt,
+  duplicateMedia = false,
+}) {
+  if (messageType === "text") {
+    return [
+      await addTelegramMessage({
+        chatId,
+        type: "text",
+        text,
+        scheduleAt,
+        source: "dashboard",
+      }),
+    ];
+  }
+
+  const effectiveCaption = ["image", "video", "document"].includes(messageType)
+    ? caption || text || null
+    : caption || null;
+
+  const messages = [];
+  for (const mediaPath of mediaPaths) {
+    const path_ = duplicateMedia
+      ? await duplicateForTelegram(mediaPath)
+      : mediaPath;
+    messages.push(
+      await addTelegramMessage({
+        chatId,
+        type: messageType,
+        caption: effectiveCaption,
+        mediaPath: path_,
+        scheduleAt,
+        source: "dashboard",
+      }),
+    );
+  }
+  return messages;
+}
+
+/**
+ * Telegram fan-out for a "both" send: the WhatsApp side has already been
+ * queued successfully by the time this runs, so a Telegram failure here is
+ * reported back as a warning rather than failing the whole request — the
+ * user's WhatsApp message is already committed.
+ *
+ * @param {object} params same shape as {@link sendTelegramForCompose}, minus `duplicateMedia`
+ * @returns {Promise<string|null>} a warning message, or null on success
+ */
+async function sendTelegramSideEffect(params) {
+  try {
+    await sendTelegramForCompose({ ...params, duplicateMedia: true });
+    return null;
+  } catch (error) {
+    logger.error({ err: error }, "Telegram compose fan-out failed");
+    return `Telegram send failed: ${error.message}`;
   }
 }
 

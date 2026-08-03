@@ -69,6 +69,14 @@ export async function startWorkerRuntime() {
 
   await initWhatsApp(redisBroadcaster);
 
+  const { setTelegramUserBroadcaster, initTelegramUserClient } = await import(
+    "../services/telegramUserClient.js"
+  );
+  setTelegramUserBroadcaster((data) =>
+    publisher.publish(CHANNELS.TELEGRAM_USER_SESSION, JSON.stringify(data)),
+  );
+  await initTelegramUserClient();
+
   const processCommand = async (job) => {
     const { command, payload } = job.data || {};
     const commandMaxAge =
@@ -131,8 +139,9 @@ export async function startWorkerRuntime() {
         const { getActiveToken } = await import("../services/telegramApi.js");
         const token = await getActiveToken();
         if (!token) throw new Error("Telegram is not connected");
-        const { syncFromUpdates } =
-          await import("../services/telegramDirectory.js");
+        const { syncFromUpdates } = await import(
+          "../services/telegramDirectory.js"
+        );
         const summary = await syncFromUpdates(token);
         await publisher.publish(
           CHANNELS.TELEGRAM_SYNC,
@@ -170,6 +179,51 @@ export async function startWorkerRuntime() {
         }
         await deleteMessage(jid, messageKey);
         return { deleted: true };
+      }
+      case COMMANDS.TELEGRAM_USER_START_LOGIN: {
+        const { phoneNumber } = verified.data || {};
+        const { startLogin } = await import(
+          "../services/telegramUserClient.js"
+        );
+        return startLogin(phoneNumber);
+      }
+      case COMMANDS.TELEGRAM_USER_SUBMIT_CODE: {
+        const { code } = verified.data || {};
+        const { submitCode } = await import(
+          "../services/telegramUserClient.js"
+        );
+        return submitCode(code);
+      }
+      case COMMANDS.TELEGRAM_USER_SUBMIT_PASSWORD: {
+        const { password } = verified.data || {};
+        const { submitPassword } = await import(
+          "../services/telegramUserClient.js"
+        );
+        return submitPassword(password);
+      }
+      case COMMANDS.TELEGRAM_USER_LOGOUT: {
+        const { logout } = await import("../services/telegramUserClient.js");
+        return logout();
+      }
+      case COMMANDS.TELEGRAM_USER_STATUS: {
+        const { getStatus } = await import("../services/telegramUserClient.js");
+        return getStatus();
+      }
+      case COMMANDS.TELEGRAM_USER_SYNC_DIALOGS: {
+        const { syncDialogs } = await import(
+          "../services/telegramUserClient.js"
+        );
+        return syncDialogs();
+      }
+      case COMMANDS.TELEGRAM_USER_SEND: {
+        const { chatId, text, mediaPath } = verified.data || {};
+        if (typeof chatId !== "string" || !chatId) {
+          throw new Error("A Telegram chat is required");
+        }
+        const { sendUserMessage } = await import(
+          "../services/telegramUserClient.js"
+        );
+        return sendUserMessage({ chatId, text, mediaPath });
       }
     }
     return { command, completedAt: new Date().toISOString() };
@@ -216,8 +270,9 @@ export async function startWorkerRuntime() {
   messageWorker = new Worker(
     "messages",
     async (job) => {
-      const { getSocket, isReadyForMessages } =
-        await import("../services/whatsapp.js");
+      const { getSocket, isReadyForMessages } = await import(
+        "../services/whatsapp.js"
+      );
       if (!isReadyForMessages()) {
         await messageWorker.rateLimit(config.queue.disconnectedPauseMs);
         throw Worker.RateLimitError();
@@ -326,7 +381,7 @@ export async function startWorkerRuntime() {
     TELEGRAM_QUEUE_NAME,
     (job) => processTelegramJob(job, publisher),
     {
-      connection: redisConnection,
+      ...bullMqConnectionOptions(),
       autorun: false,
       concurrency: config.telegramQueue.concurrency,
       limiter: {
@@ -395,6 +450,10 @@ export async function startWorkerRuntime() {
       await Promise.allSettled([...backgroundTasks]);
       const { getSocket } = await import("../services/whatsapp.js");
       getSocket()?.end?.();
+      const { disconnectTelegramUserClient } = await import(
+        "../services/telegramUserClient.js"
+      );
+      await disconnectTelegramUserClient();
       await publisher.quit();
       logger.info("Worker runtime stopped");
     },

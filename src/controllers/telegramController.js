@@ -9,7 +9,9 @@ import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import {
   TELEGRAM_ACCOUNT_PROJECTION,
+  TELEGRAM_USER_CHAT_PROJECTION,
   toTelegramAccountDto,
+  toTelegramUserChatDtoList,
 } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
@@ -27,7 +29,8 @@ import {
   TelegramAccount,
   updateTelegramAccount,
 } from "../models/TelegramAccount.js";
-import { addWorkerCommand } from "../queues/commandQueue.js";
+import { TelegramUserChat } from "../models/TelegramUserChat.js";
+import { addWorkerCommand, runWorkerCommand } from "../queues/commandQueue.js";
 import {
   deleteLink,
   listLinks,
@@ -430,5 +433,172 @@ export async function rescheduleMessage(req, res) {
     return sendSuccess(res, { message }, "Message rescheduled");
   } catch (err) {
     return sendError(res, err.message, 400);
+  }
+}
+
+// ============================================================
+// Personal account (MTProto) — a real Telegram user, not the bot above.
+// Every step is a durable worker command: the live connection belongs to
+// the worker process, the same boundary WhatsApp draws around Baileys.
+// ============================================================
+
+/**
+ * GET /api/telegram/user-session/status
+ */
+export async function getUserSessionStatus(_req, res) {
+  try {
+    const status = await runWorkerCommand(COMMANDS.TELEGRAM_USER_STATUS);
+    return sendSuccess(res, status);
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/user-session/login/start — send a login code
+ */
+export async function startUserLogin(req, res) {
+  try {
+    const phoneNumber = String(req.body.phoneNumber || "").trim();
+    if (!phoneNumber) {
+      return sendValidationError(res, ["A phone number is required"]);
+    }
+    const result = await runWorkerCommand(
+      COMMANDS.TELEGRAM_USER_START_LOGIN,
+      { phoneNumber },
+      30_000,
+    );
+    return sendSuccess(res, result, `Code sent to ${phoneNumber}`);
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/telegram/user-session/login/code — submit the code Telegram sent
+ */
+export async function submitUserLoginCode(req, res) {
+  try {
+    const code = String(req.body.code || "").trim();
+    if (!code) return sendValidationError(res, ["The login code is required"]);
+
+    const result = await runWorkerCommand(
+      COMMANDS.TELEGRAM_USER_SUBMIT_CODE,
+      { code },
+      30_000,
+    );
+    if (result.needsPassword) {
+      return sendSuccess(res, result, "Two-factor password required");
+    }
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.user_session.connect",
+      category: "settings",
+      details: { username: result.username, phoneNumber: result.phoneNumber },
+    });
+    return sendSuccess(res, result, "Telegram account connected");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/telegram/user-session/login/password — submit the 2FA password
+ */
+export async function submitUserLoginPassword(req, res) {
+  try {
+    const password = String(req.body.password || "");
+    if (!password)
+      return sendValidationError(res, ["The password is required"]);
+
+    const result = await runWorkerCommand(
+      COMMANDS.TELEGRAM_USER_SUBMIT_PASSWORD,
+      { password },
+      30_000,
+    );
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.user_session.connect",
+      category: "settings",
+      details: { username: result.username, phoneNumber: result.phoneNumber },
+    });
+    return sendSuccess(res, result, "Telegram account connected");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/telegram/user-session/logout
+ */
+export async function logoutUserSession(req, res) {
+  try {
+    await runWorkerCommand(COMMANDS.TELEGRAM_USER_LOGOUT);
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.user_session.logout",
+      category: "settings",
+    });
+    return sendSuccess(res, null, "Telegram account disconnected");
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/user-session/sync — refresh the dialog list
+ */
+export async function syncUserChats(_req, res) {
+  try {
+    const result = await runWorkerCommand(
+      COMMANDS.TELEGRAM_USER_SYNC_DIALOGS,
+      null,
+      45_000,
+    );
+    return sendSuccess(res, result, `Synced ${result.count} chats`);
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * GET /api/telegram/user-session/chats
+ *
+ * A plain read of the last synced dialog list — no need to round-trip to the
+ * worker for this the way the sync above does.
+ */
+export async function getUserChats(_req, res) {
+  try {
+    const docs = await TelegramUserChat.find({}, TELEGRAM_USER_CHAT_PROJECTION)
+      .sort({ title: 1 })
+      .lean();
+    return sendSuccess(res, { chats: toTelegramUserChatDtoList(docs) });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/telegram/user-session/send — send as the connected user
+ */
+export async function sendUserMessage(req, res) {
+  const uploaded = req.file?.path ? [req.file.path] : [];
+  try {
+    const chatId = String(req.body.chatId || "").trim();
+    if (!chatId) return sendValidationError(res, ["A chat is required"]);
+    if (!req.body.text && !req.file) {
+      return sendValidationError(res, ["A message or media file is required"]);
+    }
+
+    const result = await runWorkerCommand(
+      COMMANDS.TELEGRAM_USER_SEND,
+      { chatId, text: req.body.text || "", mediaPath: req.file?.path || null },
+      60_000,
+    );
+    return sendSuccess(res, result, "Message sent");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  } finally {
+    cleanupFiles(uploaded);
   }
 }

@@ -1,4 +1,11 @@
-import { useId, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   applyMarker,
   MARKERS,
@@ -29,16 +36,23 @@ const PREVIEW_TABS = [
  * @param {number} [props.rows]
  * @param {string} [props.label]
  * @param {"whatsapp"|"telegram"|"both"} [props.platform] which previews to show
+ * @param {import("react").Ref<HTMLTextAreaElement>} [ref] forwarded to the
+ *   underlying textarea, so callers that need raw selection access (e.g. to
+ *   insert a `{{variable}}` at the cursor) can still get it.
  */
-export default function MarkdownEditor({
-  value,
-  onChange,
-  placeholder = "Write your message… **bold**, *italic*, ~~strike~~, `code`",
-  rows = 6,
-  label = "Message",
-  platform = "both",
-}) {
+const MarkdownEditor = forwardRef(function MarkdownEditor(
+  {
+    value,
+    onChange,
+    placeholder = "Write your message… **bold**, *italic*, ~~strike~~, `code`",
+    rows = 6,
+    label = "Message",
+    platform = "both",
+  },
+  ref,
+) {
   const textareaRef = useRef(null);
+  useImperativeHandle(ref, () => textareaRef.current);
   const editorId = useId();
   const [tab, setTab] = useState("rendered");
   const [showPreview, setShowPreview] = useState(true);
@@ -180,4 +194,6 @@ export default function MarkdownEditor({
       )}
     </div>
   );
-}
+});
+
+export default MarkdownEditor;

@@ -40,4 +40,18 @@ router.get("/messages", ctrl.getMessages);
 router.post("/messages/:jobId/cancel", ctrl.cancelMessage);
 router.post("/messages/:jobId/reschedule", ctrl.rescheduleMessage);
 
+// Personal account (MTProto) — a real Telegram user, not the bot above
+router.get("/user-session/status", ctrl.getUserSessionStatus);
+router.post("/user-session/login/start", ctrl.startUserLogin);
+router.post("/user-session/login/code", ctrl.submitUserLoginCode);
+router.post("/user-session/login/password", ctrl.submitUserLoginPassword);
+router.post("/user-session/logout", ctrl.logoutUserSession);
+router.post("/user-session/sync", ctrl.syncUserChats);
+router.get("/user-session/chats", ctrl.getUserChats);
+router.post(
+  "/user-session/send",
+  ctrl.uploadTelegramMedia.single("media"),
+  ctrl.sendUserMessage,
+);
+
 export default router;

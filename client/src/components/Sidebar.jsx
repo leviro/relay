@@ -33,7 +33,7 @@ function NavigationItems({ items, pathname, onNavigate, collapsed }) {
         onClick={onNavigate}
         title={collapsed ? item.label : undefined}
       >
-        <i className={`fa-solid ${item.icon} icon-md shrink-0`} />
+        <i className={`fa-solid ${item.icon} shrink-0`} />
         <span className={collapsed ? "lg:sr-only" : ""}>{item.label}</span>
       </Link>
     </li>

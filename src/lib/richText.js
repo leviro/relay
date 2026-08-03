@@ -232,6 +232,49 @@ export function fromWhatsApp(input) {
   );
 }
 
+/** Style types that become a Telegram formatting entity. Order doesn't matter. */
+const ENTITY_TYPES = new Set(["bold", "italic", "strike", "code", "codeBlock"]);
+
+/**
+ * Render to plain text plus a flat list of formatting spans, for Telegram's
+ * MTProto API (used by the personal-account client) — which takes structural
+ * `MessageEntity` offset/length pairs instead of the Bot API's escaped
+ * MarkdownV2 text. Offsets are UTF-16 code units, which is exactly what a JS
+ * string index already is, so no surrogate-pair bookkeeping is needed.
+ *
+ * @param {string} input canonical markdown
+ * @returns {{text: string, spans: {type: string, offset: number, length: number}[]}}
+ */
+export function toEntitySpans(input) {
+  let text = "";
+  const spans = [];
+
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.type === "text") {
+        text += node.value ?? "";
+        continue;
+      }
+      const start = text.length;
+      if (LITERAL_TYPES.has(node.type)) {
+        text += node.value ?? "";
+      } else {
+        walk(node.children ?? []);
+      }
+      if (ENTITY_TYPES.has(node.type)) {
+        spans.push({
+          type: node.type,
+          offset: start,
+          length: text.length - start,
+        });
+      }
+    }
+  };
+
+  walk(parseRichText(input));
+  return { text, spans };
+}
+
 /**
  * Both renderings plus the plain-text fallback, for the compose preview.
  *
@@ -252,6 +295,7 @@ export default {
   toPlainText,
   toWhatsApp,
   toTelegram,
+  toEntitySpans,
   fromWhatsApp,
   renderFor,
   renderPreview,

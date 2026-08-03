@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api } from "../lib/api.js";
 import { formatDate } from "../lib/date.js";
@@ -95,6 +96,10 @@ export default function Templates() {
 
   async function createTemplate(event) {
     event.preventDefault();
+    if (!body.trim()) {
+      setError("Content is required");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -315,49 +320,43 @@ export default function Templates() {
                 </div>
               )}
               <div className="form-control">
-                <label className="label" htmlFor="template-content">
-                  <span className=" flex items-center gap-2">
-                    <i className="fa-solid fa-align-left text-base-content/50" />
-                    {type === "text" ? "Content" : "Caption"}
+                <div className="flex items-center justify-end gap-2 mb-1">
+                  <ActionMenu
+                    label="Insert variable"
+                    icon="fa-code"
+                    buttonClassName="btn btn-xs btn-ghost gap-1 font-normal text-primary"
+                    menuClassName="w-52"
+                  >
+                    {["name", "phone", "email", "custom"].map((variable) => (
+                      <li key={variable}>
+                        <button
+                          type="button"
+                          onClick={() => insertVariable(variable)}
+                        >
+                          {VARIABLE_LABELS[variable]}
+                        </button>
+                      </li>
+                    ))}
+                  </ActionMenu>
+                  <span
+                    className="text-sm text-info tooltip"
+                    data-tip="Use {{variable}} for dynamic content. Click 'Insert Variable' to add."
+                  >
+                    <i className="fa-solid fa-circle-question" />
                   </span>
-                  <span className="flex items-center gap-2">
-                    <ActionMenu
-                      label="Insert variable"
-                      icon="fa-code"
-                      buttonClassName="btn btn-xs btn-ghost gap-1 font-normal text-primary"
-                      menuClassName="w-52"
-                    >
-                      {["name", "phone", "email", "custom"].map((variable) => (
-                        <li key={variable}>
-                          <button
-                            type="button"
-                            onClick={() => insertVariable(variable)}
-                          >
-                            {VARIABLE_LABELS[variable]}
-                          </button>
-                        </li>
-                      ))}
-                    </ActionMenu>
-                    <span
-                      className="text-sm text-info tooltip"
-                      data-tip="Use {{variable}} for dynamic content. Click 'Insert Variable' to add."
-                    >
-                      <i className="fa-solid fa-circle-question" />
-                    </span>
-                  </span>
-                </label>
-                <textarea
-                  id="template-content"
+                </div>
+                <MarkdownEditor
                   ref={content}
-                  className="textarea  h-40 text-sm leading-relaxed font-mono"
+                  value={body}
+                  onChange={setBody}
+                  label={type === "text" ? "Content" : "Caption"}
+                  rows={7}
+                  platform="whatsapp"
                   placeholder={
                     type === "text"
                       ? "Type your message... e.g. Hello {{name}}, your order is ready!"
                       : "Add a caption for the media..."
                   }
-                  value={body}
-                  onChange={(event) => setBody(event.target.value)}
-                  required
                 />
               </div>
               <div className="modal-action">
