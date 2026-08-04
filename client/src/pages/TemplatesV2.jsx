@@ -299,7 +299,8 @@ export default function TemplatesV2() {
             </h1>
             <p className="text-base-content/60 mt-1">
               Reusable messages with dynamic variables, versioned edits and
-              Excel bulk send.
+              Excel bulk send. Every edit becomes a numbered version a campaign
+              can be pinned to.
             </p>
           </div>
           <button
@@ -362,13 +363,16 @@ export default function TemplatesV2() {
                     {template.name}
                   </h3>
                   <div className="flex shrink-0 items-center gap-1">
-                    <span
-                      className="badge badge-xs badge-ghost"
-                      title={`Version ${template.version}`}
+                    <button
+                      type="button"
+                      className="badge badge-sm badge-primary badge-outline gap-1 font-mono"
+                      title={`Version ${template.version} — open history`}
+                      onClick={() => openHistory(template)}
                     >
-                      v{template.version}
-                    </span>
-                    <span className="badge badge-xs badge-ghost">
+                      <i className="fa-solid fa-code-branch text-[0.6rem]" />v
+                      {template.version}
+                    </button>
+                    <span className="badge badge-sm badge-ghost">
                       {template.messageType || "text"}
                     </span>
                   </div>
@@ -388,22 +392,24 @@ export default function TemplatesV2() {
                   Updated {formatDateTime(template.updatedAt)}
                   {template.updatedBy ? ` by ${template.updatedBy}` : ""}
                 </p>
-                <div className="flex items-center gap-1 mt-3 pt-3 border-t border-base-200">
+                <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-base-200">
                   <button
                     type="button"
-                    className="btn btn-xs btn-ghost gap-1"
+                    className="btn btn-xs btn-primary gap-1"
                     onClick={() => openEdit(template)}
                   >
                     <i className="fa-solid fa-pen" />
                     Edit
                   </button>
+                  {/* History sat behind the overflow menu, which made the
+                      versioning invisible unless you went looking for it. */}
                   <button
                     type="button"
-                    className="btn btn-xs btn-success gap-1"
-                    onClick={() => openBulk(template)}
+                    className="btn btn-xs btn-ghost gap-1"
+                    onClick={() => openHistory(template)}
                   >
-                    <i className="fa-solid fa-paper-plane" />
-                    Bulk Send
+                    <i className="fa-solid fa-clock-rotate-left" />
+                    History
                   </button>
                   <div className="ml-auto">
                     <ActionMenu
@@ -415,20 +421,20 @@ export default function TemplatesV2() {
                         <button
                           type="button"
                           className="gap-2"
-                          onClick={() => openPreview(template)}
+                          onClick={() => openBulk(template)}
                         >
-                          <i className="fa-solid fa-eye" />
-                          Preview
+                          <i className="fa-solid fa-paper-plane text-success" />
+                          Bulk send
                         </button>
                       </li>
                       <li>
                         <button
                           type="button"
                           className="gap-2"
-                          onClick={() => openHistory(template)}
+                          onClick={() => openPreview(template)}
                         >
-                          <i className="fa-solid fa-clock-rotate-left" />
-                          History
+                          <i className="fa-solid fa-eye" />
+                          Preview
                         </button>
                       </li>
                       <li>

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatDateTime } from "../lib/date.js";
@@ -12,6 +13,7 @@ const SOURCE_ICONS = {
   label: "fa-tag",
   local_group: "fa-folder-open",
   manual: "fa-pen",
+  template: "fa-file-lines",
 };
 const STATUS_BADGE = {
   draft: "badge-ghost",
@@ -29,6 +31,21 @@ const EMPTY_FORM = {
   delayMaxSeconds: 8,
   scheduledStartTime: "",
   recipients: [],
+  // Set only when the message came from a template. `templateVersion` is the
+  // exact snapshot the campaign is pinned to — the server sends that version's
+  // content, not whatever the template says by the time the queue runs.
+  templateId: "",
+  templateVersion: "",
+};
+
+const CHANGE_TYPE_META = {
+  create: { label: "Created", icon: "fa-plus", tone: "badge-success" },
+  update: { label: "Edited", icon: "fa-pen", tone: "badge-info" },
+  restore: {
+    label: "Restored",
+    icon: "fa-clock-rotate-left",
+    tone: "badge-warning",
+  },
 };
 
 function recipientPhone(item) {
@@ -64,7 +81,10 @@ export default function Campaign() {
     telegramPersonalConnected: false,
     telegramChats: [],
     telegramUserChats: [],
+    templates: [],
   });
+  const [templateVersions, setTemplateVersions] = useState([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
   const [progress, setProgress] = useState({});
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("groups");
@@ -87,6 +107,7 @@ export default function Campaign() {
         telegramPersonalConnected: Boolean(result.telegramPersonalConnected),
         telegramChats: result.telegramChats || [],
         telegramUserChats: result.telegramUserChats || [],
+        templates: result.templates || [],
       });
       setError(null);
     } catch (err) {
@@ -151,6 +172,62 @@ export default function Campaign() {
         ? current.recipients.filter((recipient) => recipient.jid !== jid)
         : [...current.recipients, { jid, name }],
     }));
+  }
+
+  /**
+   * Pick a template: load its history, pin the newest version, and copy that
+   * version's text into the message box. The server re-resolves the pinned
+   * version at create time, so what is shown here and what gets sent come from
+   * the same snapshot.
+   */
+  async function selectTemplate(templateId) {
+    if (!templateId) {
+      setTemplateVersions([]);
+      setForm((current) => ({
+        ...current,
+        templateId: "",
+        templateVersion: "",
+      }));
+      return;
+    }
+    setLoadingVersions(true);
+    try {
+      const result = await apiJson(`/templates/${templateId}/versions`);
+      const versions = result.versions || [];
+      setTemplateVersions(versions);
+      const newest = versions[0];
+      setForm((current) => ({
+        ...current,
+        templateId,
+        templateVersion: newest ? String(newest.version) : "",
+        text: newest?.text ?? current.text,
+        name:
+          current.name.trim() ||
+          `${data.templates.find((t) => t.id === templateId)?.name ?? "Template"} campaign`,
+      }));
+    } catch (err) {
+      setError(err.message);
+      setTemplateVersions([]);
+    } finally {
+      setLoadingVersions(false);
+    }
+  }
+
+  function selectTemplateVersion(version) {
+    const snapshot = templateVersions.find(
+      (entry) => String(entry.version) === String(version),
+    );
+    setForm((current) => ({
+      ...current,
+      templateVersion: String(version),
+      text: snapshot?.text ?? current.text,
+    }));
+  }
+
+  /** Stop tracking the template so the message can be edited freely. */
+  function detachTemplate() {
+    setTemplateVersions([]);
+    setForm((current) => ({ ...current, templateId: "", templateVersion: "" }));
   }
 
   async function queueCampaign(id, bypass = false, adjust = false) {
@@ -259,6 +336,7 @@ export default function Campaign() {
 
   function openModal() {
     setForm(EMPTY_FORM);
+    setTemplateVersions([]);
     setWarning(null);
     setError(null);
     setSearch("");
@@ -432,8 +510,24 @@ export default function Campaign() {
                               {campaign.name}
                             </div>
                           </div>
-                          <div className="text-xs text-base-content/50">
-                            {campaign.messageType}
+                          <div className="flex items-center gap-1.5 text-xs text-base-content/50">
+                            <span>{campaign.messageType}</span>
+                            {campaign.templateId && (
+                              <span
+                                className="badge badge-outline badge-xs gap-1 font-mono"
+                                title={`Pinned to version ${campaign.templateVersion} of "${
+                                  data.templates.find(
+                                    (t) => t.id === campaign.templateId,
+                                  )?.name ?? "a deleted template"
+                                }"`}
+                              >
+                                <i className="fa-solid fa-code-branch" />
+                                {data.templates.find(
+                                  (t) => t.id === campaign.templateId,
+                                )?.name ?? "template"}{" "}
+                                v{campaign.templateVersion}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -763,20 +857,154 @@ export default function Campaign() {
               )}
 
               <div className="form-control">
-                <label htmlFor="campaign-message" className="label font-medium">
-                  Message <span className="text-error">*</span>
+                <label
+                  htmlFor="campaign-template"
+                  className="label font-medium"
+                >
+                  Start from a template{" "}
+                  <span className="text-xs font-normal text-base-content/50">
+                    (optional)
+                  </span>
                 </label>
-                <textarea
-                  id="campaign-message"
-                  className="textarea h-28 w-full"
-                  placeholder="Write the WhatsApp message recipients will receive"
-                  value={form.text}
-                  onChange={(event) =>
-                    setForm({ ...form, text: event.target.value })
-                  }
-                  required
-                />
+                <select
+                  id="campaign-template"
+                  className="select w-full"
+                  value={form.templateId}
+                  onChange={(event) => selectTemplate(event.target.value)}
+                >
+                  <option value="">Write a one-off message…</option>
+                  {data.templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} (v{template.version})
+                    </option>
+                  ))}
+                </select>
+                {data.templates.length === 0 && (
+                  <p className="mt-1 text-xs text-base-content/50">
+                    No templates yet —{" "}
+                    <Link to="/templates" className="link link-primary">
+                      create one
+                    </Link>{" "}
+                    to reuse it across campaigns.
+                  </p>
+                )}
               </div>
+
+              {form.templateId && (
+                <div className="rounded-box border border-base-300 bg-base-200/40 p-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <i className="fa-solid fa-code-branch text-primary" />
+                      Version
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs gap-1"
+                      onClick={detachTemplate}
+                    >
+                      <i className="fa-solid fa-link-slash" />
+                      Detach and edit freely
+                    </button>
+                  </div>
+
+                  {loadingVersions ? (
+                    <span className="loading loading-spinner loading-sm" />
+                  ) : (
+                    <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                      {templateVersions.map((entry) => {
+                        const meta =
+                          CHANGE_TYPE_META[entry.changeType] ||
+                          CHANGE_TYPE_META.update;
+                        const active =
+                          String(form.templateVersion) ===
+                          String(entry.version);
+                        return (
+                          <label
+                            key={entry.version}
+                            className={`flex cursor-pointer items-start gap-3 rounded-lg border p-2.5 transition-colors ${
+                              active
+                                ? "border-primary bg-primary/10"
+                                : "border-base-300 hover:bg-base-200"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="template-version"
+                              className="radio radio-sm radio-primary mt-0.5 shrink-0"
+                              checked={active}
+                              onChange={() =>
+                                selectTemplateVersion(entry.version)
+                              }
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-sm font-semibold">
+                                  v{entry.version}
+                                </span>
+                                <span
+                                  className={`badge badge-xs gap-1 ${meta.tone}`}
+                                >
+                                  <i className={`fa-solid ${meta.icon}`} />
+                                  {meta.label}
+                                </span>
+                                {entry.version ===
+                                  templateVersions[0]?.version && (
+                                  <span className="badge badge-ghost badge-xs">
+                                    current
+                                  </span>
+                                )}
+                                <span className="text-xs text-base-content/50">
+                                  {formatDateTime(entry.createdAt)}
+                                </span>
+                              </span>
+                              <span className="mt-0.5 block truncate text-xs text-base-content/60">
+                                {entry.changeSummary ||
+                                  (entry.changedFields?.length
+                                    ? `Changed ${entry.changedFields.join(", ")}`
+                                    : "No description")}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                      {templateVersions.length === 0 && (
+                        <p className="text-xs text-base-content/50">
+                          This template has no recorded history yet — the
+                          current content will be used.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="mt-2 text-xs text-base-content/60">
+                    <i className="fa-solid fa-lock" /> The campaign sends this
+                    exact version. Editing the template later cannot change what
+                    it delivers.
+                  </p>
+                </div>
+              )}
+
+              {form.templateId ? (
+                <div className="form-control">
+                  <span className="label font-medium">
+                    Message (from v{form.templateVersion})
+                  </span>
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-box border border-base-300 bg-base-200/40 p-3 font-mono text-xs">
+                    {form.text || "—"}
+                  </pre>
+                </div>
+              ) : (
+                <MarkdownEditor
+                  value={form.text}
+                  onChange={(text) => setForm({ ...form, text })}
+                  label="Message *"
+                  platform={
+                    form.platform === "telegram" ? "telegram" : "whatsapp"
+                  }
+                  rows={5}
+                  placeholder="Write the message recipients will receive"
+                />
+              )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="form-control">

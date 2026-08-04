@@ -1188,11 +1188,11 @@ export default function Compose() {
                       <div className="divider my-1" />
                       <li>
                         <Link
-                          to="/templates"
+                          to="/templates/quick"
                           className="text-primary text-xs justify-center gap-1"
                         >
                           <i className="fa-solid fa-gear" />
-                          Manage Templates
+                          Manage snippets
                         </Link>
                       </li>
                     </ActionMenu>

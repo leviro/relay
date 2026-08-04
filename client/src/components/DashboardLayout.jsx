@@ -24,7 +24,10 @@ const ROUTE_META = {
   "/scheduled": { label: "Scheduled", icon: "fa-solid fa-clock" },
   "/contacts": { label: "Contacts", icon: "fa-solid fa-address-book" },
   "/templates": { label: "Templates", icon: "fa-solid fa-file-lines" },
-  "/templates-v2": { label: "Templates", icon: "fa-solid fa-file-lines" },
+  "/templates/quick": {
+    label: "Quick snippets",
+    icon: "fa-solid fa-bolt",
+  },
   "/calendar": { label: "Calendar", icon: "fa-solid fa-calendar-days" },
   "/campaign": { label: "Campaigns", icon: "fa-solid fa-rocket" },
   "/gallery": { label: "Gallery", icon: "fa-solid fa-images" },

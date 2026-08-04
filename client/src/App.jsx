@@ -25,8 +25,11 @@ const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
 const Session = lazy(() => import("./pages/Session.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Telegram = lazy(() => import("./pages/Telegram.jsx"));
-const Templates = lazy(() => import("./pages/Templates.jsx"));
-const TemplatesV2 = lazy(() => import("./pages/TemplatesV2.jsx"));
+// The versioned template manager (edit history, restore, campaign pinning) is
+// the one the nav points at; `QuickTemplates` is the older snippet list that
+// Compose's insert dropdown reads from.
+const Templates = lazy(() => import("./pages/TemplatesV2.jsx"));
+const QuickTemplates = lazy(() => import("./pages/Templates.jsx"));
 
 function AuthRedirectBridge() {
   const navigate = useNavigate();
@@ -52,13 +55,17 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/calendar" element={<Calendar />} />
             <Route path="/templates" element={<Templates />} />
+            <Route path="/templates/quick" element={<QuickTemplates />} />
             <Route path="/api-access" element={<ApiAccess />} />
             <Route path="/session" element={<Session />} />
             <Route path="/queue" element={<Queue />} />
             <Route path="/logs" element={<Logs />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/campaign" element={<Campaign />} />
-            <Route path="/templates-v2" element={<TemplatesV2 />} />
+            <Route
+              path="/templates-v2"
+              element={<Navigate to="/templates" replace />}
+            />
             <Route path="/audit" element={<Navigate to="/logs" replace />} />
             <Route path="/scheduled" element={<Scheduled />} />
             <Route path="/contacts" element={<Contacts />} />
