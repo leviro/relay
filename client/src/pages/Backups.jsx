@@ -540,6 +540,14 @@ export default function Backups() {
                   </td>
                   <td className="hidden sm:table-cell text-sm">
                     {formatBytes(run.sizeBytes)}
+                    {run.pruned && (
+                      <span
+                        className="ml-1 badge badge-ghost badge-xs"
+                        title="This copy has since been deleted by the retention window"
+                      >
+                        expired
+                      </span>
+                    )}
                   </td>
                   <td className="hidden md:table-cell text-xs text-base-content/60">
                     {run.status === "success"

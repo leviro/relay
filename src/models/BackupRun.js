@@ -56,7 +56,12 @@ const BackupRunSchema = new Schema(
     checksum: { type: String },
 
     error: { type: String },
+    // How many *older* copies this run's retention sweep deleted.
     prunedCount: { type: Number, default: 0 },
+    // Set on a row whose own uploaded copy has since been deleted by a later
+    // run's retention sweep. Separate from `prunedCount` so "I deleted three
+    // old copies" and "my copy is gone" cannot be read off the same number.
+    prunedAt: { type: Date },
   },
   { timestamps: true },
 );

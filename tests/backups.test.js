@@ -152,11 +152,20 @@ describe("backup DTOs", () => {
       status: "success",
       startedAt: new Date("2026-08-04T10:00:00.000Z"),
       remoteKey: "backups/2026/08/x.tar.gz",
-      prundedCount: 0,
     });
     expect(dto.startedAt).toBe("2026-08-04T10:00:00.000Z");
     expect(dto.finishedAt).toBeNull();
     expect(dto).not.toHaveProperty("remoteKey");
+  });
+
+  test("'I deleted old copies' and 'my copy is gone' are separate facts", () => {
+    const sweeper = toBackupRunDto({ _id: "a", prunedCount: 3 });
+    expect(sweeper.prunedCount).toBe(3);
+    expect(sweeper.pruned).toBe(false);
+
+    const swept = toBackupRunDto({ _id: "b", prunedAt: new Date() });
+    expect(swept.prunedCount).toBe(0);
+    expect(swept.pruned).toBe(true);
   });
 });
 

@@ -94,10 +94,13 @@ export function toBackupRunDto(doc) {
     fileCount: doc.fileCount ?? null,
     location: doc.location ?? null,
     checksum: doc.checksum ?? null,
+    // How many older copies this run's retention sweep removed.
+    prunedCount: num(doc.prunedCount),
+    // Whether this run's own copy has since been deleted by a later sweep.
+    pruned: Boolean(doc.prunedAt),
     // The provider's own key is an internal handle used for retention; it is
     // not something the client needs, and for Drive it is a directly
     // addressable file id.
-    pruned: Boolean(doc.prunedCount),
     error: doc.error ?? null,
   };
 }

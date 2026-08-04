@@ -339,7 +339,7 @@ async function pruneOldBackups(destination, credentials) {
       await remove({ credentials, key: run.remoteKey });
       await BackupRun.updateOne(
         { _id: run._id },
-        { $set: { remoteKey: null, prunedCount: 1 } },
+        { $set: { remoteKey: null, prunedAt: new Date() } },
       );
       removed += 1;
     } catch (error) {

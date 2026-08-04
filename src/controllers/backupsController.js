@@ -170,20 +170,28 @@ export async function handleListRuns(req, res) {
  */
 export async function handleStartGoogleAuth(req, res) {
   try {
+    // Blank fields mean "use what is stored". The UI never receives a secret
+    // back, so requiring both here would make re-authorising an existing
+    // destination impossible without re-typing a value nobody has to hand.
     const { clientId, clientSecret } = req.body || {};
-    if (!clientId || !clientSecret) {
+    if (clientId || clientSecret) {
+      await updateDestination(
+        req.params.id,
+        { provider: "gdrive", credentials: { clientId, clientSecret } },
+        req.user?.username || "admin",
+      );
+    }
+
+    const stored = await readGoogleClient(req.params.id);
+    if (!stored.clientId || !stored.clientSecret) {
       return sendValidationError(res, [
         "A Google OAuth client id and secret are required",
       ]);
     }
-    await updateDestination(
-      req.params.id,
-      { provider: "gdrive", credentials: { clientId, clientSecret } },
-      req.user?.username || "admin",
-    );
+
     return sendSuccess(res, {
       url: authorizationUrl({
-        clientId,
+        clientId: stored.clientId,
         baseUrl: config.appBaseUrl,
         state: req.params.id,
       }),
@@ -192,6 +200,27 @@ export async function handleStartGoogleAuth(req, res) {
     logger.error({ err }, "handleStartGoogleAuth error");
     return sendError(res, err.message, 400);
   }
+}
+
+/**
+ * The stored Google OAuth client for a destination, decrypted.
+ *
+ * @param {string} destinationId
+ * @returns {Promise<{clientId?: string, clientSecret?: string}>}
+ */
+async function readGoogleClient(destinationId) {
+  const doc = await BackupDestination.findById(destinationId)
+    .select("+credentials")
+    .lean();
+  if (!doc) throw new Error("Backup destination not found");
+  const stored =
+    doc.credentials instanceof Map
+      ? Object.fromEntries(doc.credentials)
+      : (doc.credentials ?? {});
+  const { decryptSecret } = await import("../lib/secretCrypto.js");
+  const read = (field) =>
+    stored[field] ? decryptSecret(stored[field], CREDENTIAL_PURPOSE) : null;
+  return { clientId: read("clientId"), clientSecret: read("clientSecret") };
 }
 
 /**
@@ -231,18 +260,10 @@ export async function handleGoogleCallback(req, res) {
     if (!code || !state)
       throw new Error("Google did not return an authorization code");
 
-    const destination = await BackupDestination.findById(state)
-      .select("+credentials")
-      .lean();
-    if (!destination) throw new Error("Unknown backup destination");
-
-    const { decryptSecret } = await import("../lib/secretCrypto.js");
-    const stored =
-      destination.credentials instanceof Map
-        ? Object.fromEntries(destination.credentials)
-        : (destination.credentials ?? {});
-    const clientId = decryptSecret(stored.clientId, CREDENTIAL_PURPOSE);
-    const clientSecret = decryptSecret(stored.clientSecret, CREDENTIAL_PURPOSE);
+    const { clientId, clientSecret } = await readGoogleClient(String(state));
+    if (!clientId || !clientSecret) {
+      throw new Error("This destination has no Google OAuth client configured");
+    }
 
     const { refreshToken } = await exchangeCode({
       clientId,
