@@ -151,6 +151,8 @@ describe("gallery quota", () => {
     expect(() => galleryFilePath("../../etc/passwd")).toThrow(
       "Invalid gallery path",
     );
-    expect(() => galleryFilePath("/etc/passwd")).toThrow("Invalid gallery path");
+    expect(() => galleryFilePath("/etc/passwd")).toThrow(
+      "Invalid gallery path",
+    );
   });
 });

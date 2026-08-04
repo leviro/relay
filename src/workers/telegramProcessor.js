@@ -30,6 +30,60 @@ const MEDIA_METHODS = {
 };
 
 /**
+ * Send one message through the Bot API.
+ *
+ * @param {{chatId: string, type: string, text?: string, caption?: string, mediaPath?: string}} params
+ * @returns {Promise<{message_id?: number}>}
+ */
+async function _sendAsBot({ chatId, type, text, caption, mediaPath }) {
+  const token = await getActiveToken();
+  if (!token) {
+    // Thrown, not swallowed: BullMQ retries once Telegram is configured, the
+    // same way the WhatsApp side waits for a reconnect.
+    throw new Error("Telegram is not connected");
+  }
+
+  if (type === "text") {
+    return callApi(token, "sendMessage", {
+      chat_id: chatId,
+      text: toTelegram(text || ""),
+      parse_mode: "MarkdownV2",
+      disable_web_page_preview: true,
+    });
+  }
+
+  const media = MEDIA_METHODS[type] || MEDIA_METHODS.document;
+  return callApiWithFile(token, media.method, media.field, mediaPath, {
+    chat_id: chatId,
+    caption: caption ? toTelegram(caption) : undefined,
+    parse_mode: caption ? "MarkdownV2" : undefined,
+  });
+}
+
+/**
+ * Send one message as the connected personal account.
+ *
+ * MTProto takes structural entities instead of escaped MarkdownV2, so the
+ * canonical text goes through `toEntitySpans` inside `sendUserMessage` rather
+ * than being rendered here. The returned shape is normalised to the Bot API's
+ * so the caller doesn't have to care which identity ran.
+ *
+ * @param {{chatId: string, type: string, text?: string, caption?: string, mediaPath?: string}} params
+ * @returns {Promise<{message_id?: number}>}
+ */
+async function _sendAsUser({ chatId, type, text, caption, mediaPath }) {
+  // Lazy import: this pulls in the MTProto client, which installations that
+  // never connect a personal Telegram account shouldn't have to load.
+  const { sendUserMessage } = await import("../services/telegramUserClient.js");
+  const result = await sendUserMessage({
+    chatId,
+    text: type === "text" ? text || "" : caption || "",
+    mediaPath: type === "text" ? null : mediaPath,
+  });
+  return { message_id: result?.messageId };
+}
+
+/**
  * Process one Telegram send job.
  *
  * @param {import('bullmq').Job} job
@@ -44,39 +98,15 @@ export async function processTelegramJob(job, publisher) {
     return _processTelegramCampaignBatch(job, publisher);
   }
 
-  const { mongoJobId, chatId, type, text, caption, mediaPath } = job.data || {};
+  const { mongoJobId, chatId, identity, type, text, caption, mediaPath } =
+    job.data || {};
 
   await markTelegramJobActive(mongoJobId || job.id, job.attemptsMade + 1);
 
-  const token = await getActiveToken();
-  if (!token) {
-    // Thrown, not swallowed: BullMQ retries once Telegram is configured, the
-    // same way the WhatsApp side waits for a reconnect.
-    throw new Error("Telegram is not connected");
-  }
-
-  let result;
-  if (type === "text") {
-    result = await callApi(token, "sendMessage", {
-      chat_id: chatId,
-      text: toTelegram(text || ""),
-      parse_mode: "MarkdownV2",
-      disable_web_page_preview: true,
-    });
-  } else {
-    const media = MEDIA_METHODS[type] || MEDIA_METHODS.document;
-    result = await callApiWithFile(
-      token,
-      media.method,
-      media.field,
-      mediaPath,
-      {
-        chat_id: chatId,
-        caption: caption ? toTelegram(caption) : undefined,
-        parse_mode: caption ? "MarkdownV2" : undefined,
-      },
-    );
-  }
+  const result =
+    identity === "personal"
+      ? await _sendAsUser({ chatId, type, text, caption, mediaPath })
+      : await _sendAsBot({ chatId, type, text, caption, mediaPath });
 
   logger.info(
     { jobId: mongoJobId, chatId, messageId: result?.message_id },
@@ -127,36 +157,18 @@ async function _sendCampaignMessage({
   mediaPaths,
 }) {
   const effectiveText = messageType === "text" ? text || "" : caption || "";
-  const path = mediaPath || mediaPaths?.[0] || null;
+  const params = {
+    chatId,
+    type: messageType,
+    text: effectiveText,
+    caption: effectiveText,
+    mediaPath: mediaPath || mediaPaths?.[0] || null,
+  };
 
-  if (identity === "personal") {
-    // Lazy import: this pulls in the MTProto client, which installations that
-    // never connect a personal Telegram account shouldn't have to load.
-    const { sendUserMessage } = await import(
-      "../services/telegramUserClient.js"
-    );
-    return sendUserMessage({ chatId, text: effectiveText, mediaPath: path });
-  }
-
-  const token = await getActiveToken();
-  if (!token) throw new Error("Telegram is not connected");
-
-  if (messageType === "text") {
-    const result = await callApi(token, "sendMessage", {
-      chat_id: chatId,
-      text: toTelegram(effectiveText),
-      parse_mode: "MarkdownV2",
-      disable_web_page_preview: true,
-    });
-    return { messageId: result?.message_id };
-  }
-
-  const media = MEDIA_METHODS[messageType] || MEDIA_METHODS.document;
-  const result = await callApiWithFile(token, media.method, media.field, path, {
-    chat_id: chatId,
-    caption: effectiveText ? toTelegram(effectiveText) : undefined,
-    parse_mode: effectiveText ? "MarkdownV2" : undefined,
-  });
+  const result =
+    identity === "personal"
+      ? await _sendAsUser(params)
+      : await _sendAsBot(params);
   return { messageId: result?.message_id };
 }
 

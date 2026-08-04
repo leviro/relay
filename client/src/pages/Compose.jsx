@@ -34,6 +34,22 @@ const TARGET_OPTIONS = [
   { id: "jid", label: "Custom JID", icon: "fa-solid fa-code" },
 ];
 
+/** The two Telegram identities a message can be sent from. */
+const TELEGRAM_IDENTITIES = [
+  {
+    key: "bot",
+    label: "Bot",
+    icon: "fa-robot",
+    hint: "Sends from the connected bot. It can only reach chats it has been added to.",
+  },
+  {
+    key: "personal",
+    label: "My account",
+    icon: "fa-user-shield",
+    hint: "Sends from your own Telegram account, to any of its real chats and channels.",
+  },
+];
+
 const ACCEPT_TYPES = {
   image: "image/jpeg,image/png,image/gif,image/webp",
   video: "video/mp4,video/webm,video/quicktime",
@@ -80,6 +96,10 @@ export default function Compose() {
   const [success, setSuccess] = useState(null);
 
   const [sendPlatforms, setSendPlatforms] = useState("whatsapp");
+  // Which Telegram identity sends: the bot, or the connected personal
+  // account. They have separate chat lists, so switching clears the picked
+  // chat rather than leaving an id the other identity cannot address.
+  const [telegramIdentity, setTelegramIdentity] = useState("bot");
   const [telegramChatId, setTelegramChatId] = useState("");
 
   const [targetType, setTargetType] = useState("contact");
@@ -223,6 +243,25 @@ export default function Compose() {
   useEffect(() => {
     if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
   }, [messageType, wantsTelegram]);
+
+  // Land on whichever Telegram identity is actually connected. Defaulting to
+  // "Bot" when only the personal account is linked leaves the form pointing at
+  // a disabled tab with an empty chat list, which reads as broken.
+  useEffect(() => {
+    if (!pageData) return;
+    const { telegramConnected, telegramPersonalConnected } = pageData;
+    setTelegramIdentity((current) => {
+      if (current === "bot" && !telegramConnected && telegramPersonalConnected)
+        return "personal";
+      if (
+        current === "personal" &&
+        !telegramPersonalConnected &&
+        telegramConnected
+      )
+        return "bot";
+      return current;
+    });
+  }, [pageData]);
 
   function setMsgType(type) {
     setMessageType(type);
@@ -371,6 +410,7 @@ export default function Compose() {
   function resetComposeForm() {
     destroyPhoneInput();
     setSendPlatforms("whatsapp");
+    setTelegramIdentity("bot");
     setTelegramChatId("");
     setTargetType("contact");
     setTarget("");
@@ -397,7 +437,10 @@ export default function Compose() {
     setSuccess(null);
     const formData = new FormData();
     formData.append("sendPlatforms", sendPlatforms);
-    if (wantsTelegram) formData.append("telegramChatId", telegramChatId);
+    if (wantsTelegram) {
+      formData.append("telegramChatId", telegramChatId);
+      formData.append("telegramIdentity", telegramIdentity);
+    }
 
     if (wantsWhatsAppTarget) {
       formData.append("targetType", targetType);
@@ -486,7 +529,20 @@ export default function Compose() {
     connectionState,
     telegramChats = [],
     telegramConnected = false,
+    telegramUserChats = [],
+    telegramPersonalConnected = false,
   } = pageData;
+
+  const anyTelegramConnected = telegramConnected || telegramPersonalConnected;
+  const telegramChatOptions =
+    telegramIdentity === "personal"
+      ? telegramUserChats.map((chat) => ({
+          value: chat.chatId,
+          label: chat.label,
+        }))
+      : telegramChats
+          .filter((chat) => chat.canPost)
+          .map((chat) => ({ value: chat.chatId, label: chat.label }));
 
   const waConnected = connectionState?.status === "connected";
   // "Never connected" vs "was connected, offline now" — the former has
@@ -595,9 +651,11 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={messageType === "album" || !telegramConnected}
+                      disabled={
+                        messageType === "album" || !anyTelegramConnected
+                      }
                       title={
-                        !telegramConnected
+                        !anyTelegramConnected
                           ? "Connect Telegram first"
                           : messageType === "album"
                             ? "Albums are WhatsApp-only"
@@ -614,9 +672,11 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={messageType === "album" || !telegramConnected}
+                      disabled={
+                        messageType === "album" || !anyTelegramConnected
+                      }
                       title={
-                        !telegramConnected
+                        !anyTelegramConnected
                           ? "Connect Telegram first"
                           : messageType === "album"
                             ? "Albums are WhatsApp-only"
@@ -629,12 +689,12 @@ export default function Compose() {
                       Telegram
                     </button>
                   </div>
-                  {!telegramConnected && (
+                  {!anyTelegramConnected && (
                     <p className="text-xs text-base-content/50 mb-4">
                       <i className="fa-solid fa-circle-info" /> Telegram isn't
                       connected yet.{" "}
-                      <Link to="/telegram" className="link link-primary">
-                        Set it up
+                      <Link to="/session" className="link link-primary">
+                        Connect a bot or your account
                       </Link>{" "}
                       to send there too.
                     </p>
@@ -1010,6 +1070,53 @@ export default function Compose() {
                           : ""
                       }
                     >
+                      <div className="form-control mb-4">
+                        <span className="label font-medium flex items-center gap-2">
+                          <i className="fa-brands fa-telegram text-primary" />
+                          Send from
+                        </span>
+                        <div
+                          role="tablist"
+                          className="tabs tabs-box bg-base-200 w-full sm:w-fit"
+                        >
+                          {TELEGRAM_IDENTITIES.map((entry) => {
+                            const available =
+                              entry.key === "personal"
+                                ? telegramPersonalConnected
+                                : telegramConnected;
+                            return (
+                              <button
+                                key={entry.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={telegramIdentity === entry.key}
+                                disabled={!available}
+                                title={
+                                  available
+                                    ? entry.hint
+                                    : `${entry.label} is not connected`
+                                }
+                                className={`tab gap-2 ${telegramIdentity === entry.key ? "tab-active" : ""}`}
+                                onClick={() => {
+                                  setTelegramIdentity(entry.key);
+                                  setTelegramChatId("");
+                                }}
+                              >
+                                <i className={`fa-solid ${entry.icon}`} />
+                                {entry.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1 text-xs text-base-content/50">
+                          {
+                            TELEGRAM_IDENTITIES.find(
+                              (entry) => entry.key === telegramIdentity,
+                            )?.hint
+                          }
+                        </p>
+                      </div>
+
                       <div className="form-control">
                         <label htmlFor="telegram-chat" className="label">
                           <span className="font-medium flex items-center gap-2">
@@ -1023,17 +1130,12 @@ export default function Compose() {
                           onChange={(value) => setTelegramChatId(value)}
                           placeholder="Search Telegram chats…"
                           emptyText="No Telegram chats yet"
-                          options={telegramChats
-                            .filter((chat) => chat.canPost)
-                            .map((chat) => ({
-                              value: chat.chatId,
-                              label: chat.label,
-                            }))}
+                          options={telegramChatOptions}
                         />
-                        {telegramChats.length === 0 && (
+                        {telegramChatOptions.length === 0 && (
                           <div className="label">
                             <span className="text-sm opacity-70">
-                              No Telegram chats yet.{" "}
+                              No chats for this identity yet.{" "}
                               <Link
                                 to="/telegram"
                                 className="link link-primary"

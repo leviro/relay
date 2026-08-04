@@ -35,6 +35,8 @@ export const TelegramJobStatus = {
  *
  * @param {object} params
  * @param {string} params.chatId
+ * @param {"bot"|"personal"} [params.identity] which connected Telegram
+ *   identity sends this; defaults to the bot
  * @param {string} [params.type]
  * @param {string} [params.text] canonical markdown — rendered at send time
  * @param {string} [params.caption] canonical markdown
@@ -47,6 +49,7 @@ export const TelegramJobStatus = {
  */
 export async function addTelegramMessage({
   chatId,
+  identity = "bot",
   type = "text",
   text = null,
   caption = null,
@@ -64,10 +67,12 @@ export async function addTelegramMessage({
   const normalizedScheduleAt = optionalDate(scheduleAt, "schedule time");
   const jobId = uuidv4();
 
+  const normalizedIdentity = identity === "personal" ? "personal" : "bot";
   const doc = await TelegramMessage.create({
     jobId,
     chatId: String(chatId),
-    chatLabel: await labelForChat(chatId),
+    chatLabel: await labelForChat(chatId, normalizedIdentity),
+    identity: normalizedIdentity,
     type,
     text,
     caption,
@@ -102,7 +107,7 @@ export async function addTelegramMessage({
   }
 
   logger.info(
-    { jobId, chatId: String(chatId), type },
+    { jobId, chatId: String(chatId), type, identity: normalizedIdentity },
     "Telegram message queued",
   );
   return toTelegramMessageDto(record);

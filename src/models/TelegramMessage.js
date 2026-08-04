@@ -16,6 +16,12 @@ const TelegramMessageSchema = new Schema(
     chatId: { type: String, required: true },
     chatLabel: { type: String },
 
+    // Which connected Telegram identity sends this. The bot (Bot API, token)
+    // and the personal account (MTProto, phone login) reach different chats,
+    // so the choice has to survive until the worker actually sends — a chat id
+    // from the personal account's dialog list is meaningless to the bot.
+    identity: { type: String, enum: ["bot", "personal"], default: "bot" },
+
     type: {
       type: String,
       enum: ["text", "image", "video", "audio", "document"],

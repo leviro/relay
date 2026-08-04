@@ -54,7 +54,10 @@ describe("Telegram DTOs", () => {
   });
 
   test("chat ids stay strings — they exceed Number.MAX_SAFE_INTEGER", () => {
-    const dto = toTelegramChatDto({ chatId: -1001234567890123, type: "channel" });
+    const dto = toTelegramChatDto({
+      chatId: -1001234567890123,
+      type: "channel",
+    });
     expect(typeof dto.chatId).toBe("string");
   });
 
@@ -101,6 +104,111 @@ describe("Telegram DTOs", () => {
   });
 });
 
+describe("send identity routing", () => {
+  const loadProcessor = async ({ sendUserMessage, callApi }) => {
+    jest.resetModules();
+    jest.unstable_mockModule("../src/lib/logger.js", () => ({
+      createLogger: () => ({
+        debug: jest.fn(),
+        info: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      }),
+    }));
+    jest.unstable_mockModule("../src/services/telegramApi.js", () => ({
+      callApi,
+      callApiWithFile: jest.fn(),
+      getActiveToken: jest.fn().mockResolvedValue("token"),
+      TelegramApiError: class extends Error {},
+    }));
+    jest.unstable_mockModule("../src/services/telegramUserClient.js", () => ({
+      sendUserMessage,
+    }));
+    jest.unstable_mockModule("../src/services/telegramMessages.js", () => ({
+      markTelegramJobActive: jest.fn(),
+    }));
+    jest.unstable_mockModule("../src/services/campaign.js", () => ({
+      updateRecipientStatus: jest.fn(),
+    }));
+    // The real module constructs a BullMQ Queue at import time, which opens a
+    // Redis connection and never lets the test process exit.
+    jest.unstable_mockModule("../src/queues/telegramQueue.js", () => ({
+      JobNames: {
+        SEND_TEXT: "tg-send-text",
+        SEND_MEDIA: "tg-send-media",
+        CAMPAIGN_BATCH: "campaign-batch",
+      },
+    }));
+    return import("../src/workers/telegramProcessor.js");
+  };
+
+  const job = (identity) => ({
+    name: "tg-send-text",
+    id: "job-1",
+    attemptsMade: 0,
+    data: {
+      mongoJobId: "job-1",
+      chatId: "-100",
+      identity,
+      type: "text",
+      text: "**hi**",
+    },
+  });
+
+  test("a bot job goes out over the Bot API as escaped MarkdownV2", async () => {
+    const callApi = jest.fn().mockResolvedValue({ message_id: 7 });
+    const sendUserMessage = jest.fn();
+    const { processTelegramJob } = await loadProcessor({
+      callApi,
+      sendUserMessage,
+    });
+
+    await processTelegramJob(job("bot"));
+
+    expect(sendUserMessage).not.toHaveBeenCalled();
+    expect(callApi).toHaveBeenCalledWith(
+      "token",
+      "sendMessage",
+      expect.objectContaining({ text: "*hi*", parse_mode: "MarkdownV2" }),
+    );
+  });
+
+  test("a personal job goes out over MTProto instead", async () => {
+    const callApi = jest.fn();
+    const sendUserMessage = jest.fn().mockResolvedValue({ messageId: 9 });
+    const { processTelegramJob } = await loadProcessor({
+      callApi,
+      sendUserMessage,
+    });
+
+    // The two identities reach different chats; sending a personal-account
+    // chat id through the bot is a guaranteed "chat not found".
+    const result = await processTelegramJob(job("personal"));
+
+    expect(callApi).not.toHaveBeenCalled();
+    expect(sendUserMessage).toHaveBeenCalledWith({
+      chatId: "-100",
+      text: "**hi**",
+      mediaPath: null,
+    });
+    expect(result).toEqual({ messageId: 9, chatId: "-100" });
+  });
+
+  test("an unset identity still sends from the bot", async () => {
+    const callApi = jest.fn().mockResolvedValue({ message_id: 1 });
+    const sendUserMessage = jest.fn();
+    const { processTelegramJob } = await loadProcessor({
+      callApi,
+      sendUserMessage,
+    });
+
+    await processTelegramJob(job(undefined));
+
+    expect(callApi).toHaveBeenCalled();
+    expect(sendUserMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe("mirroring safety", () => {
   const loadMirror = async (overrides = {}) => {
     jest.resetModules();
@@ -125,9 +233,11 @@ describe("mirroring safety", () => {
   };
 
   test("a mirrored send is never mirrored again", async () => {
-    const telegramTargetsFor = jest.fn().mockResolvedValue([
-      { id: "link-1", telegramChatId: "-100", telegramLabel: "News" },
-    ]);
+    const telegramTargetsFor = jest
+      .fn()
+      .mockResolvedValue([
+        { id: "link-1", telegramChatId: "-100", telegramLabel: "News" },
+      ]);
     const { mirrorToTelegram, MIRROR_SOURCE } = await loadMirror({
       telegramTargetsFor,
     });

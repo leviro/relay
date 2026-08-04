@@ -182,10 +182,23 @@ export async function getChatRecord(chatId) {
 /**
  * Display label for a chat id, falling back to the id itself.
  *
+ * The bot's directory and the personal account's dialog list are separate
+ * collections holding disjoint chats, so a personal-account send has to be
+ * looked up in the second one — otherwise every message it queues is labelled
+ * with a bare numeric id.
+ *
  * @param {string} chatId
+ * @param {"bot"|"personal"} [identity]
  * @returns {Promise<string>}
  */
-export async function labelForChat(chatId) {
+export async function labelForChat(chatId, identity = "bot") {
+  if (identity === "personal") {
+    const { TelegramUserChat } = await import("../models/TelegramUserChat.js");
+    const dialog = await TelegramUserChat.findOne({
+      chatId: String(chatId),
+    }).lean();
+    if (dialog) return dialog.title || dialog.username || String(chatId);
+  }
   const record = await getChatRecord(chatId);
   return record ? telegramChatLabel(record) : String(chatId);
 }

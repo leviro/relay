@@ -8,7 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
-import { LABEL_PROJECTION, toLabelDtoList, toUserDto } from "../dto/index.js";
+import {
+  LABEL_PROJECTION,
+  TELEGRAM_USER_CHAT_PROJECTION,
+  toLabelDtoList,
+  toTelegramUserChatDtoList,
+  toUserDto,
+} from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
@@ -20,6 +26,8 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { TelegramUserChat } from "../models/TelegramUserChat.js";
+import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
 import * as contactsService from "../services/contacts.js";
@@ -132,6 +140,8 @@ export async function showCompose(req, res) {
     labels,
     telegramChats,
     telegramToken,
+    telegramUserSession,
+    telegramUserChats,
   ] = await Promise.all([
     getContacts(),
     getGroups(),
@@ -144,6 +154,14 @@ export async function showCompose(req, res) {
     loadLabels(),
     listTelegramChats({ activeOnly: true }),
     getActiveTelegramToken(),
+    // The personal account is a second, independent Telegram identity: its
+    // dialog list is a different collection from the bot's directory, and a
+    // chat id from one is meaningless to the other.
+    getTelegramUserSession().catch(() => null),
+    TelegramUserChat.find({}, TELEGRAM_USER_CHAT_PROJECTION)
+      .sort({ title: 1 })
+      .lean()
+      .catch(() => []),
   ]);
 
   const state = getConnectionState();
@@ -175,6 +193,8 @@ export async function showCompose(req, res) {
       connectionState: state,
       telegramChats,
       telegramConnected: Boolean(telegramToken),
+      telegramUserChats: toTelegramUserChatDtoList(telegramUserChats),
+      telegramPersonalConnected: Boolean(telegramUserSession?.isActive),
     },
   });
 }
@@ -227,6 +247,7 @@ export async function handleCompose(req, res) {
       galleryItemIds,
       sendPlatforms = "whatsapp",
       telegramChatId,
+      telegramIdentity = "bot",
     } = req.body;
 
     // Telegram is an independent destination picked directly in Compose (its
@@ -237,6 +258,10 @@ export async function handleCompose(req, res) {
     const wantsTelegram =
       sendPlatforms === "both" || sendPlatforms === "telegram";
     const wantsWhatsApp = sendPlatforms !== "telegram";
+    // Which Telegram identity sends: the bot (Bot API) or the connected
+    // personal account (MTProto). They reach different chats, so the choice
+    // has to travel with the job all the way to the worker.
+    const identity = telegramIdentity === "personal" ? "personal" : "bot";
 
     // "Save to gallery" runs before anything is queued, because the queue
     // deletes a message's media once it has been delivered.
@@ -256,6 +281,12 @@ export async function handleCompose(req, res) {
     if (wantsTelegram && !telegramChatId) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, ["Select a Telegram chat"]);
+    }
+    if (wantsTelegram && identity === "personal" && messageType === "audio") {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        "Voice notes are not supported from the Telegram personal account — send them from the bot",
+      ]);
     }
     if (wantsTelegram && messageType === "album") {
       cleanupUnclaimedUploads();
@@ -295,6 +326,7 @@ export async function handleCompose(req, res) {
       try {
         const messages = await sendTelegramForCompose({
           chatId: telegramChatId,
+          identity,
           messageType,
           text,
           caption,
@@ -307,7 +339,12 @@ export async function handleCompose(req, res) {
         );
         return sendSuccess(
           res,
-          { type: "telegram", telegramChatId, count: messages.length },
+          {
+            type: "telegram",
+            telegramChatId,
+            telegramIdentity: identity,
+            count: messages.length,
+          },
           scheduleAt
             ? "Message scheduled successfully"
             : "Message queued for sending",
@@ -357,6 +394,7 @@ export async function handleCompose(req, res) {
       const telegramWarning = wantsTelegram
         ? await sendTelegramSideEffect({
             chatId: telegramChatId,
+            identity,
             messageType,
             text,
             caption,
@@ -410,6 +448,7 @@ export async function handleCompose(req, res) {
       const telegramWarning = wantsTelegram
         ? await sendTelegramSideEffect({
             chatId: telegramChatId,
+            identity,
             messageType,
             text,
             caption,
@@ -554,6 +593,7 @@ export async function handleCompose(req, res) {
     const telegramWarning = wantsTelegram
       ? await sendTelegramSideEffect({
           chatId: telegramChatId,
+          identity,
           messageType,
           text,
           caption,
@@ -602,6 +642,7 @@ async function duplicateForTelegram(mediaPath) {
  *
  * @param {object} params
  * @param {string} params.chatId
+ * @param {"bot"|"personal"} [params.identity]
  * @param {string} params.messageType
  * @param {string} [params.text]
  * @param {string} [params.caption]
@@ -613,6 +654,7 @@ async function duplicateForTelegram(mediaPath) {
  */
 async function sendTelegramForCompose({
   chatId,
+  identity = "bot",
   messageType,
   text,
   caption,
@@ -624,6 +666,7 @@ async function sendTelegramForCompose({
     return [
       await addTelegramMessage({
         chatId,
+        identity,
         type: "text",
         text,
         scheduleAt,
@@ -644,6 +687,7 @@ async function sendTelegramForCompose({
     messages.push(
       await addTelegramMessage({
         chatId,
+        identity,
         type: messageType,
         caption: effectiveCaption,
         mediaPath: path_,
