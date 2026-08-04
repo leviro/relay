@@ -18,7 +18,7 @@ const DashboardShellContext = createContext(false);
 const SIDEBAR_STORAGE_KEY = "wa-scheduler-sidebar-collapsed";
 const ROUTE_META = {
   "/": { label: "Dashboard", icon: "fa-solid fa-gauge-high" },
-  "/session": { label: "Session", icon: "fa-solid fa-mobile-screen" },
+  "/session": { label: "Connections", icon: "fa-solid fa-plug" },
   "/compose": { label: "Compose", icon: "fa-solid fa-pen-to-square" },
   "/queue": { label: "Queue", icon: "fa-solid fa-list-check" },
   "/scheduled": { label: "Scheduled", icon: "fa-solid fa-clock" },

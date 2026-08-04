@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
@@ -559,7 +560,7 @@ export default function Campaign() {
                       disabled={!data.telegramBotConnected}
                       title={
                         !data.telegramBotConnected
-                          ? "Connect the bot in Settings first"
+                          ? "Connect the bot on the Connections page first"
                           : undefined
                       }
                       className={`btn btn-sm gap-2 ${form.telegramIdentity === "bot" ? "btn-primary" : "btn-outline"}`}
@@ -578,7 +579,7 @@ export default function Campaign() {
                       disabled={!data.telegramPersonalConnected}
                       title={
                         !data.telegramPersonalConnected
-                          ? "Connect a personal account in Settings first"
+                          ? "Connect a personal account on the Connections page first"
                           : undefined
                       }
                       className={`btn btn-sm gap-2 ${form.telegramIdentity === "personal" ? "btn-primary" : "btn-outline"}`}
@@ -598,9 +599,9 @@ export default function Campaign() {
                       <p className="mt-1 text-xs text-warning">
                         <i className="fa-solid fa-triangle-exclamation" />{" "}
                         Neither is connected yet — connect one in{" "}
-                        <a href="/settings" className="link">
-                          Settings
-                        </a>
+                        <Link to="/session" className="link">
+                          Connections
+                        </Link>
                         .
                       </p>
                     )}

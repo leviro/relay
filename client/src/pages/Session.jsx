@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import TelegramConnection from "../components/TelegramConnection.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import { formatDateTime } from "../lib/date.js";
@@ -120,14 +122,20 @@ export default function Session() {
       <div className="w-full py-2 sm:py-4">
         <div className="mb-6 sm:mb-8">
           <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
-            <i className="fa-solid fa-mobile-screen text-primary" />
-            Session Management
+            <i className="fa-solid fa-plug text-primary" />
+            Connections
           </h1>
           <p className="text-base-content/60 mt-1">
-            Connect and manage your WhatsApp session
+            Every account this app can send from — WhatsApp, and both Telegram
+            identities — connected and managed in one place.
           </p>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-base-content/60">
+          <i className="fa-brands fa-whatsapp text-success" />
+          WhatsApp
+        </h2>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
           <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
             <div className="card-body">
               <h2 className="card-title gap-2">
@@ -320,6 +328,26 @@ export default function Session() {
             </div>
           </div>
         </div>
+
+        <h2 className="mt-10 mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-base-content/60">
+          <i className="fa-brands fa-telegram text-info" />
+          Telegram
+        </h2>
+        <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+          <div className="card-body">
+            <p className="mb-2 text-sm text-base-content/60">
+              A bot and a personal account are separate credentials with
+              separate reach — connect either, or both. Once connected, compose
+              and mirror from{" "}
+              <Link to="/telegram" className="link link-primary">
+                the Telegram page
+              </Link>
+              .
+            </p>
+            <TelegramConnection />
+          </div>
+        </div>
+
         <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
     </DashboardLayout>

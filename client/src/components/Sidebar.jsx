@@ -2,7 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 
 const navigation = [
   { label: "Dashboard", href: "/", icon: "fa-gauge-high" },
-  { label: "Session", href: "/session", icon: "fa-mobile-screen" },
+  { label: "Connections", href: "/session", icon: "fa-plug" },
   { label: "Compose", href: "/compose", icon: "fa-pen-to-square" },
   { label: "Queue", href: "/queue", icon: "fa-list-check" },
   { label: "Scheduled", href: "/scheduled", icon: "fa-clock" },

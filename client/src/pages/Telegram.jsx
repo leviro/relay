@@ -417,9 +417,9 @@ export default function Telegram() {
               </button>
             </div>
           ) : (
-            <Link to="/settings" className="btn btn-info gap-2">
+            <Link to="/session" className="btn btn-info gap-2">
               <i className="fa-brands fa-telegram" />
-              Connect in Settings
+              Connect Telegram
             </Link>
           )}
         </div>
@@ -437,10 +437,10 @@ export default function Telegram() {
               connected={connected}
               everConnected={chats.length > 0}
               title="Connect a Telegram bot to get started"
-              message="No chats have been discovered yet — a bot can't list its own chats, so one appears here only after someone messages it or you sync/add one. Connect a bot in Settings first."
+              message="No chats have been discovered yet — a bot can't list its own chats, so one appears here only after someone messages it or you sync/add one. Connect a bot on the Connections page first."
               offlineMessage="Telegram bot isn't connected. Link rules and scheduled messages are kept while disconnected."
-              ctaHref="/settings"
-              ctaLabel="Connect in Settings"
+              ctaHref="/session"
+              ctaLabel="Connect Telegram"
             />
           </div>
         )}
@@ -791,8 +791,8 @@ export default function Telegram() {
               <p className="mt-4 text-xs text-base-content/50">
                 <i className="fa-solid fa-circle-info" /> Personal account not
                 connected.{" "}
-                <Link to="/settings" className="link link-primary">
-                  Connect it in Settings
+                <Link to="/session" className="link link-primary">
+                  Connect it on the Connections page
                 </Link>{" "}
                 to see and send from your own chats.
               </p>
