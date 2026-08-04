@@ -19,6 +19,11 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
   HOST: z.string().default("localhost"),
+  // The externally reachable origin of this installation. Only used where a
+  // third party has to be told where to send the browser back to — today, the
+  // Google Drive OAuth redirect, which must match a URI registered on the
+  // operator's own OAuth client.
+  APP_BASE_URL: z.string().default(""),
   TRUST_PROXY: z
     .string()
     .default("loopback, linklocal, uniquelocal")
@@ -116,6 +121,15 @@ const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().positive()),
 
+  // Backups. One at a time by default: a backup is a full archive of the
+  // database plus the gallery, and running two together doubles the disk and
+  // the upload bandwidth for no gain.
+  BACKUP_CONCURRENCY: z
+    .string()
+    .default("1")
+    .transform(Number)
+    .pipe(z.number().int().positive()),
+
   // File upload
   MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
   // Default ceiling for the media gallery. The effective limit is stored in
@@ -165,6 +179,7 @@ try {
       PORT: 3000,
       NODE_ENV: "development",
       HOST: "localhost",
+      APP_BASE_URL: "",
       TRUST_PROXY: "loopback, linklocal, uniquelocal",
       JWT_SECRET: "development-jwt-secret-change-in-production-32chars",
       SESSION_SECRET: "development-session-secret-change-in-production",
@@ -190,6 +205,7 @@ try {
       TELEGRAM_QUEUE_CONCURRENCY: 3,
       TELEGRAM_RATE_LIMIT_MAX: 20,
       TELEGRAM_RATE_LIMIT_DURATION_MS: 60000,
+      BACKUP_CONCURRENCY: 1,
       MAX_FILE_SIZE_MB: 50,
       GALLERY_MAX_MB: 2048,
       GALLERY_MAX_LIMIT_MB: 51200,
@@ -210,6 +226,9 @@ export const config = {
   port: parsedEnv.PORT,
   nodeEnv: parsedEnv.NODE_ENV,
   host: parsedEnv.HOST,
+  appBaseUrl:
+    parsedEnv.APP_BASE_URL?.replace(/\/+$/, "") ||
+    `http://${parsedEnv.HOST}:${parsedEnv.PORT}`,
   trustProxy: parsedEnv.TRUST_PROXY,
   isDev: parsedEnv.NODE_ENV === "development",
   isProd: parsedEnv.NODE_ENV === "production",
@@ -277,6 +296,13 @@ export const config = {
     maxFileSizeMb: parsedEnv.MAX_FILE_SIZE_MB,
     maxFileSize: parsedEnv.MAX_FILE_SIZE_MB * 1024 * 1024,
     allowedMimeTypes: parsedEnv.ALLOWED_MIME_TYPES.split(","),
+  },
+
+  // Scheduled backups. The queue is separate from the send queues for the same
+  // reason Telegram's is: a nightly archive upload must not wait behind the
+  // WhatsApp throttle, and must not stall when the Baileys socket is down.
+  backups: {
+    concurrency: parsedEnv.BACKUP_CONCURRENCY,
   },
 
   // Media gallery

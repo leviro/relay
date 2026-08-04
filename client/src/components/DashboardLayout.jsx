@@ -33,6 +33,7 @@ const ROUTE_META = {
   "/gallery": { label: "Gallery", icon: "fa-solid fa-images" },
   "/telegram": { label: "Telegram", icon: "fa-brands fa-telegram" },
   "/api-access": { label: "API Access", icon: "fa-solid fa-key" },
+  "/backups": { label: "Backups", icon: "fa-solid fa-shield-halved" },
   "/logs": { label: "Logs", icon: "fa-solid fa-scroll" },
   "/settings": { label: "Settings", icon: "fa-solid fa-gear" },
 };

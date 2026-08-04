@@ -4,66 +4,41 @@
  * That string is a bearer credential — anyone holding it can act as the
  * connected Telegram account with no further authentication, the same way a
  * leaked Telegram bot token is full control of the bot (see telegramApi.js).
- * It is therefore never stored in MongoDB as plaintext, only as an
- * AES-256-GCM ciphertext keyed off `config.sessionSecret` — the same secret
- * that already signs worker commands (commandAuth.js), so this adds no new
- * required configuration.
+ *
+ * The mechanics live in secretCrypto.js, which does the same job for backup
+ * destination credentials. This module is the Telegram-specific purpose
+ * (= scrypt salt) plus a name that says what it protects. The salt string is
+ * load-bearing: changing it would make every already-stored session
+ * undecryptable.
  */
 
-import crypto from "node:crypto";
-import { config } from "./config.js";
+import { decryptSecret, encryptSecret } from "./secretCrypto.js";
 
-const ALGORITHM = "aes-256-gcm";
-const IV_LENGTH = 12;
-
-let cachedKey = null;
-function encryptionKey() {
-  if (!cachedKey) {
-    // scrypt, not a raw slice of the secret, so the derived key is full
-    // entropy regardless of how `sessionSecret` was chosen.
-    cachedKey = crypto.scryptSync(
-      config.sessionSecret,
-      "telegram-user-session",
-      32,
-    );
-  }
-  return cachedKey;
-}
+const PURPOSE = "telegram-user-session";
 
 /**
  * @param {string} plaintext
  * @returns {string} `iv:authTag:ciphertext`, all hex — safe to store as one field
  */
 export function encryptSessionString(plaintext) {
-  const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(ALGORITHM, encryptionKey(), iv);
-  const ciphertext = Buffer.concat([
-    cipher.update(String(plaintext ?? ""), "utf8"),
-    cipher.final(),
-  ]);
-  const authTag = cipher.getAuthTag();
-  return [iv, authTag, ciphertext].map((buf) => buf.toString("hex")).join(":");
+  return encryptSecret(plaintext, PURPOSE);
 }
 
 /**
- * @param {string} stored the `iv:authTag:ciphertext` produced by {@link encryptSessionString}
+ * @param {string} stored the value produced by {@link encryptSessionString}
  * @returns {string}
  */
 export function decryptSessionString(stored) {
-  const [ivHex, authTagHex, ciphertextHex] = String(stored ?? "").split(":");
-  if (!ivHex || !authTagHex || !ciphertextHex) {
-    throw new Error("Malformed stored Telegram session");
+  try {
+    return decryptSecret(stored, PURPOSE);
+  } catch (error) {
+    // Keep the historical message: callers and tests distinguish "this field
+    // is not a ciphertext at all" from a genuine decryption failure.
+    if (error.message === "Malformed stored secret") {
+      throw new Error("Malformed stored Telegram session");
+    }
+    throw error;
   }
-  const decipher = crypto.createDecipheriv(
-    ALGORITHM,
-    encryptionKey(),
-    Buffer.from(ivHex, "hex"),
-  );
-  decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(ciphertextHex, "hex")),
-    decipher.final(),
-  ]).toString("utf8");
 }
 
 export default { encryptSessionString, decryptSessionString };

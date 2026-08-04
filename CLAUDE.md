@@ -62,7 +62,9 @@ Telegram runs on its **own** BullMQ queue and worker ([src/queues/telegramQueue.
 
 ### Rich text: one canonical form, two renderings
 
-WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires escaping. Message text is therefore stored in **canonical** markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``) and rendered per platform at send time by [src/lib/richText.js](src/lib/richText.js) — never at compose time, so the same stored draft can go to either platform. [client/src/lib/richText.js](client/src/lib/richText.js) mirrors the rules so the editor can preview without a round trip; the server stays authoritative.
+WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires escaping. Message text is therefore stored in **canonical** markdown (`**bold**`, `__italic__`, `~~strike~~`, `` `code` ``, ```` ```lang … ``` ````) and rendered per platform at send time by [src/lib/richText.js](src/lib/richText.js) — never at compose time, so the same stored draft can go to either platform. [client/src/lib/richText.js](client/src/lib/richText.js) mirrors the rules so the editor can preview without a round trip; the server stays authoritative.
+
+Italic is `__`, not a single `*`: with `**bold**` in the same syntax a one-character italic marker makes the toolbar toggle ambiguous (wrapping bold text produces `***x***`, and un-toggling strips one `*` off each bold marker). `*i*` and `_i_` still *parse* as italic so older drafts keep rendering, but the editor only ever writes `__`.
 
 ### Message pipeline (BullMQ queue `messages`)
 
@@ -78,6 +80,37 @@ Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/mes
 Every response is built by an explicit mapper in [src/dto/](src/dto/) — never by spreading a Mongoose document. This is what keeps `__v`, `passwordHash`, `keyHash`, the Baileys auth blob, the Telegram bot token and raw WhatsApp message keys out of HTTP responses. Each DTO module also exports the matching projection (`*_PROJECTION`), and the query that feeds a DTO passes it, so MongoDB only sends fields that are actually rendered. Add a field to a schema and it stays invisible until a DTO opts it in — that is the point.
 
 Every date a DTO emits goes through [src/lib/dates.js](src/lib/dates.js) and is an ISO-8601 string or `null`, never `Invalid Date` and never a raw epoch. The client formats through [client/src/lib/date.js](client/src/lib/date.js). All models use Mongoose's automatic `createdAt`/`updatedAt`; the WhatsApp directory models keep `lastUpdated` only as a read-only virtual.
+
+### Backups (queue `backups`)
+
+Backups run on their own BullMQ queue and worker, scheduled with a **job
+scheduler** (repeatable cron) rather than the `delay` the send queues use — a
+backup repeats forever on an operator-set cron and must survive restarts.
+Redis holds the timer, but MongoDB is the source of truth: `resyncAllSchedules()`
+re-arms every stored schedule on worker start-up, because a flushed Redis would
+otherwise silently stop backups forever.
+
+A run produces one `.tar.gz` containing `manifest.json`, `database/<collection>.ndjson`
+(MongoDB Extended JSON, written through the driver — **not** `mongodump`, which
+isn't installed) and the `gallery/` files. It is written to a temp file first:
+both upload paths need the exact byte length and payload hash up front. See
+[src/services/backupArchive.js](src/services/backupArchive.js) and the
+dependency-free tar writer in [src/lib/tarStream.js](src/lib/tarStream.js).
+
+Destination credentials are AES-256-GCM ciphertext via
+[src/lib/secretCrypto.js](src/lib/secretCrypto.js), keyed off `config.sessionSecret`
+with a per-caller `purpose` salt. The `credentials` field is `select: false` and
+the DTO never names it — only `credentialHints` (non-secret values in full,
+secrets as a four-and-four preview) reaches the client. S3/R2 uploads sign
+SigV4 by hand ([src/services/storage/s3Client.js](src/services/storage/s3Client.js));
+Google Drive uses the operator's own OAuth client and stores a refresh token
+([src/services/storage/googleDrive.js](src/services/storage/googleDrive.js)).
+The Drive OAuth callback is mounted **before** `internalOnly` in `src/index.js`
+for the same reason `/api/media` is — it arrives as a top-level browser
+navigation and cannot send `X-Requested-With`.
+
+Retention deletes by **recorded `remoteKey`**, never by listing the destination
+and matching names, so a shared bucket can't lose a file to a pattern match.
 
 ### Media: transient uploads vs. the gallery
 

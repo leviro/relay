@@ -33,6 +33,9 @@ import { closeTelegramQueue } from "./queues/telegramQueue.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 // Routes
 import authRoutes from "./routes/auth.js";
+import backupsRoutes, {
+  oauthRouter as backupOauthRoutes,
+} from "./routes/backups.js";
 import calendarRoutes from "./routes/calendar.js";
 import campaignRoutes from "./routes/campaign.js";
 import contactsRoutes from "./routes/contacts.js";
@@ -154,6 +157,11 @@ app.use(
 // cannot send custom headers and would otherwise flood the audit collection.
 app.use("/api/media", mediaRoutes);
 
+// Google's OAuth redirect lands here as a top-level browser navigation, so it
+// cannot send `X-Requested-With` either — same reason, same placement. Still
+// behind requireAuth (see src/routes/backups.js).
+app.use("/api/backups/oauth", backupOauthRoutes);
+
 // Audit logging — logs every API/mutation request to MongoDB
 app.use(auditMiddleware);
 app.use("/api", responseEnvelope);
@@ -177,6 +185,7 @@ app.use("/api/calendar", calendarRoutes);
 app.use("/api/campaign", campaignRoutes);
 app.use("/api/templates", templatesMgRoutes);
 app.use("/api/telegram", telegramRoutes);
+app.use("/api/backups", backupsRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/api", dashboardRoutes);
 

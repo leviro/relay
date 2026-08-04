@@ -51,6 +51,7 @@ jest.unstable_mockModule("../src/config/redis.js", () => ({
     skipVersionCheck: true,
   }),
   createRedisPubSub: () => publisher,
+  redisConnection: {},
 }));
 jest.unstable_mockModule("../src/lib/config.js", () => ({
   config: {
@@ -68,6 +69,7 @@ jest.unstable_mockModule("../src/lib/config.js", () => ({
       rateLimitMax: 20,
       rateLimitDurationMs: 60_000,
     },
+    backups: { concurrency: 1 },
   },
 }));
 jest.unstable_mockModule("../src/queues/telegramQueue.js", () => ({
@@ -83,6 +85,21 @@ jest.unstable_mockModule("../src/services/telegramMessages.js", () => ({
 }));
 jest.unstable_mockModule("../src/workers/telegramProcessor.js", () => ({
   processTelegramJob: jest.fn().mockResolvedValue({ messageId: 1 }),
+}));
+jest.unstable_mockModule("../src/queues/backupQueue.js", () => ({
+  BACKUP_QUEUE_NAME: "backups",
+  backupQueue: new MockQueue("backups"),
+  syncBackupSchedule: jest.fn(),
+  removeBackupSchedule: jest.fn(),
+  enqueueBackupNow: jest.fn(),
+  nextRunTimes: jest.fn().mockResolvedValue({}),
+  closeBackupQueue: jest.fn(),
+}));
+jest.unstable_mockModule("../src/workers/backupProcessor.js", () => ({
+  processBackupJob: jest.fn().mockResolvedValue({ status: "success" }),
+}));
+jest.unstable_mockModule("../src/services/backups.js", () => ({
+  resyncAllSchedules: jest.fn().mockResolvedValue(0),
 }));
 jest.unstable_mockModule("../src/lib/commandAuth.js", () => ({
   verifySignedCommand: jest.fn(),

@@ -19,6 +19,7 @@ const dataNavigation = [
 
 const systemNavigation = [
   { label: "API Access", href: "/api-access", icon: "fa-key" },
+  { label: "Backups", href: "/backups", icon: "fa-shield-halved" },
   { label: "Logs", href: "/logs", icon: "fa-scroll" },
   { label: "Settings", href: "/settings", icon: "fa-gear" },
 ];

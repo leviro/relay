@@ -9,6 +9,7 @@ import {
 import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
+import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
 import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
 import {
   markBullJobCompleted,
@@ -19,6 +20,7 @@ import {
   markTelegramJobCompleted,
   markTelegramJobFailed,
 } from "../services/telegramMessages.js";
+import { processBackupJob } from "./backupProcessor.js";
 import { processContactValidationJob } from "./contactValidationProcessor.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
@@ -45,6 +47,7 @@ export async function startWorkerRuntime() {
   let validationWorker = null;
   let messageWorker = null;
   let telegramWorker = null;
+  let backupWorker = null;
   let lastMessageStartedAt = 0;
   let closing = false;
 
@@ -451,12 +454,39 @@ export async function startWorkerRuntime() {
   });
   track(backgroundTasks, telegramWorker.run());
 
+  // Backups get their own worker for the same reason Telegram does: the
+  // message worker is throttled for WhatsApp ban-safety and stalls whenever the
+  // Baileys socket is down, and a nightly archive must do neither.
+  backupWorker = new Worker(
+    BACKUP_QUEUE_NAME,
+    (job) => processBackupJob(job, publisher),
+    {
+      ...bullMqConnectionOptions(),
+      autorun: false,
+      concurrency: config.backups.concurrency,
+    },
+  );
+  backupWorker.on("failed", (job, error) => {
+    logger.error(
+      { err: error, jobId: job?.id, destinationId: job?.data?.destinationId },
+      "Backup job failed",
+    );
+  });
+  track(backgroundTasks, backupWorker.run());
+
+  // Job schedulers live in Redis. A Redis that was flushed or replaced loses
+  // them silently, and a backup that stops firing is the failure nobody
+  // notices — so MongoDB is re-read as the source of truth on every start.
+  const { resyncAllSchedules } = await import("../services/backups.js");
+  track(backgroundTasks, resyncAllSchedules());
+
   logger.info("Worker runtime started");
 
   return {
     async close() {
       if (closing) return;
       closing = true;
+      await backupWorker?.close();
       await telegramWorker?.close();
       await messageWorker?.close();
       await validationWorker?.close();

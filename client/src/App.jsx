@@ -13,6 +13,7 @@ import Login from "./pages/Login.jsx";
 import NotFound from "./pages/NotFound.jsx";
 
 const ApiAccess = lazy(() => import("./pages/ApiAccess.jsx"));
+const Backups = lazy(() => import("./pages/Backups.jsx"));
 const Calendar = lazy(() => import("./pages/Calendar.jsx"));
 const Campaign = lazy(() => import("./pages/Campaign.jsx"));
 const Compose = lazy(() => import("./pages/Compose.jsx"));
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/templates" element={<Templates />} />
             <Route path="/templates/quick" element={<QuickTemplates />} />
             <Route path="/api-access" element={<ApiAccess />} />
+            <Route path="/backups" element={<Backups />} />
             <Route path="/session" element={<Session />} />
             <Route path="/queue" element={<Queue />} />
             <Route path="/logs" element={<Logs />} />
