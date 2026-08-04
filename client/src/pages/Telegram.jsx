@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
+import ConnectionGate from "../components/ConnectionGate.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
