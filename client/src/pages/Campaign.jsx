@@ -22,6 +22,8 @@ const STATUS_BADGE = {
 const EMPTY_FORM = {
   name: "",
   text: "",
+  platform: "whatsapp",
+  telegramIdentity: "",
   delayMinSeconds: 3,
   delayMaxSeconds: 8,
   scheduledStartTime: "",
@@ -56,6 +58,11 @@ export default function Campaign() {
     total: 0,
     waGroups: [],
     waContacts: [],
+    waChannels: [],
+    telegramBotConnected: false,
+    telegramPersonalConnected: false,
+    telegramChats: [],
+    telegramUserChats: [],
   });
   const [progress, setProgress] = useState({});
   const [error, setError] = useState(null);
@@ -74,6 +81,11 @@ export default function Campaign() {
         total: result.total || 0,
         waGroups: result.waGroups || [],
         waContacts: result.waContacts || [],
+        waChannels: result.waChannels || [],
+        telegramBotConnected: Boolean(result.telegramBotConnected),
+        telegramPersonalConnected: Boolean(result.telegramPersonalConnected),
+        telegramChats: result.telegramChats || [],
+        telegramUserChats: result.telegramUserChats || [],
       });
       setError(null);
     } catch (err) {
@@ -115,10 +127,14 @@ export default function Campaign() {
 
     socket.connect();
     socket.on("wa:campaign:progress", onProgress);
+    // Telegram campaigns (bot or personal) publish the same event shape on
+    // their own channel — one handler covers both.
+    socket.on("tg:campaign:progress", onProgress);
     socket.on("wa:session", onSession);
     socket.on("wa:sync:progress", onSync);
     return () => {
       socket.off("wa:campaign:progress", onProgress);
+      socket.off("tg:campaign:progress", onProgress);
       socket.off("wa:session", onSession);
       socket.off("wa:sync:progress", onSync);
     };
@@ -168,14 +184,17 @@ export default function Campaign() {
     if (
       !form.name.trim() ||
       !form.text.trim() ||
-      form.recipients.length === 0
+      form.recipients.length === 0 ||
+      (form.platform === "telegram" && !form.telegramIdentity)
     ) {
       setError(
         !form.name.trim()
           ? "Campaign name is required"
           : !form.text.trim()
             ? "Campaign message is required"
-            : "Add at least one recipient",
+            : form.recipients.length === 0
+              ? "Add at least one recipient"
+              : "Choose whether this campaign sends from the bot or the personal account",
       );
       return;
     }
@@ -247,8 +266,42 @@ export default function Campaign() {
     modal.current?.showModal();
   }
 
+  function setPlatform(platform) {
+    setForm((current) => ({
+      ...current,
+      platform,
+      telegramIdentity: "",
+      recipients: [],
+    }));
+    setTab(platform === "telegram" ? "chats" : "groups");
+  }
+
+  const telegramSourceChats =
+    form.telegramIdentity === "personal"
+      ? data.telegramUserChats
+      : data.telegramChats;
+  // Both the bot directory (`type`) and the personal dialog list (`type`)
+  // use "channel" for the same concept, so one filter covers either source.
+  const telegramPickerSource =
+    form.platform === "telegram" && form.telegramIdentity
+      ? telegramSourceChats
+          .filter((chat) =>
+            tab === "channels"
+              ? chat.type === "channel"
+              : chat.type !== "channel",
+          )
+          .map((chat) => ({ jid: chat.chatId, name: chat.label }))
+      : [];
+
+  const waPickerSource =
+    tab === "groups"
+      ? data.waGroups
+      : tab === "channels"
+        ? data.waChannels
+        : data.waContacts;
+
   const pickerItems = (
-    tab === "groups" ? data.waGroups : data.waContacts
+    form.platform === "telegram" ? telegramPickerSource : waPickerSource
   ).filter(
     (item) =>
       !search ||
@@ -365,8 +418,18 @@ export default function Campaign() {
                           />
                         </div>
                         <div className="min-w-0">
-                          <div className="font-semibold text-sm truncate">
-                            {campaign.name}
+                          <div className="flex items-center gap-1.5">
+                            <i
+                              className={`fa-brands ${campaign.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs`}
+                              title={
+                                campaign.platform === "telegram"
+                                  ? `Telegram (${campaign.telegramIdentity || "bot"})`
+                                  : "WhatsApp"
+                              }
+                            />
+                            <div className="font-semibold text-sm truncate">
+                              {campaign.name}
+                            </div>
                           </div>
                           <div className="text-xs text-base-content/50">
                             {campaign.messageType}
@@ -465,6 +528,85 @@ export default function Campaign() {
                 />
               </div>
 
+              <div className="form-control">
+                <span className="label font-medium">Platform</span>
+                <div className="tabs tabs-box bg-base-200 w-fit">
+                  <button
+                    type="button"
+                    className={`tab tab-sm gap-2 ${form.platform === "whatsapp" ? "tab-active" : ""}`}
+                    onClick={() => setPlatform("whatsapp")}
+                  >
+                    <i className="fa-brands fa-whatsapp" />
+                    WhatsApp
+                  </button>
+                  <button
+                    type="button"
+                    className={`tab tab-sm gap-2 ${form.platform === "telegram" ? "tab-active" : ""}`}
+                    onClick={() => setPlatform("telegram")}
+                  >
+                    <i className="fa-brands fa-telegram" />
+                    Telegram
+                  </button>
+                </div>
+              </div>
+
+              {form.platform === "telegram" && (
+                <div className="form-control">
+                  <span className="label font-medium">Send from</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={!data.telegramBotConnected}
+                      title={
+                        !data.telegramBotConnected
+                          ? "Connect the bot in Settings first"
+                          : undefined
+                      }
+                      className={`btn btn-sm gap-2 ${form.telegramIdentity === "bot" ? "btn-primary" : "btn-outline"}`}
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          telegramIdentity: "bot",
+                          recipients: [],
+                        }))
+                      }
+                    >
+                      Bot
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!data.telegramPersonalConnected}
+                      title={
+                        !data.telegramPersonalConnected
+                          ? "Connect a personal account in Settings first"
+                          : undefined
+                      }
+                      className={`btn btn-sm gap-2 ${form.telegramIdentity === "personal" ? "btn-primary" : "btn-outline"}`}
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          telegramIdentity: "personal",
+                          recipients: [],
+                        }))
+                      }
+                    >
+                      Personal account
+                    </button>
+                  </div>
+                  {!data.telegramBotConnected &&
+                    !data.telegramPersonalConnected && (
+                      <p className="mt-1 text-xs text-warning">
+                        <i className="fa-solid fa-triangle-exclamation" />{" "}
+                        Neither is connected yet — connect one in{" "}
+                        <a href="/settings" className="link">
+                          Settings
+                        </a>
+                        .
+                      </p>
+                    )}
+                </div>
+              )}
+
               <div>
                 <label htmlFor="recipients" className="label">
                   <span className=" font-medium">Recipients *</span>
@@ -482,26 +624,54 @@ export default function Campaign() {
               </div>
 
               <div className="tabs tabs-box bg-base-200">
-                <button
-                  type="button"
-                  className={`tab tab-sm ${tab === "groups" ? "tab-active" : ""}`}
-                  onClick={() => setTab("groups")}
-                >
-                  Groups
-                </button>
-                <button
-                  type="button"
-                  className={`tab tab-sm ${tab === "contacts" ? "tab-active" : ""}`}
-                  onClick={() => setTab("contacts")}
-                >
-                  Contacts
-                </button>
+                {form.platform === "telegram" ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`tab tab-sm ${tab === "chats" ? "tab-active" : ""}`}
+                      onClick={() => setTab("chats")}
+                    >
+                      Chats
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab tab-sm ${tab === "channels" ? "tab-active" : ""}`}
+                      onClick={() => setTab("channels")}
+                    >
+                      Channels
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={`tab tab-sm ${tab === "groups" ? "tab-active" : ""}`}
+                      onClick={() => setTab("groups")}
+                    >
+                      Groups
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab tab-sm ${tab === "contacts" ? "tab-active" : ""}`}
+                      onClick={() => setTab("contacts")}
+                    >
+                      Contacts
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab tab-sm ${tab === "channels" ? "tab-active" : ""}`}
+                      onClick={() => setTab("channels")}
+                    >
+                      Channels
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className={`tab tab-sm ${tab === "custom" ? "tab-active" : ""}`}
                   onClick={() => setTab("custom")}
                 >
-                  Custom Numbers
+                  Custom {form.platform === "telegram" ? "Chat ID" : "Numbers"}
                 </button>
               </div>
 
@@ -510,7 +680,11 @@ export default function Campaign() {
                   <input
                     className="input  flex-1"
                     value={custom}
-                    placeholder="+201000000000"
+                    placeholder={
+                      form.platform === "telegram"
+                        ? "-1001234567890"
+                        : "+201000000000"
+                    }
                     onChange={(event) => setCustom(event.target.value)}
                   />
                   <button
@@ -531,7 +705,11 @@ export default function Campaign() {
                     <p className="p-3 text-sm text-base-content/50 text-center">
                       {search
                         ? "No matches"
-                        : "Nothing available — connect WhatsApp first"}
+                        : form.platform === "telegram" && !form.telegramIdentity
+                          ? "Choose Bot or Personal account above first"
+                          : form.platform === "telegram"
+                            ? "Nothing available — sync chats on the Telegram page first"
+                            : "Nothing available — connect WhatsApp first"}
                     </p>
                   )}
                   {pickerItems.map((item) => {
@@ -659,7 +837,10 @@ export default function Campaign() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={submitting}
+                disabled={
+                  submitting ||
+                  (form.platform === "telegram" && !form.telegramIdentity)
+                }
                 onClick={() => submit()}
               >
                 {submitting && (

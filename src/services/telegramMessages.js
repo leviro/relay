@@ -248,7 +248,7 @@ export async function markTelegramJobCompleted(jobId, result = {}) {
         ...(result?.messageId ? { telegramMessageId: result.messageId } : {}),
       },
     },
-    { new: true, lean: true },
+    { returnDocument: "after", lean: true },
   );
   if (record?.mediaPath) cleanupFiles([record.mediaPath]);
   return record;
@@ -272,7 +272,7 @@ export async function markTelegramJobFailed(jobId, error, attempts, willRetry) {
     willRetry
       ? { $set: update, $unset: { processedAt: "" } }
       : { $set: { ...update, processedAt: new Date() } },
-    { new: true, lean: true },
+    { returnDocument: "after", lean: true },
   );
   // Media is only released once no further attempt will use it.
   if (!willRetry && record?.mediaPath) cleanupFiles([record.mediaPath]);

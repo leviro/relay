@@ -8,7 +8,6 @@ import {
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
-import Footer from "./Footer.jsx";
 import MobileBottomNav from "./MobileBottomNav.jsx";
 import PageLoader from "./PageLoader.jsx";
 import Sidebar from "./Sidebar.jsx";
@@ -18,19 +17,21 @@ import WhatsAppAvatar from "./WhatsAppAvatar.jsx";
 const DashboardShellContext = createContext(false);
 const SIDEBAR_STORAGE_KEY = "wa-scheduler-sidebar-collapsed";
 const ROUTE_META = {
-  "/": { label: "Dashboard", icon: "fa-gauge-high" },
-  "/session": { label: "Session", icon: "fa-mobile-screen" },
-  "/compose": { label: "Compose", icon: "fa-pen-to-square" },
-  "/queue": { label: "Queue", icon: "fa-list-check" },
-  "/scheduled": { label: "Scheduled", icon: "fa-clock" },
-  "/contacts": { label: "Contacts", icon: "fa-address-book" },
-  "/templates": { label: "Templates", icon: "fa-file-lines" },
-  "/templates-v2": { label: "Templates", icon: "fa-file-lines" },
-  "/calendar": { label: "Calendar", icon: "fa-calendar-days" },
-  "/campaign": { label: "Campaigns", icon: "fa-rocket" },
-  "/api-access": { label: "API Access", icon: "fa-key" },
-  "/logs": { label: "Logs", icon: "fa-scroll" },
-  "/settings": { label: "Settings", icon: "fa-gear" },
+  "/": { label: "Dashboard", icon: "fa-solid fa-gauge-high" },
+  "/session": { label: "Session", icon: "fa-solid fa-mobile-screen" },
+  "/compose": { label: "Compose", icon: "fa-solid fa-pen-to-square" },
+  "/queue": { label: "Queue", icon: "fa-solid fa-list-check" },
+  "/scheduled": { label: "Scheduled", icon: "fa-solid fa-clock" },
+  "/contacts": { label: "Contacts", icon: "fa-solid fa-address-book" },
+  "/templates": { label: "Templates", icon: "fa-solid fa-file-lines" },
+  "/templates-v2": { label: "Templates", icon: "fa-solid fa-file-lines" },
+  "/calendar": { label: "Calendar", icon: "fa-solid fa-calendar-days" },
+  "/campaign": { label: "Campaigns", icon: "fa-solid fa-rocket" },
+  "/gallery": { label: "Gallery", icon: "fa-solid fa-images" },
+  "/telegram": { label: "Telegram", icon: "fa-brands fa-telegram" },
+  "/api-access": { label: "API Access", icon: "fa-solid fa-key" },
+  "/logs": { label: "Logs", icon: "fa-solid fa-scroll" },
+  "/settings": { label: "Settings", icon: "fa-solid fa-gear" },
 };
 
 function savedSidebarState() {
@@ -59,7 +60,7 @@ function DashboardShell({ children }) {
   const whatsAppSession = useWhatsAppSession();
   const route = ROUTE_META[pathname] || {
     label: "WA Scheduler",
-    icon: "fa-link",
+    icon: "fa-solid fa-link",
   };
 
   useEffect(() => {
@@ -128,7 +129,7 @@ function DashboardShell({ children }) {
           onChange={(event) => setDrawerOpen(event.target.checked)}
         />
         <div
-          className={`drawer-content flex min-h-screen min-w-0 flex-col transition-[margin-left] duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+          className={`drawer-content flex min-w-0 flex-col transition-[margin-left] duration-200 lg:min-h-screen ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
         >
           <header className="safe-area-top sticky top-0 z-40 border-b border-base-200 bg-base-100/95 shadow-sm backdrop-blur">
             <div className="flex min-h-16 items-center gap-2 px-3 sm:px-4 lg:px-6">
@@ -159,11 +160,8 @@ function DashboardShell({ children }) {
 
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 font-semibold">
-                  <i className={`fa-solid ${route.icon} text-primary`} />
+                  <i className={`${route.icon} text-primary`} />
                   <span className="truncate">{route.label}</span>
-                </div>
-                <div className="hidden truncate font-mono text-[0.68rem] text-base-content/45 xs:block">
-                  {pathname}
                 </div>
               </div>
 
@@ -205,12 +203,11 @@ function DashboardShell({ children }) {
               </button>
             </div>
           </header>
-          <main className="fade-in mx-auto min-h-full w-full min-w-0 max-w-7xl flex-1 px-3 py-4 sm:px-4 md:px-6 lg:px-8">
+          <main className="fade-in mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-24 sm:px-4 md:px-6 lg:px-8 lg:pb-8">
             <Suspense fallback={<RouteLoader />}>
               {children || <Outlet />}
             </Suspense>
           </main>
-          <Footer />
           <MobileBottomNav onOpenMenu={() => setDrawerOpen(true)} />
         </div>
         <div id="dashboard-navigation" className="drawer-side z-50">

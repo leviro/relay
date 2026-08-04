@@ -140,7 +140,7 @@ export async function addChatManually(token, identifier) {
       },
       $setOnInsert: { chatId: String(chat.id), source: "manual" },
     },
-    { upsert: true, new: true, lean: true },
+    { upsert: true, returnDocument: "after", lean: true },
   );
 
   logger.info({ chatId: String(chat.id) }, "Telegram chat added manually");

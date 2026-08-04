@@ -22,6 +22,11 @@ const FILTERS = [
   "completed",
   "failed",
 ];
+const PLATFORM_FILTERS = [
+  { key: "all", label: "All", icon: "fa-layer-group" },
+  { key: "whatsapp", label: "WhatsApp", icon: "fa-whatsapp", brand: true },
+  { key: "telegram", label: "Telegram", icon: "fa-telegram", brand: true },
+];
 const FILTER_ICONS = {
   all: "fa-list",
   pending: "fa-clock",
@@ -83,17 +88,20 @@ export default function Queue() {
   });
   const [error, setError] = useState(null);
   const [selectedJobId, setSelectedJobId] = useState(null);
+  const [selectedPlatform, setSelectedPlatform] = useState("whatsapp");
   const [rescheduleDate, setRescheduleDate] = useState("");
   const { toasts, notify, dismiss } = useToast();
   const { confirm } = useAppDialog();
 
   const status = searchParams.get("status") || "all";
+  const platform = searchParams.get("platform") || "all";
   const page = Number(searchParams.get("page") || 1);
 
   const loadQueue = useCallback(async () => {
     try {
       const query = new URLSearchParams({ page: String(page) });
       if (status !== "all") query.set("status", status);
+      if (platform !== "all") query.set("platform", platform);
       const response = await api(`/queue?${query}`);
       const result = await response.json();
       if (!result.success)
@@ -103,7 +111,7 @@ export default function Queue() {
     } catch (loadError) {
       setError(loadError.message);
     }
-  }, [page, status]);
+  }, [page, status, platform]);
 
   useEffect(() => {
     loadQueue();
@@ -111,25 +119,39 @@ export default function Queue() {
     socket.connect();
     socket.on("wa:job:completed", refresh);
     socket.on("wa:job:failed", refresh);
+    socket.on("tg:job:completed", refresh);
+    socket.on("tg:job:failed", refresh);
     return () => {
       socket.off("wa:job:completed", refresh);
       socket.off("wa:job:failed", refresh);
+      socket.off("tg:job:completed", refresh);
+      socket.off("tg:job:failed", refresh);
     };
   }, [loadQueue]);
 
   function setFilter(nextStatus) {
-    setSearchParams(nextStatus === "all" ? {} : { status: nextStatus });
+    const params = {};
+    if (nextStatus !== "all") params.status = nextStatus;
+    if (platform !== "all") params.platform = platform;
+    setSearchParams(params);
+  }
+
+  function setPlatformFilter(nextPlatform) {
+    const params = {};
+    if (status !== "all") params.status = status;
+    if (nextPlatform !== "all") params.platform = nextPlatform;
+    setSearchParams(params);
   }
 
   function setPage(nextPage) {
     const params = {};
     if (status !== "all") params.status = status;
+    if (platform !== "all") params.platform = platform;
     if (nextPage > 1) params.page = String(nextPage);
     setSearchParams(params);
   }
 
   async function mutate(path, options, successMessage) {
-    setMenuId(null);
     try {
       const response = await api(path, options);
       const result = await response.json();
@@ -160,9 +182,9 @@ export default function Queue() {
     if (accepted) await mutate(path, options, successMessage);
   }
 
-  function openReschedule(jobId) {
-    setMenuId(null);
-    setSelectedJobId(jobId);
+  function openReschedule(job) {
+    setSelectedJobId(job.job_id);
+    setSelectedPlatform(job.platform || "whatsapp");
     setRescheduleDate(toDateTimeLocalValue(new Date()));
     modal.current?.showModal();
   }
@@ -173,8 +195,12 @@ export default function Queue() {
       return;
     }
     modal.current?.close();
+    const path =
+      selectedPlatform === "telegram"
+        ? `/telegram/messages/${selectedJobId}/reschedule`
+        : `/queue/${selectedJobId}/reschedule`;
     mutate(
-      `/queue/${selectedJobId}/reschedule`,
+      path,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -237,7 +263,7 @@ export default function Queue() {
           ))}
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-6">
+        <div className="flex flex-wrap gap-2 mb-3">
           {FILTERS.map((filter) => (
             <button
               type="button"
@@ -247,6 +273,22 @@ export default function Queue() {
             >
               <i className={`fa-solid ${FILTER_ICONS[filter]}`} />
               {filter[0].toUpperCase() + filter.slice(1)}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap gap-2 mb-6">
+          {PLATFORM_FILTERS.map((entry) => (
+            <button
+              type="button"
+              key={entry.key}
+              className={`btn btn-xs gap-1.5 ${platform === entry.key ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => setPlatformFilter(entry.key)}
+            >
+              <i
+                className={`${entry.brand ? "fa-brands" : "fa-solid"} ${entry.icon}`}
+              />
+              {entry.label}
             </button>
           ))}
         </div>
@@ -284,51 +326,62 @@ export default function Queue() {
               containerClassName="flex-1 overflow-x-auto px-2 sm:px-6"
               tableClassName="table table-zebra w-full"
             >
-              {data.jobs.map((job) => (
-                <JobRow
-                  key={job.job_id}
-                  job={job}
-                  onCancel={() =>
-                    confirmMutation({
-                      title: job.recurrence
-                        ? "Cancel recurring series?"
-                        : "Cancel queued message?",
-                      message: job.recurrence
-                        ? "This occurrence and all future deliveries in the recurring series will stop."
-                        : "This message will be removed from the delivery queue.",
-                      confirmLabel: "Cancel message",
-                      path: `/queue/${job.job_id}/cancel`,
-                      options: { method: "POST" },
-                      successMessage: "Job cancelled successfully",
-                    })
-                  }
-                  onDelete={() =>
-                    confirmMutation({
-                      title: "Delete queue record?",
-                      message:
-                        "This job and its stored delivery details will be permanently deleted.",
-                      confirmLabel: "Delete job",
-                      path: `/queue/${job.job_id}`,
-                      options: { method: "DELETE" },
-                      successMessage: "Job deleted successfully",
-                    })
-                  }
-                  onStatusDelete={() =>
-                    confirmMutation({
-                      title: "Delete WhatsApp status?",
-                      message:
-                        "The status will be removed from WhatsApp for every viewer.",
-                      confirmLabel: "Delete status",
-                      path: `/queue/${job.job_id}/status`,
-                      options: { method: "DELETE" },
-                      successMessage:
-                        "Status deleted from WhatsApp successfully",
-                    })
-                  }
-                  onReschedule={() => openReschedule(job.job_id)}
-                  showStatusDelete={canDeleteStatus(job)}
-                />
-              ))}
+              {data.jobs.map((job) => {
+                const isTelegram = job.platform === "telegram";
+                return (
+                  <JobRow
+                    key={job.job_id}
+                    job={job}
+                    onCancel={() =>
+                      confirmMutation({
+                        title: job.recurrence
+                          ? "Cancel recurring series?"
+                          : "Cancel queued message?",
+                        message: job.recurrence
+                          ? "This occurrence and all future deliveries in the recurring series will stop."
+                          : "This message will be removed from the delivery queue.",
+                        confirmLabel: "Cancel message",
+                        path: isTelegram
+                          ? `/telegram/messages/${job.job_id}/cancel`
+                          : `/queue/${job.job_id}/cancel`,
+                        options: { method: "POST" },
+                        successMessage: "Job cancelled successfully",
+                      })
+                    }
+                    // Telegram has no delete-record endpoint yet (its own
+                    // Messages tab doesn't offer one either) — only WhatsApp
+                    // jobs can be deleted here.
+                    onDelete={
+                      isTelegram
+                        ? null
+                        : () =>
+                            confirmMutation({
+                              title: "Delete queue record?",
+                              message:
+                                "This job and its stored delivery details will be permanently deleted.",
+                              confirmLabel: "Delete job",
+                              path: `/queue/${job.job_id}`,
+                              options: { method: "DELETE" },
+                              successMessage: "Job deleted successfully",
+                            })
+                    }
+                    onStatusDelete={() =>
+                      confirmMutation({
+                        title: "Delete WhatsApp status?",
+                        message:
+                          "The status will be removed from WhatsApp for every viewer.",
+                        confirmLabel: "Delete status",
+                        path: `/queue/${job.job_id}/status`,
+                        options: { method: "DELETE" },
+                        successMessage:
+                          "Status deleted from WhatsApp successfully",
+                      })
+                    }
+                    onReschedule={() => openReschedule(job)}
+                    showStatusDelete={canDeleteStatus(job)}
+                  />
+                );
+              })}
             </DataTable>
             {data.jobs.length > 0 ? (
               <div className="flex justify-center py-4 border-t border-base-200">
@@ -431,7 +484,13 @@ function JobRow({
         </td>
         <td className="max-w-[160px] sm:max-w-[200px] truncate font-mono text-sm">
           <div className="flex flex-col gap-1">
-            <span className="truncate">{job.recipient_name || "Unknown"}</span>
+            <span className="flex items-center gap-1.5 truncate">
+              <i
+                className={`fa-brands ${job.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs shrink-0`}
+                title={job.platform === "telegram" ? "Telegram" : "WhatsApp"}
+              />
+              {job.recipient_name || "Unknown"}
+            </span>
             <span className="text-xs text-base-content/60">
               {job.recipient_phone}
             </span>
@@ -479,7 +538,9 @@ function JobRow({
           </div>
         </td>
         <td className="hidden lg:table-cell">
-          {job.attempts}/{job.max_attempts}
+          {job.status === "completed"
+            ? `${job.attempts} attempt${job.attempts === 1 ? "" : "s"}`
+            : `${job.attempts}/${job.max_attempts}`}
         </td>
         <td className="hidden md:table-cell text-sm max-w-[200px] truncate">
           {formatDateTime(job.created_at)}
@@ -518,16 +579,18 @@ function JobRow({
                 </button>
               </li>
             )}
-            <li>
-              <button
-                type="button"
-                className="gap-2 text-error"
-                onClick={onDelete}
-              >
-                <i className="fa-solid fa-trash" />
-                Delete
-              </button>
-            </li>
+            {onDelete && (
+              <li>
+                <button
+                  type="button"
+                  className="gap-2 text-error"
+                  onClick={onDelete}
+                >
+                  <i className="fa-solid fa-trash" />
+                  Delete
+                </button>
+              </li>
+            )}
           </ActionMenu>
         </td>
       </tr>

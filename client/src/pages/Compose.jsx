@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import ActionMenu from "../components/ActionMenu.jsx";
+import ConnectionGate from "../components/ConnectionGate.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import GalleryPicker from "../components/GalleryPicker.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
+import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
 import { formatCount } from "../lib/date.js";
@@ -486,6 +488,19 @@ export default function Compose() {
     telegramConnected = false,
   } = pageData;
 
+  const waConnected = connectionState?.status === "connected";
+  // "Never connected" vs "was connected, offline now" — the former has
+  // nothing synced yet and gets a hard empty-state callout instead of a
+  // picker with nothing in it; the latter keeps the existing soft banner
+  // since scheduling while briefly offline is intentional (the job just
+  // waits for reconnection).
+  const waEverConnected =
+    contacts.length > 0 || groups.length > 0 || channels.length > 0;
+  // An immediate send while WhatsApp is offline doesn't fail — it queues and
+  // retries once reconnected (see messageProcessor.js) — but the button
+  // should say so, rather than implying the message went out right away.
+  const willQueueOffline = !isScheduled && wantsWhatsAppTarget && !waConnected;
+
   return (
     <DashboardLayout>
       <div className="w-full py-2 sm:py-4">
@@ -625,6 +640,19 @@ export default function Compose() {
                     </p>
                   )}
 
+                  {wantsWhatsAppTarget && !waConnected && !waEverConnected && (
+                    <div className="mb-4">
+                      <ConnectionGate
+                        connected={waConnected}
+                        everConnected={waEverConnected}
+                        title="Connect WhatsApp to see synced recipients"
+                        message="No contacts, groups, or channels have synced yet. Local contacts, custom numbers, and a manual JID still work below without a session — connecting one unlocks the rest."
+                        ctaHref="/session"
+                        ctaLabel="Connect WhatsApp"
+                      />
+                    </div>
+                  )}
+
                   {wantsWhatsAppTarget && (
                     <>
                       <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4 mt-4">
@@ -661,39 +689,26 @@ export default function Compose() {
                                   WhatsApp Contact
                                 </span>
                               </label>
-                              <select
+                              <SearchableSelect
                                 id="field-9"
-                                className="select  w-full"
                                 value={target}
-                                onChange={(event) => {
-                                  setTarget(event.target.value);
-                                  setTargetName(
-                                    event.target.options[
-                                      event.target.selectedIndex
-                                    ].dataset.name || "",
-                                  );
+                                onChange={(value, option) => {
+                                  setTarget(value);
+                                  setTargetName(option?.label || "");
                                 }}
-                              >
-                                <option value="">Select a contact...</option>
-                                {contacts.map((contact) => {
-                                  const label =
+                                placeholder="Search contacts…"
+                                emptyText="No WhatsApp contacts synced yet"
+                                options={contacts.map((contact) => ({
+                                  value: contact.jid,
+                                  label:
                                     contact.name ||
                                     contact.notify ||
                                     contact.phoneNumber ||
                                     (contact.jid
                                       ? contact.jid.split("@")[0]
-                                      : "");
-                                  return (
-                                    <option
-                                      key={contact.jid}
-                                      value={contact.jid}
-                                      data-name={label}
-                                    >
-                                      {label}
-                                    </option>
-                                  );
-                                })}
-                              </select>
+                                      : ""),
+                                }))}
+                              />
                             </div>
                           )}
 
@@ -705,32 +720,20 @@ export default function Compose() {
                                   WhatsApp Group
                                 </span>
                               </label>
-                              <select
+                              <SearchableSelect
                                 id="field-8"
-                                className="select  w-full"
                                 value={target}
-                                onChange={(event) => {
-                                  setTarget(event.target.value);
-                                  setTargetName(
-                                    event.target.options[
-                                      event.target.selectedIndex
-                                    ].dataset.name || "",
-                                  );
+                                onChange={(value, option) => {
+                                  setTarget(value);
+                                  setTargetName(option?.label || "");
                                 }}
-                              >
-                                <option value="" data-name="">
-                                  Select a group...
-                                </option>
-                                {groups.map((group) => (
-                                  <option
-                                    key={group.jid}
-                                    value={group.jid}
-                                    data-name={group.name || group.subject}
-                                  >
-                                    {group.name || group.subject}
-                                  </option>
-                                ))}
-                              </select>
+                                placeholder="Search groups…"
+                                emptyText="No WhatsApp groups synced yet"
+                                options={groups.map((group) => ({
+                                  value: group.jid,
+                                  label: group.name || group.subject,
+                                }))}
+                              />
                             </div>
                           )}
 
@@ -742,32 +745,21 @@ export default function Compose() {
                                   Local Contact
                                 </span>
                               </label>
-                              <select
+                              <SearchableSelect
                                 id="field-7"
-                                className="select  w-full"
                                 value={target}
-                                onChange={(event) => {
-                                  setTarget(event.target.value);
-                                  setTargetName(
-                                    event.target.options[
-                                      event.target.selectedIndex
-                                    ].dataset.name || "",
-                                  );
+                                onChange={(value, option) => {
+                                  setTarget(value);
+                                  setTargetName(option?.label || "");
                                 }}
-                              >
-                                <option value="" data-name="">
-                                  Select a contact...
-                                </option>
-                                {localContacts.map((contact) => (
-                                  <option
-                                    key={contact._id}
-                                    value={contact.phoneNumber}
-                                    data-name={contact.name}
-                                  >
-                                    {contact.name} ({contact.phoneNumber})
-                                  </option>
-                                ))}
-                              </select>
+                                placeholder="Search local contacts…"
+                                emptyText="No local contacts saved yet"
+                                options={localContacts.map((contact) => ({
+                                  value: contact.phoneNumber,
+                                  label: contact.name,
+                                  meta: contact.phoneNumber,
+                                }))}
+                              />
                               <div className="label">
                                 <Link
                                   to="/contacts"
@@ -788,32 +780,20 @@ export default function Compose() {
                                   Local Group
                                 </span>
                               </label>
-                              <select
+                              <SearchableSelect
                                 id="field-6"
-                                className="select  w-full"
                                 value={target}
-                                onChange={(event) => {
-                                  setTarget(event.target.value);
-                                  setTargetName(
-                                    event.target.options[
-                                      event.target.selectedIndex
-                                    ].dataset.name || "",
-                                  );
+                                onChange={(value, option) => {
+                                  setTarget(value);
+                                  setTargetName(option?.label || "");
                                 }}
-                              >
-                                <option value="" data-name="">
-                                  Select a group...
-                                </option>
-                                {contactGroups.map((group) => (
-                                  <option
-                                    key={group.id}
-                                    value={`lg_${group.id}`}
-                                    data-name={group.name}
-                                  >
-                                    {group.name}
-                                  </option>
-                                ))}
-                              </select>
+                                placeholder="Search local groups…"
+                                emptyText="No local groups saved yet"
+                                options={contactGroups.map((group) => ({
+                                  value: `lg_${group.id}`,
+                                  label: group.name,
+                                }))}
+                              />
                             </div>
                           )}
 
@@ -865,33 +845,23 @@ export default function Compose() {
                                   Channel
                                 </span>
                               </label>
-                              <select
+                              <SearchableSelect
                                 id="field-5"
-                                className="select  w-full"
                                 value={target}
-                                onChange={(event) => {
-                                  setTarget(event.target.value);
-                                  setTargetName(
-                                    event.target.options[
-                                      event.target.selectedIndex
-                                    ].dataset.name || "",
-                                  );
+                                onChange={(value, option) => {
+                                  setTarget(value);
+                                  setTargetName(option?.label || "");
                                 }}
-                              >
-                                <option value="">Select a channel...</option>
-                                {channels.map((channel) => (
-                                  <option
-                                    key={channel.jid}
-                                    value={channel.jid}
-                                    data-name={channel.name}
-                                  >
-                                    {channel.name}
-                                    {channel.subscriberCount
-                                      ? ` (${formatCount(channel.subscriberCount)} subs)`
-                                      : ""}
-                                  </option>
-                                ))}
-                              </select>
+                                placeholder="Search channels…"
+                                emptyText="No WhatsApp channels synced yet"
+                                options={channels.map((channel) => ({
+                                  value: channel.jid,
+                                  label: channel.name,
+                                  meta: channel.subscriberCount
+                                    ? `${formatCount(channel.subscriberCount)} subs`
+                                    : undefined,
+                                }))}
+                              />
                               <div
                                 role="alert"
                                 className="alert alert-info mt-3 text-sm"
@@ -981,21 +951,17 @@ export default function Compose() {
                                   WhatsApp Label
                                 </span>
                               </label>
-                              <select
+                              <SearchableSelect
                                 id="field-4"
-                                className="select  w-full"
                                 value={target}
-                                onChange={(event) =>
-                                  setTarget(event.target.value)
-                                }
-                              >
-                                <option value="">Select a label...</option>
-                                {(labels || []).map((label) => (
-                                  <option key={label.waId} value={label.waId}>
-                                    {label.name}
-                                  </option>
-                                ))}
-                              </select>
+                                onChange={(value) => setTarget(value)}
+                                placeholder="Search labels…"
+                                emptyText="No WhatsApp labels found"
+                                options={(labels || []).map((label) => ({
+                                  value: label.waId,
+                                  label: label.name,
+                                }))}
+                              />
                               {labelChats.length > 0 && (
                                 <div className="mt-3">
                                   <p className="text-xs text-base-content/60 mb-2">
@@ -1051,23 +1017,19 @@ export default function Compose() {
                             Telegram Chat
                           </span>
                         </label>
-                        <select
+                        <SearchableSelect
                           id="telegram-chat"
-                          className="select w-full"
                           value={telegramChatId}
-                          onChange={(event) =>
-                            setTelegramChatId(event.target.value)
-                          }
-                        >
-                          <option value="">Select a chat...</option>
-                          {telegramChats
+                          onChange={(value) => setTelegramChatId(value)}
+                          placeholder="Search Telegram chats…"
+                          emptyText="No Telegram chats yet"
+                          options={telegramChats
                             .filter((chat) => chat.canPost)
-                            .map((chat) => (
-                              <option key={chat.chatId} value={chat.chatId}>
-                                {chat.label}
-                              </option>
-                            ))}
-                        </select>
+                            .map((chat) => ({
+                              value: chat.chatId,
+                              label: chat.label,
+                            }))}
+                        />
                         {telegramChats.length === 0 && (
                           <div className="label">
                             <span className="text-sm opacity-70">
@@ -1568,7 +1530,11 @@ export default function Compose() {
                     {!loading ? (
                       <span className="flex items-center gap-2">
                         <span>
-                          {isScheduled ? "Schedule Message" : "Send Now"}
+                          {isScheduled
+                            ? "Schedule Message"
+                            : willQueueOffline
+                              ? "Queue — WhatsApp Offline"
+                              : "Send Now"}
                         </span>
                         <i className="fa-solid fa-paper-plane" />
                       </span>

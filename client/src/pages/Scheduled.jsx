@@ -116,7 +116,7 @@ export default function Scheduled() {
               ) : (
                 <div className="text-center py-8 text-base-content/60">
                   <i className="fa-solid fa-calendar-xmark text-4xl opacity-30 mb-4" />
-                  <p>No scheduled messages</p>
+                  <p className="text-sm">Nothing to summarize yet</p>
                 </div>
               )}
             </div>

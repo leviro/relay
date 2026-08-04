@@ -38,6 +38,10 @@ export default function ActionMenu({
   align = "end",
   buttonClassName = "btn btn-ghost btn-sm btn-square",
   menuClassName = "w-48",
+  // Icon-only is right for a dense row of table actions, but a standalone
+  // trigger (e.g. a toolbar "Import" button) reads as broken without visible
+  // text next to the icon — this opts a specific call site into showing it.
+  showLabel = false,
   children,
 }) {
   const [open, setOpen] = useState(false);
@@ -114,13 +118,14 @@ export default function ActionMenu({
         type="button"
         ref={buttonRef}
         className={buttonClassName}
-        aria-label={label}
+        aria-label={showLabel ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((current) => !current)}
       >
         <i className={`fa-solid ${icon}`} />
+        {showLabel && label}
       </button>
       {open &&
         position &&

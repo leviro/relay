@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import Footer from "./Footer.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 
 export default function AuthLayout({ children }) {
@@ -48,12 +47,9 @@ export default function AuthLayout({ children }) {
       )}
 
       {!loading && (
-        <div className="flex min-h-[100dvh] w-full flex-col">
-          <main className="flex w-full flex-1 items-center justify-center px-4 py-16 sm:py-20">
-            {children}
-          </main>
-          <Footer compact />
-        </div>
+        <main className="flex min-h-[100dvh] w-full items-center justify-center px-4 py-16 sm:py-20">
+          {children}
+        </main>
       )}
     </>
   );

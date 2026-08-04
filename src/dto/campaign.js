@@ -12,6 +12,8 @@ import { idOf, iso, mapList, num, projection } from "./common.js";
 export const CAMPAIGN_LIST_FIELDS = [
   "name",
   "description",
+  "platform",
+  "telegramIdentity",
   "messageType",
   "text",
   "caption",
@@ -49,6 +51,8 @@ export function toCampaignDto(doc) {
     _id: idOf(doc),
     name: doc.name ?? "",
     description: doc.description ?? "",
+    platform: doc.platform ?? "whatsapp",
+    telegramIdentity: doc.telegramIdentity ?? null,
     messageType: doc.messageType ?? "text",
     text: doc.text ?? null,
     caption: doc.caption ?? null,

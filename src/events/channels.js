@@ -39,6 +39,9 @@ export const CHANNELS = {
 
   // Worker → API: Telegram personal-account (MTProto) connection state changed
   TELEGRAM_USER_SESSION: "tgu:session",
+
+  // Worker → API: Telegram campaign recipient progress update (bot or personal)
+  TELEGRAM_CAMPAIGN_PROGRESS: "tg:campaign:progress",
 };
 
 /**

@@ -61,7 +61,7 @@ export async function updateTelegramUserSession(fields) {
   return TelegramUserSession.findOneAndUpdate(
     { key: "default" },
     { $set: fields },
-    { upsert: true, new: true, lean: true },
+    { upsert: true, returnDocument: "after", lean: true },
   );
 }
 

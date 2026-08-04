@@ -377,6 +377,7 @@ export async function syncDialogs() {
                 : "group",
             title: dialog.title || dialog.name || null,
             username: dialog.entity?.username || null,
+            isBot: Boolean(dialog.isUser && dialog.entity?.bot),
             inputPeer: serializeInputPeer(dialog.inputEntity),
             unreadCount: dialog.unreadCount || 0,
             lastSyncAt: new Date(),
@@ -405,6 +406,7 @@ export async function listUserChats() {
     type: doc.type,
     title: doc.title,
     username: doc.username,
+    isBot: Boolean(doc.isBot),
     unreadCount: doc.unreadCount,
   }));
 }

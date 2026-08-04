@@ -76,6 +76,7 @@ export function toJobDto(doc, extra = {}) {
     id: idOf(doc),
     jobId: doc.jobId ?? null,
     job_id: doc.jobId ?? null,
+    platform: "whatsapp",
     jid: doc.jid ?? null,
     type: doc.type ?? "text",
     text: doc.text ?? null,
@@ -140,4 +141,83 @@ export function toJobDtoList(docs, names, phoneOf) {
   );
 }
 
-export default { toJobDto, toJobDtoList, JOB_FIELDS, JOB_PROJECTION };
+/**
+ * Reshapes a lean `TelegramMessage` document into the same dual-spelling row
+ * shape `toJobDto` produces, plus a `platform` tag, so the Queue page can
+ * render WhatsApp and Telegram jobs in one table. Fields that only make
+ * sense for WhatsApp (recurrence, ptt, statusDeleted, ...) default to their
+ * WhatsApp "not applicable" value rather than being omitted, since `JobRow`
+ * already treats those as optional.
+ *
+ * @param {object|null} doc a lean TelegramMessage document
+ * @returns {object|null}
+ */
+export function toTelegramJobDto(doc) {
+  if (!doc) return null;
+
+  const scheduleAt = iso(doc.scheduleAt);
+  const createdAt = iso(doc.createdAt);
+  const recipientName = doc.chatLabel || String(doc.chatId ?? "");
+
+  return {
+    id: idOf(doc),
+    jobId: doc.jobId ?? null,
+    job_id: doc.jobId ?? null,
+    platform: "telegram",
+    jid: doc.chatId ? String(doc.chatId) : null,
+    type: doc.type ?? "text",
+    text: doc.text ?? null,
+    caption: doc.caption ?? null,
+    mediaPath: doc.mediaPath ?? null,
+    media_path: doc.mediaPath ?? null,
+    mediaPaths: [],
+    media_paths: [],
+    mediaUrl: null,
+    media_url: null,
+    scheduleAt,
+    schedule_at: scheduleAt,
+    attempts: num(doc.attempts),
+    maxAttempts: num(doc.maxAttempts, 5),
+    max_attempts: num(doc.maxAttempts, 5),
+    status: doc.status ?? "pending",
+    lastError: doc.lastError ?? null,
+    last_error: doc.lastError ?? null,
+    recurrence: null,
+    recurrenceAnchor: null,
+    recurrence_anchor: null,
+    seriesId: null,
+    series_id: null,
+    parentJobId: null,
+    parent_job_id: null,
+    ptt: false,
+    source: doc.source ?? "dashboard",
+    hasMessageKey: false,
+    message_key: false,
+    statusDeleted: false,
+    status_deleted: false,
+    statusDeletedAt: null,
+    status_deleted_at: null,
+    processedAt: iso(doc.processedAt),
+    processed_at: iso(doc.processedAt),
+    createdAt,
+    created_at: createdAt,
+    updatedAt: iso(doc.updatedAt),
+    updated_at: iso(doc.updatedAt),
+    projected: false,
+    recipientName,
+    recipient_name: recipientName,
+    recipientPhone: null,
+    recipient_phone: null,
+  };
+}
+
+export const toTelegramJobDtoList = (docs) => mapList(docs, toTelegramJobDto);
+
+export default {
+  toJobDto,
+  toJobDtoList,
+  toTelegramJobDto,
+  toTelegramJobDtoList,
+  JOB_FIELDS,
+  JOB_PROJECTION,
+};

@@ -77,7 +77,7 @@ export async function upsertLink({
         createdBy,
       },
     },
-    { upsert: true, new: true, lean: true },
+    { upsert: true, returnDocument: "after", lean: true },
   );
 
   logger.info(
@@ -102,7 +102,11 @@ export async function updateLink(id, { direction, enabled, note }) {
   const doc = await ChannelLink.findByIdAndUpdate(
     id,
     { $set: update },
-    { new: true, lean: true, projection: CHANNEL_LINK_PROJECTION },
+    {
+      returnDocument: "after",
+      lean: true,
+      projection: CHANNEL_LINK_PROJECTION,
+    },
   );
   return toChannelLinkDto(doc);
 }

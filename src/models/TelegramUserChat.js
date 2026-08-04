@@ -30,6 +30,9 @@ const TelegramUserChatSchema = new Schema(
     },
     title: { type: String },
     username: { type: String },
+    // Only meaningful when type === "user" — MTProto has no separate dialog
+    // type for a bot, it's just a user whose entity carries `.bot: true`.
+    isBot: { type: Boolean, default: false },
     inputPeer: { type: Schema.Types.Mixed, required: true },
     unreadCount: { type: Number, default: 0 },
     lastSyncAt: { type: Date },

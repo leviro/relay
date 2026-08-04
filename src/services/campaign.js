@@ -16,6 +16,7 @@ import { Campaign } from "../models/Campaign.js";
 import { Label } from "../models/Label.js";
 import { getSettings } from "../models/Settings.js";
 import { addCampaignBatch } from "../queues/messageQueue.js";
+import { addTelegramCampaignBatch } from "../queues/telegramQueue.js";
 import { buildCampaignDelays } from "./workingHours.js";
 
 const logger = createLogger("campaign-service");
@@ -26,6 +27,8 @@ const logger = createLogger("campaign-service");
 export async function createCampaign({
   name,
   description = "",
+  platform = "whatsapp",
+  telegramIdentity = null,
   messageType = "text",
   text,
   caption,
@@ -46,8 +49,14 @@ export async function createCampaign({
     safeDelayMinSeconds,
     Number(delayMaxSeconds) || safeDelayMinSeconds,
   );
+  // normalizeJid() assumes WhatsApp's own jid shape — it would mangle a
+  // Telegram chat id (e.g. turning "-100123..." into "100123...@s.whatsapp.net"
+  // by stripping the sign), so Telegram recipients are stored exactly as given.
   const recipients = recipientJids.map((r) => ({
-    jid: normalizeJid(r.jid || r),
+    jid:
+      platform === "telegram"
+        ? String(r.jid || r).trim()
+        : normalizeJid(r.jid || r),
     name: r.name || null,
     status: "pending",
   }));
@@ -55,6 +64,8 @@ export async function createCampaign({
   const campaign = await Campaign.create({
     name,
     description,
+    platform,
+    telegramIdentity: platform === "telegram" ? telegramIdentity : undefined,
     messageType,
     text,
     caption,
@@ -142,12 +153,22 @@ export async function queueCampaign(
         : null,
   }));
   try {
-    await addCampaignBatch(
-      campaignId.toString(),
-      recipients,
-      messageData,
-      delays,
-    );
+    if (campaign.platform === "telegram") {
+      await addTelegramCampaignBatch(
+        campaignId.toString(),
+        recipients,
+        messageData,
+        delays,
+        campaign.telegramIdentity,
+      );
+    } else {
+      await addCampaignBatch(
+        campaignId.toString(),
+        recipients,
+        messageData,
+        delays,
+      );
+    }
   } catch (error) {
     campaign.status = "draft";
     campaign.recipients.forEach((recipient) => {

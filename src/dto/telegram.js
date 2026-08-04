@@ -200,6 +200,7 @@ export const TELEGRAM_USER_CHAT_FIELDS = [
   "type",
   "title",
   "username",
+  "isBot",
   "unreadCount",
   "lastSyncAt",
 ];
@@ -225,6 +226,7 @@ export function toTelegramUserChatDto(doc) {
     type: doc.type,
     title: doc.title ?? null,
     username: doc.username ?? null,
+    isBot: Boolean(doc.isBot),
     label,
     unreadCount: num(doc.unreadCount),
     lastSyncAt: iso(doc.lastSyncAt),

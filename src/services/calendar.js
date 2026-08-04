@@ -5,10 +5,12 @@
  */
 
 import { JOB_SUMMARY_PROJECTION } from "../dto/index.js";
+import { TELEGRAM_MESSAGE_PROJECTION } from "../dto/telegram.js";
 import { toDate, toIso } from "../lib/dates.js";
 import { createLogger } from "../lib/logger.js";
 import { getOccurrencesInRange } from "../lib/recurrence.js";
 import { MessageQueue } from "../models/MessageQueue.js";
+import { TelegramMessage } from "../models/TelegramMessage.js";
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 
 const _logger = createLogger("calendar-service");
@@ -82,6 +84,7 @@ function toCalendarEvent(job, recipientNames) {
     title: `${String(job.type || "text").toUpperCase()} to ${displayName}`,
     start: toIso(job.scheduleAt),
     extendedProps: {
+      platform: "whatsapp",
       jobId: job.jobId,
       status: job.status,
       recurrence: job.recurrence || null,
@@ -99,8 +102,43 @@ function toCalendarEvent(job, recipientNames) {
 }
 
 /**
+ * Build a FullCalendar event from a scheduled Telegram message. Telegram
+ * messages have no recurrence field, so unlike `toCalendarEvent` there's no
+ * projected-occurrence step for this side.
+ *
+ * @param {object} doc a lean TelegramMessage document
+ * @returns {object}
+ */
+function toTelegramCalendarEvent(doc) {
+  const displayName = doc.chatLabel || String(doc.chatId ?? "Unknown");
+
+  return {
+    id: doc._id?.toString() || doc.jobId,
+    title: `${String(doc.type || "text").toUpperCase()} to ${displayName}`,
+    start: toIso(doc.scheduleAt),
+    extendedProps: {
+      platform: "telegram",
+      jobId: doc.jobId,
+      status: doc.status,
+      recurrence: null,
+      projected: false,
+      recipient: displayName,
+      recipientPhone: null,
+      recipientName: displayName,
+      isGroup: doc.type !== "private",
+      messageType: doc.type,
+      messageText: doc.text || doc.caption || "",
+      createdAt: toIso(doc.createdAt),
+    },
+    className: getStatusClassName(doc.status),
+  };
+}
+
+/**
  * Get scheduled jobs as calendar events, bounded to the window the calendar
- * can actually display.
+ * can actually display. Merges WhatsApp's MessageQueue with Telegram's
+ * TelegramMessage — two collections, one calendar, tagged with `platform` in
+ * `extendedProps` so the UI can filter by it.
  *
  * @param {{from?: Date, to?: Date}} [range]
  * @returns {Promise<object[]>}
@@ -109,20 +147,26 @@ export async function getCalendarEvents({ from, to } = {}) {
   const now = new Date();
   const start = toDate(from) ?? new Date(now.getTime() - CALENDAR_HISTORY_MS);
   const end = toDate(to) ?? new Date(now.getTime() + CALENDAR_PROJECTION_MS);
+  const scheduleRange = { scheduleAt: { $gte: start, $lte: end } };
 
-  const jobs = await MessageQueue.find(
-    { scheduleAt: { $gte: start, $lte: end } },
-    JOB_SUMMARY_PROJECTION,
-  )
-    .sort({ scheduleAt: 1 })
-    .lean();
+  const [jobs, telegramMessages] = await Promise.all([
+    MessageQueue.find(scheduleRange, JOB_SUMMARY_PROJECTION)
+      .sort({ scheduleAt: 1 })
+      .lean(),
+    TelegramMessage.find(scheduleRange, TELEGRAM_MESSAGE_PROJECTION)
+      .sort({ scheduleAt: 1 })
+      .lean(),
+  ]);
 
   const calendarJobs = [...jobs, ...projectedCalendarJobs(jobs, now)];
   const recipientNames = await getRecipientNameMap(
     calendarJobs.map((job) => job.jid),
   );
 
-  return calendarJobs.map((job) => toCalendarEvent(job, recipientNames));
+  return [
+    ...calendarJobs.map((job) => toCalendarEvent(job, recipientNames)),
+    ...telegramMessages.map(toTelegramCalendarEvent),
+  ];
 }
 
 /**

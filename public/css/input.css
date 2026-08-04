@@ -59,19 +59,11 @@ label,
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.mobile-footer-offset {
-  margin-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
-}
-
 .pwa-notice {
   bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 1024px) {
-  .mobile-footer-offset {
-    margin-bottom: 0;
-  }
-
   .pwa-notice {
     bottom: 1rem;
   }
@@ -89,6 +81,11 @@ label,
 
 [data-theme="night"] {
   color-scheme: dark;
+  /* DaisyUI's stock night theme packs base-100/200/300 within ~1.4% lightness
+     of each other (20.77/19.31/17.86%) — border-base-200/300 are effectively
+     invisible against a base-100 card. Widen the steps so borders read. */
+  --color-base-200: oklch(16% 0.03 265.754);
+  --color-base-300: oklch(11% 0.028 265.754);
   /* DaisyUI's stock night theme is blue. Keep the product identity emerald in
      both modes so primary controls do not change meaning with the theme. */
   --color-primary: oklch(72% 0.17 162);
@@ -389,6 +386,19 @@ label,
   color: #667781;
 }
 
+/* ===== Telegram Bubble (editor preview) ===== */
+.telegram-outgoing-bubble {
+  background: #e3f2ff;
+  border: 1px solid rgb(17 27 33 / 5%);
+  color: #111b21;
+}
+
+[data-theme="night"] .telegram-outgoing-bubble {
+  background: #2b5278;
+  border-color: rgb(255 255 255 / 5%);
+  color: #e9edef;
+}
+
 [data-theme="night"] .whatsapp-preview-header {
   background: #202c33;
   color: #e9edef;
@@ -501,6 +511,17 @@ label,
 .form-control input[type="text"],
 .form-control input[type="password"] {
   @apply w-full;
+}
+
+/* DaisyUI's own defaults for these sit at 60% opacity — table headers and
+   form labels legible enough on a design file, not on an actual dim screen.
+   Bump both a bit; still clearly "secondary", not full-contrast body text. */
+.table :where(thead, tfoot) {
+  color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+}
+
+.label {
+  color: color-mix(in oklab, currentcolor 78%, transparent);
 }
 
 /* DaisyUI 5 removed the old *-bordered modifiers. Keep form rendering

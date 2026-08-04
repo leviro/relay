@@ -29,8 +29,9 @@ import {
   cancelJob,
   deleteJob,
   getJobRecord,
-  getJobs,
   getQueueStats,
+  getUnifiedJobs,
+  getUnifiedQueueStats,
   markStatusDeleted,
 } from "../services/queue.js";
 import {
@@ -813,7 +814,7 @@ export async function validateRecipient(req, res) {
  * GET /queue - Message queue page
  */
 export async function showQueue(req, res) {
-  const { status } = req.query;
+  const { status, platform } = req.query;
   const currentPage = Math.max(parseInt(req.query.page, 10) || 1, 1);
   const pageSize = Math.min(
     Math.max(parseInt(req.query.limit, 10) || 20, 1),
@@ -822,8 +823,13 @@ export async function showQueue(req, res) {
   const offset = (currentPage - 1) * pageSize;
 
   const [{ jobs, total }, stats] = await Promise.all([
-    getJobs({ status: status || null, limit: pageSize, offset }),
-    getQueueStats(),
+    getUnifiedJobs({
+      status: status || null,
+      platform: platform || "all",
+      limit: pageSize,
+      offset,
+    }),
+    getUnifiedQueueStats(),
   ]);
 
   res.json({
@@ -836,6 +842,7 @@ export async function showQueue(req, res) {
       pages: Math.max(Math.ceil(total / pageSize), 1),
       currentPage,
       currentStatus: status || "all",
+      currentPlatform: platform || "all",
     },
   });
 }

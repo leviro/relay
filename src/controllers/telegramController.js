@@ -100,6 +100,12 @@ export async function showTelegram(req, res) {
         chats,
         links,
         stats,
+        // Whether the personal-account (MTProto) login path can be offered at
+        // all — not whether it's currently connected, just whether the server
+        // has credentials for it. No secret is exposed, only this boolean.
+        personalAccountAvailable: Boolean(
+          config.telegram.apiId && config.telegram.apiHash,
+        ),
       },
     });
   } catch (err) {

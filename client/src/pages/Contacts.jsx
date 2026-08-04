@@ -674,6 +674,7 @@ export default function Contacts() {
                               label="Import contacts"
                               icon="fa-file-import"
                               align="top"
+                              showLabel
                               buttonClassName="btn btn-outline gap-2 w-full"
                               menuClassName="w-full"
                             >

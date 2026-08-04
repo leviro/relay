@@ -273,7 +273,7 @@ export async function updateGalleryItem(id, { title, tags }) {
   const doc = await GalleryItem.findByIdAndUpdate(
     id,
     { $set: update },
-    { new: true, lean: true, projection: GALLERY_PROJECTION },
+    { returnDocument: "after", lean: true, projection: GALLERY_PROJECTION },
   );
   return toGalleryItemDto(doc);
 }

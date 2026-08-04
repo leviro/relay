@@ -38,6 +38,22 @@ const CampaignSchema = new Schema(
     name: { type: String, required: true },
     description: String,
 
+    // Which platform this campaign sends over. WhatsApp campaigns are
+    // unaffected by these two fields (they default away). Telegram campaigns
+    // additionally pick which connected identity sends: the bot (queued,
+    // token-based) or the personal account (a real user, MTProto).
+    // `recipients[].jid` is reused for the Telegram chat id — it's a
+    // schema-free String either way, so no separate field was worth adding.
+    platform: {
+      type: String,
+      enum: ["whatsapp", "telegram"],
+      default: "whatsapp",
+    },
+    telegramIdentity: {
+      type: String,
+      enum: ["bot", "personal"],
+    },
+
     // Message content
     messageType: {
       type: String,

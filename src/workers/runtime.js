@@ -395,8 +395,18 @@ export async function startWorkerRuntime() {
     track(
       backgroundTasks,
       (async () => {
-        await markTelegramJobCompleted(job.data?.mongoJobId || job.id, result);
-        logger.info({ jobId: job.id }, "Telegram job completed");
+        // Campaign jobs have no TelegramMessage doc backing them — they wrote
+        // their own status to the Campaign doc inside the processor already.
+        if (job.name !== "campaign-batch") {
+          await markTelegramJobCompleted(
+            job.data?.mongoJobId || job.id,
+            result,
+          );
+        }
+        logger.info(
+          { jobId: job.id, name: job.name },
+          "Telegram job completed",
+        );
       })(),
     );
   });
@@ -408,25 +418,29 @@ export async function startWorkerRuntime() {
         const attempts = job?.attemptsMade || 1;
         const maxAttempts = job?.opts?.attempts || 1;
         const willRetry = attempts < maxAttempts;
-        await markTelegramJobFailed(
-          job?.data?.mongoJobId || job?.id,
-          error,
-          attempts,
-          willRetry,
-        );
+        if (job && job.name !== "campaign-batch") {
+          await markTelegramJobFailed(
+            job?.data?.mongoJobId || job?.id,
+            error,
+            attempts,
+            willRetry,
+          );
+        }
         logger.error(
-          { jobId: job?.id, err: error, willRetry },
+          { jobId: job?.id, name: job?.name, err: error, willRetry },
           "Telegram job failed",
         );
-        await publisher.publish(
-          CHANNELS.TELEGRAM_JOB_FAILED,
-          JSON.stringify({
-            jobId: job?.data?.mongoJobId || job?.id,
-            chatId: job?.data?.chatId,
-            error: error.message,
-            willRetry,
-          }),
-        );
+        if (job?.name !== "campaign-batch") {
+          await publisher.publish(
+            CHANNELS.TELEGRAM_JOB_FAILED,
+            JSON.stringify({
+              jobId: job?.data?.mongoJobId || job?.id,
+              chatId: job?.data?.chatId,
+              error: error.message,
+              willRetry,
+            }),
+          );
+        }
       })().catch((stateError) => {
         logger.error(
           { err: stateError, jobId: job?.id },

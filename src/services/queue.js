@@ -4,7 +4,13 @@
  */
 
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
-import { JOB_PROJECTION, toJobDto, toJobDtoList } from "../dto/index.js";
+import {
+  JOB_PROJECTION,
+  toJobDto,
+  toJobDtoList,
+  toTelegramJobDtoList,
+} from "../dto/index.js";
+import { TELEGRAM_MESSAGE_PROJECTION } from "../dto/telegram.js";
 import { config } from "../lib/config.js";
 import { optionalDate, requireDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -12,6 +18,7 @@ import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { getNextOccurrence, normalizeRecurrence } from "../lib/recurrence.js";
 import { MessageQueue } from "../models/MessageQueue.js";
+import { TelegramMessage } from "../models/TelegramMessage.js";
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 
 const logger = createLogger("queue");
@@ -161,6 +168,72 @@ export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
 
   const recipientNames = await getRecipientNameMap(docs.map((job) => job.jid));
   return { jobs: toJobDtoList(docs, recipientNames, recipientPhone), total };
+}
+
+/**
+ * WhatsApp and Telegram jobs live in two separate Mongo collections
+ * (MessageQueue / TelegramMessage — Telegram runs on its own queue for
+ * unrelated ban-safety/throughput reasons, see queues/telegramQueue.js), but
+ * the Queue page shows them as one list. Rather than a `$unionWith`
+ * aggregation, this fetches the top `offset + limit` rows from each
+ * collection (already sorted desc by createdAt) and merges in memory —
+ * provably enough candidates for any correct page, since the true page can
+ * draw at most `offset + limit` rows from either source. Simpler than an
+ * aggregation pipeline and, at this app's single-operator scale, no slower.
+ *
+ * @param {{status?: string|null, platform?: "all"|"whatsapp"|"telegram", limit?: number, offset?: number}} [options]
+ * @returns {Promise<{jobs: object[], total: number}>}
+ */
+export async function getUnifiedJobs({
+  status = null,
+  platform = "all",
+  limit = 100,
+  offset = 0,
+} = {}) {
+  const filter = status ? { status } : {};
+
+  // A single-platform filter can use exact DB-level pagination — only the
+  // "all" case needs the merge-then-slice approach below.
+  if (platform === "whatsapp") {
+    const { jobs, total } = await getJobs({ status, limit, offset });
+    return { jobs, total };
+  }
+  if (platform === "telegram") {
+    const [docs, total] = await Promise.all([
+      TelegramMessage.find(filter, TELEGRAM_MESSAGE_PROJECTION)
+        .sort({ createdAt: -1 })
+        .skip(offset)
+        .limit(limit)
+        .lean(),
+      TelegramMessage.countDocuments(filter),
+    ]);
+    return { jobs: toTelegramJobDtoList(docs), total };
+  }
+
+  const fetchDepth = offset + limit;
+  const [waJobs, waTotal, telegramDocs, telegramTotal] = await Promise.all([
+    MessageQueue.find(filter, JOB_PROJECTION)
+      .sort({ createdAt: -1 })
+      .limit(fetchDepth)
+      .lean(),
+    MessageQueue.countDocuments(filter),
+    TelegramMessage.find(filter, TELEGRAM_MESSAGE_PROJECTION)
+      .sort({ createdAt: -1 })
+      .limit(fetchDepth)
+      .lean(),
+    TelegramMessage.countDocuments(filter),
+  ]);
+
+  const recipientNames = await getRecipientNameMap(waJobs.map((j) => j.jid));
+  const merged = [
+    ...toJobDtoList(waJobs, recipientNames, recipientPhone),
+    ...toTelegramJobDtoList(telegramDocs),
+  ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+  return {
+    jobs: merged.slice(offset, offset + limit),
+    total: waTotal + telegramTotal,
+  };
 }
 
 export async function updateJobStatus(jobId, status, error = null) {
@@ -435,6 +508,36 @@ export async function getQueueStats() {
   };
   for (const r of result) {
     stats[r._id] = r.count;
+    stats.total += r.count;
+  }
+  return stats;
+}
+
+/**
+ * Same shape as `getQueueStats`, combined across WhatsApp and Telegram.
+ *
+ * @returns {Promise<object>}
+ */
+export async function getUnifiedQueueStats() {
+  const [waResult, telegramResult] = await Promise.all([
+    MessageQueue.aggregate([
+      { $group: { _id: "$status", count: { $sum: 1 } } },
+    ]),
+    TelegramMessage.aggregate([
+      { $group: { _id: "$status", count: { $sum: 1 } } },
+    ]),
+  ]);
+  const stats = {
+    total: 0,
+    pending: 0,
+    scheduled: 0,
+    processing: 0,
+    completed: 0,
+    failed: 0,
+    cancelled: 0,
+  };
+  for (const r of [...waResult, ...telegramResult]) {
+    stats[r._id] = (stats[r._id] ?? 0) + r.count;
     stats.total += r.count;
   }
   return stats;

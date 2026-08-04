@@ -8,6 +8,10 @@ import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { toSettingsDto, toUserDto } from "../dto/index.js";
+import {
+  TELEGRAM_USER_CHAT_PROJECTION,
+  toTelegramUserChatDtoList,
+} from "../dto/telegram.js";
 import { config } from "../lib/config.js";
 import { toIso } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -18,6 +22,9 @@ import {
   sendValidationError,
 } from "../lib/responseHelpers.js";
 import { getSettings } from "../models/Settings.js";
+import { TelegramAccount } from "../models/TelegramAccount.js";
+import { TelegramUserChat } from "../models/TelegramUserChat.js";
+import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import {
   createCampaign,
   deleteCampaign,
@@ -27,7 +34,12 @@ import {
   queueCampaign,
 } from "../services/campaign.js";
 import * as contactsService from "../services/contacts.js";
-import { getContacts, getGroups } from "../services/waDirectory.js";
+import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
+import {
+  getChannels,
+  getContacts,
+  getGroups,
+} from "../services/waDirectory.js";
 import { checkWorkingHours } from "../services/workingHours.js";
 
 const logger = createLogger("campaign-controller");
@@ -56,16 +68,35 @@ export async function showCampaigns(req, res) {
     const { status } = req.query;
     const currentPage = Math.max(parseInt(req.query.page, 10) || 1, 1);
 
-    // Independent reads. The WhatsApp directory lookups are allowed to fail
-    // on their own (the account may not be connected yet) without taking the
-    // campaign list down with them.
-    const [{ campaigns, total, pages }, settings, waGroups, waContacts] =
-      await Promise.all([
-        getCampaigns({ page: currentPage, status }),
-        getSettings(),
-        getGroups().catch(() => []),
-        getContacts().catch(() => []),
-      ]);
+    // Independent reads. The WhatsApp/Telegram directory lookups are allowed
+    // to fail or come back empty on their own (an account may not be
+    // connected yet) without taking the campaign list down with them.
+    const [
+      { campaigns, total, pages },
+      settings,
+      waGroups,
+      waContacts,
+      waChannels,
+      telegramAccount,
+      telegramUserSession,
+      telegramChats,
+      telegramUserChats,
+    ] = await Promise.all([
+      getCampaigns({ page: currentPage, status }),
+      getSettings(),
+      getGroups().catch(() => []),
+      getContacts().catch(() => []),
+      getChannels({ sendableOnly: true }).catch(() => []),
+      TelegramAccount.findOne({ key: "default" })
+        .lean()
+        .catch(() => null),
+      getTelegramUserSession().catch(() => null),
+      listTelegramChats({ activeOnly: true }).catch(() => []),
+      TelegramUserChat.find({}, TELEGRAM_USER_CHAT_PROJECTION)
+        .sort({ title: 1 })
+        .lean()
+        .catch(() => []),
+    ]);
 
     res.json({
       success: true,
@@ -79,6 +110,11 @@ export async function showCampaigns(req, res) {
         settings: toSettingsDto(settings),
         waGroups,
         waContacts,
+        waChannels,
+        telegramBotConnected: Boolean(telegramAccount?.isActive),
+        telegramPersonalConnected: Boolean(telegramUserSession?.isActive),
+        telegramChats,
+        telegramUserChats: toTelegramUserChatDtoList(telegramUserChats),
       },
     });
   } catch (err) {
@@ -154,6 +190,8 @@ export async function handleCreateCampaign(req, res) {
     const {
       name,
       description,
+      platform = "whatsapp",
+      telegramIdentity,
       messageType = "text",
       text,
       caption,
@@ -165,6 +203,22 @@ export async function handleCreateCampaign(req, res) {
       saveToGallery,
       galleryItemIds,
     } = req.body;
+
+    if (platform === "telegram" && messageType === "album") {
+      cleanupFiles(mediaPaths);
+      return sendValidationError(res, [
+        "Albums are not supported for Telegram campaigns yet — send images as separate messages",
+      ]);
+    }
+    if (
+      platform === "telegram" &&
+      !["bot", "personal"].includes(telegramIdentity)
+    ) {
+      cleanupFiles(mediaPaths);
+      return sendValidationError(res, [
+        "Choose whether the campaign sends from the bot or the personal account",
+      ]);
+    }
 
     // Keep a copy before queueing — campaign media is deleted once the last
     // recipient has been processed.
@@ -218,6 +272,8 @@ export async function handleCreateCampaign(req, res) {
     const campaign = await createCampaign({
       name,
       description,
+      platform,
+      telegramIdentity: platform === "telegram" ? telegramIdentity : null,
       messageType,
       text,
       caption,

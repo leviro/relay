@@ -59,6 +59,6 @@ export async function updateTelegramAccount(fields) {
   return TelegramAccount.findOneAndUpdate(
     { key: "default" },
     { $set: fields },
-    { upsert: true, new: true, lean: true },
+    { upsert: true, returnDocument: "after", lean: true },
   );
 }

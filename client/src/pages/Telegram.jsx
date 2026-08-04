@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
-import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
@@ -19,7 +19,6 @@ const TABS = [
   { key: "chats", label: "Chats", icon: "fa-comments" },
   { key: "links", label: "Links", icon: "fa-link" },
   { key: "messages", label: "Messages", icon: "fa-list-check" },
-  { key: "personal", label: "My Account", icon: "fa-user" },
 ];
 
 const USER_CHAT_TYPE_ICONS = {
@@ -27,6 +26,44 @@ const USER_CHAT_TYPE_ICONS = {
   group: "fa-users",
   channel: "fa-bullhorn",
 };
+
+/** Filter-chip definitions for the bot's chat directory (type is authoritative there). */
+const CHAT_FILTERS = [
+  { key: "all", label: "All", icon: "fa-list" },
+  { key: "private", label: "Private", icon: "fa-user", types: ["private"] },
+  {
+    key: "group",
+    label: "Groups",
+    icon: "fa-users",
+    types: ["group", "supergroup"],
+  },
+  {
+    key: "channel",
+    label: "Channels",
+    icon: "fa-bullhorn",
+    types: ["channel"],
+  },
+];
+
+/**
+ * The personal account's dialogs have no separate "bot" type — a bot is just
+ * a `user` dialog with `isBot: true` — so this filter checks `isBot` first
+ * and falls back to `type` for everything else.
+ */
+const USER_CHAT_FILTERS = [
+  { key: "all", label: "All", icon: "fa-list" },
+  { key: "private", label: "Private", icon: "fa-user" },
+  { key: "group", label: "Groups", icon: "fa-users" },
+  { key: "channel", label: "Channels", icon: "fa-bullhorn" },
+  { key: "bot", label: "Bots", icon: "fa-robot" },
+];
+
+function matchesUserChatFilter(chat, filterKey) {
+  if (filterKey === "all") return true;
+  if (filterKey === "bot") return chat.isBot;
+  if (filterKey === "private") return chat.type === "user" && !chat.isBot;
+  return chat.type === filterKey;
+}
 
 const DIRECTIONS = [
   { key: "wa_to_tg", label: "WhatsApp → Telegram" },
@@ -51,10 +88,8 @@ const STATUS_CLASSES = {
 };
 
 export default function Telegram() {
-  const connectModal = useRef(null);
   const chatModal = useRef(null);
   const linkModal = useRef(null);
-  const { confirm } = useAppDialog();
   const { toasts, notify, dismiss } = useToast();
 
   const [account, setAccount] = useState(null);
@@ -66,8 +101,9 @@ export default function Telegram() {
   const [tab, setTab] = useState("compose");
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [chatFilter, setChatFilter] = useState("all");
+  const [userChatFilter, setUserChatFilter] = useState("all");
 
-  const [botToken, setBotToken] = useState("");
   const [chatIdentifier, setChatIdentifier] = useState("");
 
   const [composeChat, setComposeChat] = useState("");
@@ -87,10 +123,6 @@ export default function Telegram() {
   const [userStatus, setUserStatus] = useState({ connected: false });
   const [userChats, setUserChats] = useState([]);
   const [userBusy, setUserBusy] = useState(false);
-  const [loginPhone, setLoginPhone] = useState("");
-  const [loginCode, setLoginCode] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [passwordHint, setPasswordHint] = useState(null);
   const [userSendChat, setUserSendChat] = useState("");
   const [userSendText, setUserSendText] = useState("");
 
@@ -159,7 +191,6 @@ export default function Telegram() {
     try {
       const data = await apiJson("/telegram/user-session/status");
       setUserStatus(data);
-      setPasswordHint(null);
     } catch (loadError) {
       setError(loadError.message);
     }
@@ -224,36 +255,6 @@ export default function Telegram() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function connectBot(event) {
-    event.preventDefault();
-    const data = await mutate(
-      "/telegram/connect",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ botToken }),
-      },
-      "Telegram connected",
-    );
-    if (data) {
-      setBotToken("");
-      connectModal.current?.close();
-    }
-  }
-
-  async function disconnectBot() {
-    const accepted = await confirm({
-      title: "Disconnect Telegram?",
-      message:
-        "The stored bot token is deleted. Chats and link rules are kept, and " +
-        "queued Telegram messages will retry once a bot is connected again.",
-      confirmLabel: "Disconnect",
-      tone: "danger",
-    });
-    if (!accepted) return;
-    await mutate("/telegram/disconnect", { method: "POST" }, "Disconnected");
   }
 
   async function addChat(event) {
@@ -342,87 +343,6 @@ export default function Telegram() {
     }
   }
 
-  async function startUserLogin(event) {
-    event.preventDefault();
-    const data = await userMutate(
-      "/telegram/user-session/login/start",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phoneNumber: loginPhone }),
-      },
-      "Code sent",
-    );
-    if (data)
-      setUserStatus({
-        connected: false,
-        pending: true,
-        phoneNumber: loginPhone,
-      });
-  }
-
-  async function submitUserCode(event) {
-    event.preventDefault();
-    const data = await userMutate(
-      "/telegram/user-session/login/code",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: loginCode }),
-      },
-      "Connected",
-    );
-    if (!data) return;
-    setLoginCode("");
-    if (data.needsPassword) {
-      setPasswordHint(data.hint || null);
-      return;
-    }
-    setLoginPhone("");
-    setUserStatus(data);
-    await loadUserChats();
-  }
-
-  async function submitUserPassword(event) {
-    event.preventDefault();
-    const data = await userMutate(
-      "/telegram/user-session/login/password",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: loginPassword }),
-      },
-      "Connected",
-    );
-    if (!data) return;
-    setLoginPassword("");
-    setLoginPhone("");
-    setPasswordHint(null);
-    setUserStatus(data);
-    await loadUserChats();
-  }
-
-  async function logoutUserSession() {
-    const accepted = await confirm({
-      title: "Disconnect your Telegram account?",
-      message:
-        "The saved session is revoked and deleted. You'll need to log in with " +
-        "the phone number and code again to reconnect.",
-      confirmLabel: "Disconnect",
-      tone: "danger",
-    });
-    if (!accepted) return;
-    const data = await userMutate(
-      "/telegram/user-session/logout",
-      { method: "POST" },
-      "Disconnected",
-    );
-    if (data !== null) {
-      setUserStatus({ connected: false });
-      setUserChats([]);
-    }
-  }
-
   async function syncUserChats() {
     const data = await userMutate(
       "/telegram/user-session/sync",
@@ -451,6 +371,15 @@ export default function Telegram() {
     );
     if (data) setUserSendText("");
   }
+
+  const filteredChats = chats.filter((chat) => {
+    if (chatFilter === "all") return true;
+    const entry = CHAT_FILTERS.find((f) => f.key === chatFilter);
+    return entry?.types?.includes(chat.type);
+  });
+  const filteredUserChats = userChats.filter((chat) =>
+    matchesUserChatFilter(chat, userChatFilter),
+  );
 
   const connected = account?.isActive;
 
@@ -485,23 +414,12 @@ export default function Telegram() {
                 <i className="fa-solid fa-rotate" />
                 Sync chats
               </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm text-error"
-                onClick={disconnectBot}
-              >
-                Disconnect
-              </button>
             </div>
           ) : (
-            <button
-              type="button"
-              className="btn btn-info gap-2"
-              onClick={() => connectModal.current?.showModal()}
-            >
+            <Link to="/settings" className="btn btn-info gap-2">
               <i className="fa-brands fa-telegram" />
-              Connect bot
-            </button>
+              Connect in Settings
+            </Link>
           )}
         </div>
 
@@ -513,24 +431,16 @@ export default function Telegram() {
         )}
 
         {!connected && (
-          <div className="alert alert-info mb-6">
-            <i className="fa-solid fa-circle-info" />
-            <div>
-              <p className="font-medium">Telegram is not connected</p>
-              <p className="text-sm">
-                Create a bot with{" "}
-                <a
-                  href="https://t.me/BotFather"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="link"
-                >
-                  @BotFather
-                </a>{" "}
-                and paste its token. Link rules and scheduled messages are kept
-                while disconnected.
-              </p>
-            </div>
+          <div className="mb-6">
+            <ConnectionGate
+              connected={connected}
+              everConnected={chats.length > 0}
+              title="Connect a Telegram bot to get started"
+              message="No chats have been discovered yet — a bot can't list its own chats, so one appears here only after someone messages it or you sync/add one. Connect a bot in Settings first."
+              offlineMessage="Telegram bot isn't connected. Link rules and scheduled messages are kept while disconnected."
+              ctaHref="/settings"
+              ctaLabel="Connect in Settings"
+            />
           </div>
         )}
 
@@ -641,108 +551,252 @@ export default function Telegram() {
         )}
 
         {tab === "chats" && (
-          <div className="card border border-base-200 bg-base-100 shadow">
-            <div className="card-body">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="card-title text-lg">Chats</h2>
-                  <p className="text-xs text-base-content/60">
-                    A bot cannot list its own chats. One appears here after
-                    someone messages the bot, or after the bot is added to a
-                    group or channel and you run “Sync chats”. You can also add
-                    one by id or @username.
-                  </p>
+          <>
+            <div className="card border border-base-200 bg-base-100 shadow">
+              <div className="card-body">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="card-title text-lg">Chats</h2>
+                    <p className="text-xs text-base-content/60">
+                      A bot cannot list its own chats. One appears here after
+                      someone messages the bot, or after the bot is added to a
+                      group or channel and you run “Sync chats”. You can also
+                      add one by id or @username.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm gap-2"
+                    disabled={!connected}
+                    onClick={() => chatModal.current?.showModal()}
+                  >
+                    <i className="fa-solid fa-plus" />
+                    Add chat
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm gap-2"
-                  disabled={!connected}
-                  onClick={() => chatModal.current?.showModal()}
-                >
-                  <i className="fa-solid fa-plus" />
-                  Add chat
-                </button>
-              </div>
 
-              <DataTable
-                columns={["Chat", "Type", "Members", "Added", "Actions"]}
-                empty={chats.length === 0}
-                emptyIcon="fa-comments"
-                emptyText="No Telegram chats yet"
-                containerClassName="overflow-x-auto w-full"
-                tableClassName="table table-zebra w-full"
-              >
-                {chats.map((chat) => (
-                  <tr key={chat.chatId} className="hover">
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <i
-                          className={`fa-solid ${CHAT_TYPE_ICONS[chat.type] || "fa-comment"} text-info`}
-                        />
-                        <div>
-                          <p className="font-medium">{chat.label}</p>
-                          <p className="font-mono text-xs opacity-60">
-                            {chat.chatId}
-                          </p>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {CHAT_FILTERS.map((entry) => (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      className={`btn btn-xs gap-1.5 ${chatFilter === entry.key ? "btn-primary" : "btn-ghost"}`}
+                      onClick={() => setChatFilter(entry.key)}
+                    >
+                      <i className={`fa-solid ${entry.icon}`} />
+                      {entry.label}
+                    </button>
+                  ))}
+                </div>
+
+                <DataTable
+                  columns={["Chat", "Type", "Members", "Added", "Actions"]}
+                  empty={filteredChats.length === 0}
+                  emptyIcon="fa-comments"
+                  emptyText={
+                    chats.length === 0
+                      ? "No Telegram chats yet"
+                      : "No chats match this filter"
+                  }
+                  containerClassName="overflow-x-auto w-full"
+                  tableClassName="table table-zebra w-full"
+                >
+                  {filteredChats.map((chat) => (
+                    <tr key={chat.chatId} className="hover">
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <i
+                            className={`fa-solid ${CHAT_TYPE_ICONS[chat.type] || "fa-comment"} text-info`}
+                          />
+                          <div>
+                            <p className="font-medium">{chat.label}</p>
+                            <p className="font-mono text-xs opacity-60">
+                              {chat.chatId}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="badge badge-ghost badge-sm">
-                        {chat.type}
-                      </span>
-                    </td>
-                    <td>
-                      {chat.memberCount ? formatCount(chat.memberCount) : "—"}
-                    </td>
-                    <td className="text-sm">
-                      {formatDateTime(chat.createdAt)}
-                    </td>
-                    <td>
-                      <ActionMenu
-                        label={`Actions for ${chat.label}`}
-                        buttonClassName="btn btn-ghost btn-xs btn-square"
-                        menuClassName="w-44"
-                      >
-                        <li>
-                          <button
-                            type="button"
-                            className="gap-2"
-                            onClick={() => {
-                              setLinkForm((current) => ({
-                                ...current,
-                                telegramChatId: chat.chatId,
-                              }));
-                              linkModal.current?.showModal();
-                            }}
-                          >
-                            <i className="fa-solid fa-link" />
-                            Link to WhatsApp
-                          </button>
-                        </li>
-                        <li>
-                          <button
-                            type="button"
-                            className="gap-2 text-error"
-                            onClick={() =>
-                              mutate(
-                                `/telegram/chats/${encodeURIComponent(chat.chatId)}`,
-                                { method: "DELETE" },
-                                "Chat removed",
-                              )
-                            }
-                          >
-                            <i className="fa-solid fa-trash" />
-                            Remove
-                          </button>
-                        </li>
-                      </ActionMenu>
-                    </td>
-                  </tr>
-                ))}
-              </DataTable>
+                      </td>
+                      <td>
+                        <span className="badge badge-ghost badge-sm">
+                          {chat.type}
+                        </span>
+                      </td>
+                      <td>
+                        {chat.memberCount ? formatCount(chat.memberCount) : "—"}
+                      </td>
+                      <td className="text-sm">
+                        {formatDateTime(chat.createdAt)}
+                      </td>
+                      <td>
+                        <ActionMenu
+                          label={`Actions for ${chat.label}`}
+                          buttonClassName="btn btn-ghost btn-xs btn-square"
+                          menuClassName="w-44"
+                        >
+                          <li>
+                            <button
+                              type="button"
+                              className="gap-2"
+                              onClick={() => {
+                                setLinkForm((current) => ({
+                                  ...current,
+                                  telegramChatId: chat.chatId,
+                                }));
+                                linkModal.current?.showModal();
+                              }}
+                            >
+                              <i className="fa-solid fa-link" />
+                              Link to WhatsApp
+                            </button>
+                          </li>
+                          <li>
+                            <button
+                              type="button"
+                              className="gap-2 text-error"
+                              onClick={() =>
+                                mutate(
+                                  `/telegram/chats/${encodeURIComponent(chat.chatId)}`,
+                                  { method: "DELETE" },
+                                  "Chat removed",
+                                )
+                              }
+                            >
+                              <i className="fa-solid fa-trash" />
+                              Remove
+                            </button>
+                          </li>
+                        </ActionMenu>
+                      </td>
+                    </tr>
+                  ))}
+                </DataTable>
+              </div>
             </div>
-          </div>
+
+            {userStatus.connected ? (
+              <div className="card mt-6 border border-base-200 bg-base-100 shadow">
+                <div className="card-body">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="card-title text-lg">
+                        Your personal account chats
+                      </h2>
+                      <p className="text-xs text-base-content/60">
+                        {userStatus.username
+                          ? `@${userStatus.username}`
+                          : userStatus.phoneNumber}
+                        's real dialog list. Click a chat to send from it as
+                        yourself.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm gap-2"
+                      onClick={syncUserChats}
+                      disabled={userBusy}
+                    >
+                      <i className="fa-solid fa-rotate" />
+                      Sync chats
+                    </button>
+                  </div>
+
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {USER_CHAT_FILTERS.map((entry) => (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        className={`btn btn-xs gap-1.5 ${userChatFilter === entry.key ? "btn-primary" : "btn-ghost"}`}
+                        onClick={() => setUserChatFilter(entry.key)}
+                      >
+                        <i className={`fa-solid ${entry.icon}`} />
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                    <DataTable
+                      columns={["Chat", "Type", "Unread"]}
+                      empty={filteredUserChats.length === 0}
+                      emptyIcon="fa-comments"
+                      emptyText={
+                        userChats.length === 0
+                          ? "No chats synced yet"
+                          : "No chats match this filter"
+                      }
+                      containerClassName="overflow-x-auto w-full max-h-96 overflow-y-auto"
+                      tableClassName="table table-zebra w-full"
+                    >
+                      {filteredUserChats.map((chat) => (
+                        <tr
+                          key={chat.chatId}
+                          className={`hover cursor-pointer ${userSendChat === chat.chatId ? "bg-base-200" : ""}`}
+                          onClick={() => setUserSendChat(chat.chatId)}
+                        >
+                          <td>
+                            <div className="flex items-center gap-2">
+                              <i
+                                className={`fa-solid ${chat.isBot ? "fa-robot" : USER_CHAT_TYPE_ICONS[chat.type] || "fa-comment"} text-info`}
+                              />
+                              {chat.label}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="badge badge-ghost badge-sm">
+                              {chat.isBot ? "bot" : chat.type}
+                            </span>
+                          </td>
+                          <td>
+                            {chat.unreadCount > 0 ? (
+                              <span className="badge badge-primary badge-sm">
+                                {chat.unreadCount}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </DataTable>
+
+                    <form onSubmit={sendAsUser} className="space-y-3">
+                      <p className="text-xs text-base-content/60">
+                        Click a chat on the left, then send — this goes out from
+                        your real account, immediately.
+                      </p>
+                      <MarkdownEditor
+                        value={userSendText}
+                        onChange={setUserSendText}
+                        label="Send as yourself"
+                        platform="telegram"
+                        rows={5}
+                      />
+                      <button
+                        type="submit"
+                        className="btn btn-info btn-sm gap-2"
+                        disabled={userBusy || !userSendChat || !userSendText}
+                      >
+                        {userBusy && (
+                          <span className="loading loading-spinner loading-xs" />
+                        )}
+                        <i className="fa-solid fa-paper-plane" />
+                        Send
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-4 text-xs text-base-content/50">
+                <i className="fa-solid fa-circle-info" /> Personal account not
+                connected.{" "}
+                <Link to="/settings" className="link link-primary">
+                  Connect it in Settings
+                </Link>{" "}
+                to see and send from your own chats.
+              </p>
+            )}
+          </>
         )}
 
         {tab === "links" && (
@@ -936,304 +990,6 @@ export default function Telegram() {
             </div>
           </div>
         )}
-
-        {tab === "personal" && (
-          <div className="space-y-6">
-            <div className="card border border-base-200 bg-base-100 shadow">
-              <div className="card-body">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="card-title text-lg">Personal account</h2>
-                    <p className="text-xs text-base-content/60">
-                      Log in with a real Telegram account (phone number, not a
-                      bot) to see and send to its actual chats — a bot cannot do
-                      either.
-                    </p>
-                  </div>
-                  {userStatus.connected && (
-                    <div className="flex items-center gap-2">
-                      <span className="badge badge-success gap-1">
-                        <i className="fa-solid fa-circle-check" />
-                        {userStatus.username
-                          ? `@${userStatus.username}`
-                          : userStatus.phoneNumber || "Connected"}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm gap-2"
-                        onClick={syncUserChats}
-                        disabled={userBusy}
-                      >
-                        <i className="fa-solid fa-rotate" />
-                        Sync chats
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm text-error"
-                        onClick={logoutUserSession}
-                      >
-                        Disconnect
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {!userStatus.connected && (
-                  <div className="max-w-md">
-                    {!userStatus.pending && !passwordHint && (
-                      <form onSubmit={startUserLogin} className="space-y-3">
-                        <div className="form-control">
-                          <label htmlFor="tgu-phone" className="label py-0">
-                            <span className="text-sm">Phone number</span>
-                          </label>
-                          <input
-                            id="tgu-phone"
-                            type="tel"
-                            className="input w-full"
-                            placeholder="+201234567890"
-                            value={loginPhone}
-                            onChange={(event) =>
-                              setLoginPhone(event.target.value)
-                            }
-                            required
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          className="btn btn-info gap-2"
-                          disabled={userBusy || !loginPhone}
-                        >
-                          {userBusy && (
-                            <span className="loading loading-spinner loading-xs" />
-                          )}
-                          Send code
-                        </button>
-                      </form>
-                    )}
-
-                    {userStatus.pending && !passwordHint && (
-                      <form onSubmit={submitUserCode} className="space-y-3">
-                        <p className="text-sm text-base-content/70">
-                          Enter the code Telegram sent to{" "}
-                          <span className="font-medium">
-                            {userStatus.phoneNumber}
-                          </span>
-                          .
-                        </p>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          className="input w-full font-mono"
-                          placeholder="12345"
-                          value={loginCode}
-                          onChange={(event) => setLoginCode(event.target.value)}
-                          required
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="submit"
-                            className="btn btn-info gap-2"
-                            disabled={userBusy || !loginCode}
-                          >
-                            {userBusy && (
-                              <span className="loading loading-spinner loading-xs" />
-                            )}
-                            Verify code
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            onClick={() => {
-                              setUserStatus({ connected: false });
-                              setLoginCode("");
-                            }}
-                          >
-                            Start over
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    {passwordHint !== null && (
-                      <form onSubmit={submitUserPassword} className="space-y-3">
-                        <p className="text-sm text-base-content/70">
-                          This account has two-factor authentication enabled.
-                          {passwordHint ? ` Hint: ${passwordHint}` : ""}
-                        </p>
-                        <input
-                          type="password"
-                          className="input w-full"
-                          placeholder="2FA password"
-                          value={loginPassword}
-                          onChange={(event) =>
-                            setLoginPassword(event.target.value)
-                          }
-                          required
-                        />
-                        <button
-                          type="submit"
-                          className="btn btn-info gap-2"
-                          disabled={userBusy || !loginPassword}
-                        >
-                          {userBusy && (
-                            <span className="loading loading-spinner loading-xs" />
-                          )}
-                          Verify password
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {userStatus.connected && (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                <div className="card border border-base-200 bg-base-100 shadow">
-                  <div className="card-body">
-                    <h2 className="card-title text-lg">Your chats</h2>
-                    <p className="mb-2 text-xs text-base-content/60">
-                      The account's real dialog list. Run "Sync chats" after
-                      connecting, or whenever a new chat should appear.
-                    </p>
-                    <DataTable
-                      columns={["Chat", "Type", "Unread"]}
-                      empty={userChats.length === 0}
-                      emptyIcon="fa-comments"
-                      emptyText="No chats synced yet"
-                      containerClassName="overflow-x-auto w-full max-h-96 overflow-y-auto"
-                      tableClassName="table table-zebra w-full"
-                    >
-                      {userChats.map((chat) => (
-                        <tr
-                          key={chat.chatId}
-                          className={`hover cursor-pointer ${userSendChat === chat.chatId ? "bg-base-200" : ""}`}
-                          onClick={() => setUserSendChat(chat.chatId)}
-                        >
-                          <td>
-                            <div className="flex items-center gap-2">
-                              <i
-                                className={`fa-solid ${USER_CHAT_TYPE_ICONS[chat.type] || "fa-comment"} text-info`}
-                              />
-                              {chat.label}
-                            </div>
-                          </td>
-                          <td>
-                            <span className="badge badge-ghost badge-sm">
-                              {chat.type}
-                            </span>
-                          </td>
-                          <td>
-                            {chat.unreadCount > 0 ? (
-                              <span className="badge badge-primary badge-sm">
-                                {chat.unreadCount}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </DataTable>
-                  </div>
-                </div>
-
-                <div className="card border border-base-200 bg-base-100 shadow">
-                  <div className="card-body">
-                    <h2 className="card-title text-lg">Send as yourself</h2>
-                    <p className="mb-2 text-xs text-base-content/60">
-                      Click a chat on the left, then send — this goes out from
-                      your real account, immediately.
-                    </p>
-                    <form onSubmit={sendAsUser} className="space-y-3">
-                      <select
-                        className="select w-full"
-                        value={userSendChat}
-                        onChange={(event) =>
-                          setUserSendChat(event.target.value)
-                        }
-                      >
-                        <option value="">Choose a chat…</option>
-                        {userChats.map((chat) => (
-                          <option key={chat.chatId} value={chat.chatId}>
-                            {chat.label} ({chat.type})
-                          </option>
-                        ))}
-                      </select>
-                      <MarkdownEditor
-                        value={userSendText}
-                        onChange={setUserSendText}
-                        label="Message"
-                        platform="telegram"
-                        rows={6}
-                      />
-                      <button
-                        type="submit"
-                        className="btn btn-info gap-2"
-                        disabled={userBusy || !userSendChat || !userSendText}
-                      >
-                        {userBusy && (
-                          <span className="loading loading-spinner loading-xs" />
-                        )}
-                        <i className="fa-solid fa-paper-plane" />
-                        Send
-                      </button>
-                    </form>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        <dialog
-          ref={connectModal}
-          className="modal modal-bottom sm:modal-middle"
-        >
-          <div className="modal-box">
-            <form onSubmit={connectBot}>
-              <h3 className="mb-2 text-lg font-bold">Connect a Telegram bot</h3>
-              <p className="mb-4 text-sm text-base-content/60">
-                Message{" "}
-                <a
-                  href="https://t.me/BotFather"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="link"
-                >
-                  @BotFather
-                </a>
-                , run <code>/newbot</code>, and paste the token it gives you.
-                The token is verified before it is stored, and is never shown
-                again afterwards.
-              </p>
-              <input
-                type="password"
-                className="input w-full font-mono"
-                placeholder="123456789:AA…"
-                value={botToken}
-                onChange={(event) => setBotToken(event.target.value)}
-                required
-              />
-              <div className="modal-action">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => connectModal.current?.close()}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-info" disabled={busy}>
-                  {busy && (
-                    <span className="loading loading-spinner loading-xs" />
-                  )}
-                  Connect
-                </button>
-              </div>
-            </form>
-          </div>
-          <ModalBackdrop modalRef={connectModal} label="Close connect form" />
-        </dialog>
 
         <dialog ref={chatModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">

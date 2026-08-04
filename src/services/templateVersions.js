@@ -230,7 +230,7 @@ export async function restoreTemplateVersion(
   const restored = await Template.findByIdAndUpdate(
     templateId,
     { $set: { ...content, updatedBy: restoredBy }, $inc: { version: 1 } },
-    { new: true, lean: true },
+    { lean: true, returnDocument: "after" },
   );
 
   const recorded = await recordTemplateVersion(restored, {

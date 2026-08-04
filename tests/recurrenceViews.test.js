@@ -1,9 +1,14 @@
 import { jest } from "@jest/globals";
 
 const find = jest.fn();
+const telegramFind = jest.fn();
 
 jest.unstable_mockModule("../src/models/MessageQueue.js", () => ({
   MessageQueue: { find },
+}));
+
+jest.unstable_mockModule("../src/models/TelegramMessage.js", () => ({
+  TelegramMessage: { find: telegramFind },
 }));
 
 jest.unstable_mockModule("../src/services/recipientDirectory.js", () => ({
@@ -65,6 +70,8 @@ describe("recurrence projections in schedule views", () => {
   beforeEach(() => {
     find.mockReset();
     find.mockReturnValue(queryResult([recurringJob]));
+    telegramFind.mockReset();
+    telegramFind.mockReturnValue(queryResult([]));
   });
 
   test("scheduled view includes future monthly occurrences", async () => {

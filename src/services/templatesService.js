@@ -177,7 +177,7 @@ export async function deleteTemplate(id, { hard = false, deletedBy } = {}) {
     return Template.findByIdAndUpdate(
       id,
       { $set: { isArchived: true, updatedBy: deletedBy } },
-      { new: true, lean: true },
+      { returnDocument: "after", lean: true },
     );
   }
   const template = await Template.findByIdAndDelete(id).lean();

@@ -76,19 +76,19 @@ export default function Dashboard() {
           </div>
         )}
 
-        <div
-          className={`alert mb-6 flex-col items-start animate-fade-in-up sm:flex-row sm:items-center ${statusClass(connectionState.status)}`}
-        >
-          <i
-            className={`fa-solid ${statusIcon(connectionState.status)} text-xl`}
-          />
-          <div>
-            <h3 className="font-bold">{statusTitle(connectionState.status)}</h3>
-            <div className="text-xs">
-              {connectionState.phoneNumber || connectionState.name || ""}
-            </div>
-          </div>
-          <Link to="/session" className="btn btn-sm w-full gap-2 sm:w-auto">
+        <div className="mb-6 flex flex-wrap items-center gap-2 animate-fade-in-up">
+          <span
+            className={`badge gap-1.5 py-3 ${statusClass(connectionState.status).replace("alert-", "badge-")}`}
+          >
+            <i className={`fa-solid ${statusIcon(connectionState.status)}`} />
+            {statusTitle(connectionState.status)}
+            {(connectionState.phoneNumber || connectionState.name) && (
+              <span className="opacity-75">
+                · {connectionState.phoneNumber || connectionState.name}
+              </span>
+            )}
+          </span>
+          <Link to="/session" className="btn btn-ghost btn-xs gap-1.5">
             <i className="fa-solid fa-mobile-screen" />
             Manage Session
           </Link>
@@ -166,38 +166,22 @@ export default function Dashboard() {
                   to="/compose"
                   className="btn btn-primary btn-lg flex-col h-auto py-4 gap-2 hover-lift"
                 >
-                  <i className="fa-solid fa-pen-to-square text-2xl" />
-                  <span>Compose</span>
+                  <i className="fa-solid fa-paper-plane text-2xl" />
+                  <span>Send a Message</span>
                 </Link>
                 <Link
-                  to="/queue"
+                  to="/compose"
                   className="btn btn-secondary btn-lg flex-col h-auto py-4 gap-2 hover-lift"
                 >
-                  <i className="fa-solid fa-list-check text-2xl" />
-                  <span>View Queue</span>
+                  <i className="fa-solid fa-clock text-2xl" />
+                  <span>Schedule a Message</span>
                 </Link>
                 <Link
-                  to="/session"
+                  to="/campaign"
                   className="btn btn-accent btn-lg flex-col h-auto py-4 gap-2 hover-lift"
                 >
-                  <i className="fa-solid fa-mobile-screen text-2xl" />
-                  <span>Session</span>
-                </Link>
-              </div>
-
-              <div className="divider">More</div>
-              <div className="flex flex-wrap gap-2">
-                <Link to="/contacts" className="btn btn-outline btn-sm gap-2">
-                  <i className="fa-solid fa-address-book" />
-                  Contacts
-                </Link>
-                <Link to="/templates" className="btn btn-outline btn-sm gap-2">
-                  <i className="fa-solid fa-file-lines" />
-                  Templates
-                </Link>
-                <Link to="/calendar" className="btn btn-outline btn-sm gap-2">
-                  <i className="fa-solid fa-calendar-days" />
-                  Calendar
+                  <i className="fa-solid fa-bullhorn text-2xl" />
+                  <span>Create Campaign</span>
                 </Link>
               </div>
             </div>

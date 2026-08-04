@@ -102,6 +102,7 @@ export default function Calendar() {
   const eventsRef = useRef([]);
   const [events, setEvents] = useState([]);
   const [activeStatus, setActiveStatus] = useState("all");
+  const [activePlatform, setActivePlatform] = useState("all");
   const [selectedDate, setSelectedDate] = useState(null);
   const [dayEvents, setDayEvents] = useState([]);
   const [error, setError] = useState(null);
@@ -256,12 +257,15 @@ export default function Calendar() {
 
   const filteredEvents = useMemo(
     () =>
-      activeStatus === "all"
-        ? events
-        : events.filter(
-            (event) => event.extendedProps?.status === activeStatus,
-          ),
-    [activeStatus, events],
+      events.filter((event) => {
+        const props = event.extendedProps || {};
+        if (activeStatus !== "all" && props.status !== activeStatus)
+          return false;
+        if (activePlatform !== "all" && props.platform !== activePlatform)
+          return false;
+        return true;
+      }),
+    [activeStatus, activePlatform, events],
   );
 
   useEffect(() => {
@@ -421,6 +425,36 @@ export default function Calendar() {
             </div>
           </div>
 
+          <div className="flex flex-wrap gap-2 border-b border-base-200 px-4 py-3 sm:px-6">
+            {[
+              { key: "all", label: "All platforms", icon: "fa-layer-group" },
+              {
+                key: "whatsapp",
+                label: "WhatsApp",
+                icon: "fa-whatsapp",
+                brand: true,
+              },
+              {
+                key: "telegram",
+                label: "Telegram",
+                icon: "fa-telegram",
+                brand: true,
+              },
+            ].map((entry) => (
+              <button
+                type="button"
+                key={entry.key}
+                className={`btn btn-xs whitespace-nowrap gap-1.5 ${activePlatform === entry.key ? "btn-primary" : "btn-ghost"}`}
+                onClick={() => setActivePlatform(entry.key)}
+              >
+                <i
+                  className={`${entry.brand ? "fa-brands" : "fa-solid"} ${entry.icon}`}
+                />
+                {entry.label}
+              </button>
+            ))}
+          </div>
+
           <div className="relative p-3 sm:p-6">
             {loading && events.length === 0 && (
               <div className="absolute inset-0 z-10 flex min-h-96 items-center justify-center rounded-b-2xl bg-base-100/80 backdrop-blur-sm">
@@ -475,9 +509,17 @@ export default function Calendar() {
                     className="group rounded-xl border border-base-200 bg-base-100 p-4 transition hover:border-primary/35 hover:shadow-md"
                   >
                     <div className="flex items-start gap-3">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                         <i
                           className={`fa-solid ${props.isGroup ? "fa-users" : "fa-user"}`}
+                        />
+                        <i
+                          className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
+                          title={
+                            props.platform === "telegram"
+                              ? "Telegram"
+                              : "WhatsApp"
+                          }
                         />
                       </div>
                       <div className="min-w-0 flex-1">

@@ -22,6 +22,7 @@ export const TELEGRAM_QUEUE_NAME = "telegram";
 export const JobNames = {
   SEND_TEXT: "tg-send-text",
   SEND_MEDIA: "tg-send-media",
+  CAMPAIGN_BATCH: "campaign-batch",
 };
 
 export const telegramQueue = new Queue(TELEGRAM_QUEUE_NAME, {
@@ -103,6 +104,54 @@ export async function inspectTelegramJob(jobId) {
     failedReason: job.failedReason,
     result: job.returnvalue,
   };
+}
+
+/**
+ * Queue a batch of Telegram campaign recipient jobs — the same
+ * `campaign-<id>-<index>` idempotent-jobId shape as the WhatsApp side's
+ * `addCampaignBatch` in messageQueue.js, kept on this separate queue so
+ * Telegram sends still don't wait behind WhatsApp's ban-safety throttle.
+ *
+ * @param {string} campaignId
+ * @param {{jid: string, name: string|null, index: number, messageData: object|null}[]} recipients
+ * @param {object} messageData `{ messageType, text, caption, mediaPaths }`
+ * @param {number[]} delays per-recipient delay in ms, same length as recipients
+ * @param {"bot"|"personal"} identity which connected Telegram identity sends
+ */
+export async function addTelegramCampaignBatch(
+  campaignId,
+  recipients,
+  messageData,
+  delays,
+  identity,
+) {
+  if (!Array.isArray(delays) || delays.length !== recipients.length) {
+    throw new Error("Campaign recipients and delays must have equal lengths");
+  }
+  const jobs = recipients.map((r, i) => ({
+    name: JobNames.CAMPAIGN_BATCH,
+    data: {
+      campaignId,
+      recipientIndex: r.index,
+      chatId: r.jid,
+      name: r.name,
+      identity,
+      ...messageData,
+      ...(r.messageData || {}),
+    },
+    opts: {
+      delay: Math.max(0, Number(delays[i]) || 0),
+      jobId: `tg-campaign-${campaignId}-${r.index}`,
+      attempts: 3,
+      backoff: { type: "fixed", delay: 60_000 },
+    },
+  }));
+
+  const added = await telegramQueue.addBulk(jobs);
+  logger.info(
+    `Queued ${added.length} Telegram campaign jobs for campaign ${campaignId}`,
+  );
+  return added;
 }
 
 export async function closeTelegramQueue() {
