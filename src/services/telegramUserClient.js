@@ -442,7 +442,7 @@ export async function sendUserMessage({ chatId, text, mediaPath }) {
       new Api[ENTITY_CLASS_BY_TYPE[span.type]]({
         offset: span.offset,
         length: span.length,
-        ...(span.type === "codeBlock" ? { language: "" } : {}),
+        ...(span.type === "codeBlock" ? { language: span.language || "" } : {}),
       }),
   );
 

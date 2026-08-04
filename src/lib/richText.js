@@ -4,41 +4,87 @@
  * WhatsApp and Telegram both call their formatting "markdown" and then disagree
  * on the syntax:
  *
- *   | style   | WhatsApp        | Telegram (MarkdownV2) |
- *   |---------|-----------------|-----------------------|
- *   | bold    | `*bold*`        | `*bold*`              |
- *   | italic  | `_italic_`      | `_italic_`            |
- *   | strike  | `~strike~`      | `~strike~`            |
- *   | mono    | ` ```mono``` `  | `` `mono` ``          |
+ *   | style   | WhatsApp        | Telegram (MarkdownV2)  |
+ *   |---------|-----------------|------------------------|
+ *   | bold    | `*bold*`        | `*bold*`               |
+ *   | italic  | `_italic_`      | `_italic_`             |
+ *   | strike  | `~strike~`      | `~strike~`             |
+ *   | mono    | ` ```mono``` `  | `` `mono` ``           |
+ *   | block   | ` ```block``` ` | ` ```lang\nblock``` `  |
  *
  * ...and, more importantly, Telegram's MarkdownV2 requires a long list of
  * characters to be backslash-escaped anywhere in the message, while WhatsApp
  * requires no escaping at all. Sending the same literal string to both is how
  * you get a Telegram 400 or a WhatsApp message full of stray backslashes.
  *
- * So the app stores one **canonical** form — the commonmark-ish syntax users
- * expect from every other editor:
+ * So the app stores one **canonical** form — the syntax Telegram's own clients
+ * accept when you type into them, which is also what every other editor uses:
  *
- *   **bold**   *italic* or _italic_   ~~strike~~   `code`   ```block```
+ *   **bold**   __italic__   ~~strike~~   `code`   ```js … ```
  *
  * ...parses it once, and renders per platform. Composing is therefore
  * platform-independent: the same draft can go to both.
+ *
+ * `*italic*` and `_italic_` are still parsed as italic so drafts written before
+ * `__italic__` became the canonical marker keep rendering — but the editor only
+ * ever *writes* `__`, because a single `*` collides with `**bold**` the moment a
+ * user nests or toggles one inside the other.
  */
 
-/** @typedef {{type: string, value?: string, children?: Node[]}} Node */
+/**
+ * @typedef {{
+ *   type: string,
+ *   value?: string,
+ *   language?: string,
+ *   children?: Node[]
+ * }} Node
+ */
 
+/**
+ * Order matters twice over: the longer fences must be tried before their
+ * prefixes (` ``` ` before `` ` ``, `**` before `*`), and the language-tagged
+ * fence must be tried before the bare one.
+ */
 const TOKEN_PATTERNS = [
-  // Order matters: the longer fences must be tried before their prefixes.
-  { type: "codeBlock", regex: /^```([\s\S]*?)```/ },
+  {
+    // ```js\ncode\n``` — the fence line may carry a language tag.
+    type: "codeBlock",
+    regex: /^```([A-Za-z0-9_+#.-]*)[ \t]*\r?\n([\s\S]*?)```/,
+    build: (match) => ({
+      type: "codeBlock",
+      language: match[1] || "",
+      value: stripTrailingNewline(match[2]),
+    }),
+  },
+  {
+    // ```code``` all on one line. This is WhatsApp's own monospace syntax, not
+    // a fenced block — treating it as inline code is what lets a template
+    // imported from WhatsApp round-trip back to exactly the text it came from.
+    type: "code",
+    regex: /^```([\s\S]*?)```/,
+  },
   { type: "code", regex: /^`([^`\n]+)`/ },
   { type: "bold", regex: /^\*\*([\s\S]+?)\*\*/ },
   { type: "strike", regex: /^~~([\s\S]+?)~~/ },
+  { type: "italic", regex: /^__([\s\S]+?)__/ },
+  // Legacy single-marker italic, still accepted on input.
   { type: "italic", regex: /^\*([^*\n]+?)\*/ },
   { type: "italic", regex: /^_([^_\n]+?)_/ },
 ];
 
+/** Every character that can begin a marker — cheap gate before the regexes. */
+const MARKER_START = new Set(["`", "*", "~", "_"]);
+
 /** Styles whose content is literal and must not be parsed further. */
 const LITERAL_TYPES = new Set(["code", "codeBlock"]);
+
+/**
+ * @param {string} value
+ * @returns {string} `value` without exactly one trailing newline
+ */
+function stripTrailingNewline(value) {
+  return String(value ?? "").replace(/\r?\n$/, "");
+}
 
 /**
  * Parse canonical markdown into a small node tree.
@@ -63,18 +109,28 @@ export function parseRichText(input) {
   };
 
   while (index < source.length) {
+    if (!MARKER_START.has(source[index])) {
+      text += source[index];
+      index += 1;
+      continue;
+    }
+
     const rest = source.slice(index);
     let matched = false;
 
-    for (const { type, regex } of TOKEN_PATTERNS) {
+    for (const { type, regex, build } of TOKEN_PATTERNS) {
       const match = regex.exec(rest);
       if (!match) continue;
       flushText();
-      nodes.push(
-        LITERAL_TYPES.has(type)
-          ? { type, value: match[1] }
-          : { type, children: parseRichText(match[1]) },
-      );
+      if (build) {
+        nodes.push(build(match));
+      } else {
+        nodes.push(
+          LITERAL_TYPES.has(type)
+            ? { type, value: match[1] }
+            : { type, children: parseRichText(match[1]) },
+        );
+      }
       index += match[0].length;
       matched = true;
       break;
@@ -114,7 +170,8 @@ export function toPlainText(input) {
  * WhatsApp does no escaping, so its markers are emitted literally. A `*` that
  * the user typed as content is left alone — WhatsApp only treats it as a
  * marker when it wraps a run of text, which is exactly what the parser already
- * decided.
+ * decided. WhatsApp has one monospace form (` ``` `) and no language tags, so
+ * inline code and fenced blocks both collapse onto it.
  *
  * @param {string} input canonical markdown
  * @returns {string}
@@ -135,7 +192,7 @@ export function toWhatsApp(input) {
           case "code":
             return `\`\`\`${node.value ?? ""}\`\`\``;
           case "codeBlock":
-            return `\`\`\`${node.value ?? ""}\`\`\``;
+            return `\`\`\`\n${node.value ?? ""}\n\`\`\``;
           default:
             return "";
         }
@@ -156,8 +213,19 @@ function escapeTelegram(value) {
   return String(value ?? "").replace(TELEGRAM_ESCAPE, (char) => `\\${char}`);
 }
 
-// Inside a code span only the backtick and backslash are special.
+// Inside a code span or pre block only the backtick and backslash are special.
 const TELEGRAM_CODE_ESCAPE = /[`\\]/g;
+
+/**
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeTelegramCode(value) {
+  return String(value ?? "").replace(
+    TELEGRAM_CODE_ESCAPE,
+    (char) => `\\${char}`,
+  );
+}
 
 /**
  * Render for Telegram MarkdownV2, with the escaping the API demands.
@@ -179,9 +247,11 @@ export function toTelegram(input) {
           case "strike":
             return `~${render(node.children ?? [])}~`;
           case "code":
-            return `\`${String(node.value ?? "").replace(TELEGRAM_CODE_ESCAPE, (c) => `\\${c}`)}\``;
+            return `\`${escapeTelegramCode(node.value)}\``;
           case "codeBlock":
-            return `\`\`\`\n${String(node.value ?? "").replace(TELEGRAM_CODE_ESCAPE, (c) => `\\${c}`)}\n\`\`\``;
+            // The language tag sits on the fence line and is not escaped —
+            // Telegram reads it as an identifier, not as message text.
+            return `\`\`\`${node.language || ""}\n${escapeTelegramCode(node.value)}\n\`\`\``;
           default:
             return "";
         }
@@ -224,7 +294,10 @@ export function fromWhatsApp(input) {
 
   const converted = withPlaceholders
     .replace(/\*([^*\n]+?)\*/g, "**$1**")
-    .replace(/~([^~\n]+?)~/g, "~~$1~~");
+    .replace(/~([^~\n]+?)~/g, "~~$1~~")
+    // WhatsApp text never contains `__`, so widening `_` to the canonical
+    // double marker cannot double-convert something already canonical.
+    .replace(/_([^_\n]+?)_/g, "__$1__");
 
   return converted.replace(
     /\uFFFC(\d+)\uFFFC/g,
@@ -243,7 +316,7 @@ const ENTITY_TYPES = new Set(["bold", "italic", "strike", "code", "codeBlock"]);
  * string index already is, so no surrogate-pair bookkeeping is needed.
  *
  * @param {string} input canonical markdown
- * @returns {{text: string, spans: {type: string, offset: number, length: number}[]}}
+ * @returns {{text: string, spans: {type: string, offset: number, length: number, language?: string}[]}}
  */
 export function toEntitySpans(input) {
   let text = "";
@@ -266,6 +339,9 @@ export function toEntitySpans(input) {
           type: node.type,
           offset: start,
           length: text.length - start,
+          ...(node.type === "codeBlock"
+            ? { language: node.language || "" }
+            : {}),
         });
       }
     }

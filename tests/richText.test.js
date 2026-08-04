@@ -3,6 +3,7 @@ import {
   parseRichText,
   renderFor,
   renderPreview,
+  toEntitySpans,
   toPlainText,
   toTelegram,
   toWhatsApp,
@@ -13,10 +14,7 @@ describe("canonical parsing", () => {
     expect(parseRichText("**b**")).toEqual([
       { type: "bold", children: [{ type: "text", value: "b" }] },
     ]);
-    expect(parseRichText("*i*")).toEqual([
-      { type: "italic", children: [{ type: "text", value: "i" }] },
-    ]);
-    expect(parseRichText("_i_")).toEqual([
+    expect(parseRichText("__i__")).toEqual([
       { type: "italic", children: [{ type: "text", value: "i" }] },
     ]);
     expect(parseRichText("~~s~~")).toEqual([
@@ -25,13 +23,27 @@ describe("canonical parsing", () => {
     expect(parseRichText("`c`")).toEqual([{ type: "code", value: "c" }]);
   });
 
+  test("still parses the legacy single-marker italics", () => {
+    expect(parseRichText("*i*")).toEqual([
+      { type: "italic", children: [{ type: "text", value: "i" }] },
+    ]);
+    expect(parseRichText("_i_")).toEqual([
+      { type: "italic", children: [{ type: "text", value: "i" }] },
+    ]);
+  });
+
   test("bold is matched before italic so ** is never read as two *", () => {
     expect(toPlainText("**bold**")).toBe("bold");
     expect(toWhatsApp("**bold**")).toBe("*bold*");
   });
 
+  test("__ is italic, not two separate _ runs", () => {
+    expect(toWhatsApp("__italic__")).toBe("_italic_");
+    expect(toPlainText("__italic__")).toBe("italic");
+  });
+
   test("nests styles", () => {
-    expect(toWhatsApp("**bold with _italic_ inside**")).toBe(
+    expect(toWhatsApp("**bold with __italic__ inside**")).toBe(
       "*bold with _italic_ inside*",
     );
   });
@@ -47,9 +59,51 @@ describe("canonical parsing", () => {
   });
 });
 
+describe("fenced code blocks", () => {
+  const block = '```js\nconsole.log("xss");\n```';
+
+  test("captures the language tag separately from the code", () => {
+    expect(parseRichText(block)).toEqual([
+      {
+        type: "codeBlock",
+        language: "js",
+        value: 'console.log("xss");',
+      },
+    ]);
+  });
+
+  test("a fence with no language still parses", () => {
+    expect(parseRichText("```\nplain\n```")).toEqual([
+      { type: "codeBlock", language: "", value: "plain" },
+    ]);
+  });
+
+  test("```code``` on one line stays inline monospace, not a block", () => {
+    expect(parseRichText("```mono```")).toEqual([
+      { type: "code", value: "mono" },
+    ]);
+  });
+
+  test("Telegram keeps the language on the fence line", () => {
+    expect(toTelegram(block)).toBe('```js\nconsole.log("xss");\n```');
+  });
+
+  test("Telegram escapes backticks and backslashes inside the block only", () => {
+    expect(toTelegram("```\na.b `x` c\n```")).toBe("```\na.b \\`x\\` c\n```");
+  });
+
+  test("WhatsApp drops the language — it has no such syntax", () => {
+    expect(toWhatsApp(block)).toBe('```\nconsole.log("xss");\n```');
+  });
+
+  test("markers inside a block stay literal", () => {
+    expect(toPlainText("```\n**not bold**\n```")).toBe("**not bold**");
+  });
+});
+
 describe("WhatsApp rendering", () => {
   test("uses WhatsApp's single-marker syntax", () => {
-    expect(toWhatsApp("**b** *i* ~~s~~")).toBe("*b* _i_ ~s~");
+    expect(toWhatsApp("**b** __i__ ~~s~~")).toBe("*b* _i_ ~s~");
   });
 
   test("never escapes — WhatsApp shows backslashes literally", () => {
@@ -62,7 +116,7 @@ describe("WhatsApp rendering", () => {
 describe("Telegram rendering", () => {
   test("uses MarkdownV2 markers", () => {
     expect(toTelegram("**b**")).toBe("*b*");
-    expect(toTelegram("*i*")).toBe("_i_");
+    expect(toTelegram("__i__")).toBe("_i_");
     expect(toTelegram("~~s~~")).toBe("~s~");
     expect(toTelegram("`c`")).toBe("`c`");
   });
@@ -83,9 +137,24 @@ describe("Telegram rendering", () => {
   });
 });
 
+describe("MTProto entity spans", () => {
+  test("offsets address the plain text, markers removed", () => {
+    const { text, spans } = toEntitySpans("hi **there** you");
+    expect(text).toBe("hi there you");
+    expect(spans).toEqual([{ type: "bold", offset: 3, length: 5 }]);
+  });
+
+  test("a code block carries its language through", () => {
+    const { spans } = toEntitySpans("```py\nx = 1\n```");
+    expect(spans).toEqual([
+      { type: "codeBlock", offset: 0, length: 5, language: "py" },
+    ]);
+  });
+});
+
 describe("platform selection", () => {
   test("the same draft renders differently per platform", () => {
-    const draft = "**Hi _there_!** ~~old price~~";
+    const draft = "**Hi __there__!** ~~old price~~";
     expect(renderFor(draft, "whatsapp")).toBe("*Hi _there_!* ~old price~");
     expect(renderFor(draft, "telegram")).toBe("*Hi _there_\\!* ~old price~");
   });
@@ -101,13 +170,13 @@ describe("platform selection", () => {
 
 describe("importing WhatsApp-authored text", () => {
   test("converts WhatsApp markers to the canonical form", () => {
-    expect(fromWhatsApp("*bold* and ~strike~")).toBe(
-      "**bold** and ~~strike~~",
+    expect(fromWhatsApp("*bold* and ~strike~ and _italic_")).toBe(
+      "**bold** and ~~strike~~ and __italic__",
     );
   });
 
   test("round-trips back to the same WhatsApp text", () => {
-    const original = "*bold* and ~strike~ and ```code```";
+    const original = "*bold* and ~strike~ and _italic_ and ```code```";
     expect(toWhatsApp(fromWhatsApp(original))).toBe(original);
   });
 

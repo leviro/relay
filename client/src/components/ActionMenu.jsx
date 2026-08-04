@@ -38,6 +38,12 @@ export default function ActionMenu({
   align = "end",
   buttonClassName = "btn btn-ghost btn-sm btn-square",
   menuClassName = "w-48",
+  // The wrapper is `inline-block` so a table-row trigger shrink-wraps its
+  // icon. A toolbar trigger that wants to fill a flex cell has to widen the
+  // wrapper too — `w-full` on the button alone resolves against an
+  // inline-block whose own width is still shrink-to-fit, so the button ends up
+  // icon-sized inside a full-width slot.
+  containerClassName = "inline-block",
   // Icon-only is right for a dense row of table actions, but a standalone
   // trigger (e.g. a toolbar "Import" button) reads as broken without visible
   // text next to the icon — this opts a specific call site into showing it.
@@ -113,7 +119,7 @@ export default function ActionMenu({
   }, [open, updatePosition]);
 
   return (
-    <div ref={containerRef} className="inline-block">
+    <div ref={containerRef} className={containerClassName}>
       <button
         type="button"
         ref={buttonRef}

@@ -24,6 +24,18 @@ const LEVEL_BADGE = {
   error: "badge-error",
   fatal: "badge-error",
 };
+/** Icon tint per level, so a filter tab still reads as its severity when it
+ *  is not the selected one (the selected tab takes the shared tab-active
+ *  treatment, which is a solid primary fill). */
+const LEVEL_TINT = {
+  all: "",
+  trace: "text-base-content/60",
+  debug: "text-secondary",
+  info: "text-info",
+  warn: "text-warning",
+  error: "text-error",
+  fatal: "text-error",
+};
 const AUDIT_CATEGORIES = [
   "auth",
   "compose",
@@ -190,10 +202,15 @@ function SystemLogsTab() {
                 <td className="font-mono max-w-[140px] sm:max-w-[180px] truncate">
                   <button
                     type="button"
-                    className="link link-primary"
+                    aria-current={
+                      file.name === data.currentFile ? "true" : undefined
+                    }
+                    className={`link ${file.name === data.currentFile ? "link-primary font-semibold no-underline" : "link-hover"}`}
                     onClick={() => update({ file: file.name, page: "1" })}
                   >
-                    <i className="fa-solid fa-file-lines mr-2" />
+                    <i
+                      className={`fa-solid mr-2 ${file.name === data.currentFile ? "fa-circle-dot text-primary" : "fa-file-lines"}`}
+                    />
                     {file.name}
                   </button>
                 </td>
@@ -233,19 +250,34 @@ function SystemLogsTab() {
         </div>
       </section>
 
-      <div className="flex flex-col gap-2 mb-6">
-        <div className="flex w-full overflow-x-auto py-1 justify-start items-center gap-2">
-          {LEVELS.map((level) => (
-            <button
-              type="button"
-              key={level}
-              className={`btn btn-sm gap-2 shrink-0 ${data.currentLevel === level ? (level === "all" ? "btn-primary" : level === "fatal" ? "btn-error btn-outline" : LEVEL_BADGE[level]) : "btn-ghost"}`}
-              onClick={() => update({ level, page: "1" })}
-            >
-              <i className={`fa-solid ${LEVEL_ICONS[level]}`} />
-              {level[0].toUpperCase() + level.slice(1)}
-            </button>
-          ))}
+      <div className="flex flex-col gap-3 mb-6">
+        {/* Severity filter. Previously these were `btn`s whose "selected" class
+            was a `badge-*` colour, which does nothing to a button — so every
+            level except All and Fatal looked identical whether or not it was
+            the active filter. They are a tab bar, so they render as one. */}
+        <div
+          role="tablist"
+          aria-label="Filter by log level"
+          className="tabs tabs-box w-full overflow-x-auto"
+        >
+          {LEVELS.map((level) => {
+            const active = data.currentLevel === level;
+            return (
+              <button
+                type="button"
+                role="tab"
+                key={level}
+                aria-selected={active}
+                className={`tab gap-2 shrink-0 ${active ? "tab-active" : ""}`}
+                onClick={() => update({ level, page: "1" })}
+              >
+                <i
+                  className={`fa-solid ${LEVEL_ICONS[level]} ${active ? "" : LEVEL_TINT[level]}`}
+                />
+                {level[0].toUpperCase() + level.slice(1)}
+              </button>
+            );
+          })}
         </div>
         <div className="flex w-full flex-wrap justify-start items-center gap-2">
           <span className="text-sm text-base-content/60">Per page:</span>
@@ -254,7 +286,8 @@ function SystemLogsTab() {
               <button
                 type="button"
                 key={limit}
-                className={`join-item btn btn-xs ${data.currentLimit === limit ? "btn-active" : ""}`}
+                aria-pressed={data.currentLimit === limit}
+                className={`join-item btn btn-xs ${data.currentLimit === limit ? "btn-primary" : ""}`}
                 onClick={() => update({ limit: String(limit), page: "1" })}
               >
                 {limit}

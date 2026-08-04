@@ -10,6 +10,37 @@ import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import socket from "../lib/socket.js";
 
+/**
+ * The import schema, kept in step with `extractContactFromRow` in
+ * src/services/fileParser.js — that function is what actually decides which
+ * header names are recognised, so anything listed here has to exist there.
+ */
+const CONTACT_IMPORT_COLUMNS = [
+  {
+    name: "name",
+    required: true,
+    aliases: ["full name", "fullname", "contact name", "الاسم", "اسم"],
+    rules: "Any text. Rows without a name are skipped.",
+  },
+  {
+    name: "phone",
+    required: true,
+    aliases: ["phone number", "mobile", "tel", "telephone", "رقم الهاتف"],
+    rules:
+      "Digits, optionally with a leading +. Spaces, dashes and brackets are stripped. Stored in E.164 form.",
+  },
+  {
+    name: "notes",
+    required: false,
+    aliases: ["note", "comments", "ملاحظات"],
+    rules: "Free text, shown in the contacts table.",
+  },
+];
+
+const CONTACT_IMPORT_EXAMPLE = `name,phone,notes
+Ahmed Ali,+201012345678,VIP customer
+Sara Mohamed,+201098765432,`;
+
 function contactId(contact) {
   return contact.id || contact._id;
 }
@@ -77,6 +108,7 @@ export default function Contacts() {
   const membersModal = useRef(null);
   const editModal = useRef(null);
   const uploadResultModal = useRef(null);
+  const importSchemaModal = useRef(null);
   const channelModal = useRef(null);
 
   const [contacts, setContacts] = useState([]);
@@ -668,50 +700,61 @@ export default function Contacts() {
                             className="input  w-full pl-10"
                           />
                         </div>
-                        <div className="flex justify-center items-center gap-2">
-                          <div className="flex-1 w-full">
-                            <ActionMenu
-                              label="Import contacts"
-                              icon="fa-file-import"
-                              align="top"
-                              showLabel
-                              buttonClassName="btn btn-outline gap-2 w-full"
-                              menuClassName="w-full"
-                            >
-                              <li>
-                                <label className="gap-2 cursor-pointer">
-                                  <i className="fa-solid fa-file-csv text-success" />
-                                  Upload CSV/Excel
-                                  <input
-                                    type="file"
-                                    accept=".csv,.xlsx"
-                                    className="hidden"
-                                    onChange={handleFileUpload}
-                                  />
-                                </label>
-                              </li>
-                              <li>
-                                <a
-                                  href="/templates/contacts-template.csv"
-                                  download
-                                  className="gap-2"
-                                >
-                                  <i className="fa-solid fa-download text-info" />
-                                  Download Template
-                                </a>
-                              </li>
-                            </ActionMenu>
-                          </div>
+                        <div className="flex flex-wrap items-stretch gap-2">
+                          <ActionMenu
+                            label="Import contacts"
+                            icon="fa-file-import"
+                            align="top"
+                            showLabel
+                            containerClassName="flex-1 basis-0 min-w-[9rem]"
+                            buttonClassName="btn btn-outline gap-2 w-full"
+                            menuClassName="w-60"
+                          >
+                            <li>
+                              <label className="gap-2 cursor-pointer">
+                                <i className="fa-solid fa-file-csv text-success" />
+                                Upload CSV/Excel
+                                <input
+                                  type="file"
+                                  accept=".csv,.xlsx"
+                                  className="hidden"
+                                  onChange={handleFileUpload}
+                                />
+                              </label>
+                            </li>
+                            <li>
+                              <a
+                                href="/templates/contacts-template.csv"
+                                download
+                                className="gap-2"
+                              >
+                                <i className="fa-solid fa-download text-info" />
+                                Download template
+                              </a>
+                            </li>
+                            <li>
+                              <button
+                                type="button"
+                                className="gap-2"
+                                onClick={() =>
+                                  importSchemaModal.current?.showModal()
+                                }
+                              >
+                                <i className="fa-solid fa-table-list text-warning" />
+                                File format &amp; columns
+                              </button>
+                            </li>
+                          </ActionMenu>
                           <button
                             type="button"
-                            className="btn btn-outline btn-info gap-2 flex-1"
+                            className="btn btn-outline btn-info gap-2 flex-1 basis-0 min-w-[9rem]"
                             onClick={validateAll}
                             disabled={validating || validationProgress.active}
                           >
                             <i
                               className={`fa-solid fa-check-double ${validating || validationProgress.active ? "animate-spin" : ""}`}
                             />
-                            <span className="hidden sm:inline">
+                            <span>
                               {validating || validationProgress.active
                                 ? "Validating..."
                                 : "Validate All"}
@@ -719,13 +762,11 @@ export default function Contacts() {
                           </button>
                           <button
                             type="button"
-                            className="btn btn-primary gap-2 flex-1"
+                            className="btn btn-primary gap-2 flex-1 basis-0 min-w-[9rem]"
                             onClick={openContactModal}
                           >
                             <i className="fa-solid fa-plus" />
-                            <span className="hidden sm:inline">
-                              Add Contact
-                            </span>
+                            <span>Add Contact</span>
                           </button>
                         </div>
                       </div>
@@ -1290,6 +1331,116 @@ export default function Contacts() {
           <ModalBackdrop
             modalRef={uploadResultModal}
             label="Close upload results"
+          />
+        </dialog>
+
+        <dialog
+          ref={importSchemaModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
+          <div className="modal-box max-w-2xl">
+            <h3 className="mb-1 flex items-center gap-2 text-lg font-bold">
+              <i className="fa-solid fa-table-list text-warning" />
+              Import file format
+            </h3>
+            <p className="mb-4 text-sm text-base-content/70">
+              A <code>.csv</code> or <code>.xlsx</code> file whose{" "}
+              <strong>first row is the header</strong>. Column names are matched
+              case-insensitively, and any column not listed here is ignored.
+            </p>
+
+            <div className="overflow-x-auto rounded-box border border-base-300">
+              <table className="table table-sm">
+                <thead>
+                  <tr>
+                    <th>Column</th>
+                    <th>Required</th>
+                    <th>Also accepted</th>
+                    <th>Rules</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {CONTACT_IMPORT_COLUMNS.map((column) => (
+                    <tr key={column.name}>
+                      <td className="font-mono font-semibold">{column.name}</td>
+                      <td>
+                        {column.required ? (
+                          <span className="badge badge-error badge-sm">
+                            Required
+                          </span>
+                        ) : (
+                          <span className="badge badge-ghost badge-sm">
+                            Optional
+                          </span>
+                        )}
+                      </td>
+                      <td className="text-xs">
+                        {column.aliases.map((alias) => (
+                          <code
+                            key={alias}
+                            className="mr-1 inline-block rounded bg-base-200 px-1"
+                          >
+                            {alias}
+                          </code>
+                        ))}
+                      </td>
+                      <td className="text-xs text-base-content/70">
+                        {column.rules}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-4">
+              <p className="mb-1 text-sm font-medium">Example</p>
+              <pre className="overflow-x-auto rounded-box bg-base-200 p-3 font-mono text-xs">
+                {CONTACT_IMPORT_EXAMPLE}
+              </pre>
+            </div>
+
+            <ul className="mt-4 space-y-1.5 text-xs text-base-content/70">
+              <li className="flex gap-2">
+                <i className="fa-solid fa-circle-info mt-0.5 text-info" />
+                Numbers are parsed with the country code. A number written
+                without one is read as Egyptian (<code>+20</code>) — write it in
+                full international form to avoid that.
+              </li>
+              <li className="flex gap-2">
+                <i className="fa-solid fa-circle-info mt-0.5 text-info" />
+                Rows missing a name or a phone number, and rows whose number
+                fails validation, are reported back per row and skipped — the
+                rest of the file still imports.
+              </li>
+              <li className="flex gap-2">
+                <i className="fa-solid fa-circle-info mt-0.5 text-info" />A
+                number that already exists is counted as a duplicate and left
+                untouched.
+              </li>
+            </ul>
+
+            <div className="modal-action">
+              <a
+                href="/templates/contacts-template.csv"
+                download
+                className="btn btn-outline gap-2"
+              >
+                <i className="fa-solid fa-download" />
+                Download template
+              </a>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => importSchemaModal.current?.close()}
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+          <ModalBackdrop
+            modalRef={importSchemaModal}
+            label="Close import format help"
           />
         </dialog>
 

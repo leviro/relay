@@ -427,6 +427,51 @@ label,
   color: #8696a0;
 }
 
+/* ===== Markdown preview bubble =====
+   The preview renders real markup (<strong>, <code>, <pre>) inside a chat
+   bubble whose colours are fixed per platform, so the code styling has to be
+   readable on both the green WhatsApp bubble and the blue Telegram one —
+   hence a translucent overlay rather than a theme colour. */
+.markdown-preview {
+  overflow-wrap: anywhere;
+}
+
+.markdown-preview :where(.rt-code) {
+  background: rgb(0 0 0 / 8%);
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.3rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.markdown-preview :where(.rt-pre) {
+  background: rgb(0 0 0 / 8%);
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.65rem;
+  margin: 0.35rem 0;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* The language tag is metadata, not message content — shown as a small label
+   above the block so "```js" doesn't look like it got swallowed. */
+.markdown-preview :where(.rt-pre[data-lang])::before {
+  content: attr(data-lang);
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.75em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+[data-theme="night"] .markdown-preview :where(.rt-code, .rt-pre) {
+  background: rgb(255 255 255 / 12%);
+}
+
 /* ===== Glass Effect ===== */
 .glass-card {
   background: rgba(255, 255, 255, 0.1);
@@ -850,6 +895,89 @@ label,
   .hide-desktop {
     display: none;
   }
+}
+
+/* ===== Dark-mode surface borders =====
+   In the night theme every surface is a near-identical dark grey, so the drop
+   shadow that separates a card from the page in light mode is invisible: cards,
+   modals and stat tiles all read as one flat plane. Give those surfaces an
+   explicit hairline instead. Scoped to the theme, so light mode keeps its
+   shadow-only look, and declared with `:where()` so any `border-*` utility a
+   component already sets still wins. */
+[data-theme="night"] {
+  --surface-border: color-mix(
+    in oklab,
+    var(--color-base-content) 16%,
+    transparent
+  );
+}
+
+[data-theme="night"]
+  :where(
+    .card,
+    .modal-box,
+    .stat,
+    .alert,
+    .tabs-box,
+    .dropdown-content,
+    .collapse,
+    .stats
+  ) {
+  border: 1px solid var(--surface-border);
+}
+
+/* Rounded panels built out of raw utilities (`rounded-lg bg-base-200/50`,
+   picker lists, preview surfaces) need the same treatment — they are cards in
+   everything but class name. */
+[data-theme="night"] :where(.rounded-box, .whatsapp-bg) {
+  border-color: var(--surface-border);
+}
+
+[data-theme="night"] .table :where(tbody tr) {
+  border-color: var(--surface-border);
+}
+
+[data-theme="night"] .divider::before,
+[data-theme="night"] .divider::after {
+  background-color: var(--surface-border);
+}
+
+/* ===== Item spacing =====
+   Table cells, tab bars and dropdown rows were laid out tight enough that
+   labels touched their container edge, which reads as cramped on every page
+   that lists things. These are the shared list primitives, so widening them
+   here is one change instead of thirty. */
+.table :where(th, td) {
+  padding-inline: 1rem;
+}
+
+.table-sm :where(th, td) {
+  padding-inline: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .table :where(th, td) {
+    padding-inline: 0.65rem;
+  }
+}
+
+.tabs-box {
+  padding: 0.25rem;
+  gap: 0.25rem;
+}
+
+.tabs-box .tab {
+  padding-inline: 0.9rem;
+}
+
+/* Dropdown/action menus: rows sat flush against the menu's own rounded edge. */
+.menu :where(li > *:not(ul, .menu-title, details, summary)) {
+  padding-block: 0.5rem;
+}
+
+/* A stat tile's figure was flush against the tile edge on narrow screens. */
+.stat {
+  gap: 0.25rem;
 }
 
 /* ===== Icon Utilities ===== */
