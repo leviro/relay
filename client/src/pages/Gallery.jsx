@@ -3,7 +3,7 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
-import { api, apiJson } from "../lib/api.js";
+import { api, apiJson, isAbortError } from "../lib/api.js";
 import { formatDateTime } from "../lib/date.js";
 
 const MEDIA_FILTERS = [
@@ -55,22 +55,26 @@ export default function Gallery() {
   const [error, setError] = useState(null);
   const searchTimer = useRef(null);
 
-  const loadGallery = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams();
-      if (filter !== "all") query.set("mediaType", filter);
-      if (search) query.set("search", search);
-      const data = await apiJson(`/gallery?${query}`);
-      setItems(data.items || []);
-      setUsage(data.usage || null);
-      setError(null);
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, search]);
+  const loadGallery = useCallback(
+    async (signal) => {
+      setLoading(true);
+      try {
+        const query = new URLSearchParams();
+        if (filter !== "all") query.set("mediaType", filter);
+        if (search) query.set("search", search);
+        const data = await apiJson(`/gallery?${query}`, { signal });
+        setItems(data.items || []);
+        setUsage(data.usage || null);
+        setError(null);
+      } catch (loadError) {
+        if (isAbortError(loadError)) return;
+        setError(loadError.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [filter, search],
+  );
 
   const loadStorage = useCallback(async () => {
     try {
@@ -84,11 +88,21 @@ export default function Gallery() {
     }
   }, []);
 
-  // Debounced so typing in the search box doesn't fire a request per keystroke.
+  // Debounced so typing in the search box doesn't fire a request per keystroke,
+  // and aborted on cleanup: debouncing thins the requests but does not order
+  // them, so without the abort a slow "ab" can land after a fast "abc" and
+  // overwrite the newer results.
   useEffect(() => {
+    const controller = new AbortController();
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(loadGallery, search ? 300 : 0);
-    return () => clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(
+      () => loadGallery(controller.signal),
+      search ? 300 : 0,
+    );
+    return () => {
+      clearTimeout(searchTimer.current);
+      controller.abort();
+    };
   }, [loadGallery, search]);
 
   useEffect(() => {

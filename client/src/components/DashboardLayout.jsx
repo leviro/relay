@@ -8,6 +8,7 @@ import {
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
+import ErrorBoundary from "./ErrorBoundary.jsx";
 import MobileBottomNav from "./MobileBottomNav.jsx";
 import PageLoader from "./PageLoader.jsx";
 import Sidebar from "./Sidebar.jsx";
@@ -120,7 +121,7 @@ function DashboardShell({ children }) {
   }
 
   return (
-    <DashboardShellContext.Provider value>
+    <DashboardShellContext value>
       <PageLoader />
       <div className="drawer min-w-0 lg:drawer-open">
         <input
@@ -208,9 +209,13 @@ function DashboardShell({ children }) {
             </div>
           </header>
           <main className="fade-in mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-24 sm:px-4 md:px-6 lg:px-8 lg:pb-8">
-            <Suspense fallback={<RouteLoader />}>
-              {children || <Outlet />}
-            </Suspense>
+            {/* Keyed on the route so navigating away from a broken page
+                clears the error rather than pinning the boundary open. */}
+            <ErrorBoundary key={pathname}>
+              <Suspense fallback={<RouteLoader />}>
+                {children || <Outlet />}
+              </Suspense>
+            </ErrorBoundary>
           </main>
           <MobileBottomNav onOpenMenu={() => setDrawerOpen(true)} />
         </div>
@@ -227,7 +232,7 @@ function DashboardShell({ children }) {
           />
         </div>
       </div>
-    </DashboardShellContext.Provider>
+    </DashboardShellContext>
   );
 }
 

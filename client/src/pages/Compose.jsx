@@ -50,6 +50,15 @@ const TELEGRAM_IDENTITIES = [
   },
 ];
 
+/**
+ * Message types WhatsApp refuses for a given target. A channel takes no
+ * documents; a status update takes neither documents nor albums.
+ */
+const UNSUPPORTED_TYPES_BY_TARGET = {
+  channel: ["document"],
+  status: ["document", "album"],
+};
+
 const ACCEPT_TYPES = {
   image: "image/jpeg,image/png,image/gif,image/webp",
   video: "video/mp4,video/webm,video/quicktime",
@@ -148,26 +157,31 @@ export default function Compose() {
     load();
   }, []);
 
-  // Reset dependent state when target type changes (mirrors old $watch("targetType")).
-  // Deliberately keyed on targetType alone: the helpers only touch refs and
-  // functional setState, and including their (per-render) identities would
-  // re-run this on every render.
+  // Reset state that belongs to the previous target (mirrors old
+  // $watch("targetType")). Deliberately keyed on targetType alone: the helpers
+  // only touch refs and functional setState, and including their (per-render)
+  // identities would re-run this on every render.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     if (targetType !== "custom") destroyPhoneInput();
     if (targetType !== "label") setLabelChats([]);
-    if (targetType === "channel" && messageType === "document") {
-      setMessageType("text");
-      clearAllMedia();
-    }
-    if (
-      targetType === "status" &&
-      ["document", "album"].includes(messageType)
-    ) {
-      setMessageType("text");
-      clearAllMedia();
-    }
   }, [targetType]);
+
+  // Correct a target/type pair WhatsApp doesn't accept, however it arose.
+  //
+  // The buttons for the unsupported types aren't rendered for these targets,
+  // so the pair can only appear from something that sets the type without
+  // going through them: switching the target while a type is already picked,
+  // or loading a template whose own type is a document. Keying this on both
+  // values is what covers the second path — keyed on `targetType` alone (as it
+  // was) a document template loaded onto a channel stayed selected, invisibly,
+  // until the server rejected the send.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clearAllMedia is re-created each render; the two state values are the real trigger
+  useEffect(() => {
+    if (!UNSUPPORTED_TYPES_BY_TARGET[targetType]?.includes(messageType)) return;
+    setMessageType("text");
+    clearAllMedia();
+  }, [targetType, messageType]);
 
   function initPhoneInput() {
     if (phoneInputInstanceRef.current || !phoneInputRef.current) return;

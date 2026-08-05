@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -71,8 +72,13 @@ export function AppDialogProvider({ children }) {
 
   const tone = TONE[request?.tone] || TONE.primary;
 
+  // An inline object here would be a new reference on every render of the
+  // provider, re-rendering every consumer in the app each time a dialog opens
+  // or closes. `confirm` is already stable, so the wrapper should be too.
+  const contextValue = useMemo(() => ({ confirm }), [confirm]);
+
   return (
-    <AppDialogContext.Provider value={{ confirm }}>
+    <AppDialogContext value={contextValue}>
       {children}
       <dialog
         ref={modal}
@@ -123,7 +129,7 @@ export function AppDialogProvider({ children }) {
           onClick={() => settle(false)}
         />
       </dialog>
-    </AppDialogContext.Provider>
+    </AppDialogContext>
   );
 }
 

@@ -1,5 +1,4 @@
 import {
-  forwardRef,
   useCallback,
   useEffect,
   useId,
@@ -51,21 +50,20 @@ const SYNTAX_HINTS = [
  * @param {number} [props.rows]
  * @param {string} [props.label]
  * @param {"whatsapp"|"telegram"|"both"} [props.platform] which previews to show
- * @param {import("react").Ref<HTMLTextAreaElement>} [ref] forwarded to the
- *   underlying textarea, so callers that need raw selection access (e.g. to
- *   insert a `{{variable}}` at the cursor) can still get it.
+ * @param {import("react").Ref<HTMLTextAreaElement>} [props.ref] forwarded to
+ *   the underlying textarea, so callers that need raw selection access (e.g.
+ *   to insert a `{{variable}}` at the cursor) can still get it. React 19 takes
+ *   `ref` as an ordinary prop, so no `forwardRef` wrapper is needed.
  */
-const MarkdownEditor = forwardRef(function MarkdownEditor(
-  {
-    value,
-    onChange,
-    placeholder = "Write your message… **bold**, __italic__, ~~strike~~, `code`",
-    rows = 4,
-    label = "Message",
-    platform = "both",
-  },
+export default function MarkdownEditor({
+  value,
+  onChange,
+  placeholder = "Write your message… **bold**, __italic__, ~~strike~~, `code`",
+  rows = 4,
+  label = "Message",
+  platform = "both",
   ref,
-) {
+}) {
   const textareaRef = useRef(null);
   useImperativeHandle(ref, () => textareaRef.current);
   const editorId = useId();
@@ -290,6 +288,4 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
       )}
     </div>
   );
-});
-
-export default MarkdownEditor;
+}

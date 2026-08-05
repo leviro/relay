@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import { AppDialogProvider } from "./components/AppDialog.jsx";
 import DashboardLayout from "./components/DashboardLayout.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import PwaManager from "./components/PwaManager.jsx";
 import Login from "./pages/Login.jsx";
 import NotFound from "./pages/NotFound.jsx";
@@ -51,7 +52,14 @@ export default function App() {
         <AuthRedirectBridge />
         <PwaManager />
         <Routes>
-          <Route path="/auth/login" element={<Login />} />
+          <Route
+            path="/auth/login"
+            element={
+              <ErrorBoundary>
+                <Login />
+              </ErrorBoundary>
+            }
+          />
           <Route element={<DashboardLayout />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/calendar" element={<Calendar />} />

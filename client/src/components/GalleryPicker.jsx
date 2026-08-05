@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiJson } from "../lib/api.js";
+import { apiJson, isAbortError } from "../lib/api.js";
 
 const MEDIA_FILTERS = [
   { key: "all", label: "All" },
@@ -41,28 +41,42 @@ export default function GalleryPicker({
   const [error, setError] = useState(null);
   const searchTimer = useRef(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams();
-      if (filter !== "all") query.set("mediaType", filter);
-      if (search) query.set("search", search);
-      const data = await apiJson(`/gallery?${query}`);
-      setItems(data.items || []);
-      setUsage(data.usage || null);
-      setError(null);
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, search]);
+  const load = useCallback(
+    async (signal) => {
+      setLoading(true);
+      try {
+        const query = new URLSearchParams();
+        if (filter !== "all") query.set("mediaType", filter);
+        if (search) query.set("search", search);
+        const data = await apiJson(`/gallery?${query}`, { signal });
+        setItems(data.items || []);
+        setUsage(data.usage || null);
+        setError(null);
+      } catch (loadError) {
+        if (isAbortError(loadError)) return;
+        setError(loadError.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [filter, search],
+  );
 
-  // Debounced so typing in the search box doesn't fire a request per keystroke.
+  // Debounced so typing in the search box doesn't fire a request per keystroke,
+  // and aborted on cleanup: debouncing thins the requests but does not order
+  // them, so without the abort a slow "ab" can land after a fast "abc" and
+  // overwrite the newer results.
   useEffect(() => {
+    const controller = new AbortController();
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(load, search ? 300 : 0);
-    return () => clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(
+      () => load(controller.signal),
+      search ? 300 : 0,
+    );
+    return () => {
+      clearTimeout(searchTimer.current);
+      controller.abort();
+    };
   }, [load, search]);
 
   function toggle(item) {

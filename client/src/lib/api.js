@@ -50,6 +50,23 @@ function controlledRequest(externalSignal, timeoutMs) {
   };
 }
 
+/**
+ * Whether a rejection is this request being cancelled rather than failing.
+ *
+ * A superseded search or an unmounted component aborts in flight; showing the
+ * user "The operation was aborted" for that is worse than showing nothing.
+ *
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function isAbortError(error) {
+  return (
+    error?.name === "AbortError" ||
+    error?.name === "TimeoutError" ||
+    error?.code === 20
+  );
+}
+
 export async function api(url, options = {}) {
   const {
     timeoutMs = 60_000,
