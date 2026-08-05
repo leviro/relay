@@ -6,12 +6,17 @@ import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api } from "../lib/api.js";
 import { formatDate } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
-const mediaHelp = {
-  image: "Supports: JPG, PNG, GIF, WebP",
-  video: "Supports: MP4, WebM, QuickTime",
-  audio: "Supports: MP3, WAV, OGG, M4A",
-  document: "Supports: PDF, Word, Excel, Text",
+/**
+ * The format lists are file-type names, not prose — only the "Supports:" lead
+ * is translated, via `quickTemplates.supports`.
+ */
+const mediaFormats = {
+  image: "JPG, PNG, GIF, WebP",
+  video: "MP4, WebM, QuickTime",
+  audio: "MP3, WAV, OGG, M4A",
+  document: "PDF, Word, Excel, Text",
 };
 
 const mediaAccept = {
@@ -21,11 +26,11 @@ const mediaAccept = {
   document: ".pdf,.doc,.docx,.xls,.xlsx,.txt",
 };
 
-const VARIABLE_LABELS = {
-  name: "Name",
-  phone: "Phone Number",
-  email: "Email",
-  custom: "Custom...",
+const VARIABLE_LABEL_KEYS = {
+  name: "variable.name",
+  phone: "variable.phone",
+  email: "variable.email",
+  custom: "variable.custom",
 };
 
 const typeIcons = {
@@ -37,6 +42,7 @@ const typeIcons = {
 };
 
 export default function Templates() {
+  const { t } = useTranslation();
   const modal = useRef(null);
   const { confirm } = useAppDialog();
   const content = useRef(null);
@@ -57,14 +63,14 @@ export default function Templates() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(data.error || "Failed to load templates");
+        throw new Error(data.error || t("quickTemplates.loadFailed"));
       setTemplates(data.data.templates || []);
     } catch (loadError) {
-      setError(loadError.message || "Failed to load templates");
+      setError(loadError.message || t("quickTemplates.loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     loadTemplates();
@@ -97,7 +103,7 @@ export default function Templates() {
   async function createTemplate(event) {
     event.preventDefault();
     if (!body.trim()) {
-      setError("Content is required");
+      setError(t("quickTemplates.contentRequired"));
       return;
     }
     setSubmitting(true);
@@ -115,11 +121,11 @@ export default function Templates() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(data.error || "Failed to save template");
+        throw new Error(data.error || t("quickTemplates.saveFailed"));
       modal.current?.close();
       await loadTemplates();
     } catch (saveError) {
-      setError(saveError.message || "Failed to save template");
+      setError(saveError.message || t("quickTemplates.saveFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -127,9 +133,9 @@ export default function Templates() {
 
   async function deleteTemplate(id) {
     const accepted = await confirm({
-      title: "Delete template?",
-      message: "This saved template will be permanently deleted.",
-      confirmLabel: "Delete template",
+      title: t("quickTemplates.deleteTitle"),
+      message: t("quickTemplates.deleteBody"),
+      confirmLabel: t("quickTemplates.deleteConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -140,12 +146,12 @@ export default function Templates() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(data.error || "Failed to delete template");
+        throw new Error(data.error || t("quickTemplates.deleteFailed"));
       setTemplates((current) =>
         current.filter((template) => template.id !== id),
       );
     } catch (deleteError) {
-      setError(deleteError.message || "Failed to delete template");
+      setError(deleteError.message || t("quickTemplates.deleteFailed"));
     }
   }
 
@@ -156,10 +162,10 @@ export default function Templates() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-file-lines text-primary" />
-              Message Templates
+              {t("quickTemplates.title")}
             </h1>
             <p className="text-base-content/70 mt-1">
-              Save frequent messages for quick access.
+              {t("quickTemplates.subtitle")}
             </p>
           </div>
           <button
@@ -168,7 +174,7 @@ export default function Templates() {
             onClick={openTemplateModal}
           >
             <i className="fa-solid fa-plus" />
-            New Template
+            {t("quickTemplates.newTemplate")}
           </button>
         </div>
         {error && (
@@ -181,9 +187,9 @@ export default function Templates() {
           {!loading && templates.length === 0 && (
             <div className="col-span-full text-center py-12 bg-base-100 rounded-xl shadow-sm border border-base-300 animate-fade-in-up">
               <i className="fa-solid fa-file-circle-plus text-6xl text-base-content/20 mb-4" />
-              <h3 className="text-lg font-bold">No templates yet</h3>
+              <h3 className="text-lg font-bold">{t("quickTemplates.empty")}</h3>
               <p className="text-base-content/60 mt-2">
-                Create your first template to get started.
+                {t("quickTemplates.emptyHint")}
               </p>
               <button
                 type="button"
@@ -191,7 +197,7 @@ export default function Templates() {
                 onClick={openTemplateModal}
               >
                 <i className="fa-solid fa-plus" />
-                Create Template
+                {t("quickTemplates.createTemplate")}
               </button>
             </div>
           )}
@@ -207,10 +213,14 @@ export default function Templates() {
                     <i
                       className={`fa-solid ${typeIcons[template.type] || "fa-file"}`}
                     />
-                    {template.type}
+                    {t(`messageType.${template.type}`, {
+                      defaultValue: template.type,
+                    })}
                   </div>
                   <ActionMenu
-                    label={`Actions for ${template.title}`}
+                    label={t("quickTemplates.rowActions", {
+                      title: template.title,
+                    })}
                     buttonClassName="btn btn-ghost btn-xs btn-circle"
                     menuClassName="w-40"
                   >
@@ -221,7 +231,7 @@ export default function Templates() {
                         onClick={() => deleteTemplate(template.id)}
                       >
                         <i className="fa-solid fa-trash" />
-                        Delete
+                        {t("common.delete")}
                       </button>
                     </li>
                   </ActionMenu>
@@ -243,7 +253,7 @@ export default function Templates() {
                     }
                   >
                     <i className="fa-regular fa-copy" />
-                    Copy
+                    {t("quickTemplates.copy")}
                   </button>
                 </div>
               </div>
@@ -255,21 +265,21 @@ export default function Templates() {
           <div className="modal-box w-11/12 max-w-2xl">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-file-circle-plus text-primary" />
-              Create New Template
+              {t("quickTemplates.createNew")}
             </h3>
             <form className="space-y-4" onSubmit={createTemplate}>
               <div className="form-control">
                 <label htmlFor="field-3" className="label">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-heading text-base-content/50" />
-                    Title
+                    {t("gallery.titleField")}
                   </span>
                 </label>
                 <input
                   id="field-3"
                   type="text"
                   className="input  w-full"
-                  placeholder="e.g. Welcome Message"
+                  placeholder={t("quickTemplates.titlePlaceholder")}
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
                   required
@@ -279,7 +289,7 @@ export default function Templates() {
                 <label htmlFor="field-2" className="label">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-tag text-base-content/50" />
-                    Message Type
+                    {t("quickTemplates.messageType")}
                   </span>
                 </label>
                 <select
@@ -288,11 +298,11 @@ export default function Templates() {
                   value={type}
                   onChange={(event) => setType(event.target.value)}
                 >
-                  <option value="text">Text</option>
-                  <option value="image">Image</option>
-                  <option value="video">Video</option>
-                  <option value="audio">Audio</option>
-                  <option value="document">Document</option>
+                  <option value="text">{t("messageType.text")}</option>
+                  <option value="image">{t("messageType.image")}</option>
+                  <option value="video">{t("messageType.video")}</option>
+                  <option value="audio">{t("messageType.audio")}</option>
+                  <option value="document">{t("messageType.document")}</option>
                 </select>
               </div>
               {type !== "text" && (
@@ -300,7 +310,7 @@ export default function Templates() {
                   <label htmlFor="field" className="label">
                     <span className=" flex items-center gap-2">
                       <i className="fa-solid fa-cloud-arrow-up text-base-content/50" />
-                      Media File
+                      {t("quickTemplates.mediaFile")}
                     </span>
                   </label>
                   <input
@@ -314,7 +324,9 @@ export default function Templates() {
                   />
                   <div className="label">
                     <span className="text-sm opacity-70">
-                      {mediaHelp[type]}
+                      {t("quickTemplates.supports", {
+                        formats: mediaFormats[type],
+                      })}
                     </span>
                   </div>
                 </div>
@@ -322,7 +334,7 @@ export default function Templates() {
               <div className="form-control">
                 <div className="flex items-center justify-end gap-2 mb-1">
                   <ActionMenu
-                    label="Insert variable"
+                    label={t("quickTemplates.insertVariable")}
                     icon="fa-code"
                     buttonClassName="btn btn-xs btn-ghost gap-1 font-normal text-primary"
                     menuClassName="w-52"
@@ -333,14 +345,14 @@ export default function Templates() {
                           type="button"
                           onClick={() => insertVariable(variable)}
                         >
-                          {VARIABLE_LABELS[variable]}
+                          {t(VARIABLE_LABEL_KEYS[variable])}
                         </button>
                       </li>
                     ))}
                   </ActionMenu>
                   <span
                     className="text-sm text-info tooltip"
-                    data-tip="Use {{variable}} for dynamic content. Click 'Insert Variable' to add."
+                    data-tip={t("quickTemplates.variableHint")}
                   >
                     <i className="fa-solid fa-circle-question" />
                   </span>
@@ -349,13 +361,17 @@ export default function Templates() {
                   ref={content}
                   value={body}
                   onChange={setBody}
-                  label={type === "text" ? "Content" : "Caption"}
+                  label={
+                    type === "text"
+                      ? t("quickTemplates.content")
+                      : t("quickTemplates.caption")
+                  }
                   rows={7}
                   platform="whatsapp"
                   placeholder={
                     type === "text"
-                      ? "Type your message... e.g. Hello {{name}}, your order is ready!"
-                      : "Add a caption for the media..."
+                      ? t("quickTemplates.contentPlaceholder")
+                      : t("quickTemplates.captionPlaceholder")
                   }
                 />
               </div>
@@ -365,7 +381,7 @@ export default function Templates() {
                   className="btn"
                   onClick={() => modal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -377,14 +393,17 @@ export default function Templates() {
                   ) : (
                     <>
                       <i className="fa-solid fa-check" />
-                      Save Template
+                      {t("quickTemplates.saveTemplate")}
                     </>
                   )}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={modal} label="Close template form" />
+          <ModalBackdrop
+            modalRef={modal}
+            label={t("quickTemplates.closeForm")}
+          />
         </dialog>
       </div>
     </DashboardLayout>

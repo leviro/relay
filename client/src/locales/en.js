@@ -450,6 +450,46 @@ export default {
     poll: "Poll",
   },
 
+  variable: {
+    name: "Name",
+    phone: "Phone Number",
+    email: "Email",
+    custom: "Custom\u2026",
+  },
+
+  quickTemplates: {
+    title: "Message Templates",
+    subtitle: "Save frequent messages for quick access.",
+    newTemplate: "New Template",
+    createTemplate: "Create Template",
+    createNew: "Create New Template",
+    empty: "No templates yet",
+    emptyHint: "Create your first template to get started.",
+    rowActions: "Actions for {title}",
+    copy: "Copy",
+    titlePlaceholder: "e.g. Welcome Message",
+    messageType: "Message Type",
+    mediaFile: "Media File",
+    supports: "Supports: {formats}",
+    insertVariable: "Insert variable",
+    variableHint:
+      "Use {{variable}} for dynamic content. Click \u201CInsert variable\u201D to add one.",
+    content: "Content",
+    caption: "Caption",
+    contentPlaceholder:
+      "Type your message\u2026 e.g. Hello {{name}}, your order is ready!",
+    captionPlaceholder: "Add a caption for the media\u2026",
+    saveTemplate: "Save Template",
+    closeForm: "Close template form",
+    contentRequired: "Content is required",
+    deleteTitle: "Delete template?",
+    deleteBody: "This saved template will be permanently deleted.",
+    deleteConfirm: "Delete template",
+    loadFailed: "Failed to load templates",
+    saveFailed: "Failed to save template",
+    deleteFailed: "Failed to delete template",
+  },
+
   recurrence: {
     none: "One-off",
     daily: "Daily",
