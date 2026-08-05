@@ -6,7 +6,8 @@ import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
-import { formatDate } from "../lib/date.js";
+import { formatCount, formatDate } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const emptyCreate = {
   name: "",
@@ -39,6 +40,7 @@ function errorMessage(data, fallback) {
 }
 
 export default function ApiAccess() {
+  const { t } = useTranslation();
   const { confirm } = useAppDialog();
   const createModal = useRef(null);
   const editModal = useRef(null);
@@ -60,12 +62,12 @@ export default function ApiAccess() {
       const response = await api("/api/auth/tokens");
       const data = await response.json();
       if (!data.success)
-        throw new Error(errorMessage(data, "Failed to load API keys"));
+        throw new Error(errorMessage(data, t("apiAccess.loadFailed")));
       setTokens(data.data || []);
     } catch (error) {
       setErrorMsg(error.message);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     loadTokens();
@@ -97,7 +99,7 @@ export default function ApiAccess() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(errorMessage(data, "Failed to create token"));
+        throw new Error(errorMessage(data, t("apiAccess.createFailed")));
       setCreatedToken(data.data.token);
       createModal.current?.close();
       successModal.current?.showModal();
@@ -116,7 +118,7 @@ export default function ApiAccess() {
       const response = await api(`/api/auth/tokens/${id}`);
       const data = await response.json();
       if (!data.success)
-        throw new Error(errorMessage(data, "Failed to load token"));
+        throw new Error(errorMessage(data, t("apiAccess.loadOneFailed")));
       const token = data.data;
       setEditForm({
         name: token.name || "",
@@ -152,7 +154,7 @@ export default function ApiAccess() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(errorMessage(data, "Failed to update token"));
+        throw new Error(errorMessage(data, t("apiAccess.updateFailed")));
       editModal.current?.close();
       await loadTokens();
     } catch (error) {
@@ -164,9 +166,9 @@ export default function ApiAccess() {
 
   async function regenerateToken(id, name) {
     const accepted = await confirm({
-      title: "Regenerate API key?",
-      message: `The current key for "${name}" will stop working immediately.`,
-      confirmLabel: "Regenerate key",
+      title: t("apiAccess.regenerateTitle"),
+      message: t("apiAccess.regenerateBody", { name }),
+      confirmLabel: t("apiAccess.regenerateConfirm"),
       tone: "warning",
     });
     if (!accepted) return;
@@ -176,7 +178,7 @@ export default function ApiAccess() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(errorMessage(data, "Failed to regenerate token"));
+        throw new Error(errorMessage(data, t("apiAccess.regenerateFailed")));
       setCreatedToken(data.data.token);
       successModal.current?.showModal();
     } catch (error) {
@@ -186,9 +188,9 @@ export default function ApiAccess() {
 
   async function deleteToken(id, name) {
     const accepted = await confirm({
-      title: "Delete API key?",
-      message: `The key "${name}" will be permanently revoked and deleted.`,
-      confirmLabel: "Delete key",
+      title: t("apiAccess.deleteTitle"),
+      message: t("apiAccess.deleteBody", { name }),
+      confirmLabel: t("apiAccess.deleteConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -198,7 +200,7 @@ export default function ApiAccess() {
       });
       const data = await response.json();
       if (!data.success)
-        throw new Error(errorMessage(data, "Failed to delete token"));
+        throw new Error(errorMessage(data, t("apiAccess.deleteFailed")));
       await loadTokens();
     } catch (error) {
       notify(error.message, "error");
@@ -218,10 +220,10 @@ export default function ApiAccess() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-key text-primary" />
-              API Access
+              {t("nav.apiAccess")}
             </h1>
             <p className="text-base-content/70 mt-1">
-              Manage API keys for external application access.
+              {t("apiAccess.subtitle")}
             </p>
           </div>
           <button
@@ -230,7 +232,7 @@ export default function ApiAccess() {
             onClick={openCreateModal}
           >
             <i className="fa-solid fa-plus" />
-            New API Key
+            {t("apiAccess.newKey")}
           </button>
         </div>
         {errorMsg && (
@@ -244,7 +246,7 @@ export default function ApiAccess() {
             {tokens.length === 0 && (
               <div className="px-4 py-10 text-center text-base-content/60">
                 <i className="fa-solid fa-key mb-2 block text-4xl opacity-20" />
-                No API keys found.
+                {t("apiAccess.empty")}
               </div>
             )}
             {tokens.map((token) => (
@@ -253,43 +255,59 @@ export default function ApiAccess() {
                   <div className="min-w-0">
                     <h2 className="truncate font-bold">{token.name}</h2>
                     <code className="text-xs text-base-content/60">
-                      {token.key_prefix || "N/A"}
+                      {token.key_prefix || t("settings.notAvailable")}
                     </code>
                   </div>
                   {token.is_active ? (
                     <span className="badge badge-success badge-sm shrink-0 gap-1">
-                      <i className="fa-solid fa-check" /> Active
+                      <i className="fa-solid fa-check" />{" "}
+                      {t("apiAccess.active")}
                     </span>
                   ) : (
                     <span className="badge badge-error badge-sm shrink-0 gap-1">
-                      <i className="fa-solid fa-ban" /> Revoked
+                      <i className="fa-solid fa-ban" /> {t("apiAccess.revoked")}
                     </span>
                   )}
                 </div>
 
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                   <div>
-                    <dt className="text-xs text-base-content/55">Created</dt>
+                    <dt className="text-xs text-base-content/55">
+                      {t("queue.created")}
+                    </dt>
                     <dd>{formatDate(token.created_at)}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-base-content/55">Expires</dt>
+                    <dt className="text-xs text-base-content/55">
+                      {t("apiAccess.expires")}
+                    </dt>
                     <dd>
                       {token.expires_at
                         ? formatDate(token.expires_at)
-                        : "Never"}
+                        : t("common.never")}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-base-content/55">Usage</dt>
-                    <dd>
-                      {token.usage_count} / {token.max_requests || "∞"}
+                    <dt className="text-xs text-base-content/55">
+                      {t("apiAccess.usage")}
+                    </dt>
+                    <dd dir="ltr">
+                      {formatCount(token.usage_count)} /{" "}
+                      {token.max_requests
+                        ? formatCount(token.max_requests)
+                        : "∞"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-base-content/55">Rate limit</dt>
+                    <dt className="text-xs text-base-content/55">
+                      {t("apiAccess.rateLimit")}
+                    </dt>
                     <dd>
-                      {token.rate_limit ? `${token.rate_limit}/min` : "—"}
+                      {token.rate_limit
+                        ? t("apiAccess.perMinute", {
+                            value: formatCount(token.rate_limit),
+                          })
+                        : "—"}
                     </dd>
                   </div>
                 </dl>
@@ -302,14 +320,15 @@ export default function ApiAccess() {
                         className="btn btn-outline btn-xs gap-1"
                         onClick={() => openEditModal(token.id)}
                       >
-                        <i className="fa-solid fa-pen" /> Edit
+                        <i className="fa-solid fa-pen" /> {t("common.edit")}
                       </button>
                       <button
                         type="button"
                         className="btn btn-outline btn-warning btn-xs gap-1"
                         onClick={() => regenerateToken(token.id, token.name)}
                       >
-                        <i className="fa-solid fa-rotate" /> Regenerate
+                        <i className="fa-solid fa-rotate" />{" "}
+                        {t("apiAccess.regenerate")}
                       </button>
                     </>
                   )}
@@ -318,7 +337,7 @@ export default function ApiAccess() {
                     className="btn btn-ghost btn-error btn-xs gap-1"
                     onClick={() => deleteToken(token.id, token.name)}
                   >
-                    <i className="fa-solid fa-trash" /> Delete
+                    <i className="fa-solid fa-trash" /> {t("common.delete")}
                   </button>
                 </div>
               </article>
@@ -327,37 +346,46 @@ export default function ApiAccess() {
           <div className="hidden overflow-visible md:block">
             <DataTable
               columns={[
-                "Name",
-                "Token Prefix",
-                "Created",
-                "Expires",
-                "Usage",
-                "Status",
-                "Actions",
+                t("common.name"),
+                t("apiAccess.tokenPrefix"),
+                t("queue.created"),
+                t("apiAccess.expires"),
+                t("apiAccess.usage"),
+                t("common.status"),
+                t("common.actions"),
               ]}
               empty={tokens.length === 0}
               emptyIcon="fa-key"
-              emptyText="No API keys found"
+              emptyText={t("apiAccess.empty")}
               containerClassName="overflow-visible"
             >
               {tokens.map((token) => (
                 <tr key={token.id} className="hover">
                   <td className="font-bold">{token.name}</td>
                   <td className="font-mono text-xs">
-                    {token.key_prefix || "N/A"}
+                    {token.key_prefix || t("settings.notAvailable")}
                   </td>
                   <td className="text-sm">{formatDate(token.created_at)}</td>
                   <td className="text-sm">
-                    {token.expires_at ? formatDate(token.expires_at) : "Never"}
+                    {token.expires_at
+                      ? formatDate(token.expires_at)
+                      : t("common.never")}
                   </td>
                   <td>
                     <div className="flex flex-col gap-1">
                       <span className="badge badge-sm badge-ghost">
-                        {token.usage_count} / {token.max_requests || "∞"} reqs
+                        {t("apiAccess.requestCount", {
+                          used: formatCount(token.usage_count),
+                          max: token.max_requests
+                            ? formatCount(token.max_requests)
+                            : "∞",
+                        })}
                       </span>
                       {token.rate_limit && (
                         <span className="text-xs opacity-70">
-                          {token.rate_limit}/min
+                          {t("apiAccess.perMinute", {
+                            value: formatCount(token.rate_limit),
+                          })}
                         </span>
                       )}
                     </div>
@@ -365,17 +393,19 @@ export default function ApiAccess() {
                   <td>
                     {token.is_active ? (
                       <span className="badge badge-success badge-sm gap-1">
-                        <i className="fa-solid fa-check" /> Active
+                        <i className="fa-solid fa-check" />{" "}
+                        {t("apiAccess.active")}
                       </span>
                     ) : (
                       <span className="badge badge-error badge-sm gap-1">
-                        <i className="fa-solid fa-ban" /> Revoked
+                        <i className="fa-solid fa-ban" />{" "}
+                        {t("apiAccess.revoked")}
                       </span>
                     )}
                   </td>
                   <td>
                     <ActionMenu
-                      label={`Actions for ${token.name}`}
+                      label={t("apiAccess.rowActions", { name: token.name })}
                       buttonClassName="btn btn-ghost btn-xs btn-circle"
                       menuClassName="w-44"
                     >
@@ -387,7 +417,8 @@ export default function ApiAccess() {
                               className="gap-2"
                               onClick={() => openEditModal(token.id)}
                             >
-                              <i className="fa-solid fa-pen" /> Edit Settings
+                              <i className="fa-solid fa-pen" />{" "}
+                              {t("apiAccess.editSettings")}
                             </button>
                           </li>
                           <li>
@@ -398,8 +429,8 @@ export default function ApiAccess() {
                                 regenerateToken(token.id, token.name)
                               }
                             >
-                              <i className="fa-solid fa-rotate" /> Regenerate
-                              Key
+                              <i className="fa-solid fa-rotate" />{" "}
+                              {t("apiAccess.regenerateKey")}
                             </button>
                           </li>
                         </>
@@ -410,7 +441,8 @@ export default function ApiAccess() {
                           className="text-error gap-2"
                           onClick={() => deleteToken(token.id, token.name)}
                         >
-                          <i className="fa-solid fa-trash" /> Delete
+                          <i className="fa-solid fa-trash" />{" "}
+                          {t("common.delete")}
                         </button>
                       </li>
                     </ActionMenu>
@@ -425,56 +457,58 @@ export default function ApiAccess() {
           className="modal modal-bottom sm:modal-middle"
         >
           <div className="modal-box">
-            <h3 className="font-bold text-lg mb-4">Create New API Key</h3>
+            <h3 className="font-bold text-lg mb-4">
+              {t("apiAccess.createTitle")}
+            </h3>
             <form onSubmit={createToken}>
               <div className="space-y-4">
                 <Input
-                  label="Name"
+                  label={t("common.name")}
                   required
                   value={form.name}
                   onChange={(name) => setForm({ ...form, name })}
-                  placeholder="e.g. Mobile App"
+                  placeholder={t("apiAccess.namePlaceholder")}
                 />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
-                    label="Expires In (Days)"
+                    label={t("apiAccess.expiresIn")}
                     type="number"
                     value={form.expiresIn}
                     onChange={(expiresIn) => setForm({ ...form, expiresIn })}
-                    placeholder="Empty = Never"
+                    placeholder={t("apiAccess.emptyNever")}
                   />
                   <Input
-                    label="Max Requests"
+                    label={t("apiAccess.maxRequests")}
                     type="number"
                     value={form.maxRequests}
                     onChange={(maxRequests) =>
                       setForm({ ...form, maxRequests })
                     }
-                    placeholder="Empty = Unlimited"
+                    placeholder={t("apiAccess.emptyUnlimited")}
                   />
                 </div>
                 <Input
-                  label="Rate Limit (req/min)"
+                  label={t("apiAccess.rateLimitField")}
                   type="number"
                   value={form.rateLimit}
                   onChange={(rateLimit) => setForm({ ...form, rateLimit })}
-                  placeholder="Default: 100"
+                  placeholder={t("apiAccess.rateLimitPlaceholder")}
                 />
                 <Input
-                  label="Allowed Origins or IPs"
+                  label={t("apiAccess.allowedOrigins")}
                   value={form.allowedOrigins}
                   onChange={(allowedOrigins) =>
                     setForm({ ...form, allowedOrigins })
                   }
-                  placeholder="Empty = any; comma-separated"
+                  placeholder={t("apiAccess.allowedOriginsPlaceholder")}
                 />
                 <Input
-                  label="Admin Password"
+                  label={t("apiAccess.adminPassword")}
                   type="password"
                   required
                   value={form.password}
                   onChange={(password) => setForm({ ...form, password })}
-                  placeholder="Required for verification"
+                  placeholder={t("apiAccess.adminPasswordPlaceholder")}
                   icon="fa-lock text-warning"
                 />
               </div>
@@ -484,7 +518,7 @@ export default function ApiAccess() {
                   className="btn"
                   onClick={() => createModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -492,36 +526,41 @@ export default function ApiAccess() {
                   disabled={loading}
                 >
                   {loading && <span className="loading loading-spinner" />}
-                  Create
+                  {t("common.create")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={createModal} label="Close API key form" />
+          <ModalBackdrop
+            modalRef={createModal}
+            label={t("apiAccess.closeForm")}
+          />
         </dialog>
         <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
-            <h3 className="font-bold text-lg mb-4">Edit API Key Settings</h3>
+            <h3 className="font-bold text-lg mb-4">
+              {t("apiAccess.editTitle")}
+            </h3>
             <form onSubmit={updateToken}>
               <div className="space-y-4">
                 <Input
-                  label="Name"
+                  label={t("common.name")}
                   required
                   value={editForm.name}
                   onChange={(name) => setEditForm({ ...editForm, name })}
                 />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
-                    label="Max Requests"
+                    label={t("apiAccess.maxRequests")}
                     type="number"
                     value={editForm.maxRequests}
                     onChange={(maxRequests) =>
                       setEditForm({ ...editForm, maxRequests })
                     }
-                    placeholder="Unlimited"
+                    placeholder={t("apiAccess.unlimited")}
                   />
                   <Input
-                    label="Rate Limit (req/min)"
+                    label={t("apiAccess.rateLimitField")}
                     type="number"
                     value={editForm.rateLimit}
                     onChange={(rateLimit) =>
@@ -530,12 +569,12 @@ export default function ApiAccess() {
                   />
                 </div>
                 <Input
-                  label="Allowed Origins or IPs"
+                  label={t("apiAccess.allowedOrigins")}
                   value={editForm.allowedOrigins}
                   onChange={(allowedOrigins) =>
                     setEditForm({ ...editForm, allowedOrigins })
                   }
-                  placeholder="Empty = any; comma-separated"
+                  placeholder={t("apiAccess.allowedOriginsPlaceholder")}
                 />
                 {editErrorMsg && (
                   <div className="label">
@@ -549,7 +588,7 @@ export default function ApiAccess() {
                   className="btn"
                   onClick={() => editModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -557,12 +596,15 @@ export default function ApiAccess() {
                   disabled={editLoading}
                 >
                   {editLoading && <span className="loading loading-spinner" />}
-                  Save Changes
+                  {t("common.saveChanges")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={editModal} label="Close API key editor" />
+          <ModalBackdrop
+            modalRef={editModal}
+            label={t("apiAccess.closeEditor")}
+          />
         </dialog>
         <dialog
           ref={successModal}
@@ -570,12 +612,10 @@ export default function ApiAccess() {
         >
           <div className="modal-box border border-success">
             <h3 className="font-bold text-lg text-success flex items-center gap-2">
-              <i className="fa-solid fa-check-circle" /> API Key Created
+              <i className="fa-solid fa-check-circle" />{" "}
+              {t("apiAccess.created")}
             </h3>
-            <p className="py-4 text-sm">
-              Please copy this key immediately. It will <strong>NOT</strong> be
-              shown again.
-            </p>
+            <p className="py-4 text-sm">{t("apiAccess.createdHint")}</p>
             <div className="bg-base-200 p-4 rounded-lg flex items-center gap-2 relative group">
               <code className="font-mono text-sm break-all flex-1 pe-5">
                 {createdToken}
@@ -599,13 +639,13 @@ export default function ApiAccess() {
                   loadTokens();
                 }}
               >
-                Done
+                {t("common.done")}
               </button>
             </div>
           </div>
           <ModalBackdrop
             modalRef={successModal}
-            label="Close generated API key"
+            label={t("apiAccess.closeGenerated")}
             onClose={loadTokens}
           />
         </dialog>
