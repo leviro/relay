@@ -15,6 +15,11 @@ import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import {
+  INTERACTIVE_TYPES,
+  interactivePreviewText,
+  isInteractiveComplete,
+} from "../lib/interactive.js";
 import { toWhatsApp } from "../lib/richText.js";
 
 const TARGET_OPTIONS = [
@@ -69,9 +74,6 @@ const TELEGRAM_IDENTITIES = [
  * Message types WhatsApp refuses for a given target. A channel takes no
  * documents; a status update takes neither documents nor albums.
  */
-/** Poll, buttons and list menu — built by InteractiveBuilder, not the file picker. */
-const INTERACTIVE_TYPES = ["poll", "buttons", "list"];
-
 const UNSUPPORTED_TYPES_BY_TARGET = {
   channel: ["document"],
   status: ["document", "album"],
@@ -401,8 +403,18 @@ export default function Compose() {
   }
 
   const attachmentCount = mediaFiles.length + galleryPicks.length;
-  const hasContent =
-    messageType === "text" ? text.length > 0 : attachmentCount > 0;
+  const isInteractive = INTERACTIVE_TYPES.includes(messageType);
+  // An interactive message carries neither `text` nor an attachment — its
+  // content lives in `interactive` — so gating the preview and the send button
+  // on those two alone left polls, buttons and list menus permanently
+  // "incomplete" no matter how many fields were filled in.
+  const interactiveReady =
+    isInteractive && isInteractiveComplete(messageType, interactive);
+  const hasContent = isInteractive
+    ? Boolean(interactivePreviewText(messageType, interactive))
+    : messageType === "text"
+      ? text.length > 0
+      : attachmentCount > 0;
   // Canonical markdown rendered to WhatsApp's own single-marker syntax, so the
   // phone mockup shows the literal text WhatsApp will receive and format.
   const previewText = toWhatsApp(text);
@@ -443,8 +455,11 @@ export default function Compose() {
       if (!hasTarget) return false;
     }
     if (wantsTelegram && !telegramChatId) return false;
-    if (messageType === "text" && !text) return false;
-    if (messageType !== "text" && attachmentCount === 0) return false;
+    if (isInteractive) {
+      if (!interactiveReady) return false;
+    } else if (messageType === "text") {
+      if (!text) return false;
+    } else if (attachmentCount === 0) return false;
     if (isScheduled && !scheduleAt) return false;
     return true;
   })();
@@ -1825,6 +1840,37 @@ export default function Compose() {
 
                       {hasContent ? (
                         <div className="space-y-1">
+                          {isInteractive && (
+                            <div className="chat chat-end w-full">
+                              <div className="whatsapp-outgoing-bubble chat-bubble chat-bubble-success shadow-sm max-w-[85%] break-words text-sm">
+                                {/* The plain-text rendering, which is exactly
+                                    what a recipient whose client cannot show
+                                    native flow receives — a real outcome, not
+                                    an idealised one. */}
+                                <div className="whitespace-pre-wrap">
+                                  {interactivePreviewText(
+                                    messageType,
+                                    interactive,
+                                  )}
+                                </div>
+                                {messageType !== "poll" && (
+                                  <div className="mt-1 border-t border-black/10 pt-1 text-[10px] opacity-70">
+                                    {t("compose.interactivePreviewNote")}
+                                  </div>
+                                )}
+                                <div className="text-[9px] text-end mt-0.5 opacity-60 flex justify-end gap-1 items-center">
+                                  <span>
+                                    {new Date().toLocaleTimeString([], {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                  <i className="fa-solid fa-check-double text-blue-500" />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
                           {messageType === "text" && (
                             <div className="chat chat-end w-full">
                               <div className="whatsapp-outgoing-bubble chat-bubble chat-bubble-success shadow-sm max-w-[85%] break-words text-sm">

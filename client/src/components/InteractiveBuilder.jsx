@@ -227,38 +227,61 @@ function ButtonFields({ t, value, set }) {
                 </button>
               </div>
 
+              {/* Every call-to-action carries a second value beside its
+                  label, and which value it is changes with the type. Left as
+                  a bare box with only a placeholder, "Copy" in particular read
+                  as a mystery field — so each one is labelled with what it
+                  does, and the copy button says outright that this is the text
+                  that lands on the recipient's clipboard. */}
               {kind === "url" && (
-                <input
-                  className="input input-sm w-full font-mono"
-                  dir="ltr"
-                  value={button.url ?? ""}
-                  placeholder="https://example.com"
-                  onChange={(event) =>
-                    setButton(index, { url: event.target.value })
-                  }
-                />
+                <FieldRow
+                  label={t("interactive.buttonUrlValue")}
+                  hint={t("interactive.buttonUrlHint")}
+                >
+                  <input
+                    className="input input-sm w-full font-mono"
+                    dir="ltr"
+                    type="url"
+                    value={button.url ?? ""}
+                    placeholder="https://example.com/order/1042"
+                    onChange={(event) =>
+                      setButton(index, { url: event.target.value })
+                    }
+                  />
+                </FieldRow>
               )}
               {kind === "call" && (
-                <input
-                  className="input input-sm w-full font-mono"
-                  dir="ltr"
-                  value={button.phoneNumber ?? ""}
-                  placeholder="+201000000000"
-                  onChange={(event) =>
-                    setButton(index, { phoneNumber: event.target.value })
-                  }
-                />
+                <FieldRow
+                  label={t("interactive.buttonCallValue")}
+                  hint={t("interactive.buttonCallHint")}
+                >
+                  <input
+                    className="input input-sm w-full font-mono"
+                    dir="ltr"
+                    inputMode="tel"
+                    value={button.phoneNumber ?? ""}
+                    placeholder="+201000000000"
+                    onChange={(event) =>
+                      setButton(index, { phoneNumber: event.target.value })
+                    }
+                  />
+                </FieldRow>
               )}
               {kind === "copy" && (
-                <input
-                  className="input input-sm w-full font-mono"
-                  dir="ltr"
-                  value={button.copyCode ?? ""}
-                  placeholder={t("interactive.copyCodePlaceholder")}
-                  onChange={(event) =>
-                    setButton(index, { copyCode: event.target.value })
-                  }
-                />
+                <FieldRow
+                  label={t("interactive.buttonCopyValue")}
+                  hint={t("interactive.buttonCopyHint")}
+                >
+                  <input
+                    className="input input-sm w-full font-mono"
+                    dir="ltr"
+                    value={button.copyCode ?? ""}
+                    placeholder={t("interactive.copyCodePlaceholder")}
+                    onChange={(event) =>
+                      setButton(index, { copyCode: event.target.value })
+                    }
+                  />
+                </FieldRow>
               )}
             </div>
           );
