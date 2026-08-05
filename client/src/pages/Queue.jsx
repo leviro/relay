@@ -756,6 +756,22 @@ function JobRow({
                 </button>
               </li>
             )}
+            {/* Shown disabled rather than omitted when there is a reason worth
+                giving. A missing action leaves the operator wondering whether
+                the app is broken; "polls can't be edited after sending" is an
+                answer. Rows with no reason at all (a failed job) still show
+                nothing. */}
+            {!revision.canEdit && revision.editBlockedReason && (
+              <li className="menu-disabled">
+                <span
+                  className="gap-2"
+                  title={t(`queue.editBlocked.${revision.editBlockedReason}`)}
+                >
+                  <i className="fa-solid fa-pen-slash" />
+                  {t(`queue.editBlocked.${revision.editBlockedReason}`)}
+                </span>
+              </li>
+            )}
             {revision.canRevoke && (
               <li>
                 <button

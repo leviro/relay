@@ -8,15 +8,15 @@ import { toPreviewHtml } from "../lib/richText.js";
  *
  * Two platforms, and they are not skins of one another. WhatsApp draws a poll
  * inside the bubble with its own vote rows, and hangs native-flow buttons under
- * it as separate tappable strips. Telegram has an inline keyboard that looks
- * nothing like that — and, more importantly, **this app does not send one**:
- * `services/messageMirror.js` mirrors an interactive message as its plain-text
- * rendering, because the Bot API has no equivalent of a WhatsApp list menu.
+ * it as separate tappable strips.
  *
- * So the Telegram side of this preview deliberately shows the flattened text
- * with a note saying so. A prettier lie — drawing an inline keyboard Telegram
- * will never receive — would be the worst possible outcome for a preview whose
- * entire job is to answer "what will they see?".
+ * The Telegram side deliberately shows the *flattened text* instead, because
+ * that is what this app actually sends: interactive messages are WhatsApp-only
+ * here, and a mirrored one goes out as its plain-text rendering. Telegram
+ * itself is not the limitation — the Bot API has `sendPoll` and inline
+ * keyboards — but drawing an inline keyboard this app will never send would be
+ * the worst possible outcome for a preview whose entire job is to answer
+ * "what will they see?".
  *
  * @param {object} props
  * @param {"whatsapp"|"telegram"} props.platform

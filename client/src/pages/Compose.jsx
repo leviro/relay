@@ -291,6 +291,16 @@ export default function Compose() {
     if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
   }, [messageType, wantsTelegram]);
 
+  // Polls, buttons and list menus are WhatsApp-only in this app. Dropping back
+  // rather than letting the form hold a combination the server rejects — and,
+  // before this guard existed, "both" quietly sent the WhatsApp half and threw
+  // the Telegram half away while reporting success.
+  useEffect(() => {
+    if (INTERACTIVE_TYPES.includes(messageType) && wantsTelegram) {
+      setSendPlatforms("whatsapp");
+    }
+  }, [messageType, wantsTelegram]);
+
   // Land on whichever Telegram identity is actually connected. Defaulting to
   // "Bot" when only the personal account is linked leaves the form pointing at
   // a disabled tab with an empty chat list, which reads as broken.
@@ -599,6 +609,19 @@ export default function Compose() {
   } = pageData;
 
   const anyTelegramConnected = telegramConnected || telegramPersonalConnected;
+
+  // Why the Telegram platform tabs are unavailable, if they are. Ordered by
+  // what the operator can act on: connect an account first, then the two
+  // message types this app cannot send there.
+  const telegramBlocked =
+    !anyTelegramConnected || messageType === "album" || isInteractive;
+  const telegramBlockedReason = !anyTelegramConnected
+    ? t("compose.connectTelegramFirst")
+    : messageType === "album"
+      ? t("compose.albumsWhatsAppOnly")
+      : isInteractive
+        ? t("compose.interactiveWhatsAppOnly")
+        : undefined;
   const telegramChatOptions =
     telegramIdentity === "personal"
       ? telegramUserChats.map((chat) => ({
@@ -712,16 +735,8 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={
-                        messageType === "album" || !anyTelegramConnected
-                      }
-                      title={
-                        !anyTelegramConnected
-                          ? t("compose.connectTelegramFirst")
-                          : messageType === "album"
-                            ? t("compose.albumsWhatsAppOnly")
-                            : undefined
-                      }
+                      disabled={telegramBlocked}
+                      title={telegramBlockedReason}
                       className={`tab gap-2 ${sendPlatforms === "both" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
                       onClick={() => setSendPlatforms("both")}
                     >
@@ -733,16 +748,8 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={
-                        messageType === "album" || !anyTelegramConnected
-                      }
-                      title={
-                        !anyTelegramConnected
-                          ? t("compose.connectTelegramFirst")
-                          : messageType === "album"
-                            ? t("compose.albumsWhatsAppOnly")
-                            : undefined
-                      }
+                      disabled={telegramBlocked}
+                      title={telegramBlockedReason}
                       className={`tab gap-2 ${sendPlatforms === "telegram" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
                       onClick={() => setSendPlatforms("telegram")}
                     >

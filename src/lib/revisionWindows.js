@@ -54,12 +54,11 @@ export function minutesSince(date) {
  *   statusDeleted?: boolean, revokedAt?: Date|string|null,
  *   createdAt?: Date|string, sentAt?: Date|string}} job
  * @returns {{canEdit: boolean, canRevoke: boolean, queued: boolean,
- *   editKind: "text"|"interactive"|null}}
+ *   editKind: "text"|"interactive"|null,
+ *   editBlockedReason: "type"|"window"|"revoked"|null}}
  */
 export function revisionCapabilities(job) {
-  if (!job) {
-    return { canEdit: false, canRevoke: false, queued: false, editKind: null };
-  }
+  if (!job) return blocked(null);
 
   const type = job.type || "text";
   const interactive = INTERACTIVE_TYPES.includes(type);
@@ -74,14 +73,15 @@ export function revisionCapabilities(job) {
       // The editor to open. A poll edited through a text box would silently
       // lose its options, so the row says which shape the payload is.
       editKind: interactive ? "interactive" : "text",
+      editBlockedReason: null,
     };
   }
 
   if (job.status !== "sent" && job.status !== "completed") {
-    return { canEdit: false, canRevoke: false, queued: false, editKind: null };
+    return blocked(null);
   }
   if (!job.messageKey || job.statusDeleted || job.revokedAt) {
-    return { canEdit: false, canRevoke: false, queued: false, editKind: null };
+    return blocked(job.revokedAt ? "revoked" : null);
   }
 
   const age = minutesSince(job.sentAt || job.createdAt);
@@ -89,13 +89,38 @@ export function revisionCapabilities(job) {
   // own 24-hour window on the status endpoint — but never edited.
   const isStatus = job.jid === "status@broadcast";
 
+  const canEdit = !isStatus && !interactive && age <= EDIT_WINDOW_MINUTES;
+
   return {
     queued: false,
     // A delivered interactive message can be recalled but never edited — see
     // the note on INTERACTIVE_TYPES.
-    canEdit: !isStatus && !interactive && age <= EDIT_WINDOW_MINUTES,
+    canEdit,
     canRevoke: !isStatus && age <= REVOKE_WINDOW_HOURS * 60,
     editKind: interactive ? null : "text",
+    // Why not, so the row can say so instead of silently omitting the action
+    // and leaving the operator to guess. "type" is permanent; "window" is not,
+    // and the difference is the whole reason to distinguish them.
+    editBlockedReason: canEdit
+      ? null
+      : interactive || isStatus
+        ? "type"
+        : "window",
+  };
+}
+
+/**
+ * The "no revision is possible" answer, with an optional explanation.
+ *
+ * @param {"type"|"window"|"revoked"|null} reason
+ */
+function blocked(reason) {
+  return {
+    queued: false,
+    canEdit: false,
+    canRevoke: false,
+    editKind: null,
+    editBlockedReason: reason,
   };
 }
 

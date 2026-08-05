@@ -298,6 +298,21 @@ export async function handleCompose(req, res) {
         "Voice notes are not supported from the Telegram personal account — send them from the bot",
       ]);
     }
+    // Polls, buttons and list menus are WhatsApp-only here. Checked with the
+    // other Telegram guards rather than further down, because the interactive
+    // branch below queues the WhatsApp job and returns — so a "both" send used
+    // to drop the Telegram half silently while reporting success.
+    //
+    // The limit is this app's, not Telegram's: the Bot API does have sendPoll
+    // and inline keyboards. Wiring reply buttons up would additionally need an
+    // inbound receiver for `callback_query`, which this app deliberately does
+    // not have (see the note on inbound webhooks in CLAUDE.md).
+    if (wantsTelegram && INTERACTIVE_TYPES.includes(messageType)) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        "Polls, buttons and list menus can only be sent to WhatsApp — switch the destination to WhatsApp only",
+      ]);
+    }
     if (wantsTelegram && messageType === "album") {
       cleanupUnclaimedUploads();
       return sendValidationError(res, [

@@ -34,6 +34,7 @@ describe("queued messages", () => {
         canEdit: true,
         canRevoke: false,
         editKind: "text",
+        editBlockedReason: null,
       });
     }
   });
@@ -63,6 +64,7 @@ describe("delivered messages", () => {
       canEdit: true,
       canRevoke: true,
       editKind: "text",
+      editBlockedReason: null,
     });
   });
 
@@ -117,7 +119,17 @@ describe("delivered messages", () => {
       canEdit: false,
       canRevoke: true,
       editKind: null,
+      // "type" is permanent; "window" is not. The row shows a different
+      // tooltip for each, so conflating them would tell the operator to wait
+      // for something that will never change.
+      editBlockedReason: "type",
     });
+  });
+
+  test("a stale text message is blocked by the window, not by its type", () => {
+    expect(
+      revisionCapabilities(sent({ createdAt: minutesAgo(60) })),
+    ).toMatchObject({ canEdit: false, editBlockedReason: "window" });
   });
 
   test("a status update can be neither edited nor recalled here", () => {
@@ -135,6 +147,7 @@ describe("delivered messages", () => {
         canEdit: false,
         canRevoke: false,
         editKind: null,
+        editBlockedReason: null,
       });
     }
   });
@@ -145,6 +158,7 @@ describe("delivered messages", () => {
       canEdit: false,
       canRevoke: false,
       editKind: null,
+      editBlockedReason: null,
     });
   });
 });
