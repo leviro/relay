@@ -6,7 +6,8 @@ import DataTable from "../components/DataTable.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import socket from "../lib/socket.js";
 
 const SOURCE_ICONS = {
@@ -39,10 +40,14 @@ const EMPTY_FORM = {
 };
 
 const CHANGE_TYPE_META = {
-  create: { label: "Created", icon: "fa-plus", tone: "badge-success" },
-  update: { label: "Edited", icon: "fa-pen", tone: "badge-info" },
+  create: {
+    key: "templates.changeCreate",
+    icon: "fa-plus",
+    tone: "badge-success",
+  },
+  update: { key: "templates.changeEdit", icon: "fa-pen", tone: "badge-info" },
   restore: {
-    label: "Restored",
+    key: "templates.changeRestore",
     icon: "fa-clock-rotate-left",
     tone: "badge-warning",
   },
@@ -57,17 +62,14 @@ function recipientPhone(item) {
   );
 }
 
-function recipientLabel(item) {
+function recipientLabel(item, fallback) {
   return (
-    item.name ||
-    item.notify ||
-    item.subject ||
-    recipientPhone(item) ||
-    "Unknown recipient"
+    item.name || item.notify || item.subject || recipientPhone(item) || fallback
   );
 }
 
 export default function Campaign() {
+  const { t } = useTranslation();
   const modal = useRef(null);
   const workingHoursModal = useRef(null);
   const { confirm } = useAppDialog();
@@ -203,7 +205,11 @@ export default function Campaign() {
         text: newest?.text ?? current.text,
         name:
           current.name.trim() ||
-          `${data.templates.find((t) => t.id === templateId)?.name ?? "Template"} campaign`,
+          t("campaign.templateCampaignName", {
+            template:
+              data.templates.find((entry) => entry.id === templateId)?.name ??
+              t("campaign.templateFallback"),
+          }),
       }));
     } catch (err) {
       setError(err.message);
@@ -267,12 +273,12 @@ export default function Campaign() {
     ) {
       setError(
         !form.name.trim()
-          ? "Campaign name is required"
+          ? t("campaign.nameRequired")
           : !form.text.trim()
-            ? "Campaign message is required"
+            ? t("campaign.messageRequired")
             : form.recipients.length === 0
-              ? "Add at least one recipient"
-              : "Choose whether this campaign sends from the bot or the personal account",
+              ? t("campaign.recipientRequired")
+              : t("campaign.identityRequired"),
       );
       return;
     }
@@ -317,10 +323,9 @@ export default function Campaign() {
 
   async function deleteCampaign(id) {
     const accepted = await confirm({
-      title: "Delete campaign?",
-      message:
-        "This campaign and its delivery history will be permanently deleted.",
-      confirmLabel: "Delete campaign",
+      title: t("campaign.deleteTitle"),
+      message: t("campaign.deleteBody"),
+      confirmLabel: t("campaign.deleteConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -384,15 +389,20 @@ export default function Campaign() {
   ).filter(
     (item) =>
       !search ||
-      `${recipientLabel(item)} ${recipientPhone(item)}`
+      `${recipientLabel(item, "")} ${recipientPhone(item)}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
 
   const stats = [
-    { label: "Total", value: data.total, icon: "fa-list-check", color: "" },
     {
-      label: "Queued",
+      key: "campaign.statTotal",
+      value: data.total,
+      icon: "fa-list-check",
+      color: "",
+    },
+    {
+      key: "campaignStatus.queued",
       value: data.campaigns.filter((c) =>
         ["queued", "running"].includes(c.status),
       ).length,
@@ -400,13 +410,13 @@ export default function Campaign() {
       color: "text-warning",
     },
     {
-      label: "Done",
+      key: "campaignStatus.done",
       value: data.campaigns.filter((c) => c.status === "done").length,
       icon: "fa-check-circle",
       color: "text-success",
     },
     {
-      label: "Failed",
+      key: "campaignStatus.failed",
       value: data.campaigns.filter((c) => c.status === "failed").length,
       icon: "fa-circle-xmark",
       color: "text-error",
@@ -420,10 +430,10 @@ export default function Campaign() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-bullhorn text-primary" />
-              Campaigns
+              {t("nav.campaigns")}
             </h1>
             <p className="text-base-content/60 mt-1">
-              Bulk WhatsApp broadcasts with smart delivery controls.
+              {t("campaign.subtitle")}
             </p>
           </div>
           <button
@@ -432,7 +442,7 @@ export default function Campaign() {
             onClick={openModal}
           >
             <i className="fa-solid fa-plus" />
-            New Campaign
+            {t("campaign.newCampaign")}
           </button>
         </header>
 
@@ -453,15 +463,15 @@ export default function Campaign() {
         <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 md:mb-8 md:grid-cols-4">
           {stats.map((stat) => (
             <div
-              key={stat.label}
+              key={stat.key}
               className="stat rounded-xl border border-base-200 bg-base-100 p-3 shadow-sm sm:p-4"
             >
               <div className={`stat-figure ${stat.color || "text-primary"}`}>
                 <i className={`fa-solid ${stat.icon} text-2xl`} />
               </div>
-              <div className="stat-title text-xs">{stat.label}</div>
+              <div className="stat-title text-xs">{t(stat.key)}</div>
               <div className={`stat-value text-2xl ${stat.color}`}>
-                {stat.value}
+                {formatCount(stat.value)}
               </div>
             </div>
           ))}
@@ -471,16 +481,22 @@ export default function Campaign() {
           <div className="card-body p-0">
             <DataTable
               columns={[
-                "Campaign",
-                "Recipients",
-                { label: "Progress", className: "hidden md:table-cell" },
-                "Status",
-                { label: "Created", className: "hidden lg:table-cell" },
-                "Actions",
+                t("campaign.column"),
+                t("campaign.recipients"),
+                {
+                  label: t("campaign.progress"),
+                  className: "hidden md:table-cell",
+                },
+                t("common.status"),
+                {
+                  label: t("queue.created"),
+                  className: "hidden lg:table-cell",
+                },
+                t("common.actions"),
               ]}
               empty={data.campaigns.length === 0}
               emptyIcon="fa-bullhorn"
-              emptyText="No campaigns yet. Create your first one!"
+              emptyText={t("campaign.empty")}
               tableClassName="table table-zebra"
             >
               {data.campaigns.map((campaign) => {
@@ -502,7 +518,11 @@ export default function Campaign() {
                               className={`fa-brands ${campaign.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs`}
                               title={
                                 campaign.platform === "telegram"
-                                  ? `Telegram (${campaign.telegramIdentity || "bot"})`
+                                  ? `Telegram (${
+                                      campaign.telegramIdentity === "personal"
+                                        ? t("campaign.personalAccount")
+                                        : t("campaign.bot")
+                                    })`
                                   : "WhatsApp"
                               }
                             />
@@ -511,21 +531,32 @@ export default function Campaign() {
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 text-xs text-base-content/50">
-                            <span>{campaign.messageType}</span>
+                            <span>
+                              {t(`messageType.${campaign.messageType}`, {
+                                defaultValue: campaign.messageType,
+                              })}
+                            </span>
                             {campaign.templateId && (
                               <span
                                 className="badge badge-outline badge-xs gap-1 font-mono"
-                                title={`Pinned to version ${campaign.templateVersion} of "${
-                                  data.templates.find(
-                                    (t) => t.id === campaign.templateId,
-                                  )?.name ?? "a deleted template"
-                                }"`}
+                                title={t("campaign.pinnedTo", {
+                                  version: campaign.templateVersion,
+                                  template:
+                                    data.templates.find(
+                                      (entry) =>
+                                        entry.id === campaign.templateId,
+                                    )?.name ?? t("campaign.deletedTemplate"),
+                                })}
                               >
                                 <i className="fa-solid fa-code-branch" />
                                 {data.templates.find(
-                                  (t) => t.id === campaign.templateId,
-                                )?.name ?? "template"}{" "}
-                                v{campaign.templateVersion}
+                                  (entry) => entry.id === campaign.templateId,
+                                )?.name ?? t("campaign.templateFallback")}{" "}
+                                {t("templates.versionShort", {
+                                  version: formatCount(
+                                    campaign.templateVersion,
+                                  ),
+                                })}
                               </span>
                             )}
                           </div>
@@ -533,13 +564,19 @@ export default function Campaign() {
                       </div>
                     </td>
                     <td className="font-mono text-sm whitespace-nowrap">
-                      <span className="text-success">
-                        {campaign.sentCount || 0}
-                      </span>{" "}
-                      / {campaign.totalRecipients || 0}
+                      <span dir="ltr">
+                        <span className="text-success">
+                          {formatCount(campaign.sentCount || 0)}
+                        </span>{" "}
+                        / {formatCount(campaign.totalRecipients || 0)}
+                      </span>
                       {campaign.failedCount > 0 && (
                         <span className="text-error ms-1">
-                          ({campaign.failedCount} failed)
+                          (
+                          {t("campaign.failedCount", {
+                            count: campaign.failedCount,
+                          })}
+                          )
                         </span>
                       )}
                     </td>
@@ -550,14 +587,20 @@ export default function Campaign() {
                           value={percent}
                           max="100"
                         />
-                        <span className="text-xs">{percent}%</span>
+                        <span className="text-xs">
+                          {t("session.percent", {
+                            value: formatCount(percent),
+                          })}
+                        </span>
                       </div>
                     </td>
                     <td>
                       <span
                         className={`badge badge-sm ${STATUS_BADGE[campaign.status] || "badge-ghost"}`}
                       >
-                        {campaign.status}
+                        {t(`campaignStatus.${campaign.status}`, {
+                          defaultValue: campaign.status,
+                        })}
                       </span>
                     </td>
                     <td className="hidden lg:table-cell text-xs text-base-content/50">
@@ -576,7 +619,7 @@ export default function Campaign() {
                             }
                           >
                             <i className="fa-solid fa-play" />
-                            Queue
+                            {t("campaign.queue")}
                           </button>
                         )}
                         {["draft", "done", "failed"].includes(
@@ -603,18 +646,18 @@ export default function Campaign() {
           <div className="modal-box max-w-3xl">
             <h3 className="font-bold text-xl mb-6 flex items-center gap-2">
               <i className="fa-solid fa-plus-circle text-primary" />
-              New Campaign
+              {t("campaign.newCampaign")}
             </h3>
 
             <div className="space-y-4">
               <div className="form-control">
                 <label htmlFor="campaign-name" className="label font-medium">
-                  Campaign name <span className="text-error">*</span>
+                  {t("campaign.name")} <span className="text-error">*</span>
                 </label>
                 <input
                   id="campaign-name"
                   className="input w-full"
-                  placeholder="e.g. August customer update"
+                  placeholder={t("campaign.namePlaceholder")}
                   value={form.name}
                   onChange={(event) =>
                     setForm({ ...form, name: event.target.value })
@@ -624,7 +667,9 @@ export default function Campaign() {
               </div>
 
               <div className="form-control">
-                <span className="label font-medium">Platform</span>
+                <span className="label font-medium">
+                  {t("campaign.platform")}
+                </span>
                 <div className="tabs tabs-box bg-base-200 w-fit">
                   <button
                     type="button"
@@ -647,14 +692,16 @@ export default function Campaign() {
 
               {form.platform === "telegram" && (
                 <div className="form-control">
-                  <span className="label font-medium">Send from</span>
+                  <span className="label font-medium">
+                    {t("campaign.sendFrom")}
+                  </span>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       disabled={!data.telegramBotConnected}
                       title={
                         !data.telegramBotConnected
-                          ? "Connect the bot on the Connections page first"
+                          ? t("campaign.connectBotFirst")
                           : undefined
                       }
                       className={`btn btn-sm gap-2 ${form.telegramIdentity === "bot" ? "btn-primary" : "btn-outline"}`}
@@ -666,14 +713,14 @@ export default function Campaign() {
                         }))
                       }
                     >
-                      Bot
+                      {t("campaign.bot")}
                     </button>
                     <button
                       type="button"
                       disabled={!data.telegramPersonalConnected}
                       title={
                         !data.telegramPersonalConnected
-                          ? "Connect a personal account on the Connections page first"
+                          ? t("campaign.connectPersonalFirst")
                           : undefined
                       }
                       className={`btn btn-sm gap-2 ${form.telegramIdentity === "personal" ? "btn-primary" : "btn-outline"}`}
@@ -685,16 +732,16 @@ export default function Campaign() {
                         }))
                       }
                     >
-                      Personal account
+                      {t("campaign.personalAccount")}
                     </button>
                   </div>
                   {!data.telegramBotConnected &&
                     !data.telegramPersonalConnected && (
                       <p className="mt-1 text-xs text-warning">
                         <i className="fa-solid fa-triangle-exclamation" />{" "}
-                        Neither is connected yet — connect one in{" "}
+                        {t("campaign.neitherConnected")}{" "}
                         <Link to="/session" className="link">
-                          Connections
+                          {t("nav.connections")}
                         </Link>
                         .
                       </p>
@@ -704,15 +751,19 @@ export default function Campaign() {
 
               <div>
                 <label htmlFor="recipients" className="label">
-                  <span className=" font-medium">Recipients *</span>
+                  <span className=" font-medium">
+                    {t("campaign.recipients")} *
+                  </span>
                   <span className="text-sm">
-                    {form.recipients.length} selected
+                    {t("common.selectedCount", {
+                      count: form.recipients.length,
+                    })}
                   </span>
                 </label>
                 <input
                   id="recipients"
                   className="input  input-sm w-full"
-                  placeholder="Search contacts, groups..."
+                  placeholder={t("campaign.searchRecipients")}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
@@ -726,14 +777,14 @@ export default function Campaign() {
                       className={`tab tab-sm ${tab === "chats" ? "tab-active" : ""}`}
                       onClick={() => setTab("chats")}
                     >
-                      Chats
+                      {t("campaign.chats")}
                     </button>
                     <button
                       type="button"
                       className={`tab tab-sm ${tab === "channels" ? "tab-active" : ""}`}
                       onClick={() => setTab("channels")}
                     >
-                      Channels
+                      {t("campaign.channels")}
                     </button>
                   </>
                 ) : (
@@ -743,21 +794,21 @@ export default function Campaign() {
                       className={`tab tab-sm ${tab === "groups" ? "tab-active" : ""}`}
                       onClick={() => setTab("groups")}
                     >
-                      Groups
+                      {t("campaign.groups")}
                     </button>
                     <button
                       type="button"
                       className={`tab tab-sm ${tab === "contacts" ? "tab-active" : ""}`}
                       onClick={() => setTab("contacts")}
                     >
-                      Contacts
+                      {t("nav.contacts")}
                     </button>
                     <button
                       type="button"
                       className={`tab tab-sm ${tab === "channels" ? "tab-active" : ""}`}
                       onClick={() => setTab("channels")}
                     >
-                      Channels
+                      {t("campaign.channels")}
                     </button>
                   </>
                 )}
@@ -766,7 +817,9 @@ export default function Campaign() {
                   className={`tab tab-sm ${tab === "custom" ? "tab-active" : ""}`}
                   onClick={() => setTab("custom")}
                 >
-                  Custom {form.platform === "telegram" ? "Chat ID" : "Numbers"}
+                  {form.platform === "telegram"
+                    ? t("campaign.customChatId")
+                    : t("campaign.customNumbers")}
                 </button>
               </div>
 
@@ -791,7 +844,7 @@ export default function Campaign() {
                       setCustom("");
                     }}
                   >
-                    Add
+                    {t("common.add")}
                   </button>
                 </div>
               ) : (
@@ -799,16 +852,19 @@ export default function Campaign() {
                   {pickerItems.length === 0 && (
                     <p className="p-3 text-sm text-base-content/50 text-center">
                       {search
-                        ? "No matches"
+                        ? t("select.noMatches")
                         : form.platform === "telegram" && !form.telegramIdentity
-                          ? "Choose Bot or Personal account above first"
+                          ? t("campaign.chooseIdentityFirst")
                           : form.platform === "telegram"
-                            ? "Nothing available — sync chats on the Telegram page first"
-                            : "Nothing available — connect WhatsApp first"}
+                            ? t("campaign.noTelegramChats")
+                            : t("campaign.noWhatsApp")}
                     </p>
                   )}
                   {pickerItems.map((item) => {
-                    const label = recipientLabel(item);
+                    const label = recipientLabel(
+                      item,
+                      t("calendar.unknownRecipient"),
+                    );
                     const phone = recipientPhone(item);
                     return (
                       <label
@@ -861,9 +917,9 @@ export default function Campaign() {
                   htmlFor="campaign-template"
                   className="label font-medium"
                 >
-                  Start from a template{" "}
+                  {t("campaign.startFromTemplate")}{" "}
                   <span className="text-xs font-normal text-base-content/50">
-                    (optional)
+                    ({t("common.optional")})
                   </span>
                 </label>
                 <select
@@ -872,20 +928,24 @@ export default function Campaign() {
                   value={form.templateId}
                   onChange={(event) => selectTemplate(event.target.value)}
                 >
-                  <option value="">Write a one-off message…</option>
+                  <option value="">{t("campaign.oneOffMessage")}</option>
                   {data.templates.map((template) => (
                     <option key={template.id} value={template.id}>
-                      {template.name} (v{template.version})
+                      {template.name} (
+                      {t("templates.versionShort", {
+                        version: formatCount(template.version),
+                      })}
+                      )
                     </option>
                   ))}
                 </select>
                 {data.templates.length === 0 && (
                   <p className="mt-1 text-xs text-base-content/50">
-                    No templates yet —{" "}
+                    {t("campaign.noTemplatesBefore")}{" "}
                     <Link to="/templates" className="link link-primary">
-                      create one
+                      {t("campaign.noTemplatesLink")}
                     </Link>{" "}
-                    to reuse it across campaigns.
+                    {t("campaign.noTemplatesAfter")}
                   </p>
                 )}
               </div>
@@ -895,7 +955,7 @@ export default function Campaign() {
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-sm font-medium">
                       <i className="fa-solid fa-code-branch text-primary" />
-                      Version
+                      {t("campaign.version")}
                     </span>
                     <button
                       type="button"
@@ -903,7 +963,7 @@ export default function Campaign() {
                       onClick={detachTemplate}
                     >
                       <i className="fa-solid fa-link-slash" />
-                      Detach and edit freely
+                      {t("campaign.detach")}
                     </button>
                   </div>
 
@@ -939,18 +999,20 @@ export default function Campaign() {
                             <span className="min-w-0 flex-1">
                               <span className="flex flex-wrap items-center gap-2">
                                 <span className="font-mono text-sm font-semibold">
-                                  v{entry.version}
+                                  {t("templates.versionShort", {
+                                    version: formatCount(entry.version),
+                                  })}
                                 </span>
                                 <span
                                   className={`badge badge-xs gap-1 ${meta.tone}`}
                                 >
                                   <i className={`fa-solid ${meta.icon}`} />
-                                  {meta.label}
+                                  {t(meta.key)}
                                 </span>
                                 {entry.version ===
                                   templateVersions[0]?.version && (
                                   <span className="badge badge-ghost badge-xs">
-                                    current
+                                    {t("templates.current")}
                                   </span>
                                 )}
                                 <span className="text-xs text-base-content/50">
@@ -960,8 +1022,12 @@ export default function Campaign() {
                               <span className="mt-0.5 block truncate text-xs text-base-content/60">
                                 {entry.changeSummary ||
                                   (entry.changedFields?.length
-                                    ? `Changed ${entry.changedFields.join(", ")}`
-                                    : "No description")}
+                                    ? t("campaign.changedFields", {
+                                        fields: entry.changedFields.join(
+                                          t("common.listSeparator"),
+                                        ),
+                                      })
+                                    : t("campaign.noDescription"))}
                               </span>
                             </span>
                           </label>
@@ -969,17 +1035,15 @@ export default function Campaign() {
                       })}
                       {templateVersions.length === 0 && (
                         <p className="text-xs text-base-content/50">
-                          This template has no recorded history yet — the
-                          current content will be used.
+                          {t("campaign.noVersionHistory")}
                         </p>
                       )}
                     </div>
                   )}
 
                   <p className="mt-2 text-xs text-base-content/60">
-                    <i className="fa-solid fa-lock" /> The campaign sends this
-                    exact version. Editing the template later cannot change what
-                    it delivers.
+                    <i className="fa-solid fa-lock" />{" "}
+                    {t("campaign.pinnedHint")}
                   </p>
                 </div>
               )}
@@ -987,7 +1051,9 @@ export default function Campaign() {
               {form.templateId ? (
                 <div className="form-control">
                   <span className="label font-medium">
-                    Message (from v{form.templateVersion})
+                    {t("campaign.messageFromVersion", {
+                      version: form.templateVersion,
+                    })}
                   </span>
                   <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-box border border-base-300 bg-base-200/40 p-3 font-mono text-xs">
                     {form.text || "—"}
@@ -997,19 +1063,19 @@ export default function Campaign() {
                 <MarkdownEditor
                   value={form.text}
                   onChange={(text) => setForm({ ...form, text })}
-                  label="Message *"
+                  label={`${t("common.message")} *`}
                   platform={
                     form.platform === "telegram" ? "telegram" : "whatsapp"
                   }
                   rows={5}
-                  placeholder="Write the message recipients will receive"
+                  placeholder={t("campaign.messagePlaceholder")}
                 />
               )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="form-control">
                   <label htmlFor="min-delay-s" className="label py-0">
-                    <span className=" text-xs">Min delay (s)</span>
+                    <span className=" text-xs">{t("templates.minDelay")}</span>
                   </label>
                   <input
                     id="min-delay-s"
@@ -1024,7 +1090,7 @@ export default function Campaign() {
                 </div>
                 <div className="form-control">
                   <label htmlFor="max-delay-s" className="label py-0">
-                    <span className=" text-xs">Max delay (s)</span>
+                    <span className=" text-xs">{t("templates.maxDelay")}</span>
                   </label>
                   <input
                     id="max-delay-s"
@@ -1041,7 +1107,9 @@ export default function Campaign() {
 
               <div className="form-control">
                 <label htmlFor="campaign-start" className="label py-0">
-                  <span className=" text-xs">Scheduled start (optional)</span>
+                  <span className=" text-xs">
+                    {t("campaign.scheduledStart")}
+                  </span>
                 </label>
                 <input
                   id="campaign-start"
@@ -1061,7 +1129,7 @@ export default function Campaign() {
                 className="btn btn-ghost"
                 onClick={() => modal.current?.close()}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1075,11 +1143,11 @@ export default function Campaign() {
                 {submitting && (
                   <span className="loading loading-spinner loading-xs" />
                 )}
-                Create Campaign
+                {t("campaign.createCampaign")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={modal} label="Close campaign form" />
+          <ModalBackdrop modalRef={modal} label={t("campaign.closeForm")} />
         </dialog>
 
         <dialog
@@ -1092,7 +1160,9 @@ export default function Campaign() {
                 <i className="fa-solid fa-clock" />
               </span>
               <div>
-                <h3 className="text-lg font-bold">Outside working hours</h3>
+                <h3 className="text-lg font-bold">
+                  {t("campaign.outsideHours")}
+                </h3>
                 <p className="mt-2 text-sm leading-6 text-base-content/70">
                   {warning?.error}
                 </p>
@@ -1104,7 +1174,7 @@ export default function Campaign() {
                 className="btn btn-ghost"
                 onClick={() => workingHoursModal.current?.close()}
               >
-                Keep as draft
+                {t("campaign.keepDraft")}
               </button>
               <button
                 type="button"
@@ -1112,7 +1182,7 @@ export default function Campaign() {
                 disabled={submitting}
                 onClick={() => resolveWorkingHours(false)}
               >
-                Auto-adjust time
+                {t("campaign.autoAdjust")}
               </button>
               <button
                 type="button"
@@ -1120,13 +1190,13 @@ export default function Campaign() {
                 disabled={submitting}
                 onClick={() => resolveWorkingHours(true)}
               >
-                Send anyway
+                {t("campaign.sendAnyway")}
               </button>
             </div>
           </div>
           <ModalBackdrop
             modalRef={workingHoursModal}
-            label="Keep campaign as draft"
+            label={t("campaign.keepDraft")}
           />
         </dialog>
       </div>
