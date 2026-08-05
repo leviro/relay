@@ -375,6 +375,76 @@ label,
 }
 
 /*
+ * WhatsApp's interactive card — polls, native-flow buttons and list menus.
+ *
+ * These are **not** drawn as an outgoing bubble. WhatsApp renders them as a
+ * wide card on the recipient's side of the thread, with its own action rows
+ * separated by hairlines, which is why the preview aligns them to the start
+ * rather than the end: that is the shape the person receiving it actually
+ * sees, and the preview's whole job is to answer "what will they see?".
+ *
+ * The action green is WhatsApp's own accent for tappable rows, distinct from
+ * the bubble green.
+ */
+.whatsapp-interactive-card {
+  background: #fff;
+  border: 1px solid rgb(17 27 33 / 8%);
+  color: #111b21;
+}
+
+.whatsapp-interactive-divider {
+  border-color: rgb(17 27 33 / 8%);
+}
+
+.whatsapp-interactive-action {
+  color: #00a884;
+}
+
+.whatsapp-poll-bar {
+  background: rgb(17 27 33 / 10%);
+}
+
+.whatsapp-poll-bar-fill {
+  background: #00a884;
+}
+
+.whatsapp-poll-radio {
+  border-color: rgb(17 27 33 / 30%);
+}
+
+.whatsapp-sheet {
+  background: #fff;
+  color: #111b21;
+}
+
+[data-theme="night"] .whatsapp-interactive-card {
+  background: #1f2c34;
+  border-color: rgb(255 255 255 / 6%);
+  color: #e9edef;
+}
+
+[data-theme="night"] .whatsapp-interactive-divider {
+  border-color: rgb(255 255 255 / 8%);
+}
+
+[data-theme="night"] .whatsapp-poll-bar {
+  background: rgb(255 255 255 / 15%);
+}
+
+[data-theme="night"] .whatsapp-poll-bar-fill {
+  background: #e9edef;
+}
+
+[data-theme="night"] .whatsapp-poll-radio {
+  border-color: rgb(255 255 255 / 40%);
+}
+
+[data-theme="night"] .whatsapp-sheet {
+  background: #111b21;
+  color: #e9edef;
+}
+
+/*
  * Telegram's chat chrome, for the compose preview's platform toggle.
  *
  * Telegram is not a re-skin of WhatsApp: the outgoing bubble is a paler green
@@ -396,6 +466,36 @@ label,
     radial-gradient(circle at 75% 65%, rgb(255 255 255 / 25%) 0 10%, transparent 11%),
     radial-gradient(circle at 45% 85%, rgb(255 255 255 / 20%) 0 9%, transparent 10%);
   background-size: 140px 140px;
+}
+
+.tg-inline-button {
+  background: rgb(0 0 0 / 6%);
+  color: #3390ec;
+}
+
+.tg-reply-keyboard {
+  background: rgb(0 0 0 / 8%);
+}
+
+.tg-reply-key {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+[data-theme="night"] .tg-inline-button {
+  background: rgb(255 255 255 / 8%);
+  color: #7dbcff;
+}
+
+[data-theme="night"] .tg-reply-keyboard {
+  background: rgb(255 255 255 / 6%);
+}
+
+[data-theme="night"] .tg-reply-key {
+  background: #2b3641;
+  color: #f5f5f5;
+  box-shadow: none;
 }
 
 [data-theme="night"] .tg-outgoing-bubble {
@@ -838,6 +938,23 @@ label,
 }
 
 /* ===== Badge Animations ===== */
+/*
+ * A badge is a pill, so its label must never wrap.
+ *
+ * DaisyUI gives `.badge` a fixed height and rounds it to that height. Text that
+ * wraps to a second line therefore overflows the pill and renders *outside* the
+ * border. English labels are short enough to hide this; Arabic ones are not —
+ * "\u0642\u0627\u0626\u0645\u0629 \u062e\u064a\u0627\u0631\u0627\u062a" (list menu) broke out of its own outline in every
+ * queue row. Global rather than per-page because the bug is a property of the
+ * component, not of one table.
+ *
+ * The table wrappers are already `overflow-x-auto`, so a badge that is now
+ * wider than its column scrolls rather than being clipped.
+ */
+.badge {
+  white-space: nowrap;
+}
+
 .badge-pulse {
   animation: pulseSubtle 2s ease-in-out infinite;
 }

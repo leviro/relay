@@ -31,6 +31,7 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
@@ -298,19 +299,16 @@ export async function handleCompose(req, res) {
         "Voice notes are not supported from the Telegram personal account — send them from the bot",
       ]);
     }
-    // Polls, buttons and list menus are WhatsApp-only here. Checked with the
-    // other Telegram guards rather than further down, because the interactive
-    // branch below queues the WhatsApp job and returns — so a "both" send used
-    // to drop the Telegram half silently while reporting success.
-    //
-    // The limit is this app's, not Telegram's: the Bot API does have sendPoll
-    // and inline keyboards. Wiring reply buttons up would additionally need an
-    // inbound receiver for `callback_query`, which this app deliberately does
-    // not have (see the note on inbound webhooks in CLAUDE.md).
-    if (wantsTelegram && INTERACTIVE_TYPES.includes(messageType)) {
+    // Telegram sends polls and keyboards through the Bot API, which the
+    // personal account (MTProto) has no equivalent for.
+    if (
+      wantsTelegram &&
+      identity === "personal" &&
+      INTERACTIVE_TYPES.includes(messageType)
+    ) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, [
-        "Polls, buttons and list menus can only be sent to WhatsApp — switch the destination to WhatsApp only",
+        "Polls and interactive buttons can only be sent from the Telegram bot — switch the identity, or send to WhatsApp only",
       ]);
     }
     if (wantsTelegram && messageType === "album") {
@@ -326,6 +324,37 @@ export async function handleCompose(req, res) {
       ]);
     }
 
+    // Parsed once, before either destination branch: both the WhatsApp queue
+    // and the Telegram queue store the same canonical payload, and validating
+    // it twice in two places is how the two drift.
+    let interactivePayload = null;
+    if (INTERACTIVE_TYPES.includes(messageType)) {
+      try {
+        interactivePayload = normalizeInteractivePayload(
+          messageType,
+          typeof interactive === "string"
+            ? JSON.parse(interactive)
+            : interactive,
+        );
+      } catch (error) {
+        cleanupUnclaimedUploads();
+        return sendValidationError(res, [error.message]);
+      }
+      // Telegram's own limits differ from WhatsApp's — a 13-option poll is
+      // fine on one and rejected by the other — so the destination's rules are
+      // checked before anything is queued rather than at send time.
+      if (wantsTelegram) {
+        const verdict = checkTelegramInteractive(
+          messageType,
+          interactivePayload,
+        );
+        if (!verdict.ok) {
+          cleanupUnclaimedUploads();
+          return sendValidationError(res, [verdict.reason]);
+        }
+      }
+    }
+
     // Telegram-only: none of the WhatsApp target/campaign logic below applies.
     if (!wantsWhatsApp) {
       const supportedTelegramTypes = new Set([
@@ -334,18 +363,23 @@ export async function handleCompose(req, res) {
         "video",
         "audio",
         "document",
+        ...INTERACTIVE_TYPES,
       ]);
       if (!supportedTelegramTypes.has(messageType)) {
         cleanupUnclaimedUploads();
         return sendValidationError(res, ["Invalid message type"]);
       }
-      if (messageType === "text" && !text) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, ["Text is required for text messages"]);
-      }
-      if (messageType !== "text" && mediaPaths.length === 0) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, ["Media file is required"]);
+      if (!INTERACTIVE_TYPES.includes(messageType)) {
+        if (messageType === "text" && !text) {
+          cleanupUnclaimedUploads();
+          return sendValidationError(res, [
+            "Text is required for text messages",
+          ]);
+        }
+        if (messageType !== "text" && mediaPaths.length === 0) {
+          cleanupUnclaimedUploads();
+          return sendValidationError(res, ["Media file is required"]);
+        }
       }
 
       try {
@@ -356,6 +390,7 @@ export async function handleCompose(req, res) {
           text,
           caption,
           mediaPaths,
+          interactive: interactivePayload,
           scheduleAt: scheduleAt || null,
         });
         for (const filePath of mediaPaths) claimedPaths.add(filePath);
@@ -541,17 +576,7 @@ export async function handleCompose(req, res) {
     // the form — for a scheduled send the worker would not notice for days.
     if (INTERACTIVE_TYPES.includes(messageType)) {
       cleanupUnclaimedUploads();
-      let payload;
-      try {
-        payload = normalizeInteractivePayload(
-          messageType,
-          typeof interactive === "string"
-            ? JSON.parse(interactive)
-            : interactive,
-        );
-      } catch (error) {
-        return sendValidationError(res, [error.message]);
-      }
+      const payload = interactivePayload;
 
       const job = await addJob({
         jid: normalizedJid,
@@ -564,9 +589,22 @@ export async function handleCompose(req, res) {
         recurrence: recurrence || null,
         source: "dashboard",
       });
+      // A "both" send has to fan out here too. This branch returns early, so
+      // without it the Telegram half was dropped while the response still said
+      // the message was queued.
+      const telegramWarning = wantsTelegram
+        ? await sendTelegramSideEffect({
+            chatId: telegramChatId,
+            identity,
+            messageType,
+            interactive: payload,
+            scheduleAt: scheduleAt || null,
+          })
+        : null;
+
       return sendSuccess(
         res,
-        { type: messageType, jid: normalizedJid, job },
+        { type: messageType, jid: normalizedJid, job, telegramWarning },
         scheduleAt ? "Message scheduled" : "Message queued",
       );
     }
@@ -720,9 +758,26 @@ async function sendTelegramForCompose({
   text,
   caption,
   mediaPaths,
+  interactive = null,
   scheduleAt,
   duplicateMedia = false,
 }) {
+  if (INTERACTIVE_TYPES.includes(messageType)) {
+    return [
+      await addTelegramMessage({
+        chatId,
+        identity,
+        type: messageType,
+        // The plain-text rendering rides along as the message body for the
+        // keyboard types and as the queue row's label for all three.
+        text: interactivePreviewText(messageType, interactive),
+        interactive,
+        scheduleAt,
+        source: "dashboard",
+      }),
+    ];
+  }
+
   if (messageType === "text") {
     return [
       await addTelegramMessage({

@@ -24,9 +24,23 @@ const TelegramMessageSchema = new Schema(
 
     type: {
       type: String,
-      enum: ["text", "image", "video", "audio", "document"],
+      enum: [
+        "text",
+        "image",
+        "video",
+        "audio",
+        "document",
+        "poll",
+        "buttons",
+        "list",
+      ],
       default: "text",
     },
+    // Poll / buttons / list payload in the app's canonical shape, translated to
+    // Telegram's own form at send time by `lib/telegramInteractive.js`. Stored
+    // canonically, not pre-translated, so the same record could be re-sent to
+    // WhatsApp without losing anything.
+    interactive: { type: Schema.Types.Mixed },
     // Canonical markdown (see src/lib/richText.js) — rendered to MarkdownV2 at
     // send time, so a stored message can be re-targeted at either platform.
     text: { type: String },

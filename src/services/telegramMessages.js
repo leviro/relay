@@ -54,15 +54,23 @@ export async function addTelegramMessage({
   text = null,
   caption = null,
   mediaPath = null,
+  interactive = null,
   scheduleAt = null,
   source = "dashboard",
   mirroredFromJid = null,
   mirroredFromJobId = null,
 }) {
   if (!chatId) throw new Error("A Telegram chat is required");
-  if (type === "text" && !text) throw new Error("Message text is required");
-  if (type !== "text" && !mediaPath)
-    throw new Error("A media file is required");
+
+  const isInteractive = ["poll", "buttons", "list"].includes(type);
+  if (isInteractive && !interactive) {
+    throw new Error(`A ${type} message needs its payload`);
+  }
+  if (!isInteractive) {
+    if (type === "text" && !text) throw new Error("Message text is required");
+    if (type !== "text" && !mediaPath)
+      throw new Error("A media file is required");
+  }
 
   const normalizedScheduleAt = optionalDate(scheduleAt, "schedule time");
   const jobId = uuidv4();
@@ -77,6 +85,7 @@ export async function addTelegramMessage({
     text,
     caption,
     mediaPath,
+    interactive,
     scheduleAt: normalizedScheduleAt,
     status: normalizedScheduleAt
       ? TelegramJobStatus.SCHEDULED

@@ -22,8 +22,12 @@ export const TELEGRAM_QUEUE_NAME = "telegram";
 export const JobNames = {
   SEND_TEXT: "tg-send-text",
   SEND_MEDIA: "tg-send-media",
+  SEND_INTERACTIVE: "tg-send-interactive",
   CAMPAIGN_BATCH: "campaign-batch",
 };
+
+/** Types whose payload lives in `record.interactive`, not in text or media. */
+const INTERACTIVE_TYPES = ["poll", "buttons", "list"];
 
 export const telegramQueue = new Queue(TELEGRAM_QUEUE_NAME, {
   connection: redisConnection,
@@ -56,16 +60,24 @@ export async function addTelegramJob(record) {
     : Date.now();
   const delay = Math.max(0, scheduledTime - Date.now());
 
+  const type = record.type || "text";
+  const name = INTERACTIVE_TYPES.includes(type)
+    ? JobNames.SEND_INTERACTIVE
+    : type === "text"
+      ? JobNames.SEND_TEXT
+      : JobNames.SEND_MEDIA;
+
   return telegramQueue.add(
-    record.type === "text" ? JobNames.SEND_TEXT : JobNames.SEND_MEDIA,
+    name,
     {
       mongoJobId: jobId,
       chatId: String(record.chatId),
       identity: record.identity === "personal" ? "personal" : "bot",
-      type: record.type || "text",
+      type,
       text: record.text || null,
       caption: record.caption || null,
       mediaPath: record.mediaPath || null,
+      interactive: record.interactive || null,
       source: record.source || "dashboard",
     },
     {
