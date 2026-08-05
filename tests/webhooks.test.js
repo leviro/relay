@@ -1,8 +1,5 @@
 import crypto from "node:crypto";
-import {
-  isBlockedAddress,
-  normalizeWebhookUrl,
-} from "../src/lib/ssrfGuard.js";
+import { isBlockedAddress, normalizeWebhookUrl } from "../src/lib/ssrfGuard.js";
 import { secretHint, signPayload } from "../src/services/webhooks.js";
 
 /**

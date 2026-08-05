@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "WA Scheduler Public API",
-    "description": "API-key-authenticated requests for messages and templates. Dashboard-only cookie/CSRF endpoints are intentionally excluded.",
+    "name": "WA Scheduler API",
+    "description": "API-key-authenticated requests: messages, polls, interactive menus, status updates, campaigns, templates and session state.\n\nSet the `baseUrl` and `apiKey` collection variables first. Dashboard-only cookie/CSRF endpoints are intentionally excluded \u2014 they are not part of this API.\n\nWebhooks are configured in the dashboard, not here; see docs/API.md for the payloads and the signature scheme.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -16,8 +16,18 @@
       "type": "string"
     },
     {
+      "key": "to",
+      "value": "201001234567",
+      "type": "string"
+    },
+    {
       "key": "jobId",
       "value": "your-job-id-here",
+      "type": "string"
+    },
+    {
+      "key": "campaignId",
+      "value": "your-campaign-id-here",
       "type": "string"
     },
     {
@@ -48,10 +58,32 @@
   },
   "item": [
     {
+      "name": "Session",
+      "item": [
+        {
+          "name": "Connection state",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/session",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "session"
+              ]
+            },
+            "description": "Whether WhatsApp is connected, and whether the directory sync is currently holding sends back."
+          }
+        }
+      ]
+    },
+    {
       "name": "Messages",
       "item": [
         {
-          "name": "Send text message",
+          "name": "Send text",
           "request": {
             "method": "POST",
             "header": [
@@ -60,30 +92,50 @@
                 "value": "application/json"
               }
             ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "send"
+              ]
+            },
+            "description": "Canonical markdown: **bold**, __italic__, ~~strike~~, `code`.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"to\": \"201001234567\",\n  \"message\": \"Hello from the API\"\n}",
+              "raw": "{\n  \"to\": \"{{to}}\",\n  \"message\": \"Hello from the API\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            },
-            "url": "{{baseUrl}}/messages/send",
-            "description": "Queue an immediate text message. WhatsApp must be connected."
+            }
           }
         },
         {
-          "name": "Send media message",
+          "name": "Send media",
           "request": {
             "method": "POST",
             "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/messages/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "send"
+              ]
+            },
+            "description": "multipart/form-data. 50 MB maximum. `type` is inferred from the MIME type when omitted.",
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "to",
-                  "value": "201001234567",
+                  "value": "{{to}}",
                   "type": "text"
                 },
                 {
@@ -93,22 +145,20 @@
                 },
                 {
                   "key": "caption",
-                  "value": "Sent from WA Scheduler",
+                  "value": "Quarterly report",
                   "type": "text"
                 },
                 {
                   "key": "media",
                   "type": "file",
-                  "src": ""
+                  "src": []
                 }
               ]
-            },
-            "url": "{{baseUrl}}/messages/send",
-            "description": "Queue an image, video, audio, or document using multipart/form-data."
+            }
           }
         },
         {
-          "name": "Schedule text message",
+          "name": "Schedule text",
           "request": {
             "method": "POST",
             "header": [
@@ -117,17 +167,25 @@
                 "value": "application/json"
               }
             ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/schedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "schedule"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"to\": \"201001234567\",\n  \"message\": \"Scheduled reminder\",\n  \"scheduleAt\": \"2027-01-20T09:00:00Z\",\n  \"recurrence\": null\n}",
+              "raw": "{\n  \"to\": \"{{to}}\",\n  \"message\": \"Daily reminder\",\n  \"scheduleAt\": \"2027-01-20T09:00:00Z\",\n  \"recurrence\": \"daily\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            },
-            "url": "{{baseUrl}}/messages/schedule",
-            "description": "Schedule text once, or set recurrence to daily, weekly, monthly, or yearly."
+            }
           }
         },
         {
@@ -135,17 +193,345 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/messages/{{jobId}}",
-            "description": "Read the current MongoDB-mirrored state of a message job."
+            "url": {
+              "raw": "{{baseUrl}}/messages/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "{{jobId}}"
+              ]
+            },
+            "description": "Queuing success is not delivery \u2014 poll this, or subscribe to the message.sent / message.failed webhooks."
           }
         },
         {
-          "name": "Cancel job",
+          "name": "Cancel queued job",
           "request": {
             "method": "DELETE",
             "header": [],
-            "url": "{{baseUrl}}/messages/{{jobId}}",
-            "description": "Cancel a pending or scheduled job."
+            "url": {
+              "raw": "{{baseUrl}}/messages/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "{{jobId}}"
+              ]
+            },
+            "description": "Only pending and scheduled jobs. This removes the job; it does not unsend a delivered message."
+          }
+        },
+        {
+          "name": "Edit message",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "{{jobId}}"
+              ]
+            },
+            "description": "Rewrites a queued message before it is sent, or edits a delivered one on WhatsApp (15-minute window). The response `mode` says which.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Corrected text\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete for everyone",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/messages/{{jobId}}/message",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "{{jobId}}",
+                "message"
+              ]
+            },
+            "description": "Recalls a delivered message. 48-hour window. Note the trailing /message \u2014 DELETE /messages/{id} cancels a queued job instead."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Polls and interactive",
+      "item": [
+        {
+          "name": "Send poll",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/poll",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "poll"
+              ]
+            },
+            "description": "2\u201312 options, all distinct \u2014 WhatsApp keys a vote by the option text.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{to}}\",\n  \"name\": \"Which day works best?\",\n  \"options\": [\n    \"Monday\",\n    \"Wednesday\",\n    \"Friday\"\n  ],\n  \"selectableCount\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Send buttons",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/interactive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "interactive"
+              ]
+            },
+            "description": "At most 3 quick replies; call-to-action buttons do not count against that cap.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{to}}\",\n  \"type\": \"buttons\",\n  \"title\": \"Your order\",\n  \"body\": \"Order #1042 is ready for pickup.\",\n  \"footer\": \"Support\",\n  \"buttons\": [\n    {\n      \"type\": \"reply\",\n      \"id\": \"confirm\",\n      \"text\": \"On my way\"\n    },\n    {\n      \"type\": \"url\",\n      \"text\": \"Track\",\n      \"url\": \"https://example.com/t/1042\"\n    },\n    {\n      \"type\": \"call\",\n      \"text\": \"Call us\",\n      \"phoneNumber\": \"+201000000000\"\n    },\n    {\n      \"type\": \"copy\",\n      \"text\": \"Copy code\",\n      \"copyCode\": \"PICKUP-1042\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Send list menu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/messages/interactive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "messages",
+                "interactive"
+              ]
+            },
+            "description": "Row ids must be unique across the whole message, not just within a section \u2014 the id is what comes back on selection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{to}}\",\n  \"type\": \"list\",\n  \"body\": \"Pick a service\",\n  \"buttonText\": \"Open menu\",\n  \"footer\": \"Support\",\n  \"sections\": [\n    {\n      \"title\": \"Design\",\n      \"rows\": [\n        {\n          \"id\": \"logo\",\n          \"title\": \"Logo\",\n          \"description\": \"Brand mark\"\n        },\n        {\n          \"id\": \"web\",\n          \"title\": \"Website\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Status",
+      "item": [
+        {
+          "name": "Post text status",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "message",
+                  "value": "We are open until 10pm today",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Post media status",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "caption",
+                  "value": "New arrivals",
+                  "type": "text"
+                },
+                {
+                  "key": "media",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Campaigns",
+      "item": [
+        {
+          "name": "Create campaign (draft)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns"
+              ]
+            },
+            "description": "`queue` defaults to false: creating a campaign by accident should leave a draft, not several thousand messages in flight.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"August promo\",\n  \"message\": \"**20% off** this week only.\",\n  \"recipients\": [\n    \"201001234567\",\n    \"201009876543\"\n  ],\n  \"delayMinSeconds\": 5,\n  \"delayMaxSeconds\": 15,\n  \"queue\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Start a draft campaign",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/{{campaignId}}/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "{{campaignId}}",
+                "queue"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bypassWorkingHours\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Campaign progress",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/{{campaignId}}?recipientLimit=200&recipientOffset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "{{campaignId}}"
+              ],
+              "query": [
+                {
+                  "key": "recipientLimit",
+                  "value": "200"
+                },
+                {
+                  "key": "recipientOffset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Recipients are paginated \u2014 a campaign can hold tens of thousands."
           }
         }
       ]
@@ -158,12 +544,19 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/templates",
-            "description": "List templates available to the public API."
+            "url": {
+              "raw": "{{baseUrl}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates"
+              ]
+            }
           }
         },
         {
-          "name": "Render and send template",
+          "name": "Render and send",
           "request": {
             "method": "POST",
             "header": [
@@ -172,17 +565,26 @@
                 "value": "application/json"
               }
             ],
+            "url": {
+              "raw": "{{baseUrl}}/templates/{{templateId}}/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates",
+                "{{templateId}}",
+                "send"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"to\": \"201001234567\",\n  \"variables\": {\n    \"name\": \"Mona\",\n    \"code\": \"ABC-123\"\n  },\n  \"scheduleAt\": null\n}",
+              "raw": "{\n  \"to\": \"{{to}}\",\n  \"variables\": {\n    \"name\": \"Mona\",\n    \"code\": \"ABC-123\"\n  },\n  \"scheduleAt\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            },
-            "url": "{{baseUrl}}/templates/{{templateId}}/send",
-            "description": "Render {{variable}} placeholders and queue the resulting text."
+            }
           }
         }
       ]

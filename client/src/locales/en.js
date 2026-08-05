@@ -1375,6 +1375,8 @@ export default {
   apiAccess: {
     subtitle: "Manage API keys for external application access.",
     newKey: "New API Key",
+    reference: "API reference",
+    postman: "Postman collection",
     empty: "No API keys found",
     tokenPrefix: "Token Prefix",
     expires: "Expires",

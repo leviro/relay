@@ -226,14 +226,32 @@ export default function ApiAccess() {
               {t("apiAccess.subtitle")}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary w-full gap-2 sm:w-auto"
-            onClick={openCreateModal}
-          >
-            <i className="fa-solid fa-plus" />
-            {t("apiAccess.newKey")}
-          </button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            {/* A plain anchor, not a router link: the reference is a server
+                rendered page outside the SPA, and it is public so it can be
+                handed to whoever is writing the integration. */}
+            <a
+              href="/docs/api"
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-outline gap-2"
+            >
+              <i className="fa-solid fa-book" />
+              {t("apiAccess.reference")}
+            </a>
+            <a href="/docs/postman" className="btn btn-outline gap-2" download>
+              <i className="fa-solid fa-download" />
+              {t("apiAccess.postman")}
+            </a>
+            <button
+              type="button"
+              className="btn btn-primary gap-2"
+              onClick={openCreateModal}
+            >
+              <i className="fa-solid fa-plus" />
+              {t("apiAccess.newKey")}
+            </button>
+          </div>
         </div>
         {errorMsg && (
           <div className="alert alert-error mb-6">

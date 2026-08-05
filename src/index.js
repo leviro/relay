@@ -43,6 +43,7 @@ import calendarRoutes from "./routes/calendar.js";
 import campaignRoutes from "./routes/campaign.js";
 import contactsRoutes from "./routes/contacts.js";
 import dashboardRoutes from "./routes/dashboard.js";
+import docsRoutes from "./routes/docs.js";
 import galleryRoutes from "./routes/gallery.js";
 import mediaRoutes from "./routes/media.js";
 import sessionRoutes from "./routes/session.js";
@@ -174,6 +175,11 @@ app.use("/api/media", mediaRoutes);
 // cannot send `X-Requested-With` either — same reason, same placement. Still
 // behind requireAuth (see src/routes/backups.js).
 app.use("/api/backups/oauth", backupOauthRoutes);
+
+// The public API reference. Outside /api entirely, so it sits ahead of the
+// audit log, the response envelope and the internalOnly gate — it is a page a
+// third-party developer opens in a browser, not an app endpoint.
+app.use("/docs", docsRoutes);
 
 // Audit logging — logs every API/mutation request to MongoDB
 app.use(auditMiddleware);

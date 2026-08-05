@@ -8,6 +8,7 @@ import path from "node:path";
 import express from "express";
 import multer from "multer";
 import apiController from "../controllers/apiController.js";
+import apiExtras from "../controllers/apiExtrasController.js";
 import { requireApiKey } from "../middleware/apiAuth.js";
 import { apiResponse } from "../middleware/apiResponse.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -56,8 +57,40 @@ router.post(
   apiController.sendMessage, // Same controller handles scheduleAt
 );
 
+// Interactive formats. Declared before `/messages/:jobId` so "poll" and
+// "interactive" are never read as a job id.
+router.post("/messages/poll", requireApiKey, apiExtras.sendPoll);
+router.post("/messages/interactive", requireApiKey, apiExtras.sendInteractive);
+
 router.get("/messages/:jobId", requireApiKey, apiController.getMessage);
 router.delete("/messages/:jobId", requireApiKey, apiController.deleteMessage);
+
+// Rewrite a message (queued or delivered) and recall a delivered one. The
+// recall is `/:jobId/message`, distinct from `DELETE /:jobId`, which cancels a
+// *queued* job — deleting the record and unsending what the recipient already
+// read are different enough to deserve different URLs.
+router.patch("/messages/:jobId", requireApiKey, apiExtras.editMessage);
+router.delete(
+  "/messages/:jobId/message",
+  requireApiKey,
+  apiExtras.revokeMessage,
+);
+
+// Status updates ("stories")
+router.post(
+  "/status",
+  requireApiKey,
+  upload.single("media"),
+  apiExtras.sendStatus,
+);
+
+// Campaigns
+router.post("/campaigns", requireApiKey, apiExtras.createApiCampaign);
+router.get("/campaigns/:id", requireApiKey, apiExtras.getApiCampaign);
+router.post("/campaigns/:id/queue", requireApiKey, apiExtras.queueApiCampaign);
+
+// Connection state, so a caller can decide between sending and scheduling
+router.get("/session", requireApiKey, apiExtras.getSession);
 
 // Templates
 router.get("/templates", requireApiKey, apiController.listTemplates);

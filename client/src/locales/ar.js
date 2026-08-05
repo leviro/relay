@@ -1450,6 +1450,8 @@ export default {
   apiAccess: {
     subtitle: "أدِر مفاتيح الـAPI الخاصة بوصول التطبيقات الخارجية.",
     newKey: "مفتاح API جديد",
+    reference: "مرجع الـAPI",
+    postman: "مجموعة Postman",
     empty: "لم يُعثر على مفاتيح API",
     tokenPrefix: "بادئة الرمز",
     expires: "تنتهي في",
