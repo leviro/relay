@@ -121,6 +121,38 @@ describe("DTO layer", () => {
     expect(dto.hasAvatar).toBe(false);
   });
 
+  test("channel DTO takes the list aggregation's hasImage over imageId", () => {
+    // What the channel-list aggregation actually produces for a channel whose
+    // metadata carried a picture revision but whose avatar download failed:
+    // an imageId, and no image. Reading the revision as "there is an avatar"
+    // pointed the client at a URL that 404s on every single load.
+    const dto = toWaChannelDto({
+      jid: "789@newsletter",
+      name: "Revision without a picture",
+      imageId: "rev-3",
+      hasImage: false,
+    });
+
+    expect(dto.avatarUrl).toBeNull();
+    expect(dto.hasAvatar).toBe(false);
+  });
+
+  test("channel DTO builds the URL from the aggregation's hasImage alone", () => {
+    // The base64 payload is never projected into the list, so `hasImage` is
+    // the only evidence the DTO gets there.
+    const dto = toWaChannelDto({
+      jid: "789@newsletter",
+      name: "Pictured",
+      imageId: "rev-4",
+      hasImage: true,
+    });
+
+    expect(dto.avatarUrl).toBe(
+      "/api/media/channel/789%40newsletter/avatar?v=rev-4",
+    );
+    expect(dto.hasAvatar).toBe(true);
+  });
+
   test("group DTO converts WhatsApp epoch-seconds creation time to ISO", () => {
     const dto = toWaGroupDto({
       jid: "1@g.us",

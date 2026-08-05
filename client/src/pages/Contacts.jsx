@@ -4,7 +4,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
@@ -125,7 +125,7 @@ export default function Contacts() {
   const [search, setSearch] = useState("");
   const [selectedGroup, setSelectedGroup] = useState(null);
   const { confirm } = useAppDialog();
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
   const [error, setError] = useState(null);
 
   const [newContact, setNewContact] = useState({
@@ -1553,10 +1553,30 @@ export default function Contacts() {
                     <div className="text-xs uppercase opacity-50">
                       {t("contacts.channelId")}
                     </div>
-                    <span className="font-mono text-sm break-all">
+                    {/* Truncated, not wrapped: the JID is an 18-digit id plus a
+                        suffix, and letting it wrap to three lines pushed the
+                        rest of the dialog down for a value nobody reads by eye.
+                        The copy button hands over the whole thing. */}
+                    <span
+                      className="block truncate font-mono text-sm"
+                      dir="ltr"
+                      title={selectedChannel.jid}
+                    >
                       {selectedChannel.jid}
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost btn-square"
+                    aria-label={t("contacts.copyChannelId")}
+                    title={t("contacts.copyChannelId")}
+                    onClick={() => {
+                      navigator.clipboard.writeText(selectedChannel.jid);
+                      notify(t("contacts.idCopied"), "success");
+                    }}
+                  >
+                    <i className="fa-solid fa-copy" />
+                  </button>
                 </div>
                 {selectedChannel.inviteCode && (
                   <div className="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
@@ -1630,8 +1650,6 @@ export default function Contacts() {
             label={t("contacts.closeChannelDetails")}
           />
         </dialog>
-
-        <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
     </DashboardLayout>
   );

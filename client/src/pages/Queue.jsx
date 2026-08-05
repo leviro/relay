@@ -5,7 +5,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import {
   formatCount,
@@ -91,7 +91,7 @@ export default function Queue() {
   const [selectedJobId, setSelectedJobId] = useState(null);
   const [selectedPlatform, setSelectedPlatform] = useState("whatsapp");
   const [rescheduleDate, setRescheduleDate] = useState("");
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
   const { confirm } = useAppDialog();
 
   const status = searchParams.get("status") || "all";
@@ -464,8 +464,6 @@ export default function Queue() {
           </div>
           <ModalBackdrop modalRef={modal} label={t("queue.closeReschedule")} />
         </dialog>
-
-        <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
     </DashboardLayout>
   );

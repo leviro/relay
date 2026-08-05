@@ -585,6 +585,8 @@ export default {
   },
 
   contacts: {
+    copyChannelId: "Copy the full channel ID",
+    idCopied: "Channel ID copied!",
     all: "All Contacts",
     add: "Add Contact",
     addNew: "Add New Contact",
@@ -804,6 +806,8 @@ export default {
   },
 
   telegram: {
+    messageSent: "Message sent",
+    messageScheduled: "Message scheduled",
     subtitle:
       "Send and schedule Telegram messages, and mirror them to and from WhatsApp.",
     links: "Links",
@@ -980,6 +984,9 @@ export default {
   },
 
   session: {
+    connectStarted: "Connection started. Watch for the QR code.",
+    loggedOut: "Session logged out and deleted.",
+    refreshRequested: "Refresh requested",
     subtitle:
       "Every account this app can send from \u2014 WhatsApp, and both Telegram identities \u2014 connected and managed in one place.",
     connectionStatus: "Connection Status",
@@ -1334,6 +1341,22 @@ export default {
   },
 
   gallery: {
+    uploaded: {
+      one: "Added 1 file to the gallery.",
+      other: "Added {count} files to the gallery.",
+    },
+    uploadRejected: {
+      one: "1 could not be saved.",
+      other: "{count} could not be saved.",
+    },
+    limitSaved: "Gallery limit saved",
+    limitSavedBelowUsage:
+      "Gallery limit saved. It is below current usage, so new uploads are blocked until you free space.",
+    nothingReclaimed: "Nothing to reclaim \u2014 no orphaned uploads found",
+    reclaimed: {
+      one: "Reclaimed 1 orphaned file",
+      other: "Reclaimed {count} orphaned files",
+    },
     subtitle:
       "Media you have saved for reuse, plus what the app is using on disk.",
     upload: "Upload media",

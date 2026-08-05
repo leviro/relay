@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import TelegramConnection from "../components/TelegramConnection.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -37,13 +37,20 @@ function statusIcon(status) {
         : "fa-circle-xmark";
 }
 
+/** What each session command reports on success, in the user's language. */
+const SESSION_ACTION_MESSAGES = {
+  "/session/connect": "session.connectStarted",
+  "/session/logout": "session.loggedOut",
+  "/session/refresh": "session.refreshRequested",
+};
+
 export default function Session() {
   const { t } = useTranslation();
   const [state, setState] = useState({ status: "disconnected" });
   const [sync, setSync] = useState(defaultSync);
   const [qrCode, setQrCode] = useState(null);
   const [loading, setLoading] = useState(false);
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
   const { confirm } = useAppDialog();
 
   useEffect(() => {
@@ -91,13 +98,19 @@ export default function Session() {
       const response = await api(action, { method: "POST" });
       const data = await response.json();
       if (data.success) {
+        // The server's own `message` is English prose. Everything it can say
+        // here is already known from the action that was dispatched, so the
+        // localized copy wins and the server string is only a last resort for
+        // an action this map has not learned about.
         notify(
           action === "/session/refresh" && data.data
             ? t("session.refreshed", {
                 contacts: formatCount(data.data.contacts),
                 groups: formatCount(data.data.groups),
               })
-            : data.message,
+            : SESSION_ACTION_MESSAGES[action]
+              ? t(SESSION_ACTION_MESSAGES[action])
+              : data.message,
           "success",
         );
         if (action === "/session/logout") setQrCode(null);
@@ -363,8 +376,6 @@ export default function Session() {
             <TelegramConnection />
           </div>
         </div>
-
-        <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
     </DashboardLayout>
   );
