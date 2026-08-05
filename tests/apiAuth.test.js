@@ -10,6 +10,26 @@ jest.unstable_mockModule("../src/services/apiTokens.js", () => ({
 
 jest.unstable_mockModule("../src/lib/logger.js", () => ({
   logger: { error: jest.fn() },
+  createLogger: () => ({
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }),
+}));
+
+// The per-key counter lives in Redis now. Stub it with a real in-test counter
+// so the middleware's own limit behaviour is still exercised.
+const hits = new Map();
+const countHit = jest.fn(async (name, key) => {
+  if (countHit.failing) throw new Error("Redis is unreachable");
+  const id = `${name}:${key}`;
+  const next = (hits.get(id) ?? 0) + 1;
+  hits.set(id, next);
+  return next;
+});
+jest.unstable_mockModule("../src/middleware/rateLimitStore.js", () => ({
+  countHit,
+  createRateLimitStore: () => ({}),
 }));
 
 const { requireApiKey } = await import("../src/middleware/apiAuth.js");
@@ -33,6 +53,8 @@ function response() {
 describe("API key middleware", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    hits.clear();
+    countHit.failing = false;
   });
 
   it("awaits token validation and rejects an invalid key", async () => {
@@ -90,6 +112,21 @@ describe("API key middleware", () => {
       { limit: 1, window: "1m" },
     );
     expect(incrementTokenUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps serving when the rate-limit counter is unreachable", async () => {
+    // The limit shapes usage; it does not authenticate. `validateToken` has
+    // already run, so a Redis blip must not become a total API outage.
+    countHit.failing = true;
+    validateToken.mockResolvedValue({ id: "token-2", rateLimit: 1 });
+    incrementTokenUsage.mockResolvedValue();
+    const res = response();
+    const next = jest.fn();
+
+    await requireApiKey(request(), res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.apiError).not.toHaveBeenCalled();
   });
 
   it("fails closed when token storage is unavailable", async () => {

@@ -8,7 +8,10 @@
 
 import jwt from "jsonwebtoken";
 import { config } from "../src/lib/config.js";
-import { originGuard, requireSocketAuth } from "../src/middleware/socketAuth.js";
+import {
+  originGuard,
+  requireSocketAuth,
+} from "../src/middleware/socketAuth.js";
 import { generateToken } from "../src/services/auth.js";
 
 /**
@@ -44,7 +47,9 @@ describe("socket handshake authentication", () => {
     const forged = jwt.sign({ userId: "1" }, "not-the-real-secret", {
       issuer: "wa-scheduler",
     });
-    const error = await runGuard(fakeSocket({ cookie: `auth_token=${forged}` }));
+    const error = await runGuard(
+      fakeSocket({ cookie: `auth_token=${forged}` }),
+    );
     expect(error).toBeInstanceOf(Error);
   });
 

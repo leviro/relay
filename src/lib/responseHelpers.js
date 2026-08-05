@@ -54,9 +54,7 @@ const INTERNAL_ERROR_PATTERNS = [
  */
 function describeError(error) {
   const raw =
-    typeof error === "string"
-      ? error
-      : error?.message || "An error occurred";
+    typeof error === "string" ? error : error?.message || "An error occurred";
 
   // Two driver errors have a clear HTTP meaning. Mapping them is both correct
   // HTTP and the reason their raw text never has to be shown.

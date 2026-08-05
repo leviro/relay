@@ -8,6 +8,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
+import { createRateLimitStore } from "./rateLimitStore.js";
 
 const logger = createLogger("auth-middleware");
 
@@ -81,9 +82,14 @@ export function optionalAuth(req, _res, next) {
 }
 
 /**
- * Login rate limiter - 5 attempts per 15 minutes
+ * Login rate limiter - 5 attempts per 15 minutes.
+ *
+ * Counted in Redis: an in-process counter hands every attacker a fresh budget
+ * on each deploy, which is the one window where a brute-force run must not be
+ * reset.
  */
 export const loginRateLimiter = rateLimit({
+  store: createRateLimitStore("login"),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // 5 attempts
   message: {
@@ -105,6 +111,7 @@ export const loginRateLimiter = rateLimit({
  * API rate limiter - 100 requests per minute
  */
 export const apiRateLimiter = rateLimit({
+  store: createRateLimitStore("api"),
   windowMs: 60 * 1000, // 1 minute
   max: 100, // 100 requests per minute
   message: {
@@ -123,6 +130,7 @@ export const apiRateLimiter = rateLimit({
  * Strict rate limiter for sensitive operations - 5 per minute
  */
 export const strictRateLimiter = rateLimit({
+  store: createRateLimitStore("strict"),
   windowMs: 60 * 1000, // 1 minute
   max: 5, // 5 requests per minute
   message: {
