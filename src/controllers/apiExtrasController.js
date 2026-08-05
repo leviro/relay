@@ -246,15 +246,19 @@ export async function sendStatus(req, res) {
  */
 export async function editMessage(req, res) {
   try {
-    const { text, caption } = req.body || {};
-    if (text === undefined && caption === undefined) {
+    const { text, caption, interactive } = req.body || {};
+    if (text === undefined && caption === undefined && !interactive) {
       return res.apiError(
         ApiErrorCodes.VALIDATION_ERROR,
-        "'text' or 'caption' is required",
+        "'text', 'caption' or 'interactive' is required",
         400,
       );
     }
-    const result = await editJobMessage(req.params.jobId, { text, caption });
+    const result = await editJobMessage(req.params.jobId, {
+      text,
+      caption,
+      interactive,
+    });
     return res.apiSuccess(
       { jobId: req.params.jobId, mode: result.mode },
       result.mode === "queued"

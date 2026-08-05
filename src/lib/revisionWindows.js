@@ -26,7 +26,17 @@ export const REVOKE_WINDOW_HOURS = 48;
 export const EDITABLE_QUEUED = ["pending", "scheduled"];
 
 /** Message types whose body is text the operator can retype. */
-const EDITABLE_TYPES = ["text", "image", "video", "document", "album"];
+const TEXT_EDITABLE_TYPES = ["text", "image", "video", "document", "album"];
+
+/**
+ * Types whose content is a structured payload rather than a body of text, and
+ * so needs the builder rather than a text box.
+ *
+ * They are editable **only while queued**. A delivered poll or list menu cannot
+ * be changed: WhatsApp's edit protocol replaces a message's text, and there is
+ * no equivalent for the options of a poll someone may already have voted in.
+ */
+const INTERACTIVE_TYPES = ["poll", "buttons", "list"];
 
 /**
  * @param {Date|string|null|undefined} date
@@ -43,26 +53,35 @@ export function minutesSince(date) {
  * @param {{status?: string, type?: string, jid?: string, messageKey?: unknown,
  *   statusDeleted?: boolean, revokedAt?: Date|string|null,
  *   createdAt?: Date|string, sentAt?: Date|string}} job
- * @returns {{canEdit: boolean, canRevoke: boolean, queued: boolean}}
+ * @returns {{canEdit: boolean, canRevoke: boolean, queued: boolean,
+ *   editKind: "text"|"interactive"|null}}
  */
 export function revisionCapabilities(job) {
-  if (!job) return { canEdit: false, canRevoke: false, queued: false };
+  if (!job) {
+    return { canEdit: false, canRevoke: false, queued: false, editKind: null };
+  }
+
+  const type = job.type || "text";
+  const interactive = INTERACTIVE_TYPES.includes(type);
 
   if (EDITABLE_QUEUED.includes(job.status)) {
     // Nothing has left the building yet, so both windows are irrelevant and a
     // recall is just a cancellation — offered elsewhere on the row.
     return {
       queued: true,
-      canEdit: EDITABLE_TYPES.includes(job.type || "text"),
+      canEdit: interactive || TEXT_EDITABLE_TYPES.includes(type),
       canRevoke: false,
+      // The editor to open. A poll edited through a text box would silently
+      // lose its options, so the row says which shape the payload is.
+      editKind: interactive ? "interactive" : "text",
     };
   }
 
   if (job.status !== "sent" && job.status !== "completed") {
-    return { canEdit: false, canRevoke: false, queued: false };
+    return { canEdit: false, canRevoke: false, queued: false, editKind: null };
   }
   if (!job.messageKey || job.statusDeleted || job.revokedAt) {
-    return { canEdit: false, canRevoke: false, queued: false };
+    return { canEdit: false, canRevoke: false, queued: false, editKind: null };
   }
 
   const age = minutesSince(job.sentAt || job.createdAt);
@@ -72,8 +91,11 @@ export function revisionCapabilities(job) {
 
   return {
     queued: false,
-    canEdit: !isStatus && age <= EDIT_WINDOW_MINUTES,
+    // A delivered interactive message can be recalled but never edited — see
+    // the note on INTERACTIVE_TYPES.
+    canEdit: !isStatus && !interactive && age <= EDIT_WINDOW_MINUTES,
     canRevoke: !isStatus && age <= REVOKE_WINDOW_HOURS * 60,
+    editKind: interactive ? null : "text",
   };
 }
 

@@ -997,9 +997,9 @@ export async function handleRescheduleJob(req, res) {
  */
 export async function handleEditJob(req, res) {
   try {
-    const { text, caption } = req.body || {};
-    if (text === undefined && caption === undefined) {
-      return sendValidationError(res, ["New text is required"]);
+    const { text, caption, interactive } = req.body || {};
+    if (text === undefined && caption === undefined && !interactive) {
+      return sendValidationError(res, ["New content is required"]);
     }
     if (text !== undefined && typeof text !== "string") {
       return sendValidationError(res, ["Text must be a string"]);
@@ -1008,7 +1008,11 @@ export async function handleEditJob(req, res) {
       return sendValidationError(res, ["Caption must be a string"]);
     }
 
-    const result = await editJobMessage(req.params.jobId, { text, caption });
+    const result = await editJobMessage(req.params.jobId, {
+      text,
+      caption,
+      interactive,
+    });
     return sendSuccess(
       res,
       { mode: result.mode },

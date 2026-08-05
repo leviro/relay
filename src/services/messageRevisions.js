@@ -18,6 +18,10 @@
  */
 
 import { COMMANDS } from "../events/channels.js";
+import {
+  interactivePreviewText,
+  normalizeInteractivePayload,
+} from "../lib/interactiveMessage.js";
 import { createLogger } from "../lib/logger.js";
 import {
   EDIT_WINDOW_MINUTES,
@@ -54,7 +58,10 @@ export {
  * @param {{text?: string, caption?: string}} content
  * @returns {Promise<{mode: "queued"|"sent", job: object}>}
  */
-export async function editJobMessage(jobId, { text, caption } = {}) {
+export async function editJobMessage(
+  jobId,
+  { text, caption, interactive } = {},
+) {
   const job = await MessageQueue.findOne({ jobId }).lean();
   if (!job) throw new Error("Job not found");
 
@@ -62,11 +69,25 @@ export async function editJobMessage(jobId, { text, caption } = {}) {
 
   if (capabilities.queued) {
     if (!capabilities.canEdit) {
-      throw new Error(`A ${job.type} message has no editable text`);
+      throw new Error(`A ${job.type} message cannot be edited`);
     }
     const update = {};
-    if (text !== undefined) update.text = text;
-    if (caption !== undefined) update.caption = caption;
+
+    if (capabilities.editKind === "interactive") {
+      if (!interactive) {
+        throw new Error(`A ${job.type} needs its own editor, not a text box`);
+      }
+      // Validated by the same builder the send path uses, so an edit cannot
+      // put a shape into the queue that the compose form would have refused.
+      update.interactive = normalizeInteractivePayload(job.type, interactive);
+      // Kept in step so the queue row, the mirror and any fallback client all
+      // read the new content rather than the old rendering.
+      update.text = interactivePreviewText(job.type, update.interactive);
+    } else {
+      if (text !== undefined) update.text = text;
+      if (caption !== undefined) update.caption = caption;
+    }
+
     if (Object.keys(update).length === 0) {
       throw new Error("Nothing to change");
     }
