@@ -5,78 +5,84 @@ import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import { previewDestination } from "../lib/pathTemplate.js";
 import socket from "../lib/socket.js";
 
+// Provider names are product names and stay in Latin script; only the blurb
+// under each one is translated.
 const PROVIDERS = [
-  {
-    key: "s3",
-    label: "Amazon S3",
-    icon: "fa-aws",
-    brand: true,
-    blurb: "Any AWS region. Leave the endpoint blank to use AWS's own.",
-  },
-  {
-    key: "r2",
-    label: "Cloudflare R2",
-    icon: "fa-cloudflare",
-    brand: true,
-    blurb:
-      "S3-compatible. Use the R2 endpoint from your Cloudflare dashboard and leave the region as auto.",
-  },
+  { key: "s3", label: "Amazon S3", icon: "fa-aws", brand: true },
+  { key: "r2", label: "Cloudflare R2", icon: "fa-cloudflare", brand: true },
   {
     key: "gdrive",
     label: "Google Drive",
     icon: "fa-google-drive",
     brand: true,
-    blurb:
-      "Authorised through your own Google Cloud OAuth client. The app only ever sees files it created itself.",
   },
 ];
 
 /** Per-provider credential form. `secret` fields are never sent back to us. */
 const CREDENTIAL_FORM = {
   s3: [
-    { key: "accessKeyId", label: "Access key ID", secret: true },
-    { key: "secretAccessKey", label: "Secret access key", secret: true },
-    { key: "bucket", label: "Bucket", required: true },
-    { key: "region", label: "Region", placeholder: "eu-central-1" },
+    { key: "accessKeyId", labelKey: "backups.accessKeyId", secret: true },
+    {
+      key: "secretAccessKey",
+      labelKey: "backups.secretAccessKey",
+      secret: true,
+    },
+    { key: "bucket", labelKey: "backups.bucket", required: true },
+    {
+      key: "region",
+      labelKey: "backups.region",
+      placeholder: "eu-central-1",
+    },
     {
       key: "endpoint",
-      label: "Endpoint (optional)",
+      labelKey: "backups.endpointOptional",
       placeholder: "https://s3.eu-central-1.amazonaws.com",
     },
   ],
   r2: [
-    { key: "accessKeyId", label: "Access key ID", secret: true },
-    { key: "secretAccessKey", label: "Secret access key", secret: true },
-    { key: "bucket", label: "Bucket", required: true },
-    { key: "region", label: "Region", placeholder: "auto" },
+    { key: "accessKeyId", labelKey: "backups.accessKeyId", secret: true },
+    {
+      key: "secretAccessKey",
+      labelKey: "backups.secretAccessKey",
+      secret: true,
+    },
+    { key: "bucket", labelKey: "backups.bucket", required: true },
+    { key: "region", labelKey: "backups.region", placeholder: "auto" },
     {
       key: "endpoint",
-      label: "Endpoint",
+      labelKey: "backups.endpoint",
       required: true,
       placeholder: "https://<account>.r2.cloudflarestorage.com",
     },
   ],
   gdrive: [
-    { key: "clientId", label: "OAuth client ID" },
-    { key: "clientSecret", label: "OAuth client secret", secret: true },
+    { key: "clientId", labelKey: "backups.oauthClientId" },
+    {
+      key: "clientSecret",
+      labelKey: "backups.oauthClientSecret",
+      secret: true,
+    },
     {
       key: "folderId",
-      label: "Parent folder ID (optional)",
-      placeholder: "Leave blank for My Drive's root",
+      labelKey: "backups.parentFolderId",
+      placeholderKey: "backups.parentFolderPlaceholder",
     },
   ],
 };
 
+// The cron expressions themselves are syntax, not copy; only the human label
+// beside each preset is translated.
 const CRON_PRESETS = [
-  { label: "Every hour", cron: "0 * * * *" },
-  { label: "Daily at 03:00", cron: "0 3 * * *" },
-  { label: "Daily at midnight", cron: "0 0 * * *" },
-  { label: "Weekly (Sunday 03:00)", cron: "0 3 * * 0" },
-  { label: "Monthly (1st, 03:00)", cron: "0 3 1 * *" },
+  { labelKey: "backups.cronHourly", cron: "0 * * * *" },
+  { labelKey: "backups.cronDaily3", cron: "0 3 * * *" },
+  { labelKey: "backups.cronDailyMidnight", cron: "0 0 * * *" },
+  { labelKey: "backups.cronWeekly", cron: "0 3 * * 0" },
+  { labelKey: "backups.cronMonthly", cron: "0 3 1 * *" },
 ];
 
 const STATUS_BADGE = {
@@ -123,6 +129,7 @@ function localTimezone() {
 }
 
 export default function Backups() {
+  const { t } = useTranslation();
   const formModal = useRef(null);
   const tokensModal = useRef(null);
   const { confirm } = useAppDialog();
@@ -163,15 +170,16 @@ export default function Backups() {
   useEffect(() => {
     socket.connect();
     const onProgress = (event) => {
-      if (event?.status === "success") notify("Backup completed", "success");
+      if (event?.status === "success")
+        notify(t("backups.completed"), "success");
       if (event?.status === "failed") {
-        notify(`Backup failed: ${event.error}`, "error");
+        notify(t("backups.failedWithError", { error: event.error }), "error");
       }
       load();
     };
     socket.on("backup:progress", onProgress);
     return () => socket.off("backup:progress", onProgress);
-  }, [load, notify]);
+  }, [load, notify, t]);
 
   const preview = useMemo(
     () =>
@@ -245,24 +253,23 @@ export default function Backups() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       },
-      editingId ? "Destination updated" : "Destination created",
+      editingId ? t("backups.updated") : t("backups.created"),
     );
     if (result) formModal.current?.close();
   }
 
   async function remove(destination) {
     const accepted = await confirm({
-      title: `Delete "${destination.name}"?`,
-      message:
-        "The schedule stops and the configuration is deleted. Backups already uploaded to this destination are left where they are.",
-      confirmLabel: "Delete destination",
+      title: t("backups.deleteTitle", { name: destination.name }),
+      message: t("backups.deleteBody"),
+      confirmLabel: t("backups.deleteConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
     await mutate(
       `/backups/${destination.id}`,
       { method: "DELETE" },
-      "Destination removed",
+      t("backups.removed"),
     );
   }
 
@@ -273,7 +280,7 @@ export default function Backups() {
    */
   async function authorizeGoogle() {
     if (!editingId) {
-      notify("Save the destination first, then authorise", "error");
+      notify(t("backups.saveFirst"), "error");
       return;
     }
     const result = await mutate(`/backups/${editingId}/oauth/google`, {
@@ -298,12 +305,9 @@ export default function Backups() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-shield-halved text-primary" />
-              Backups
+              {t("nav.backups")}
             </h1>
-            <p className="mt-1 text-base-content/60">
-              Scheduled copies of the database and the media gallery, uploaded
-              off-site as a single <code>.tar.gz</code>.
-            </p>
+            <p className="mt-1 text-base-content/60">{t("backups.subtitle")}</p>
           </div>
           <button
             type="button"
@@ -311,7 +315,7 @@ export default function Backups() {
             onClick={openCreate}
           >
             <i className="fa-solid fa-plus" />
-            New destination
+            {t("backups.newDestination")}
           </button>
         </header>
 
@@ -322,7 +326,7 @@ export default function Backups() {
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              aria-label="Dismiss error"
+              aria-label={t("common.dismissError")}
               onClick={() => setError(null)}
             >
               <i className="fa-solid fa-xmark" />
@@ -334,10 +338,9 @@ export default function Backups() {
           {data.destinations.length === 0 && (
             <div className="col-span-full rounded-box border border-dashed border-base-300 p-10 text-center">
               <i className="fa-solid fa-cloud-arrow-up mb-3 block text-5xl opacity-25" />
-              <p className="font-medium">No backup destination yet</p>
+              <p className="font-medium">{t("backups.empty")}</p>
               <p className="mx-auto mt-1 max-w-md text-sm text-base-content/60">
-                Nothing outside this server holds a copy of your contacts,
-                campaigns or saved media. Add a destination to change that.
+                {t("backups.emptyHint")}
               </p>
             </div>
           )}
@@ -371,12 +374,22 @@ export default function Backups() {
                       <span
                         className={`badge badge-sm ${STATUS_BADGE[destination.lastStatus]}`}
                       >
-                        {destination.lastStatus}
+                        {t(`backupStatus.${destination.lastStatus}`, {
+                          defaultValue: destination.lastStatus,
+                        })}
                       </span>
                       <input
                         type="checkbox"
                         className="toggle toggle-sm toggle-primary"
-                        aria-label={`${destination.enabled ? "Disable" : "Enable"} ${destination.name}`}
+                        aria-label={
+                          destination.enabled
+                            ? t("backups.disableDestination", {
+                                name: destination.name,
+                              })
+                            : t("backups.enableDestination", {
+                                name: destination.name,
+                              })
+                        }
                         checked={destination.enabled}
                         onChange={() =>
                           mutate(
@@ -389,8 +402,8 @@ export default function Backups() {
                               }),
                             },
                             destination.enabled
-                              ? "Destination disabled"
-                              : "Destination enabled",
+                              ? t("backups.disabled")
+                              : t("backups.enabled"),
                           )
                         }
                       />
@@ -398,39 +411,52 @@ export default function Backups() {
                   </div>
 
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                    <dt className="text-base-content/50">Contains</dt>
+                    <dt className="text-base-content/50">
+                      {t("backups.contains")}
+                    </dt>
                     <dd>
                       {[
-                        destination.contents.database && "database",
-                        destination.contents.gallery && "gallery",
-                        destination.contents.uploads && "uploads",
+                        destination.contents.database && t("backups.database"),
+                        destination.contents.gallery && t("backups.gallery"),
+                        destination.contents.uploads && t("backups.uploads"),
                       ]
                         .filter(Boolean)
-                        .join(", ") || "nothing selected"}
+                        .join(t("common.listSeparator")) ||
+                        t("backups.nothingSelected")}
                     </dd>
-                    <dt className="text-base-content/50">Schedule</dt>
-                    <dd className="font-mono">
+                    <dt className="text-base-content/50">
+                      {t("backups.schedule")}
+                    </dt>
+                    <dd className="font-mono" dir="ltr">
                       {destination.schedule.enabled
                         ? `${destination.schedule.cron} (${destination.schedule.timezone})`
-                        : "manual only"}
+                        : t("backups.manualOnly")}
                     </dd>
-                    <dt className="text-base-content/50">Next run</dt>
+                    <dt className="text-base-content/50">
+                      {t("backups.nextRun")}
+                    </dt>
                     <dd>
                       {destination.nextRunAt
                         ? formatDateTime(destination.nextRunAt)
                         : "—"}
                     </dd>
-                    <dt className="text-base-content/50">Last run</dt>
+                    <dt className="text-base-content/50">
+                      {t("backups.lastRun")}
+                    </dt>
                     <dd>
                       {destination.lastRunAt
                         ? `${formatDateTime(destination.lastRunAt)} · ${formatBytes(destination.lastSizeBytes)}`
-                        : "never"}
+                        : t("common.never")}
                     </dd>
-                    <dt className="text-base-content/50">Keeps</dt>
+                    <dt className="text-base-content/50">
+                      {t("backups.keeps")}
+                    </dt>
                     <dd>
                       {destination.retentionDays > 0
-                        ? `${destination.retentionDays} days`
-                        : "everything"}
+                        ? t("backups.dayCount", {
+                            count: destination.retentionDays,
+                          })
+                        : t("backups.everything")}
                     </dd>
                   </dl>
 
@@ -450,12 +476,12 @@ export default function Backups() {
                         mutate(
                           `/backups/${destination.id}/run`,
                           { method: "POST" },
-                          "Backup started",
+                          t("backups.runStarted"),
                         )
                       }
                     >
                       <i className="fa-solid fa-cloud-arrow-up" />
-                      Back up now
+                      {t("backups.backUpNow")}
                     </button>
                     <button
                       type="button"
@@ -465,12 +491,12 @@ export default function Backups() {
                         mutate(
                           `/backups/${destination.id}/test`,
                           { method: "POST" },
-                          "Connection OK",
+                          t("backups.connectionOk"),
                         )
                       }
                     >
                       <i className="fa-solid fa-plug-circle-check" />
-                      Test
+                      {t("backups.test")}
                     </button>
                     <button
                       type="button"
@@ -478,7 +504,7 @@ export default function Backups() {
                       onClick={() => openEdit(destination)}
                     >
                       <i className="fa-solid fa-pen" />
-                      Edit
+                      {t("common.edit")}
                     </button>
                     <button
                       type="button"
@@ -486,7 +512,7 @@ export default function Backups() {
                       onClick={() => remove(destination)}
                     >
                       <i className="fa-solid fa-trash" />
-                      Delete
+                      {t("common.delete")}
                     </button>
                   </div>
                 </div>
@@ -497,23 +523,25 @@ export default function Backups() {
 
         <div className="card border border-base-300 bg-base-100 shadow">
           <div className="card-body">
-            <h2 className="card-title text-lg">Recent runs</h2>
+            <h2 className="card-title text-lg">{t("backups.recentRuns")}</h2>
             <p className="mb-2 text-xs text-base-content/60">
-              Every attempt is recorded, including the ones that failed — a
-              backup that quietly stopped working is the failure nobody notices.
+              {t("backups.recentRunsHint")}
             </p>
             <DataTable
               columns={[
-                "Started",
-                "Destination",
-                "Status",
-                { label: "Size", className: "hidden sm:table-cell" },
-                { label: "Contents", className: "hidden md:table-cell" },
-                { label: "Took", className: "hidden lg:table-cell" },
+                t("backups.started"),
+                t("backups.destination"),
+                t("common.status"),
+                { label: t("gallery.size"), className: "hidden sm:table-cell" },
+                {
+                  label: t("backups.contents"),
+                  className: "hidden md:table-cell",
+                },
+                { label: t("backups.took"), className: "hidden lg:table-cell" },
               ]}
               empty={data.runs.length === 0}
               emptyIcon="fa-clock-rotate-left"
-              emptyText="No backups have run yet"
+              emptyText={t("backups.noRuns")}
               containerClassName="overflow-x-auto w-full"
               tableClassName="table table-zebra table-sm w-full"
             >
@@ -522,7 +550,9 @@ export default function Backups() {
                   <td className="whitespace-nowrap text-sm">
                     {formatDateTime(run.startedAt)}
                     <span className="ms-1 badge badge-ghost badge-xs">
-                      {run.trigger}
+                      {t(`backupTrigger.${run.trigger}`, {
+                        defaultValue: run.trigger,
+                      })}
                     </span>
                   </td>
                   <td className="text-sm">{run.destinationName}</td>
@@ -530,7 +560,9 @@ export default function Backups() {
                     <span
                       className={`badge badge-sm ${STATUS_BADGE[run.status]}`}
                     >
-                      {run.status}
+                      {t(`backupStatus.${run.status}`, {
+                        defaultValue: run.status,
+                      })}
                     </span>
                     {run.error && (
                       <p className="mt-1 max-w-[280px] truncate text-xs text-error">
@@ -543,15 +575,18 @@ export default function Backups() {
                     {run.pruned && (
                       <span
                         className="ms-1 badge badge-ghost badge-xs"
-                        title="This copy has since been deleted by the retention window"
+                        title={t("backups.expiredHint")}
                       >
-                        expired
+                        {t("backups.expired")}
                       </span>
                     )}
                   </td>
                   <td className="hidden md:table-cell text-xs text-base-content/60">
                     {run.status === "success"
-                      ? `${run.documentCount ?? 0} docs · ${run.fileCount ?? 0} files`
+                      ? t("backups.runContents", {
+                          docs: formatCount(run.documentCount ?? 0),
+                          files: formatCount(run.fileCount ?? 0),
+                        })
                       : "—"}
                   </td>
                   <td className="hidden lg:table-cell text-xs">
@@ -567,17 +602,19 @@ export default function Backups() {
           <div className="modal-box max-w-2xl">
             <form onSubmit={save} className="space-y-4">
               <h3 className="text-lg font-bold">
-                {editingId ? "Edit destination" : "New backup destination"}
+                {editingId
+                  ? t("backups.editDestination")
+                  : t("backups.newDestinationTitle")}
               </h3>
 
               <div className="form-control">
                 <label htmlFor="backup-name" className="label font-medium">
-                  Name <span className="text-error">*</span>
+                  {t("common.name")} <span className="text-error">*</span>
                 </label>
                 <input
                   id="backup-name"
                   className="input w-full"
-                  placeholder="Nightly off-site"
+                  placeholder={t("backups.namePlaceholder")}
                   value={form.name}
                   onChange={(event) =>
                     setForm({ ...form, name: event.target.value })
@@ -587,7 +624,9 @@ export default function Backups() {
               </div>
 
               <div className="form-control">
-                <span className="label font-medium">Provider</span>
+                <span className="label font-medium">
+                  {t("backups.provider")}
+                </span>
                 <div role="tablist" className="tabs tabs-box">
                   {PROVIDERS.map((entry) => (
                     <button
@@ -610,17 +649,17 @@ export default function Backups() {
                   ))}
                 </div>
                 <p className="mt-1 text-xs text-base-content/60">
-                  {providerMeta?.blurb}
+                  {providerMeta && t(`backups.blurb.${providerMeta.key}`)}
                 </p>
               </div>
 
               <div className="rounded-box border border-base-300 p-3">
                 <p className="mb-2 flex items-center gap-2 text-sm font-medium">
                   <i className="fa-solid fa-key text-warning" />
-                  Credentials
+                  {t("backups.credentials")}
                   <span className="badge badge-ghost badge-xs gap-1">
                     <i className="fa-solid fa-lock" />
-                    encrypted at rest
+                    {t("backups.encryptedAtRest")}
                   </span>
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -630,7 +669,7 @@ export default function Backups() {
                         htmlFor={`cred-${field.key}`}
                         className="label py-0 text-xs"
                       >
-                        {field.label}
+                        {t(field.labelKey)}
                       </label>
                       <input
                         id={`cred-${field.key}`}
@@ -638,8 +677,10 @@ export default function Backups() {
                         className="input input-sm w-full font-mono"
                         placeholder={
                           field.secret && editingId
-                            ? "Leave blank to keep the stored value"
-                            : field.placeholder || ""
+                            ? t("backups.keepStored")
+                            : field.placeholderKey
+                              ? t(field.placeholderKey)
+                              : field.placeholder || ""
                         }
                         value={form.credentials[field.key] ?? ""}
                         onChange={(event) =>
@@ -659,8 +700,7 @@ export default function Backups() {
                 {form.provider === "gdrive" && (
                   <div className="mt-3 space-y-2">
                     <p className="text-xs text-base-content/60">
-                      Add this exact redirect URI to your OAuth client, then
-                      authorise:
+                      {t("backups.redirectUriHint")}
                     </p>
                     <code className="block overflow-x-auto rounded bg-base-200 p-2 text-xs">
                       {data.googleRedirectUri}
@@ -672,12 +712,11 @@ export default function Backups() {
                       onClick={authorizeGoogle}
                     >
                       <i className="fa-brands fa-google" />
-                      Authorise with Google
+                      {t("backups.authoriseGoogle")}
                     </button>
                     {!editingId && (
                       <p className="text-xs text-warning">
-                        Save the destination first — the authorisation is tied
-                        to it.
+                        {t("backups.saveFirstHint")}
                       </p>
                     )}
                   </div>
@@ -686,20 +725,22 @@ export default function Backups() {
 
               <div className="form-control">
                 <div className="mb-1 flex items-center justify-between">
-                  <span className="label font-medium">Where it lands</span>
+                  <span className="label font-medium">
+                    {t("backups.whereItLands")}
+                  </span>
                   <button
                     type="button"
                     className="btn btn-ghost btn-xs gap-1"
                     onClick={() => tokensModal.current?.showModal()}
                   >
                     <i className="fa-solid fa-circle-question" />
-                    Variables
+                    {t("backups.variables")}
                   </button>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input
                     className="input input-sm w-full font-mono"
-                    aria-label="Folder path template"
+                    aria-label={t("backups.folderTemplate")}
                     placeholder="wa-scheduler/{{YYYY}}/{{MM}}"
                     value={form.pathTemplate}
                     onChange={(event) =>
@@ -708,7 +749,7 @@ export default function Backups() {
                   />
                   <input
                     className="input input-sm w-full font-mono"
-                    aria-label="File name template"
+                    aria-label={t("backups.nameTemplate")}
                     placeholder="backup-{{datetime}}.tar.gz"
                     value={form.nameTemplate}
                     onChange={(event) =>
@@ -717,29 +758,33 @@ export default function Backups() {
                   />
                 </div>
                 <p className="mt-1.5 text-xs text-base-content/60">
-                  A run right now would write{" "}
-                  <code className="rounded bg-base-200 px-1">{preview}</code>
+                  {t("backups.previewLead")}{" "}
+                  <code className="rounded bg-base-200 px-1" dir="ltr">
+                    {preview}
+                  </code>
                 </p>
               </div>
 
               <div className="form-control">
-                <span className="label font-medium">What goes in</span>
+                <span className="label font-medium">
+                  {t("backups.whatGoesIn")}
+                </span>
                 <div className="flex flex-wrap gap-4">
                   {[
                     {
                       key: "database",
-                      label: "Database",
-                      hint: "every collection",
+                      labelKey: "backups.databaseLabel",
+                      hintKey: "backups.databaseHint",
                     },
                     {
                       key: "gallery",
-                      label: "Gallery",
-                      hint: "saved media",
+                      labelKey: "backups.galleryLabel",
+                      hintKey: "backups.galleryHint",
                     },
                     {
                       key: "uploads",
-                      label: "Uploads",
-                      hint: "transient, deleted on send",
+                      labelKey: "backups.uploadsLabel",
+                      hintKey: "backups.uploadsHint",
                     },
                   ].map((entry) => (
                     <label
@@ -761,9 +806,9 @@ export default function Backups() {
                         }
                       />
                       <span className="text-sm">
-                        {entry.label}
+                        {t(entry.labelKey)}
                         <span className="ms-1 text-xs text-base-content/50">
-                          ({entry.hint})
+                          ({t(entry.hintKey)})
                         </span>
                       </span>
                     </label>
@@ -787,7 +832,7 @@ export default function Backups() {
                       })
                     }
                   />
-                  Run on a schedule
+                  {t("backups.runOnSchedule")}
                 </label>
 
                 {form.schedule.enabled && (
@@ -808,14 +853,14 @@ export default function Backups() {
                             })
                           }
                         >
-                          {preset.label}
+                          {t(preset.labelKey)}
                         </button>
                       ))}
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <input
                         className="input input-sm w-full font-mono"
-                        aria-label="Cron expression"
+                        aria-label={t("backups.cronExpression")}
                         value={form.schedule.cron}
                         onChange={(event) =>
                           setForm({
@@ -829,7 +874,7 @@ export default function Backups() {
                       />
                       <input
                         className="input input-sm w-full"
-                        aria-label="Timezone"
+                        aria-label={t("backups.timezone")}
                         placeholder="UTC"
                         value={form.schedule.timezone}
                         onChange={(event) =>
@@ -852,7 +897,7 @@ export default function Backups() {
                   htmlFor="backup-retention"
                   className="label font-medium py-0"
                 >
-                  Delete copies older than
+                  {t("backups.deleteOlderThan")}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -866,8 +911,7 @@ export default function Backups() {
                     }
                   />
                   <span className="text-sm text-base-content/60">
-                    days — 0 keeps everything. Only copies this app uploaded are
-                    ever deleted.
+                    {t("backups.retentionHint")}
                   </span>
                 </div>
               </div>
@@ -878,7 +922,7 @@ export default function Backups() {
                   className="btn"
                   onClick={() => formModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -888,12 +932,14 @@ export default function Backups() {
                   {busy && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  {editingId ? "Save changes" : "Create destination"}
+                  {editingId
+                    ? t("common.saveChanges")
+                    : t("backups.createDestination")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={formModal} label="Close backup form" />
+          <ModalBackdrop modalRef={formModal} label={t("backups.closeForm")} />
         </dialog>
 
         <dialog
@@ -901,26 +947,29 @@ export default function Backups() {
           className="modal modal-bottom sm:modal-middle"
         >
           <div className="modal-box">
-            <h3 className="mb-1 text-lg font-bold">Path variables</h3>
+            <h3 className="mb-1 text-lg font-bold">
+              {t("backups.pathVariables")}
+            </h3>
             <p className="mb-4 text-sm text-base-content/60">
-              Write these as <code>{"{{token}}"}</code> anywhere in the folder
-              path or file name. An unknown token is left as written rather than
-              blanked, so a typo is visible instead of silently colliding with
-              the previous run.
+              {t("backups.pathVariablesHint")}
             </p>
             <div className="overflow-x-auto rounded-box border border-base-300">
               <table className="table table-sm">
                 <thead>
                   <tr>
-                    <th>Token</th>
-                    <th>Means</th>
+                    <th>{t("backups.token")}</th>
+                    <th>{t("backups.means")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.tokens.map((token) => (
                     <tr key={token.token}>
                       <td className="font-mono">{`{{${token.token}}}`}</td>
-                      <td className="text-sm">{token.description}</td>
+                      <td className="text-sm">
+                        {t(`backupToken.${token.token}`, {
+                          defaultValue: token.description,
+                        })}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -932,11 +981,14 @@ export default function Backups() {
                 className="btn btn-primary"
                 onClick={() => tokensModal.current?.close()}
               >
-                Close
+                {t("common.close")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={tokensModal} label="Close variable list" />
+          <ModalBackdrop
+            modalRef={tokensModal}
+            label={t("backups.closeVariables")}
+          />
         </dialog>
       </div>
     </DashboardLayout>
