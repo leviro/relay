@@ -14,7 +14,9 @@ import makeWASocket, {
   generateMessageIDV2,
   generateThumbnail,
   generateWAMessage,
+  generateWAMessageFromContent,
   getAudioDuration,
+  isJidGroup,
   isJidNewsletter,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
@@ -22,6 +24,11 @@ import makeWASocket, {
 import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
 import pino from "pino";
 import QRCode from "qrcode";
+import {
+  buildInteractiveProto,
+  buildPollContent,
+  nativeFlowNodes,
+} from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { cachedRasterImage } from "../lib/profileImage.js";
@@ -1543,6 +1550,88 @@ export async function sendTextMessage(jid, text) {
 }
 
 /**
+ * Send a poll.
+ *
+ * Polls are the one interactive format Baileys builds itself — it generates
+ * the message secret that later lets it decrypt votes — so this goes through
+ * the ordinary send path rather than `relayMessage`.
+ *
+ * @param {string} jid
+ * @param {{name: string, options: string[], selectableCount?: number}} poll
+ * @returns {Promise<object>} the full WAMessage
+ */
+export async function sendPollMessage(jid, poll) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+  const result = await sendViaSocket(jid, buildPollContent(poll));
+  logger.info({ jid }, "Poll sent");
+  return result;
+}
+
+/**
+ * Send a buttons message or a list menu.
+ *
+ * Neither can go through `sendMessage`: Baileys' content builder has no sugar
+ * for `interactiveMessage`, and its sender never attaches the binary nodes the
+ * official client emits. So the message is generated from raw content and
+ * relayed by hand with those nodes — `relayMessage`'s `additionalNodes` is a
+ * documented option, so this needs no fork and no patch.
+ *
+ * A missing or malformed node fails **silently**: the message is delivered
+ * with the interactive payload stripped and the recipient sees only the body
+ * text. There is no error to catch, which is why the node shape is asserted in
+ * `tests/interactiveMessage.test.js` rather than trusted.
+ *
+ * @param {string} jid
+ * @param {"buttons"|"list"} type
+ * @param {object} payload already normalized by `normalizeInteractivePayload`
+ * @returns {Promise<object>} the generated WAMessage
+ */
+export async function sendInteractiveMessage(jid, type, payload) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+  // A channel cannot render native flow, and relaying one there produces an
+  // empty bubble rather than an error — refuse it where the caller can see it.
+  if (isJidNewsletter(jid)) {
+    throw new Error(
+      "Buttons and list menus cannot be sent to a WhatsApp channel",
+    );
+  }
+
+  const content = buildInteractiveProto(type, payload);
+  const generation = sessionGeneration;
+  const socket = sock;
+
+  return runWhatsAppOperation(async () => {
+    if (generation !== sessionGeneration || socket !== sock || !isConnected()) {
+      throw new Error(
+        "WhatsApp connection changed before the message was sent",
+      );
+    }
+
+    const userJid = socket.authState?.creds?.me?.id ?? socket.user?.id;
+    if (!userJid) throw new Error("WhatsApp session has no authenticated user");
+
+    const fullMsg = generateWAMessageFromContent(jid, content, {
+      userJid,
+      messageId: generateMessageIDV2(userJid),
+      timestamp: new Date(),
+    });
+
+    await socket.relayMessage(jid, fullMsg.message, {
+      messageId: fullMsg.key.id,
+      additionalAttributes: {},
+      additionalNodes: nativeFlowNodes(isJidGroup(jid)),
+    });
+
+    logger.info({ jid, type }, "Interactive message sent");
+    return fullMsg;
+  });
+}
+
+/**
  * Send an image message
  */
 export async function sendImageMessage(jid, imagePath, caption = "") {
@@ -2047,6 +2136,8 @@ export default {
   getSocket,
   isConnected,
   sendTextMessage,
+  sendPollMessage,
+  sendInteractiveMessage,
   sendImageMessage,
   sendVideoMessage,
   sendAudioMessage,
