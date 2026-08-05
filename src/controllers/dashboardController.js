@@ -19,6 +19,11 @@ import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
+import {
+  INTERACTIVE_TYPES,
+  interactivePreviewText,
+  normalizeInteractivePayload,
+} from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import {
@@ -245,6 +250,7 @@ export async function handleCompose(req, res) {
       bypassWorkingHours = false,
       saveToGallery = false,
       galleryItemIds,
+      interactive,
       sendPlatforms = "whatsapp",
       telegramChatId,
       telegramIdentity = "bot",
@@ -504,10 +510,46 @@ export async function handleCompose(req, res) {
       "audio",
       "document",
       "album",
+      ...INTERACTIVE_TYPES,
     ]);
     if (!supportedTypes.has(messageType)) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, ["Invalid message type"]);
+    }
+
+    // Poll, buttons and list menu. Validated here rather than in the worker so
+    // a malformed payload is rejected while the operator is still looking at
+    // the form — for a scheduled send the worker would not notice for days.
+    if (INTERACTIVE_TYPES.includes(messageType)) {
+      cleanupUnclaimedUploads();
+      let payload;
+      try {
+        payload = normalizeInteractivePayload(
+          messageType,
+          typeof interactive === "string"
+            ? JSON.parse(interactive)
+            : interactive,
+        );
+      } catch (error) {
+        return sendValidationError(res, [error.message]);
+      }
+
+      const job = await addJob({
+        jid: normalizedJid,
+        type: messageType,
+        interactive: payload,
+        // The plain-text rendering is what the queue list shows, and what a
+        // recipient whose client strips the controls ends up reading.
+        text: interactivePreviewText(messageType, payload),
+        scheduleAt: scheduleAt || null,
+        recurrence: recurrence || null,
+        source: "dashboard",
+      });
+      return sendSuccess(
+        res,
+        { type: messageType, jid: normalizedJid, job },
+        scheduleAt ? "Message scheduled" : "Message queued",
+      );
     }
     if (messageType === "text" && mediaPaths.length > 0) {
       cleanupUnclaimedUploads();

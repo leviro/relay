@@ -29,6 +29,8 @@ export async function processMessageJob(job, _sock, publisher) {
     sendDocumentMessage,
     sendMediaAlbum,
     sendMediaFromUrl,
+    sendPollMessage,
+    sendInteractiveMessage,
     isConnected,
   } = await import("../services/whatsapp.js");
 
@@ -72,6 +74,20 @@ export async function processMessageJob(job, _sock, publisher) {
       );
       break;
 
+    case "send-poll":
+      if (!data.interactive) throw new Error("Missing poll payload");
+      result = await sendPollMessage(data.jid, data.interactive);
+      break;
+
+    case "send-interactive":
+      if (!data.interactive) throw new Error("Missing interactive payload");
+      result = await sendInteractiveMessage(
+        data.jid,
+        data.type,
+        data.interactive,
+      );
+      break;
+
     case "campaign-batch":
       result = await _processCampaignBatch(
         job,
@@ -97,10 +113,19 @@ export async function processMessageJob(job, _sock, publisher) {
   // succeeded and deliberately non-fatal: a Telegram outage must not mark a
   // delivered WhatsApp message as failed.
   const { mirrorToTelegram } = await import("../services/messageMirror.js");
+  // Telegram has no equivalent of a WhatsApp button or list, so an interactive
+  // message mirrors as its plain-text rendering — the options still reach the
+  // linked chat, just without the controls.
+  const { interactivePreviewText } = await import(
+    "../lib/interactiveMessage.js"
+  );
+  const mirroredText = data.interactive
+    ? interactivePreviewText(data.type, data.interactive)
+    : data.text;
   await mirrorToTelegram({
     jid: data.jid,
     type: name === "send-text" ? "text" : data.type || "document",
-    text: data.text,
+    text: mirroredText,
     caption: data.caption,
     mediaPath: data.mediaPath || data.mediaPaths?.[0] || null,
     source: data.source,

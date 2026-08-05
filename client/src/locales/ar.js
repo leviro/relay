@@ -454,6 +454,7 @@ export default {
   },
 
   compose: {
+    interactive: "تفاعلية",
     title: "بث جديد",
     subtitle: "أنشئ حملات WhatsApp وجدولها.",
     deviceOffline: "الجهاز غير متصل!",
@@ -1089,6 +1090,41 @@ export default {
     refreshFailed: "تعذّر تحديث البيانات",
   },
 
+  interactive: {
+    deliveryNote:
+      "تُعرض الأزرار وقوائم الخيارات بواسطة تطبيق WhatsApp لدى المستلم. أما التطبيق الذي لا يدعمها فيعرض نص الرسالة والخيارات كنص عادي بدلًا منها.",
+    body: "نص الرسالة",
+    bodyPlaceholder: "النص الذي يظهر أعلى الخيارات",
+    header: "العنوان (اختياري)",
+    footer: "التذييل (اختياري)",
+    pollQuestion: "السؤال",
+    pollQuestionPlaceholder: "ما الذي نبنيه تاليًا؟",
+    pollOptions: "الخيارات",
+    addOption: "إضافة خيار",
+    removeOption: "إزالة الخيار {index}",
+    allowMultiple: "السماح بأكثر من إجابة",
+    buttons: "الأزرار",
+    addButton: "إضافة زر",
+    removeButton: "إزالة الزر {index}",
+    buttonLabel: "نص الزر",
+    buttonReply: "رد",
+    buttonUrl: "رابط",
+    buttonCall: "اتصال",
+    buttonCopy: "نسخ",
+    copyCodePlaceholder: "النص المراد نسخه",
+    tooManyReplies:
+      "يعرض WhatsApp 3 أزرار رد كحد أقصى \u2014 استخدم قائمة خيارات لعدد أكبر.",
+    listButton: "نص زر القائمة",
+    listButtonPlaceholder: "فتح القائمة",
+    sectionTitle: "عنوان القسم",
+    addSection: "إضافة قسم",
+    removeSection: "إزالة القسم {index}",
+    rowTitle: "عنوان الخيار",
+    rowDescription: "الوصف (اختياري)",
+    addRow: "إضافة خيار",
+    removeRow: "إزالة الخيار {index}",
+  },
+
   jobStatus: {
     pending: "قيد الانتظار",
     scheduled: "مجدولة",
@@ -1148,6 +1184,9 @@ export default {
   },
 
   messageType: {
+    poll: "استطلاع",
+    buttons: "أزرار",
+    list: "قائمة خيارات",
     text: "نص",
     image: "صورة",
     video: "فيديو",

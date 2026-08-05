@@ -446,6 +446,7 @@ export default {
   },
 
   compose: {
+    interactive: "Interactive",
     title: "New Broadcast",
     subtitle: "Compose and schedule your WhatsApp campaigns.",
     deviceOffline: "Device Disconnected!",
@@ -1032,6 +1033,41 @@ export default {
     refreshFailed: "Failed to refresh data",
   },
 
+  interactive: {
+    deliveryNote:
+      "Buttons and list menus are rendered by the recipient\u2019s WhatsApp client. A client that does not support them shows the message body and the options as plain text instead.",
+    body: "Message body",
+    bodyPlaceholder: "The text shown above the options",
+    header: "Header (optional)",
+    footer: "Footer (optional)",
+    pollQuestion: "Question",
+    pollQuestionPlaceholder: "What should we build next?",
+    pollOptions: "Options",
+    addOption: "Add option",
+    removeOption: "Remove option {index}",
+    allowMultiple: "Allow more than one answer",
+    buttons: "Buttons",
+    addButton: "Add button",
+    removeButton: "Remove button {index}",
+    buttonLabel: "Button label",
+    buttonReply: "Reply",
+    buttonUrl: "Link",
+    buttonCall: "Call",
+    buttonCopy: "Copy",
+    copyCodePlaceholder: "Text to copy",
+    tooManyReplies:
+      "WhatsApp shows at most 3 reply buttons \u2014 use a list menu for more options.",
+    listButton: "Menu button label",
+    listButtonPlaceholder: "Open menu",
+    sectionTitle: "Section title",
+    addSection: "Add section",
+    removeSection: "Remove section {index}",
+    rowTitle: "Option title",
+    rowDescription: "Description (optional)",
+    addRow: "Add option",
+    removeRow: "Remove option {index}",
+  },
+
   jobStatus: {
     pending: "Pending",
     scheduled: "Scheduled",
@@ -1089,6 +1125,9 @@ export default {
   },
 
   messageType: {
+    poll: "Poll",
+    buttons: "Buttons",
+    list: "List menu",
     text: "Text",
     image: "Image",
     video: "Video",

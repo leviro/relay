@@ -32,7 +32,16 @@ export const JobNames = {
   SEND_TEXT: "send-text",
   SEND_MEDIA: "send-media",
   SEND_ALBUM: "send-album",
+  SEND_POLL: "send-poll",
+  SEND_INTERACTIVE: "send-interactive",
   CAMPAIGN_BATCH: "campaign-batch",
+};
+
+/** Types whose payload lives in `record.interactive` rather than text/media. */
+const INTERACTIVE_JOB_NAME = {
+  poll: JobNames.SEND_POLL,
+  buttons: JobNames.SEND_INTERACTIVE,
+  list: JobNames.SEND_INTERACTIVE,
 };
 
 function recordValue(record, camelCase, snakeCase) {
@@ -60,11 +69,12 @@ export async function addStoredMessageJob(record) {
     5;
 
   const name =
-    type === "text"
+    INTERACTIVE_JOB_NAME[type] ??
+    (type === "text"
       ? JobNames.SEND_TEXT
       : type === "album"
         ? JobNames.SEND_ALBUM
-        : JobNames.SEND_MEDIA;
+        : JobNames.SEND_MEDIA);
 
   return messageQueue.add(
     name,
@@ -77,6 +87,7 @@ export async function addStoredMessageJob(record) {
       mediaPaths,
       mediaUrl: mediaUrl || null,
       caption: record.caption || "",
+      interactive: record.interactive || null,
       ptt: Boolean(record.ptt),
       recurrence: record.recurrence || null,
       recurrenceAnchor:

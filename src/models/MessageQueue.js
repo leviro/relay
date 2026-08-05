@@ -16,6 +16,11 @@ const MessageQueueSchema = new Schema(
     mediaPaths: [{ type: String }],
     mediaUrl: { type: String },
     caption: { type: String },
+    // Poll / buttons / list payload, already normalized by
+    // lib/interactiveMessage.js. Schemaless on purpose: the three shapes have
+    // nothing in common, and a discriminator per type would buy nothing when
+    // the builder validates them anyway.
+    interactive: { type: Schema.Types.Mixed },
     scheduleAt: { type: Date },
     attempts: { type: Number, default: 0 },
     maxAttempts: { type: Number, default: 5 },
