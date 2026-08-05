@@ -35,12 +35,12 @@ jest.unstable_mockModule("../src/middleware/rateLimitStore.js", () => ({
 const { requireApiKey } = await import("../src/middleware/apiAuth.js");
 const { ApiErrorCodes } = await import("../src/middleware/apiResponse.js");
 
-function request(apiKey = "wask_test", origin = null) {
+function request(apiKey = "wask_test", ip = "127.0.0.1") {
   return {
     apiToken: null,
-    ip: "127.0.0.1",
+    ip,
     header: jest.fn(() => apiKey),
-    get: jest.fn(() => origin),
+    get: jest.fn(() => null),
   };
 }
 
@@ -75,20 +75,20 @@ describe("API key middleware", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("uses the browser Origin and accounts for a valid request", async () => {
+  it("validates against the client address, not a caller-set header", async () => {
+    // Origin is set by whoever makes the request, so it cannot restrict a
+    // server-side key — the address the network reports is what gets checked.
     const token = { id: "token-1", rateLimit: 10 };
     validateToken.mockResolvedValue(token);
     incrementTokenUsage.mockResolvedValue();
-    const req = request("wask_valid", "https://scheduler.example.com");
+    const req = request("wask_valid", "203.0.113.42");
     const res = response();
     const next = jest.fn();
 
     await requireApiKey(req, res, next);
 
-    expect(validateToken).toHaveBeenCalledWith(
-      "wask_valid",
-      "https://scheduler.example.com",
-    );
+    expect(validateToken).toHaveBeenCalledWith("wask_valid", "203.0.113.42");
+    expect(req.get).not.toHaveBeenCalled();
     expect(incrementTokenUsage).toHaveBeenCalledWith("token-1");
     expect(req.apiToken).toBe(token);
     expect(next).toHaveBeenCalledTimes(1);

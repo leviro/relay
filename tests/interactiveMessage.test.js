@@ -34,12 +34,18 @@ describe("polls", () => {
     });
 
     expect(content).toEqual({
-      poll: { name: "Lunch?", values: ["Pizza", "Salad", "Sushi"], selectableCount: 2 },
+      poll: {
+        name: "Lunch?",
+        values: ["Pizza", "Salad", "Sushi"],
+        selectableCount: 2,
+      },
     });
   });
 
   test("defaults to a single selection and clamps to the option count", () => {
-    expect(normalizePoll({ name: "a", options: ["x", "y"] }).selectableCount).toBe(1);
+    expect(
+      normalizePoll({ name: "a", options: ["x", "y"] }).selectableCount,
+    ).toBe(1);
     expect(
       normalizePoll({ name: "a", options: ["x", "y"], selectableCount: 99 })
         .selectableCount,
@@ -49,9 +55,9 @@ describe("polls", () => {
   test("rejects duplicate options", () => {
     // WhatsApp keys a vote by the option text, so duplicates make the tally
     // ambiguous rather than merely untidy.
-    expect(() =>
-      normalizePoll({ name: "a", options: ["Yes", "Yes"] }),
-    ).toThrow(/unique/i);
+    expect(() => normalizePoll({ name: "a", options: ["Yes", "Yes"] })).toThrow(
+      /unique/i,
+    );
   });
 
   test("rejects a poll with fewer than two options", () => {
@@ -82,7 +88,10 @@ describe("buttons", () => {
     // The params are a JSON *string*, not a nested message — a nested object
     // here is the classic reason buttons never appear.
     expect(typeof buttons[0].buttonParamsJson).toBe("string");
-    expect(buttonParams(message, 0)).toEqual({ display_text: "Yes", id: "yes" });
+    expect(buttonParams(message, 0)).toEqual({
+      display_text: "Yes",
+      id: "yes",
+    });
   });
 
   test("survives proto encoding", () => {
@@ -218,7 +227,11 @@ describe("list menus", () => {
 
   test("rejects an empty section", () => {
     expect(() =>
-      normalizeList({ body: "x", buttonText: "Menu", sections: [{ rows: [] }] }),
+      normalizeList({
+        body: "x",
+        buttonText: "Menu",
+        sections: [{ rows: [] }],
+      }),
     ).toThrow(/at least one row/i);
   });
 

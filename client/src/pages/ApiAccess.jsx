@@ -14,17 +14,17 @@ const emptyCreate = {
   expiresIn: "",
   maxRequests: "",
   rateLimit: 100,
-  allowedOrigins: "",
+  allowedIps: "",
   password: "",
 };
 const emptyEdit = {
   name: "",
   maxRequests: "",
   rateLimit: "",
-  allowedOrigins: "",
+  allowedIps: "",
 };
 
-function parseAllowedOrigins(value) {
+function parseAllowedIps(value) {
   return [
     ...new Set(
       value
@@ -89,7 +89,7 @@ export default function ApiAccess() {
         expiresIn: form.expiresIn ? parseInt(form.expiresIn, 10) : null,
         maxRequests: form.maxRequests ? parseInt(form.maxRequests, 10) : null,
         rateLimit: form.rateLimit ? parseInt(form.rateLimit, 10) : 100,
-        allowedOrigins: parseAllowedOrigins(form.allowedOrigins),
+        allowedIps: parseAllowedIps(form.allowedIps),
         password: form.password,
       };
       const response = await api("/api/auth/tokens", {
@@ -124,7 +124,7 @@ export default function ApiAccess() {
         name: token.name || "",
         maxRequests: token.max_requests || "",
         rateLimit: token.rate_limit || "",
-        allowedOrigins: (token.allowed_origins || []).join(", "),
+        allowedIps: (token.allowedIps || []).join(", "),
       });
       editModal.current?.showModal();
     } catch (error) {
@@ -145,7 +145,7 @@ export default function ApiAccess() {
           ? parseInt(editForm.maxRequests, 10)
           : null,
         rateLimit: editForm.rateLimit ? parseInt(editForm.rateLimit, 10) : 100,
-        allowedOrigins: parseAllowedOrigins(editForm.allowedOrigins),
+        allowedIps: parseAllowedIps(editForm.allowedIps),
       };
       const response = await api(`/api/auth/tokens/${editTokenId}`, {
         method: "PATCH",
@@ -495,12 +495,10 @@ export default function ApiAccess() {
                   placeholder={t("apiAccess.rateLimitPlaceholder")}
                 />
                 <Input
-                  label={t("apiAccess.allowedOrigins")}
-                  value={form.allowedOrigins}
-                  onChange={(allowedOrigins) =>
-                    setForm({ ...form, allowedOrigins })
-                  }
-                  placeholder={t("apiAccess.allowedOriginsPlaceholder")}
+                  label={t("apiAccess.allowedIps")}
+                  value={form.allowedIps}
+                  onChange={(allowedIps) => setForm({ ...form, allowedIps })}
+                  placeholder={t("apiAccess.allowedIpsPlaceholder")}
                 />
                 <Input
                   label={t("apiAccess.adminPassword")}
@@ -569,12 +567,12 @@ export default function ApiAccess() {
                   />
                 </div>
                 <Input
-                  label={t("apiAccess.allowedOrigins")}
-                  value={editForm.allowedOrigins}
-                  onChange={(allowedOrigins) =>
-                    setEditForm({ ...editForm, allowedOrigins })
+                  label={t("apiAccess.allowedIps")}
+                  value={editForm.allowedIps}
+                  onChange={(allowedIps) =>
+                    setEditForm({ ...editForm, allowedIps })
                   }
-                  placeholder={t("apiAccess.allowedOriginsPlaceholder")}
+                  placeholder={t("apiAccess.allowedIpsPlaceholder")}
                 />
                 {editErrorMsg && (
                   <div className="label">

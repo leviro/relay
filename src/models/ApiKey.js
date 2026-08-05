@@ -14,7 +14,9 @@ const ApiKeySchema = new Schema(
     createdBy: { type: String }, // username or ObjectId string
     expiresAt: { type: Date },
     maxRequests: { type: Number }, // null = unlimited
-    allowedOrigins: [{ type: String }], // empty = any origin
+    // Empty = any address. Literals or CIDR ranges, IPv4 or IPv6; matched
+    // against Express's `req.ip`, so `trust proxy` has to be right.
+    allowedIps: [{ type: String }],
     rateLimit: { type: Number, default: 100 },
     isActive: { type: Boolean, default: true },
     usageCount: { type: Number, default: 0 },
