@@ -375,6 +375,76 @@ label,
 }
 
 /*
+ * WhatsApp's interactive card — polls, native-flow buttons and list menus.
+ *
+ * These are **not** drawn as an outgoing bubble. WhatsApp renders them as a
+ * wide card on the recipient's side of the thread, with its own action rows
+ * separated by hairlines, which is why the preview aligns them to the start
+ * rather than the end: that is the shape the person receiving it actually
+ * sees, and the preview's whole job is to answer "what will they see?".
+ *
+ * The action green is WhatsApp's own accent for tappable rows, distinct from
+ * the bubble green.
+ */
+.whatsapp-interactive-card {
+  background: #fff;
+  border: 1px solid rgb(17 27 33 / 8%);
+  color: #111b21;
+}
+
+.whatsapp-interactive-divider {
+  border-color: rgb(17 27 33 / 8%);
+}
+
+.whatsapp-interactive-action {
+  color: #00a884;
+}
+
+.whatsapp-poll-bar {
+  background: rgb(17 27 33 / 10%);
+}
+
+.whatsapp-poll-bar-fill {
+  background: #00a884;
+}
+
+.whatsapp-poll-radio {
+  border-color: rgb(17 27 33 / 30%);
+}
+
+.whatsapp-sheet {
+  background: #fff;
+  color: #111b21;
+}
+
+[data-theme="night"] .whatsapp-interactive-card {
+  background: #1f2c34;
+  border-color: rgb(255 255 255 / 6%);
+  color: #e9edef;
+}
+
+[data-theme="night"] .whatsapp-interactive-divider {
+  border-color: rgb(255 255 255 / 8%);
+}
+
+[data-theme="night"] .whatsapp-poll-bar {
+  background: rgb(255 255 255 / 15%);
+}
+
+[data-theme="night"] .whatsapp-poll-bar-fill {
+  background: #e9edef;
+}
+
+[data-theme="night"] .whatsapp-poll-radio {
+  border-color: rgb(255 255 255 / 40%);
+}
+
+[data-theme="night"] .whatsapp-sheet {
+  background: #111b21;
+  color: #e9edef;
+}
+
+/*
  * Telegram's chat chrome, for the compose preview's platform toggle.
  *
  * Telegram is not a re-skin of WhatsApp: the outgoing bubble is a paler green
