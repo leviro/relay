@@ -86,8 +86,10 @@ const ACCEPT_TYPES = {
   image: "image/jpeg,image/png,image/gif,image/webp",
   video: "video/mp4,video/webm,video/quicktime",
   audio: "audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a",
-  document:
-    "application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
+  // WhatsApp and Telegram both accept an arbitrary file as a document, so the
+  // picker does not narrow it to office formats — the server's allowlist is
+  // the boundary, and a picker stricter than the server just hides valid files.
+  document: "",
   album:
     "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime",
 };
@@ -436,6 +438,9 @@ export default function Compose() {
   const previewText = toWhatsApp(text);
   const previewCaption = toWhatsApp(caption);
   const acceptTypes = ACCEPT_TYPES[messageType] || "";
+  // One source for "which formats can this target take", so the type buttons
+  // and the effect that clears an invalid selection cannot drift apart.
+  const blockedTypes = UNSUPPORTED_TYPES_BY_TARGET[targetType] ?? [];
 
   const displayTargetName = (() => {
     if (targetName)
@@ -1349,7 +1354,7 @@ export default function Compose() {
                         <i className="fa-solid fa-music" />
                         {t("messageType.audio")}
                       </button>
-                      {targetType !== "status" && targetType !== "channel" && (
+                      {!blockedTypes.includes("document") && (
                         <button
                           type="button"
                           className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "document" ? "btn-neutral" : "btn-ghost"}`}
@@ -1362,7 +1367,7 @@ export default function Compose() {
                           {t("messageType.document")}
                         </button>
                       )}
-                      {targetType !== "status" && (
+                      {!blockedTypes.includes("album") && (
                         <button
                           type="button"
                           className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "album" ? "btn-neutral" : "btn-ghost"}`}

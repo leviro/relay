@@ -9,6 +9,8 @@ import express from "express";
 import multer from "multer";
 import apiController from "../controllers/apiController.js";
 import apiExtras from "../controllers/apiExtrasController.js";
+import { config } from "../lib/config.js";
+import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireApiKey } from "../middleware/apiAuth.js";
 import { apiResponse } from "../middleware/apiResponse.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -30,9 +32,11 @@ const storage = multer.diskStorage({
   },
 });
 
+const API_MAX_UPLOAD_BYTES = config.upload.maxFileSize;
+
 const upload = multer({
   storage: storage,
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
+  limits: { fileSize: API_MAX_UPLOAD_BYTES },
 });
 
 // Apply standard response helper to all API routes
@@ -47,7 +51,9 @@ tokenRoutes.use(apiResponse);
 router.post(
   "/messages/send",
   requireApiKey,
-  upload.single("media"),
+  handleUploadErrors(upload.single("media"), {
+    maxBytes: API_MAX_UPLOAD_BYTES,
+  }),
   apiController.sendMessage,
 );
 
@@ -80,7 +86,9 @@ router.delete(
 router.post(
   "/status",
   requireApiKey,
-  upload.single("media"),
+  handleUploadErrors(upload.single("media"), {
+    maxBytes: API_MAX_UPLOAD_BYTES,
+  }),
   apiExtras.sendStatus,
 );
 

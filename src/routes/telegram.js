@@ -4,6 +4,7 @@
 
 import { Router } from "express";
 import * as ctrl from "../controllers/telegramController.js";
+import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -31,7 +32,7 @@ router.delete("/links/:id", ctrl.removeLink);
 router.post("/preview", ctrl.previewMessage);
 router.post(
   "/send",
-  ctrl.uploadTelegramMedia.single("media"),
+  handleUploadErrors(ctrl.uploadTelegramMedia.single("media")),
   ctrl.sendMessage,
 );
 
@@ -50,7 +51,7 @@ router.post("/user-session/sync", ctrl.syncUserChats);
 router.get("/user-session/chats", ctrl.getUserChats);
 router.post(
   "/user-session/send",
-  ctrl.uploadTelegramMedia.single("media"),
+  handleUploadErrors(ctrl.uploadTelegramMedia.single("media")),
   ctrl.sendUserMessage,
 );
 

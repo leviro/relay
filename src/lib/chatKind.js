@@ -15,6 +15,22 @@
 export const CHAT_KINDS = ["person", "group", "channel", "status", "unknown"];
 
 /**
+ * Message types WhatsApp refuses for a given kind of chat.
+ *
+ * A channel (newsletter) carries no documents, and a status update carries
+ * neither documents nor albums. Everything else — including a document to a
+ * person or a group — is accepted, which is why this is a short deny-list
+ * rather than a per-kind allow-list.
+ *
+ * Keyed by `waChatKind`, so the compose form (which knows its target type) and
+ * the controller (which only has the JID) can apply the same rule.
+ */
+export const UNSUPPORTED_TYPES_BY_CHAT_KIND = {
+  channel: ["document"],
+  status: ["document", "album"],
+};
+
+/**
  * @param {string|null|undefined} jid
  * @returns {"person"|"group"|"channel"|"status"|"unknown"}
  */

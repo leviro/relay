@@ -10,6 +10,7 @@ import { Router } from "express";
 import multer from "multer";
 import * as templatesController from "../controllers/templatesController.js";
 import { config } from "../lib/config.js";
+import { handleUploadErrors, mimeTypeFilter } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -34,34 +35,10 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage: storage,
   limits: { fileSize: config.upload.maxFileSize },
-  fileFilter: (_req, file, cb) => {
-    // Allow images, videos, audio, and documents
-    const allowedMimes = [
-      "image/jpeg",
-      "image/png",
-      "image/gif",
-      "image/webp",
-      "video/mp4",
-      "video/webm",
-      "video/quicktime",
-      "audio/mpeg",
-      "audio/ogg",
-      "audio/wav",
-      "audio/mp3",
-      "audio/m4a",
-      "application/pdf",
-      "application/msword",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "application/vnd.ms-excel",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "text/plain",
-    ];
-    if (allowedMimes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Invalid file type"));
-    }
-  },
+  // The configured allowlist, not a second hardcoded list: a template's media
+  // is sent through the same pipeline as a composed message, so anything the
+  // send path accepts has to be storable on a template too.
+  fileFilter: mimeTypeFilter(),
 });
 
 // GET /templates - Templates management page
@@ -71,7 +48,7 @@ router.get("/", requireAuth, templatesController.showTemplates);
 router.post(
   "/",
   requireAuth,
-  upload.single("media"),
+  handleUploadErrors(upload.single("media")),
   templatesController.createTemplate,
 );
 

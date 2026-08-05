@@ -198,6 +198,7 @@ export default {
     empty: "No options",
     searchPlaceholder: "Search…",
     clearSelection: "Clear selection",
+    create: 'Add "{value}"',
   },
 
   // The shared vocabulary the server classifies both sides of a mirroring rule

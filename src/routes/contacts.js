@@ -9,6 +9,7 @@ import express from "express";
 import multer from "multer";
 import * as contactsController from "../controllers/contactsController.js";
 import { config } from "../lib/config.js";
+import { extensionFilter, handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = express.Router();
@@ -31,16 +32,10 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage: storage,
   limits: { fileSize: config.upload.maxFileSize }, // 50MB from config
-  fileFilter: (_req, file, cb) => {
-    // Basic CSV/Excel check
-    const allowed = [".csv", ".xlsx"];
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (allowed.includes(ext)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Invalid file type. Only CSV and Excel files are allowed."));
-    }
-  },
+  // By extension: Windows with Excel installed reports a `.csv` as
+  // `application/vnd.ms-excel`, so a mime-type filter would reject the exact
+  // file this endpoint exists to take.
+  fileFilter: extensionFilter([".csv", ".xlsx"]),
 });
 
 router.use(requireAuth);
@@ -54,7 +49,11 @@ router.put("/:id", contactsController.update);
 router.delete("/:id", contactsController.remove);
 
 // Batch Operations
-router.post("/upload", upload.single("file"), contactsController.upload);
+router.post(
+  "/upload",
+  handleUploadErrors(upload.single("file")),
+  contactsController.upload,
+);
 router.post("/validate", contactsController.validateSelected);
 router.post("/validate-batch", contactsController.validateBatch);
 router.post("/:id/validate", contactsController.validateSingle);

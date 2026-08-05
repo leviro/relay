@@ -201,6 +201,7 @@ export default {
     empty: "لا توجد خيارات",
     searchPlaceholder: "بحث…",
     clearSelection: "مسح الاختيار",
+    create: 'إضافة "{value}"',
   },
 
   chatKind: {

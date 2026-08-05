@@ -16,6 +16,7 @@ import {
   toUserDto,
 } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
+import { UNSUPPORTED_TYPES_BY_CHAT_KIND, waChatKind } from "../lib/chatKind.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -32,6 +33,7 @@ import {
   sendValidationError,
 } from "../lib/responseHelpers.js";
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
+import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
@@ -91,13 +93,9 @@ export const upload = multer({
   limits: {
     fileSize: config.upload.maxFileSize,
   },
-  fileFilter: (_req, file, cb) => {
-    if (config.upload.allowedMimeTypes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error(`Invalid file type: ${file.mimetype}`), false);
-    }
-  },
+  // The route wraps this in `handleUploadErrors`, which is what turns a
+  // rejection into a 400 naming the type instead of an unhandled 500.
+  fileFilter: mimeTypeFilter(),
 });
 
 /**
@@ -569,6 +567,20 @@ export async function handleCompose(req, res) {
     if (!supportedTypes.has(messageType)) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, ["Invalid message type"]);
+    }
+
+    // WhatsApp itself refuses a document in a channel and refuses a document or
+    // an album as a status update. The compose form already hides those
+    // combinations; this repeats the rule server-side because a template, the
+    // v1 API or a stale tab can all arrive with one anyway, and WhatsApp's own
+    // refusal surfaces as an opaque failure several minutes later in the queue.
+    const unsupportedForTarget =
+      UNSUPPORTED_TYPES_BY_CHAT_KIND[waChatKind(normalizedJid)] ?? [];
+    if (unsupportedForTarget.includes(messageType)) {
+      cleanupUnclaimedUploads();
+      return sendValidationError(res, [
+        `WhatsApp does not accept a ${messageType} message for this kind of chat`,
+      ]);
     }
 
     // Poll, buttons and list menu. Validated here rather than in the worker so

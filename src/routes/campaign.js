@@ -4,6 +4,7 @@
 
 import { Router } from "express";
 import * as campaignController from "../controllers/campaignController.js";
+import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -18,7 +19,7 @@ router.get("/new", requireAuth, campaignController.showNewCampaign);
 router.post(
   "/",
   requireAuth,
-  campaignController.uploadCampaign.array("media", 10),
+  handleUploadErrors(campaignController.uploadCampaign.array("media", 10)),
   campaignController.handleCreateCampaign,
 );
 

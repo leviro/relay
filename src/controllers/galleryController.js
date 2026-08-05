@@ -14,6 +14,7 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { getSettings, updateSettings } from "../models/Settings.js";
 import {
@@ -47,13 +48,10 @@ const storage = multer.diskStorage({
 export const uploadGalleryMedia = multer({
   storage,
   limits: { fileSize: config.upload.maxFileSize },
-  fileFilter: (_req, file, cb) => {
-    if (config.upload.allowedMimeTypes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error(`Invalid file type: ${file.mimetype}`), false);
-    }
-  },
+  // Rejections are turned into a 400 that names the type by the
+  // `handleUploadErrors` wrapper at the route; unwrapped, multer's `next(err)`
+  // reaches the generic handler and the operator sees a bare 500.
+  fileFilter: mimeTypeFilter(),
 });
 
 function actorOf(req) {

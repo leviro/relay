@@ -102,13 +102,22 @@ export function sendError(res, error, statusCode = 500, details = null) {
 }
 
 /**
- * Send a validation error response
+ * Send a validation error response.
+ *
+ * `error` carries the single reason when there is exactly one, because that is
+ * the field every caller in the client renders — a lone "Validation failed"
+ * toast tells the operator nothing, while `validationErrors` sits unread in the
+ * payload. The array is still sent, unchanged, for the multi-problem case.
  */
 export function sendValidationError(res, errors) {
+  const list = Array.isArray(errors) ? errors : [errors];
+  const single =
+    list.length === 1 && typeof list[0] === "string" ? list[0] : null;
+
   return res.status(400).json({
     success: false,
-    error: "Validation failed",
-    validationErrors: Array.isArray(errors) ? errors : [errors],
+    error: single ?? "Validation failed",
+    validationErrors: list,
   });
 }
 

@@ -5,6 +5,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -70,6 +71,21 @@ export default function TemplatesV2() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  // Categories are whatever the existing templates use — there is no separate
+  // list to manage, so the picker offers what is already in play and lets a new
+  // one be typed rather than forcing a free-text field on every template.
+  const categoryOptions = useMemo(() => {
+    const names = new Set();
+    for (const template of templates) {
+      const name = String(template.category ?? "").trim();
+      if (name) names.add(name);
+    }
+    names.add("general");
+    return [...names]
+      .sort((a, b) => a.localeCompare(b))
+      .map((name) => ({ value: name, label: name }));
+  }, [templates]);
 
   const load = useCallback(async () => {
     try {
@@ -509,13 +525,12 @@ export default function TemplatesV2() {
                     </option>
                   ))}
                 </select>
-                <input
-                  className="input "
-                  placeholder={t("templates.category")}
+                <SearchableSelect
+                  options={categoryOptions}
                   value={form.category}
-                  onChange={(event) =>
-                    setForm({ ...form, category: event.target.value })
-                  }
+                  allowCreate
+                  placeholder={t("templates.category")}
+                  onChange={(category) => setForm({ ...form, category })}
                 />
               </div>
               {form.messageType !== "text" && (
@@ -606,12 +621,13 @@ export default function TemplatesV2() {
                     </option>
                   ))}
                 </select>
-                <input
-                  className="input"
-                  placeholder={t("templates.category")}
+                <SearchableSelect
+                  options={categoryOptions}
                   value={editForm.category}
-                  onChange={(event) =>
-                    setEditForm({ ...editForm, category: event.target.value })
+                  allowCreate
+                  placeholder={t("templates.category")}
+                  onChange={(category) =>
+                    setEditForm({ ...editForm, category })
                   }
                 />
               </div>

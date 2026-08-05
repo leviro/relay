@@ -28,6 +28,10 @@ import { useTranslation } from "../lib/i18n.jsx";
  * @param {boolean} [props.groupBy] render section headers from each option's `group`
  * @param {boolean} [props.disabled]
  * @param {string} [props.emptyText] shown when `options` is empty
+ * @param {boolean} [props.allowCreate] offer the typed text as a new value when
+ *   it matches no option — for fields like a template's category, where the set
+ *   of values is whatever has been used so far rather than a fixed list
+ * @param {(query: string) => string} [props.createLabel] the "add «x»" row's text
  * @param {string} [props.id]
  */
 export default function SearchableSelect({
@@ -38,6 +42,8 @@ export default function SearchableSelect({
   groupBy = false,
   disabled = false,
   emptyText,
+  allowCreate = false,
+  createLabel,
   id,
 }) {
   const { t } = useTranslation();
@@ -81,6 +87,19 @@ export default function SearchableSelect({
       items: byGroup.get(name),
     }));
   }, [filtered, groupBy]);
+
+  // The typed text, when it is a new value rather than one of the options.
+  // Compared case-insensitively so "Sales" does not become a second category
+  // alongside "sales".
+  const creatable = useMemo(() => {
+    if (!allowCreate) return null;
+    const typed = query.trim();
+    if (!typed) return null;
+    const exists = options.some(
+      (option) => option.label.toLowerCase() === typed.toLowerCase(),
+    );
+    return exists ? null : typed;
+  }, [allowCreate, options, query]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -140,7 +159,15 @@ export default function SearchableSelect({
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      if (filtered[highlighted]) selectOption(filtered[highlighted]);
+      if (filtered[highlighted]) {
+        selectOption(filtered[highlighted]);
+      } else if (creatable) {
+        // Typing a name nothing matches and pressing Enter is the fastest way
+        // to add one; without this the only route is a mouse click.
+        onChange(creatable, null);
+        close();
+        inputRef.current?.blur();
+      }
       return;
     }
     if (event.key === "ArrowDown") {
@@ -155,7 +182,11 @@ export default function SearchableSelect({
     }
   }
 
-  const displayValue = open ? query : (selected?.label ?? "");
+  // With `allowCreate` the value can be one no option carries, so it falls back
+  // to the raw value instead of rendering an empty box.
+  const displayValue = open
+    ? query
+    : (selected?.label ?? (allowCreate ? (value ?? "") : ""));
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -198,7 +229,25 @@ export default function SearchableSelect({
             style={{ position: "fixed", ...position }}
             className="z-[100] max-h-72 overflow-y-auto rounded-box border border-base-200 bg-base-100 p-1 shadow-lg"
           >
-            {filtered.length === 0 && (
+            {creatable && (
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-start text-sm text-primary transition-colors hover:bg-primary/10"
+                onClick={() => {
+                  onChange(creatable, null);
+                  close();
+                  inputRef.current?.blur();
+                }}
+              >
+                <i className="fa-solid fa-plus text-xs" />
+                <span className="truncate">
+                  {createLabel
+                    ? createLabel(creatable)
+                    : t("select.create", { value: creatable })}
+                </span>
+              </button>
+            )}
+            {filtered.length === 0 && !creatable && (
               <div className="px-3 py-2 text-sm text-base-content/50">
                 {options.length === 0
                   ? (emptyText ?? t("select.empty"))
