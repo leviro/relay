@@ -200,6 +200,21 @@ export default {
     clearSelection: "مسح الاختيار",
   },
 
+  chatKind: {
+    person: "شخص",
+    group: "مجموعة",
+    channel: "قناة",
+    status: "حالة",
+    unknown: "غير معروف",
+  },
+
+  chatType: {
+    private: "خاص",
+    group: "مجموعات",
+    supergroup: "مجموعات",
+    channel: "قنوات",
+  },
+
   backupStatus: {
     never: "لم يعمل بعد",
     running: "قيد التنفيذ",
@@ -981,6 +996,18 @@ export default {
     bots: "بوتات",
     bot: "بوت",
     channel: "قناة",
+    shapeMatched: "متطابقة النوع",
+    shapePerson: "أشخاص",
+    shapeGroup: "مجموعات",
+    shapeChannel: "قنوات",
+    shapeMixed: "مختلطة",
+    shapeMixedHint:
+      "طرفا الربط من نوعين مختلفين من المحادثات — يستحق المراجعة إذا وصلت رسالة إلى مكان غير متوقع.",
+    searchLinks: "ابحث في الروابط…",
+    noMatchingLinks: "لا يوجد رابط يطابق عوامل التصفية",
+    linkCount: "{shown} من {total}",
+    noWaTargets: "لا توجد وجهة على WhatsApp — اربط WhatsApp أولًا",
+    linkNeedsBothSides: "اختر وجهة على WhatsApp ومحادثة على Telegram",
     twoWay: "في الاتجاهين",
     connect: "ربط Telegram",
     syncChats: "مزامنة المحادثات",

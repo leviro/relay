@@ -13,6 +13,7 @@ import {
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { ChannelLink } from "../models/ChannelLink.js";
+import { TelegramChat } from "../models/TelegramChat.js";
 
 const logger = createLogger("channel-links");
 
@@ -33,7 +34,50 @@ export async function listLinks({
   const docs = await ChannelLink.find(filter, CHANNEL_LINK_PROJECTION)
     .sort({ createdAt: -1 })
     .lean();
+
+  // Links created before `telegramType` was stored have none. Rather than
+  // showing them as "unknown" forever, the directory is consulted once for the
+  // whole page — one query, not one per row — and the answer is written back so
+  // the next listing does not need it.
+  await backfillTelegramTypes(docs);
+
   return toChannelLinkDtoList(docs);
+}
+
+/**
+ * @param {object[]} docs lean ChannelLink documents, mutated in place
+ */
+async function backfillTelegramTypes(docs) {
+  const missing = docs.filter((doc) => !doc.telegramType);
+  if (missing.length === 0) return;
+
+  const chats = await TelegramChat.find(
+    { chatId: { $in: missing.map((doc) => String(doc.telegramChatId)) } },
+    { chatId: 1, type: 1 },
+  ).lean();
+  const typeByChat = new Map(
+    chats.map((chat) => [String(chat.chatId), chat.type]),
+  );
+
+  const writes = [];
+  for (const doc of missing) {
+    const type = typeByChat.get(String(doc.telegramChatId));
+    if (!type) continue;
+    doc.telegramType = type;
+    writes.push({
+      updateOne: {
+        filter: { _id: doc._id },
+        update: { $set: { telegramType: type } },
+      },
+    });
+  }
+  if (writes.length > 0) {
+    await ChannelLink.bulkWrite(writes).catch((error) => {
+      // The rows already render correctly from the in-memory patch above; a
+      // failed write just means the next listing re-derives them.
+      logger.warn({ err: error }, "Failed to backfill link chat types");
+    });
+  }
 }
 
 /**
@@ -58,6 +102,7 @@ export async function upsertLink({
   waLabel,
   telegramChatId,
   telegramLabel,
+  telegramType,
   direction = "wa_to_tg",
   note = "",
   enabled = true,
@@ -67,10 +112,28 @@ export async function upsertLink({
   if (!normalizedJid) throw new Error("A valid WhatsApp target is required");
   if (!telegramChatId) throw new Error("A Telegram chat is required");
 
+  // Resolved from the directory when the caller did not supply it, so a link
+  // typed by hand still classifies correctly on the links page.
+  const resolvedType =
+    telegramType ||
+    (
+      await TelegramChat.findOne(
+        { chatId: String(telegramChatId) },
+        { type: 1 },
+      ).lean()
+    )?.type;
+
   const doc = await ChannelLink.findOneAndUpdate(
     { waJid: normalizedJid, telegramChatId: String(telegramChatId) },
     {
-      $set: { waLabel, telegramLabel, direction, note, enabled },
+      $set: {
+        waLabel,
+        telegramLabel,
+        direction,
+        note,
+        enabled,
+        ...(resolvedType ? { telegramType: resolvedType } : {}),
+      },
       $setOnInsert: {
         waJid: normalizedJid,
         telegramChatId: String(telegramChatId),

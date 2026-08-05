@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import ConnectionGate from "../components/ConnectionGate.jsx";
@@ -6,6 +13,7 @@ import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import SearchableSelect from "../components/SearchableSelect.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import {
@@ -87,6 +95,67 @@ const CHAT_TYPE_ICONS = {
   channel: "fa-bullhorn",
 };
 
+/**
+ * Icons for the shared chat vocabulary the server classifies both sides into
+ * (`lib/chatKind.js`). A link's shape is what most rules are chosen by —
+ * "mirror our group into their group" — so it is the primary filter.
+ */
+const KIND_ICONS = {
+  person: "fa-user",
+  group: "fa-users",
+  channel: "fa-bullhorn",
+  status: "fa-circle-notch",
+  unknown: "fa-question",
+};
+
+const LINK_SHAPE_FILTERS = [
+  { key: "all", labelKey: "common.all", icon: "fa-list" },
+  { key: "matched", labelKey: "telegram.shapeMatched", icon: "fa-equals" },
+  { key: "person", labelKey: "telegram.shapePerson", icon: "fa-user" },
+  { key: "group", labelKey: "telegram.shapeGroup", icon: "fa-users" },
+  { key: "channel", labelKey: "telegram.shapeChannel", icon: "fa-bullhorn" },
+  { key: "mixed", labelKey: "telegram.shapeMixed", icon: "fa-shuffle" },
+];
+
+const LINK_STATE_FILTERS = [
+  { key: "all", labelKey: "common.all" },
+  { key: "enabled", labelKey: "common.enabled" },
+  { key: "disabled", labelKey: "common.disabled" },
+];
+
+/**
+ * @param {object} link a ChannelLink DTO
+ * @param {string} key one of `LINK_SHAPE_FILTERS`
+ */
+function matchesLinkShape(link, key) {
+  if (key === "all") return true;
+  if (key === "matched") return link.matchedShape;
+  // A "mixed" rule is one whose two sides are different kinds — a WhatsApp
+  // group feeding a Telegram channel, say. Those are the rules worth finding
+  // when something mirrors somewhere unexpected.
+  if (key === "mixed") return !link.matchedShape;
+  return link.waKind === key || link.telegramKind === key;
+}
+
+/**
+ * Free-text search across everything on the row that identifies it: both
+ * labels, both ids, and the operator's own note.
+ */
+function matchesLinkSearch(link, needle) {
+  if (!needle) return true;
+  const haystack = [
+    link.waLabel,
+    link.waJid,
+    link.telegramLabel,
+    link.telegramChatId,
+    link.note,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
 const STATUS_CLASSES = {
   pending: "badge-warning",
   scheduled: "badge-info",
@@ -105,6 +174,9 @@ export default function Telegram() {
   const [account, setAccount] = useState(null);
   const [chats, setChats] = useState([]);
   const [links, setLinks] = useState([]);
+  const [linkShapeFilter, setLinkShapeFilter] = useState("all");
+  const [linkStateFilter, setLinkStateFilter] = useState("all");
+  const [linkSearch, setLinkSearch] = useState("");
   const [messages, setMessages] = useState([]);
   const [stats, setStats] = useState({});
   const [waTargets, setWaTargets] = useState([]);
@@ -135,6 +207,42 @@ export default function Telegram() {
   const [userBusy, setUserBusy] = useState(false);
   const [userSendChat, setUserSendChat] = useState("");
   const [userSendText, setUserSendText] = useState("");
+
+  // The picker takes {value, label, group, meta}. `meta` carries the id so the
+  // dropdown can disambiguate two chats with the same display name, which a
+  // directory of groups routinely has.
+  const waTargetOptions = useMemo(
+    () =>
+      waTargets.map((target) => ({
+        value: target.jid,
+        label: target.label,
+        group: t(target.kindKey),
+        meta: target.jid,
+      })),
+    [waTargets, t],
+  );
+
+  const telegramChatOptions = useMemo(
+    () =>
+      chats.map((chat) => ({
+        value: chat.chatId,
+        label: chat.label,
+        group: t(`chatType.${chat.type}`, { defaultValue: chat.type }),
+        meta: String(chat.chatId),
+      })),
+    [chats, t],
+  );
+
+  const visibleLinks = useMemo(() => {
+    const needle = linkSearch.trim().toLowerCase();
+    return links.filter(
+      (link) =>
+        matchesLinkShape(link, linkShapeFilter) &&
+        (linkStateFilter === "all" ||
+          link.enabled === (linkStateFilter === "enabled")) &&
+        matchesLinkSearch(link, needle),
+    );
+  }, [links, linkShapeFilter, linkStateFilter, linkSearch]);
 
   const load = useCallback(async () => {
     try {
@@ -289,6 +397,13 @@ export default function Telegram() {
 
   async function saveLink(event) {
     event.preventDefault();
+    // SearchableSelect is not a native control, so `required` on the form does
+    // not cover it — without this the submit reaches the server just to be
+    // refused there.
+    if (!linkForm.waJid || !linkForm.telegramChatId) {
+      notify(t("telegram.linkNeedsBothSides"), "error");
+      return;
+    }
     const chat = chats.find((c) => c.chatId === linkForm.telegramChatId);
     const target = waTargets.find((t) => t.jid === linkForm.waJid);
     const data = await mutate(
@@ -860,105 +975,209 @@ export default function Telegram() {
                 </button>
               </div>
 
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                {LINK_SHAPE_FILTERS.map((entry) => (
+                  <button
+                    type="button"
+                    key={entry.key}
+                    className={`btn btn-xs gap-1.5 ${
+                      linkShapeFilter === entry.key
+                        ? "btn-primary"
+                        : "btn-ghost"
+                    }`}
+                    onClick={() => setLinkShapeFilter(entry.key)}
+                  >
+                    <i className={`fa-solid ${entry.icon}`} />
+                    {t(entry.labelKey)}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <label className="input input-sm flex flex-1 items-center gap-2 sm:max-w-xs">
+                  <i className="fa-solid fa-magnifying-glass opacity-50" />
+                  <input
+                    type="search"
+                    className="grow"
+                    placeholder={t("telegram.searchLinks")}
+                    value={linkSearch}
+                    onChange={(event) => setLinkSearch(event.target.value)}
+                  />
+                </label>
+                <div className="join">
+                  {LINK_STATE_FILTERS.map((entry) => (
+                    <button
+                      type="button"
+                      key={entry.key}
+                      className={`btn join-item btn-xs ${
+                        linkStateFilter === entry.key ? "btn-active" : ""
+                      }`}
+                      onClick={() => setLinkStateFilter(entry.key)}
+                    >
+                      {t(entry.labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-base-content/60">
+                  {t("telegram.linkCount", {
+                    shown: formatCount(visibleLinks.length),
+                    total: formatCount(links.length),
+                  })}
+                </span>
+              </div>
+
               <DataTable
                 columns={[
                   "WhatsApp",
                   t("telegram.direction"),
                   "Telegram",
                   t("telegram.mirrored"),
+                  {
+                    label: t("queue.created"),
+                    className: "hidden lg:table-cell",
+                  },
                   t("common.actions"),
                 ]}
-                empty={links.length === 0}
+                empty={visibleLinks.length === 0}
                 emptyIcon="fa-link"
-                emptyText={t("telegram.noLinks")}
+                emptyText={
+                  links.length === 0
+                    ? t("telegram.noLinks")
+                    : t("telegram.noMatchingLinks")
+                }
                 containerClassName="overflow-x-auto w-full"
                 tableClassName="table table-zebra w-full"
               >
-                {links.map((link) => (
-                  <tr key={link.id} className="hover">
-                    <td>
-                      <p className="font-medium">{link.waLabel}</p>
-                      <p className="font-mono text-xs opacity-60">
-                        {link.waJid}
-                      </p>
-                    </td>
-                    <td>
-                      <span className="badge badge-outline badge-sm">
-                        {t(`telegramDirection.${link.direction}`, {
-                          defaultValue: link.directionLabel,
-                        })}
-                      </span>
-                    </td>
-                    <td>
-                      <p className="font-medium">{link.telegramLabel}</p>
-                      <p className="font-mono text-xs opacity-60">
-                        {link.telegramChatId}
-                      </p>
-                    </td>
-                    <td className="text-sm">
-                      {link.mirroredCount > 0 ? (
-                        <>
-                          {t("telegram.mirroredTimes", {
-                            count: link.mirroredCount,
+                {visibleLinks.map((link) => (
+                  <Fragment key={link.id}>
+                    <tr className={`hover ${link.enabled ? "" : "opacity-60"}`}>
+                      <td>
+                        <p className="flex items-center gap-1.5 font-medium">
+                          <i
+                            className={`fa-solid ${KIND_ICONS[link.waKind]} text-xs opacity-60`}
+                            title={t(`chatKind.${link.waKind}`, {
+                              defaultValue: link.waKind,
+                            })}
+                          />
+                          {link.waLabel}
+                        </p>
+                        {/* A JID is an identifier: bidi reordering makes one
+                          unreadable, so it stays LTR in both locales. */}
+                        <p dir="ltr" className="font-mono text-xs opacity-60">
+                          {link.waJid}
+                        </p>
+                      </td>
+                      <td>
+                        <span className="badge badge-outline badge-sm">
+                          {t(`telegramDirection.${link.direction}`, {
+                            defaultValue: link.directionLabel,
                           })}
-                          <span className="block text-xs opacity-60">
-                            {formatDateTime(link.lastMirroredAt)}
+                        </span>
+                        {!link.matchedShape && (
+                          <span
+                            className="badge badge-ghost badge-sm mt-1 block gap-1"
+                            title={t("telegram.shapeMixedHint")}
+                          >
+                            <i className="fa-solid fa-shuffle text-xs" />
+                            {t("telegram.shapeMixed")}
                           </span>
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          className="toggle toggle-sm"
-                          checked={link.enabled}
-                          aria-label={
-                            link.enabled
-                              ? t("telegram.disableLink")
-                              : t("telegram.enableLink")
-                          }
-                          onChange={() =>
-                            mutate(
-                              `/telegram/links/${link.id}`,
-                              {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  enabled: !link.enabled,
-                                }),
-                              },
-                              t("telegram.linkUpdated"),
-                            )
-                          }
-                        />
-                        <ActionMenu
-                          label={t("telegram.linkActions")}
-                          buttonClassName="btn btn-ghost btn-xs btn-square"
-                          menuClassName="w-40"
-                        >
-                          <li>
-                            <button
-                              type="button"
-                              className="gap-2 text-error"
-                              onClick={() =>
-                                mutate(
-                                  `/telegram/links/${link.id}`,
-                                  { method: "DELETE" },
-                                  t("telegram.linkRemoved"),
-                                )
-                              }
-                            >
-                              <i className="fa-solid fa-trash" />
-                              {t("common.remove")}
-                            </button>
-                          </li>
-                        </ActionMenu>
-                      </div>
-                    </td>
-                  </tr>
+                        )}
+                      </td>
+                      <td>
+                        <p className="flex items-center gap-1.5 font-medium">
+                          <i
+                            className={`fa-solid ${KIND_ICONS[link.telegramKind]} text-xs opacity-60`}
+                            title={t(`chatKind.${link.telegramKind}`, {
+                              defaultValue: link.telegramKind,
+                            })}
+                          />
+                          {link.telegramLabel}
+                        </p>
+                        <p dir="ltr" className="font-mono text-xs opacity-60">
+                          {link.telegramChatId}
+                        </p>
+                      </td>
+                      <td className="text-sm">
+                        {link.mirroredCount > 0 ? (
+                          <>
+                            {t("telegram.mirroredTimes", {
+                              count: link.mirroredCount,
+                            })}
+                            <span className="block text-xs opacity-60">
+                              {formatDateTime(link.lastMirroredAt)}
+                            </span>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="hidden lg:table-cell text-xs opacity-60">
+                        {formatDateTime(link.createdAt)}
+                        {link.createdBy && (
+                          <span className="block">{link.createdBy}</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            className="toggle toggle-sm"
+                            checked={link.enabled}
+                            aria-label={
+                              link.enabled
+                                ? t("telegram.disableLink")
+                                : t("telegram.enableLink")
+                            }
+                            onChange={() =>
+                              mutate(
+                                `/telegram/links/${link.id}`,
+                                {
+                                  method: "PATCH",
+                                  headers: {
+                                    "Content-Type": "application/json",
+                                  },
+                                  body: JSON.stringify({
+                                    enabled: !link.enabled,
+                                  }),
+                                },
+                                t("telegram.linkUpdated"),
+                              )
+                            }
+                          />
+                          <ActionMenu
+                            label={t("telegram.linkActions")}
+                            buttonClassName="btn btn-ghost btn-xs btn-square"
+                            menuClassName="w-40"
+                          >
+                            <li>
+                              <button
+                                type="button"
+                                className="gap-2 text-error"
+                                onClick={() =>
+                                  mutate(
+                                    `/telegram/links/${link.id}`,
+                                    { method: "DELETE" },
+                                    t("telegram.linkRemoved"),
+                                  )
+                                }
+                              >
+                                <i className="fa-solid fa-trash" />
+                                {t("common.remove")}
+                              </button>
+                            </li>
+                          </ActionMenu>
+                        </div>
+                      </td>
+                    </tr>
+                    {link.note && (
+                      <tr>
+                        <td colSpan="6" className="py-2 text-xs opacity-70">
+                          <i className="fa-solid fa-note-sticky me-2" />
+                          {link.note}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </DataTable>
             </div>
@@ -1101,47 +1320,42 @@ export default function Telegram() {
                     {t("telegram.whatsAppTarget")}
                   </span>
                 </label>
-                <select
+                {/* A directory of contacts, groups and channels runs into the
+                    hundreds — a native select is unusable at that size, which
+                    is what SearchableSelect exists for. Grouped by kind so the
+                    shape of the link being built is visible while choosing. */}
+                <SearchableSelect
                   id="link-wa"
-                  className="select w-full"
+                  options={waTargetOptions}
+                  groupBy
                   value={linkForm.waJid}
-                  onChange={(event) =>
-                    setLinkForm({ ...linkForm, waJid: event.target.value })
+                  placeholder={t("select.placeholder")}
+                  emptyText={t("telegram.noWaTargets")}
+                  onChange={(value, option) =>
+                    setLinkForm({
+                      ...linkForm,
+                      waJid: value,
+                      waLabel: option?.label || "",
+                    })
                   }
-                  required
-                >
-                  <option value="">{t("select.placeholder")}</option>
-                  {waTargets.map((target) => (
-                    <option key={target.jid} value={target.jid}>
-                      {t(target.kindKey)}: {target.label}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="form-control mb-3">
                 <label htmlFor="link-tg" className="label py-0">
                   <span className="text-sm">{t("telegram.telegramChat")}</span>
                 </label>
-                <select
+                <SearchableSelect
                   id="link-tg"
-                  className="select w-full"
+                  options={telegramChatOptions}
+                  groupBy
                   value={linkForm.telegramChatId}
-                  onChange={(event) =>
-                    setLinkForm({
-                      ...linkForm,
-                      telegramChatId: event.target.value,
-                    })
+                  placeholder={t("select.placeholder")}
+                  emptyText={t("telegram.noChats")}
+                  onChange={(value) =>
+                    setLinkForm({ ...linkForm, telegramChatId: value })
                   }
-                  required
-                >
-                  <option value="">{t("select.placeholder")}</option>
-                  {chats.map((chat) => (
-                    <option key={chat.chatId} value={chat.chatId}>
-                      {chat.label}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="form-control mb-3">

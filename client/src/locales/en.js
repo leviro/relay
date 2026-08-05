@@ -197,6 +197,24 @@ export default {
     clearSelection: "Clear selection",
   },
 
+  // The shared vocabulary the server classifies both sides of a mirroring rule
+  // into (src/lib/chatKind.js), so a "group ↔ group" filter means the same
+  // thing on WhatsApp and on Telegram.
+  chatKind: {
+    person: "Person",
+    group: "Group",
+    channel: "Channel",
+    status: "Status",
+    unknown: "Unknown",
+  },
+
+  chatType: {
+    private: "Private",
+    group: "Groups",
+    supergroup: "Groups",
+    channel: "Channels",
+  },
+
   backupStatus: {
     never: "never",
     running: "running",
@@ -929,6 +947,18 @@ export default {
     bots: "Bots",
     bot: "bot",
     channel: "Channel",
+    shapeMatched: "Like for like",
+    shapePerson: "People",
+    shapeGroup: "Groups",
+    shapeChannel: "Channels",
+    shapeMixed: "Mixed",
+    shapeMixedHint:
+      "The two sides are different kinds of chat — worth checking if something mirrors somewhere unexpected.",
+    searchLinks: "Search links…",
+    noMatchingLinks: "No link matches these filters",
+    linkCount: "{shown} of {total}",
+    noWaTargets: "No WhatsApp target — connect WhatsApp first",
+    linkNeedsBothSides: "Choose a WhatsApp target and a Telegram chat",
     twoWay: "Two-way",
     connect: "Connect Telegram",
     syncChats: "Sync chats",

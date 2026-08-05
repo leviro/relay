@@ -28,6 +28,15 @@ const ChannelLinkSchema = new Schema(
 
     telegramChatId: { type: String, required: true },
     telegramLabel: { type: String },
+    // Denormalized alongside the label, for the same reason: the links page
+    // groups rules by shape (group ↔ group, channel ↔ channel, …) and doing
+    // that from the live directory would be a lookup per row. A link to a chat
+    // the directory has never seen leaves this unset, which reads as "unknown"
+    // rather than as a wrong kind.
+    telegramType: {
+      type: String,
+      enum: ["private", "group", "supergroup", "channel"],
+    },
 
     direction: {
       type: String,
