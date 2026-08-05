@@ -128,6 +128,37 @@ All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). Th
 
 In [src/index.js](src/index.js): helmet → cors → body parsers → cookie-parser → `sanitizeBody()` → CSRF (skipped only for `/api/v1/*`) → audit logging → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
 
+### Guardrails skill
+
+`.claude/skills/web-stack-guardrails/` holds the correctness/security reference
+for this stack (Node/Express, Mongoose, BullMQ, React, bots, deployment). Read
+`SKILL.md` — it is a router — then the one or two files under `references/`
+matching the layer being changed. `security.md` and `ui-a11y-rtl.md` are
+cross-cutting and worth checking even for work that looks purely backend or
+purely visual.
+
+Rules are tagged `[MUST]` / `[SHOULD]` / `[CONTEXTUAL]` / `[AVOID]`; only
+`[MUST]` is non-negotiable. Where this file and the skill disagree, this file
+wins — it describes what the repo actually does.
+
+Things the last audit against it established, so they don't get re-litigated:
+
+- **The Socket.IO handshake is authenticated** ([src/middleware/socketAuth.js](src/middleware/socketAuth.js)).
+  It has to be: `io.emit()` re-broadcasts every worker event, including
+  `wa:qr`, and anyone holding that QR can pair their own device to the
+  operator's WhatsApp account. Origin is enforced in `allowRequest`, not
+  `cors` — `cors` only covers long-polling, and browsers don't apply CORS to
+  WebSocket connections at all.
+- **`sendError` redacts internal error text in production**
+  ([src/lib/responseHelpers.js](src/lib/responseHelpers.js)) by matching on
+  content, since controllers pass `err.message` through as a string and
+  nothing else distinguishes a driver message from deliberate copy.
+- **Every outbound `fetch` carries a timeout.** Inside a queue handler an
+  unbounded await means BullMQ declares the job stalled and runs it twice.
+- **Inbound message deduplication is not implemented, and doesn't need to be**:
+  `messages.upsert` only logs, and mirroring is triggered from the send paths.
+  Adding an inbound handler would make dedup a requirement.
+
 ### Tests
 
 Jest runs with ESM enabled via `node --experimental-vm-modules`. [tests/setup.js](tests/setup.js) sets `NODE_ENV=test` and dummy secrets before any module loads — do not import app code at the top of a test file in a way that triggers config validation before setup runs.
