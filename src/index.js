@@ -32,6 +32,7 @@ import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeCommandQueue } from "./queues/commandQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { closeTelegramQueue } from "./queues/telegramQueue.js";
+import { closeWebhookQueue } from "./queues/webhookQueue.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 // Routes
 import authRoutes from "./routes/auth.js";
@@ -48,6 +49,7 @@ import sessionRoutes from "./routes/session.js";
 import telegramRoutes from "./routes/telegram.js";
 import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
+import webhooksRoutes from "./routes/webhooks.js";
 import { ensureAdminExists } from "./services/auth.js";
 import { setConnectionState, setSyncState } from "./services/sessionState.js";
 
@@ -197,6 +199,7 @@ app.use("/api/campaign", campaignRoutes);
 app.use("/api/templates", templatesMgRoutes);
 app.use("/api/telegram", telegramRoutes);
 app.use("/api/backups", backupsRoutes);
+app.use("/api/webhooks", webhooksRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/api", dashboardRoutes);
 
@@ -414,6 +417,7 @@ async function shutdown(signal) {
     closeMessageQueue(),
     closeTelegramQueue(),
     closeBackupQueue(),
+    closeWebhookQueue(),
   ]);
   await Promise.allSettled([
     redisConnection.quit(),

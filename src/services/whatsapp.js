@@ -24,6 +24,7 @@ import makeWASocket, {
 import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
 import pino from "pino";
 import QRCode from "qrcode";
+import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
 import {
   buildInteractiveProto,
   buildPollContent,
@@ -766,10 +767,40 @@ export function isReadyForMessages() {
 }
 
 /**
+ * WhatsApp's own receipt levels, from `proto.WebMessageInfo.Status`. Named here
+ * rather than compared as bare numbers, because `>= 3` in a receipt handler is
+ * unreadable and `>= 4` is indistinguishable from a typo.
+ */
+const WA_MESSAGE_STATUS = { DELIVERED: 3, READ: 4 };
+
+/** Highest receipt level seen per message id, to suppress duplicate webhooks. */
+const lastReceiptStatus = new Map();
+const RECEIPT_CACHE_LIMIT = 5_000;
+
+/**
  * Forward worker state to the configured cross-process event broadcaster.
  */
 function broadcast(event, data) {
   eventBroadcaster?.publish?.(event, data);
+}
+
+/**
+ * Fire an outbound webhook without making it the caller's problem.
+ *
+ * Imported lazily so the webhook service — and the Mongo model and BullMQ queue
+ * behind it — is only loaded in a process that actually reaches this code, and
+ * awaited nowhere: a connection event must not wait on somebody's HTTP endpoint,
+ * and a broken integration must never take the WhatsApp socket down with it.
+ *
+ * @param {string} event a `WEBHOOK_EVENTS` value
+ * @param {object} payload
+ */
+function notifyWebhook(event, payload) {
+  import("./webhooks.js")
+    .then(({ emitWebhookEvent }) => emitWebhookEvent(event, payload))
+    .catch((error) => {
+      logger.error({ err: error, event }, "Webhook dispatch failed");
+    });
 }
 
 /**
@@ -1052,6 +1083,15 @@ async function createConnection(manual = true) {
         broadcast("qr", { raw: qr });
       }
 
+      // The QR itself is deliberately not in the payload. Anyone holding it can
+      // pair their own device to this WhatsApp account, and a webhook body
+      // travels to an operator-supplied URL over a channel this app does not
+      // control. The event says a QR is waiting; the dashboard shows it.
+      notifyWebhook(WEBHOOK_EVENTS.SESSION_QR, {
+        status: "qr",
+        message: "A new QR code is waiting in the dashboard",
+      });
+
       await updateSessionInDb("qr");
     }
 
@@ -1078,6 +1118,12 @@ async function createConnection(manual = true) {
         status: "disconnected",
         directorySyncing: false,
         error: lastDisconnect?.error?.message,
+      });
+      notifyWebhook(WEBHOOK_EVENTS.SESSION_DISCONNECTED, {
+        status: "disconnected",
+        statusCode,
+        willReconnect: Boolean(isManualStart),
+        error: lastDisconnect?.error?.message || null,
       });
 
       await updateSessionInDb("disconnected");
@@ -1143,6 +1189,12 @@ async function createConnection(manual = true) {
         directorySyncing: true,
         sync: syncState, // Include sync state
       });
+      notifyWebhook(WEBHOOK_EVENTS.SESSION_CONNECTED, {
+        status: "connected",
+        phoneNumber: connectionState.phoneNumber || null,
+        name: connectionState.name || null,
+        connectedAt: connectionState.lastConnected,
+      });
 
       await updateSessionInDb(
         "connected",
@@ -1207,6 +1259,46 @@ async function createConnection(manual = true) {
           sync: syncState,
         });
       }
+    }
+  });
+
+  // Delivery and read receipts for messages this account sent.
+  //
+  // Baileys reports them as a status *number* on `messages.update`, and the
+  // numbers are cumulative: a read message reports 4, having already reported
+  // 3. `lastReceiptStatus` keeps the highest value seen per message so a
+  // repeated or out-of-order update does not fire the same webhook twice —
+  // WhatsApp re-sends receipts freely, especially after a reconnect.
+  sock.ev.on("messages.update", (updates) => {
+    if (connectionGeneration !== sessionGeneration) return;
+
+    for (const { key, update } of updates) {
+      const status = Number(update?.status);
+      if (!key?.fromMe || !key.id || !Number.isFinite(status)) continue;
+
+      const previous = lastReceiptStatus.get(key.id) ?? 0;
+      if (status <= previous) continue;
+      lastReceiptStatus.set(key.id, status);
+      if (lastReceiptStatus.size > RECEIPT_CACHE_LIMIT) {
+        // A plain Map iterates in insertion order, so the oldest entry is the
+        // first one — enough to bound memory on a long-lived socket.
+        lastReceiptStatus.delete(lastReceiptStatus.keys().next().value);
+      }
+
+      const event =
+        status >= WA_MESSAGE_STATUS.READ
+          ? WEBHOOK_EVENTS.MESSAGE_READ
+          : status >= WA_MESSAGE_STATUS.DELIVERED
+            ? WEBHOOK_EVENTS.MESSAGE_DELIVERED
+            : null;
+      if (!event) continue;
+
+      notifyWebhook(event, {
+        messageId: key.id,
+        jid: key.remoteJid || null,
+        status,
+        at: new Date().toISOString(),
+      });
     }
   });
 

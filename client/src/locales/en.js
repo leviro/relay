@@ -34,6 +34,7 @@ export default {
     confirm: "Confirm",
     search: "Search",
     filter: "Filter",
+    copy: "Copy",
     clear: "Clear",
     refresh: "Refresh",
     retry: "Try again",
@@ -109,6 +110,7 @@ export default {
     telegram: "Telegram",
     apiAccess: "API Access",
     backups: "Backups",
+    webhooks: "Webhooks",
     logs: "Logs",
     settings: "Settings",
     appName: "WA Scheduler",
@@ -200,6 +202,80 @@ export default {
     running: "running",
     success: "success",
     failed: "failed",
+  },
+
+  // Event names are a public contract with somebody else's integration, so the
+  // dotted identifier is never translated — only the sentence describing it.
+  webhookEvent: {
+    "session.connected": "WhatsApp connected",
+    "session.disconnected": "WhatsApp disconnected",
+    "session.qr": "New QR code waiting",
+    "message.sent": "Message sent",
+    "message.failed": "Message failed",
+    "message.delivered": "Message delivered",
+    "message.read": "Message read",
+    "campaign.started": "Campaign started",
+    "campaign.progress": "Campaign progress",
+    "campaign.completed": "Campaign completed",
+  },
+
+  webhooks: {
+    title: "Webhooks",
+    subtitle:
+      "Have this server POST an event to your own endpoint when something happens.",
+    add: "New webhook",
+    addTitle: "New webhook",
+    editTitle: "Edit webhook",
+    empty: "No webhook yet",
+    emptyHint:
+      "Add one to have deliveries, failures and connection changes pushed to your own service instead of polling for them.",
+    name: "Name",
+    url: "Endpoint URL",
+    urlHint:
+      "Must be reachable from this server over http or https. Private and loopback addresses are refused.",
+    events: "Events",
+    description: "Notes",
+    pickEvent: "Choose at least one event",
+    saved: "Webhook saved",
+    deleted: "Webhook deleted",
+    deleteTitle: "Delete this webhook?",
+    deleteBody: "“{name}” will stop receiving events immediately.",
+    deleteConfirm: "Delete webhook",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    enable: "Enable",
+    disable: "Disable",
+    test: "Send test",
+    testOk: "Endpoint answered {status}",
+    lastDelivery: "Last delivery",
+    counts: "Delivered / failed",
+    secret: "Signing secret",
+    rotate: "Rotate secret",
+    rotateTitle: "Rotate the signing secret?",
+    rotateBody:
+      "The current secret stops working the moment the new one is issued. Any receiver still verifying with the old one will reject every delivery until you update it.",
+    rotateConfirm: "Rotate secret",
+    secretTitle: "Your signing secret",
+    secretOnce:
+      "This is the only time it is shown. It is stored encrypted and cannot be read back.",
+    // Angle brackets, not braces: `{timestamp}` would look like an
+    // interpolation placeholder in a catalogue where braces mean exactly that.
+    secretUsage:
+      "Verify a delivery by computing HMAC-SHA256 over “<timestamp>.<body>” with this secret and comparing it to the X-WA-Signature header.",
+    secretSaved: "I have saved it",
+    copyFailed: "Could not copy to the clipboard",
+    closeForm: "Close webhook form",
+    closeSecret: "Close secret dialog",
+    group: {
+      session: "Connection",
+      message: "Messages",
+      campaign: "Campaigns",
+    },
+    status: {
+      never: "not yet delivered",
+      success: "delivered",
+      failed: "failed",
+    },
   },
 
   backupTrigger: {

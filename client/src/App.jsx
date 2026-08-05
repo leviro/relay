@@ -28,6 +28,7 @@ const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
 const Session = lazy(() => import("./pages/Session.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Telegram = lazy(() => import("./pages/Telegram.jsx"));
+const Webhooks = lazy(() => import("./pages/Webhooks.jsx"));
 // The versioned template manager (edit history, restore, campaign pinning) is
 // the one the nav points at; `QuickTemplates` is the older snippet list that
 // Compose's insert dropdown reads from.
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="/templates/quick" element={<QuickTemplates />} />
               <Route path="/api-access" element={<ApiAccess />} />
               <Route path="/backups" element={<Backups />} />
+              <Route path="/webhooks" element={<Webhooks />} />
               <Route path="/session" element={<Session />} />
               <Route path="/queue" element={<Queue />} />
               <Route path="/logs" element={<Logs />} />
