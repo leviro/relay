@@ -3,7 +3,13 @@ import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { apiJson } from "../lib/api.js";
-import { formatDateTime, formatDayShort, parseDate } from "../lib/date.js";
+import {
+  formatCount,
+  formatDateTime,
+  formatDayShort,
+  parseDate,
+} from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const typeIcon = {
   text: "fa-message",
@@ -13,16 +19,21 @@ const typeIcon = {
 };
 
 function CountdownBadge({ scheduleAt }) {
+  const { t } = useTranslation();
   const target = parseDate(scheduleAt);
   if (!target) {
-    return <span className="badge badge-ghost badge-sm">no schedule</span>;
+    return (
+      <span className="badge badge-ghost badge-sm">
+        {t("scheduled.noSchedule")}
+      </span>
+    );
   }
   const diff = target.getTime() - Date.now();
   if (diff <= 0) {
     return (
       <span className="badge badge-info badge-sm gap-1">
         <i className="fa-solid fa-spinner fa-spin" />
-        processing soon
+        {t("scheduled.processingSoon")}
       </span>
     );
   }
@@ -31,12 +42,15 @@ function CountdownBadge({ scheduleAt }) {
   return (
     <span className="badge badge-ghost badge-sm">
       <i className="fa-solid fa-hourglass-half me-1" />
-      {hours > 0 ? `in ${hours}h ${mins}m` : `in ${mins} minutes`}
+      {hours > 0
+        ? t("scheduled.inHoursMinutes", { hours, minutes: mins })
+        : t("scheduled.inMinutes", { count: mins })}
     </span>
   );
 }
 
 export default function Scheduled() {
+  const { t } = useTranslation();
   const [upcoming, setUpcoming] = useState([]);
   const [countByDate, setCountByDate] = useState([]);
   const [error, setError] = useState(null);
@@ -48,11 +62,11 @@ export default function Scheduled() {
         setUpcoming(data.upcoming || []);
         setCountByDate(data.countByDate || []);
       } catch (err) {
-        setError(err.message || "Failed to load scheduled messages");
+        setError(err.message || t("scheduled.loadFailed"));
       }
     }
     load();
-  }, []);
+  }, [t]);
 
   return (
     <DashboardLayout>
@@ -61,10 +75,10 @@ export default function Scheduled() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-clock text-primary" />
-              Scheduled Messages
+              {t("scheduled.title")}
             </h1>
             <p className="text-base-content/60 mt-1">
-              View and manage your upcoming messages
+              {t("scheduled.subtitle")}
             </p>
           </div>
           <Link
@@ -72,7 +86,7 @@ export default function Scheduled() {
             className="btn btn-primary w-full gap-2 sm:w-auto"
           >
             <i className="fa-solid fa-plus" />
-            Schedule New
+            {t("scheduled.scheduleNew")}
           </Link>
         </div>
 
@@ -87,7 +101,7 @@ export default function Scheduled() {
             <div className="card-body">
               <h2 className="card-title gap-2">
                 <i className="fa-solid fa-calendar-days text-info" />
-                Schedule Overview
+                {t("scheduled.overview")}
               </h2>
               {countByDate.length > 0 ? (
                 <>
@@ -100,7 +114,7 @@ export default function Scheduled() {
                             {formatDayShort(item.date)}
                           </span>
                           <span className="badge badge-primary">
-                            {item.count}
+                            {formatCount(item.count)}
                           </span>
                         </div>
                       </li>
@@ -109,14 +123,14 @@ export default function Scheduled() {
                   <div className="card-actions justify-end mt-4">
                     <Link to="/calendar" className="btn btn-ghost btn-sm gap-2">
                       <i className="fa-solid fa-calendar" />
-                      View Calendar
+                      {t("scheduled.viewCalendar")}
                     </Link>
                   </div>
                 </>
               ) : (
                 <div className="text-center py-8 text-base-content/60">
                   <i className="fa-solid fa-calendar-xmark text-4xl opacity-30 mb-4" />
-                  <p className="text-sm">Nothing to summarize yet</p>
+                  <p className="text-sm">{t("scheduled.nothingToSummarize")}</p>
                 </div>
               )}
             </div>
@@ -127,7 +141,7 @@ export default function Scheduled() {
               <div className="card-body">
                 <h2 className="card-title gap-2">
                   <i className="fa-solid fa-list-ol text-warning" />
-                  Upcoming Messages
+                  {t("scheduled.upcoming")}
                 </h2>
                 {upcoming.length > 0 ? (
                   <div className="space-y-4 mt-4">
@@ -148,12 +162,16 @@ export default function Scheduled() {
                                   <i
                                     className={`fa-solid ${typeIcon[job.type] || "fa-message"}`}
                                   />
-                                  {job.type}
+                                  {t(`messageType.${job.type}`, {
+                                    defaultValue: job.type,
+                                  })}
                                 </span>
                                 {job.recurrence && (
                                   <span className="badge badge-sm badge-primary gap-1 capitalize">
                                     <i className="fa-solid fa-repeat" />
-                                    {job.recurrence}
+                                    {t(`recurrence.${job.recurrence}`, {
+                                      defaultValue: job.recurrence,
+                                    })}
                                   </span>
                                 )}
                                 {job.text && (
@@ -174,7 +192,7 @@ export default function Scheduled() {
                               </p>
                               {job.projected && (
                                 <p className="mt-1 text-xs text-primary">
-                                  Upcoming recurring occurrence
+                                  {t("scheduled.projected")}
                                 </p>
                               )}
                             </div>
@@ -186,13 +204,13 @@ export default function Scheduled() {
                 ) : (
                   <div className="text-center py-12 text-base-content/60">
                     <i className="fa-solid fa-calendar-xmark text-6xl opacity-30 mb-4" />
-                    <p className="text-xl">No scheduled messages</p>
+                    <p className="text-xl">{t("dashboard.noScheduled")}</p>
                     <p className="text-sm mt-2 opacity-70">
-                      Schedule your first message to get started
+                      {t("scheduled.emptyHint")}
                     </p>
                     <Link to="/compose" className="btn btn-primary mt-4 gap-2">
                       <i className="fa-solid fa-plus" />
-                      Schedule a message
+                      {t("dashboard.scheduleMessage")}
                     </Link>
                   </div>
                 )}

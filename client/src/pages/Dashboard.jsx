@@ -4,7 +4,8 @@ import { Link } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import { apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const typeIcon = {
   text: "fa-message",
@@ -29,17 +30,18 @@ function statusIcon(status) {
       : "fa-circle-xmark";
 }
 
-function statusTitle(status) {
+function statusKey(status) {
   return status === "connected"
-    ? "Connected"
+    ? "connection.connected"
     : status === "connecting"
-      ? "Connecting..."
+      ? "connection.connecting"
       : status === "qr"
-        ? "Waiting for QR scan"
-        : "Disconnected";
+        ? "connection.waitingForScan"
+        : "connection.disconnected";
 }
 
 export default function Dashboard() {
+  const { t } = useTranslation();
   const [connectionState, setConnectionState] = useState({
     status: "disconnected",
   });
@@ -60,11 +62,11 @@ export default function Dashboard() {
         setStats(data.stats || {});
         setUpcoming(data.upcoming || []);
       } catch (err) {
-        setError(err.message || "Failed to load dashboard");
+        setError(err.message || t("dashboard.loadFailed"));
       }
     }
     load();
-  }, []);
+  }, [t]);
 
   return (
     <DashboardLayout>
@@ -81,7 +83,7 @@ export default function Dashboard() {
             className={`badge gap-1.5 py-3 ${statusClass(connectionState.status).replace("alert-", "badge-")}`}
           >
             <i className={`fa-solid ${statusIcon(connectionState.status)}`} />
-            {statusTitle(connectionState.status)}
+            {t(statusKey(connectionState.status))}
             {(connectionState.phoneNumber || connectionState.name) && (
               <span className="opacity-75">
                 · {connectionState.phoneNumber || connectionState.name}
@@ -90,7 +92,7 @@ export default function Dashboard() {
           </span>
           <Link to="/session" className="btn btn-ghost btn-xs gap-1.5">
             <i className="fa-solid fa-mobile-screen" />
-            Manage Session
+            {t("dashboard.manageSession")}
           </Link>
         </div>
 
@@ -102,10 +104,14 @@ export default function Dashboard() {
             <div className="stat-figure text-primary">
               <i className="fa-solid fa-clock-rotate-left text-3xl" />
             </div>
-            <div className="stat-title text-base-content/75">Pending</div>
-            <div className="stat-value text-primary">{stats.pending || 0}</div>
+            <div className="stat-title text-base-content/75">
+              {t("dashboard.pending")}
+            </div>
+            <div className="stat-value text-primary">
+              {formatCount(stats.pending || 0)}
+            </div>
             <div className="stat-desc text-base-content/75">
-              Messages in queue
+              {t("dashboard.pendingDesc")}
             </div>
           </div>
 
@@ -116,12 +122,14 @@ export default function Dashboard() {
             <div className="stat-figure text-warning">
               <i className="fa-solid fa-calendar-check text-3xl" />
             </div>
-            <div className="stat-title text-base-content/75">Scheduled</div>
+            <div className="stat-title text-base-content/75">
+              {t("dashboard.scheduled")}
+            </div>
             <div className="stat-value text-warning">
-              {stats.scheduled || 0}
+              {formatCount(stats.scheduled || 0)}
             </div>
             <div className="stat-desc text-base-content/75">
-              Upcoming messages
+              {t("dashboard.scheduledDesc")}
             </div>
           </div>
 
@@ -132,11 +140,15 @@ export default function Dashboard() {
             <div className="stat-figure text-success">
               <i className="fa-solid fa-circle-check text-3xl" />
             </div>
-            <div className="stat-title text-base-content/75">Completed</div>
-            <div className="stat-value text-success">
-              {stats.completed || 0}
+            <div className="stat-title text-base-content/75">
+              {t("dashboard.completed")}
             </div>
-            <div className="stat-desc text-base-content/75">Messages sent</div>
+            <div className="stat-value text-success">
+              {formatCount(stats.completed || 0)}
+            </div>
+            <div className="stat-desc text-base-content/75">
+              {t("dashboard.completedDesc")}
+            </div>
           </div>
 
           <div
@@ -146,10 +158,14 @@ export default function Dashboard() {
             <div className="stat-figure text-error">
               <i className="fa-solid fa-circle-xmark text-3xl" />
             </div>
-            <div className="stat-title text-base-content/75">Failed</div>
-            <div className="stat-value text-error">{stats.failed || 0}</div>
+            <div className="stat-title text-base-content/75">
+              {t("dashboard.failed")}
+            </div>
+            <div className="stat-value text-error">
+              {formatCount(stats.failed || 0)}
+            </div>
             <div className="stat-desc text-base-content/75">
-              Failed deliveries
+              {t("dashboard.failedDesc")}
             </div>
           </div>
         </div>
@@ -159,7 +175,7 @@ export default function Dashboard() {
             <div className="card-body">
               <h2 className="card-title gap-2">
                 <i className="fa-solid fa-bolt text-warning" />
-                Quick Actions
+                {t("dashboard.quickActions")}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
                 <Link
@@ -167,21 +183,21 @@ export default function Dashboard() {
                   className="btn btn-primary btn-lg flex-col h-auto py-4 gap-2 hover-lift"
                 >
                   <i className="fa-solid fa-paper-plane text-2xl" />
-                  <span>Send a Message</span>
+                  <span>{t("dashboard.sendMessage")}</span>
                 </Link>
                 <Link
                   to="/compose"
                   className="btn btn-secondary btn-lg flex-col h-auto py-4 gap-2 hover-lift"
                 >
                   <i className="fa-solid fa-clock text-2xl" />
-                  <span>Schedule a Message</span>
+                  <span>{t("dashboard.scheduleMessage")}</span>
                 </Link>
                 <Link
                   to="/campaign"
                   className="btn btn-accent btn-lg flex-col h-auto py-4 gap-2 hover-lift"
                 >
                   <i className="fa-solid fa-bullhorn text-2xl" />
-                  <span>Create Campaign</span>
+                  <span>{t("dashboard.createCampaign")}</span>
                 </Link>
               </div>
             </div>
@@ -191,13 +207,17 @@ export default function Dashboard() {
             <div className="card-body">
               <h2 className="card-title gap-2">
                 <i className="fa-solid fa-clock text-info" />
-                Upcoming Scheduled Messages
+                {t("dashboard.upcoming")}
               </h2>
               <DataTable
-                columns={["To", "Type", "Scheduled"]}
+                columns={[
+                  t("dashboard.columnTo"),
+                  t("common.type"),
+                  t("nav.scheduled"),
+                ]}
                 empty={upcoming.length === 0}
                 emptyIcon="fa-calendar-xmark"
-                emptyText="No scheduled messages"
+                emptyText={t("dashboard.noScheduled")}
                 tableClassName="table table-sm"
               >
                 {upcoming.map((job) => (
@@ -228,7 +248,7 @@ export default function Dashboard() {
               {upcoming.length > 0 ? (
                 <div className="card-actions justify-end mt-4">
                   <Link to="/scheduled" className="btn btn-ghost btn-sm gap-2">
-                    View All
+                    {t("dashboard.viewAll")}
                     <i className="fa-solid fa-arrow-right" />
                   </Link>
                 </div>
@@ -236,7 +256,7 @@ export default function Dashboard() {
                 <div className="card-actions justify-center mt-4">
                   <Link to="/compose" className="btn btn-primary btn-sm gap-2">
                     <i className="fa-solid fa-plus" />
-                    Schedule a message
+                    {t("dashboard.scheduleMessage")}
                   </Link>
                 </div>
               )}

@@ -100,7 +100,7 @@ function pluralize(catalogue, key, count, tag) {
  * of words they emit without a hook.
  *
  * @param {string} locale
- * @returns {(key: string, values?: Record<string, unknown>) => string}
+ * @returns {(key: string, values?: Record<string, unknown> & {defaultValue?: string}) => string}
  */
 export function createTranslator(locale) {
   const settings = intlSettings(locale);
@@ -121,9 +121,14 @@ export function createTranslator(locale) {
       lookup(catalogue, key) ??
       lookup(fallback, key);
 
-    // The key itself is the last resort — visible enough to be noticed in
-    // review, harmless enough not to break the page.
-    return interpolate(template ?? key, values);
+    // `defaultValue` is for keys built from server data — a message type, a
+    // recurrence, a backup provider. The catalogue covers the values the app
+    // knows about; anything new the API starts returning renders as the raw
+    // value rather than as `messageType.sticker`.
+    //
+    // Without it the key itself is the last resort: visible enough to be
+    // noticed in review, harmless enough not to break the page.
+    return interpolate(template ?? values?.defaultValue ?? key, values);
   };
 }
 
