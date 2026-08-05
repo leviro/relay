@@ -221,7 +221,7 @@ export default function Dashboard() {
                 tableClassName="table table-sm"
               >
                 {upcoming.map((job) => (
-                  <tr key={job._id || job.id || job.job_id} className="hover">
+                  <tr key={job.id || job.job_id} className="hover">
                     <td className="max-w-[150px] truncate font-mono text-sm">
                       {job.jid}
                     </td>

@@ -45,7 +45,7 @@ Ahmed Ali,+201012345678,VIP customer
 Sara Mohamed,+201098765432,`;
 
 function contactId(contact) {
-  return contact.id || contact._id;
+  return contact.id;
 }
 function contactPhone(contact) {
   return contact.phone_number || contact.phoneNumber || "";

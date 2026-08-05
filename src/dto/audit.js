@@ -53,7 +53,6 @@ export function toAuditDto(doc) {
   const timestamp = iso(doc.timestamp) ?? iso(doc.createdAt);
   return {
     id: idOf(doc),
-    _id: idOf(doc),
     user: doc.user ?? "system",
     role: doc.role ?? "user",
     action: doc.action ?? "",

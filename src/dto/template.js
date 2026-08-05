@@ -41,7 +41,6 @@ export function toTemplateDto(doc) {
   if (!doc) return null;
   return {
     id: idOf(doc),
-    _id: idOf(doc),
     name: doc.name ?? "",
     description: doc.description ?? "",
     messageType: doc.messageType ?? "text",
@@ -130,7 +129,6 @@ export function toSimpleTemplateDto(doc) {
   if (!doc) return null;
   return {
     id: idOf(doc),
-    _id: idOf(doc),
     title: doc.title ?? "",
     content: doc.content ?? "",
     type: doc.type ?? "text",

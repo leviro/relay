@@ -205,7 +205,8 @@ export async function handleCreateCampaign(req, res) {
       delayMinSeconds = 3,
       delayMaxSeconds = 8,
       scheduledStartTime,
-      recipientJids, // JSON string array from multipart
+      recipientJids, // JSON string array on the multipart path
+      recipients: recipientList, // already an array on the JSON path
       saveToGallery,
       galleryItemIds,
       templateId,
@@ -307,11 +308,23 @@ export async function handleCreateCampaign(req, res) {
       return sendValidationError(res, ["Campaign message is required"]);
     }
 
-    // Parse recipients
+    // Recipients arrive one of two ways: as a real array when the form posts
+    // JSON, and as a JSON *string* when it posts multipart (media campaigns),
+    // where every field is a string. Preferring the array means the JSON path
+    // never depends on a round trip through JSON.stringify/parse — which is
+    // what turned a stray escaping bug into "Invalid recipients format".
     let recipients = [];
-    try {
-      recipients = JSON.parse(recipientJids || "[]");
-    } catch {
+    if (Array.isArray(recipientList)) {
+      recipients = recipientList;
+    } else {
+      try {
+        recipients = JSON.parse(recipientJids || "[]");
+      } catch {
+        cleanupFiles(mediaPaths);
+        return sendValidationError(res, ["Invalid recipients format"]);
+      }
+    }
+    if (!Array.isArray(recipients)) {
       cleanupFiles(mediaPaths);
       return sendValidationError(res, ["Invalid recipients format"]);
     }
