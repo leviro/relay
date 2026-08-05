@@ -52,6 +52,7 @@ export default {
     connect: "Connect",
     disconnect: "Disconnect",
     manage: "Manage",
+    noActions: "No actions available",
     actions: "Actions",
     status: "Status",
     name: "Name",
@@ -95,6 +96,8 @@ export default {
   nav: {
     sectionNavigation: "Navigation",
     sectionData: "Data",
+    sectionDeveloper: "Developer",
+    general: "General",
     sectionSystem: "System",
     dashboard: "Dashboard",
     connections: "Connections",
@@ -577,6 +580,8 @@ export default {
 
   compose: {
     interactive: "Interactive",
+    interactivePreviewNote:
+      "Buttons appear below this text on the recipient\u2019s phone.",
     title: "New Broadcast",
     subtitle: "Compose and schedule your WhatsApp campaigns.",
     deviceOffline: "Device Disconnected!",
@@ -1196,6 +1201,13 @@ export default {
     buttonUrl: "Link",
     buttonCall: "Call",
     buttonCopy: "Copy",
+    buttonUrlValue: "Link to open",
+    buttonUrlHint: "Must start with http:// or https://",
+    buttonCallValue: "Number to call",
+    buttonCallHint: "In international format, including the country code",
+    buttonCopyValue: "Text to copy",
+    buttonCopyHint:
+      "Tapping the button puts this on the recipient\u2019s clipboard \u2014 a verification code, a coupon, an order reference.",
     copyCodePlaceholder: "Text to copy",
     tooManyReplies:
       "WhatsApp shows at most 3 reply buttons \u2014 use a list menu for more options.",

@@ -55,6 +55,7 @@ export default {
     connect: "اتصال",
     disconnect: "قطع الاتصال",
     manage: "إدارة",
+    noActions: "لا توجد إجراءات متاحة",
     actions: "إجراءات",
     status: "الحالة",
     name: "الاسم",
@@ -98,6 +99,8 @@ export default {
   nav: {
     sectionNavigation: "التنقل",
     sectionData: "البيانات",
+    sectionDeveloper: "المطوّرين",
+    general: "عام",
     sectionSystem: "النظام",
     dashboard: "لوحة التحكم",
     connections: "الاتصالات",
@@ -596,6 +599,7 @@ export default {
 
   compose: {
     interactive: "تفاعلية",
+    interactivePreviewNote: "تظهر الأزرار أسفل هذا النص على هاتف المستلم.",
     title: "بث جديد",
     subtitle: "أنشئ حملات WhatsApp وجدولها.",
     deviceOffline: "الجهاز غير متصل!",
@@ -1264,6 +1268,13 @@ export default {
     buttonUrl: "رابط",
     buttonCall: "اتصال",
     buttonCopy: "نسخ",
+    buttonUrlValue: "الرابط الذي يُفتح",
+    buttonUrlHint: "يجب أن يبدأ بـ http:// أو https://",
+    buttonCallValue: "الرقم الذي يُتصل به",
+    buttonCallHint: "بالصيغة الدولية مع رمز الدولة",
+    buttonCopyValue: "النص الذي يُنسخ",
+    buttonCopyHint:
+      "بالضغط على الزر يُنسخ هذا النص إلى حافظة المستلم — رمز تحقق أو كوبون أو رقم طلب.",
     copyCodePlaceholder: "النص المراد نسخه",
     tooManyReplies:
       "يعرض WhatsApp 3 أزرار رد كحد أقصى \u2014 استخدم قائمة خيارات لعدد أكبر.",

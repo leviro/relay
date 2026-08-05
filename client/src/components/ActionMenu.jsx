@@ -1,4 +1,5 @@
 import {
+  Children,
   useCallback,
   useEffect,
   useId,
@@ -125,6 +126,17 @@ export default function ActionMenu({
     };
   }, [open, updatePosition]);
 
+  // Call sites build their items conditionally — `{canEdit && <li>…</li>}` —
+  // so a row where every condition is false passed nothing but `false` values.
+  // The menu still opened, as an empty white box floating over the page.
+  // `Children.toArray` drops null/false/undefined, which is exactly the count
+  // that matters: how many items would actually render.
+  const isEmpty = Children.toArray(children).length === 0;
+
+  useEffect(() => {
+    if (isEmpty) setOpen(false);
+  }, [isEmpty]);
+
   return (
     <div ref={containerRef} className={containerClassName}>
       <button
@@ -135,12 +147,18 @@ export default function ActionMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
+        // Disabled rather than hidden: a row that keeps its trigger in the same
+        // column stays aligned with every other row, and a greyed control says
+        // "nothing to do here" where a missing one says "still loading".
+        disabled={isEmpty}
+        title={isEmpty ? t("common.noActions") : undefined}
         onClick={() => setOpen((current) => !current)}
       >
         <i className={`fa-solid ${icon}`} />
         {showLabel && (label ?? t("common.actions"))}
       </button>
       {open &&
+        !isEmpty &&
         position &&
         createPortal(
           <ul
