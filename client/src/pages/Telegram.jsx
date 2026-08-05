@@ -13,13 +13,14 @@ import {
   formatDateTime,
   toDateTimeLocalValue,
 } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import socket from "../lib/socket.js";
 
 const TABS = [
-  { key: "compose", label: "Compose", icon: "fa-paper-plane" },
-  { key: "chats", label: "Chats", icon: "fa-comments" },
-  { key: "links", label: "Links", icon: "fa-link" },
-  { key: "messages", label: "Messages", icon: "fa-list-check" },
+  { key: "compose", labelKey: "nav.compose", icon: "fa-paper-plane" },
+  { key: "chats", labelKey: "campaign.chats", icon: "fa-comments" },
+  { key: "links", labelKey: "telegram.links", icon: "fa-link" },
+  { key: "messages", labelKey: "telegram.messages", icon: "fa-list-check" },
 ];
 
 const USER_CHAT_TYPE_ICONS = {
@@ -30,17 +31,22 @@ const USER_CHAT_TYPE_ICONS = {
 
 /** Filter-chip definitions for the bot's chat directory (type is authoritative there). */
 const CHAT_FILTERS = [
-  { key: "all", label: "All", icon: "fa-list" },
-  { key: "private", label: "Private", icon: "fa-user", types: ["private"] },
+  { key: "all", labelKey: "common.all", icon: "fa-list" },
+  {
+    key: "private",
+    labelKey: "telegram.private",
+    icon: "fa-user",
+    types: ["private"],
+  },
   {
     key: "group",
-    label: "Groups",
+    labelKey: "campaign.groups",
     icon: "fa-users",
     types: ["group", "supergroup"],
   },
   {
     key: "channel",
-    label: "Channels",
+    labelKey: "campaign.channels",
     icon: "fa-bullhorn",
     types: ["channel"],
   },
@@ -52,11 +58,11 @@ const CHAT_FILTERS = [
  * and falls back to `type` for everything else.
  */
 const USER_CHAT_FILTERS = [
-  { key: "all", label: "All", icon: "fa-list" },
-  { key: "private", label: "Private", icon: "fa-user" },
-  { key: "group", label: "Groups", icon: "fa-users" },
-  { key: "channel", label: "Channels", icon: "fa-bullhorn" },
-  { key: "bot", label: "Bots", icon: "fa-robot" },
+  { key: "all", labelKey: "common.all", icon: "fa-list" },
+  { key: "private", labelKey: "telegram.private", icon: "fa-user" },
+  { key: "group", labelKey: "campaign.groups", icon: "fa-users" },
+  { key: "channel", labelKey: "campaign.channels", icon: "fa-bullhorn" },
+  { key: "bot", labelKey: "telegram.bots", icon: "fa-robot" },
 ];
 
 function matchesUserChatFilter(chat, filterKey) {
@@ -66,10 +72,12 @@ function matchesUserChatFilter(chat, filterKey) {
   return chat.type === filterKey;
 }
 
+// The two product names and the arrow between them read the same in either
+// language; only "Two-way" is a word.
 const DIRECTIONS = [
   { key: "wa_to_tg", label: "WhatsApp → Telegram" },
   { key: "tg_to_wa", label: "Telegram → WhatsApp" },
-  { key: "both", label: "Two-way" },
+  { key: "both", labelKey: "telegram.twoWay" },
 ];
 
 const CHAT_TYPE_ICONS = {
@@ -89,6 +97,7 @@ const STATUS_CLASSES = {
 };
 
 export default function Telegram() {
+  const { t } = useTranslation();
   const chatModal = useRef(null);
   const linkModal = useRef(null);
   const { toasts, notify, dismiss } = useToast();
@@ -159,17 +168,17 @@ export default function Telegram() {
         ...(data.contacts || []).map((c) => ({
           jid: c.jid,
           label: c.name || c.notify || c.jid,
-          kind: "Contact",
+          kindKey: "calendar.contact",
         })),
         ...(data.groups || []).map((g) => ({
           jid: g.jid,
           label: g.name || g.subject || g.jid,
-          kind: "Group",
+          kindKey: "calendar.group",
         })),
         ...(data.channels || []).map((c) => ({
           jid: c.jid,
           label: c.name || c.jid,
-          kind: "Channel",
+          kindKey: "telegram.channel",
         })),
       ];
       setWaTargets(targets);
@@ -217,7 +226,10 @@ export default function Telegram() {
     socket.connect();
     const onSync = (data) => {
       notify(
-        `Telegram sync: ${data.discovered} new chat(s), ${data.updated} updated`,
+        t("telegram.syncResult", {
+          discovered: formatCount(data.discovered),
+          updated: formatCount(data.updated),
+        }),
         "success",
       );
       load();
@@ -225,7 +237,7 @@ export default function Telegram() {
     const onCompleted = () => loadMessages();
     const onFailed = (data) => {
       if (!data?.willRetry)
-        notify(`Telegram send failed: ${data.error}`, "error");
+        notify(t("telegram.sendFailed", { error: data.error }), "error");
       loadMessages();
     };
     const onUserSession = (data) => setUserStatus(data);
@@ -239,7 +251,7 @@ export default function Telegram() {
       socket.off("tg:job:failed", onFailed);
       socket.off("tgu:session", onUserSession);
     };
-  }, [load, loadMessages, notify]);
+  }, [load, loadMessages, notify, t]);
 
   async function mutate(path, options, successMessage) {
     setBusy(true);
@@ -267,7 +279,7 @@ export default function Telegram() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier: chatIdentifier }),
       },
-      "Chat added",
+      t("telegram.chatAdded"),
     );
     if (data) {
       setChatIdentifier("");
@@ -290,7 +302,7 @@ export default function Telegram() {
           telegramLabel: chat?.label,
         }),
       },
-      "Link saved",
+      t("telegram.linkSaved"),
     );
     if (data) linkModal.current?.close();
   }
@@ -298,7 +310,7 @@ export default function Telegram() {
   async function sendMessage(event) {
     event.preventDefault();
     if (!composeChat) {
-      notify("Choose a chat first", "error");
+      notify(t("telegram.chooseChatFirst"), "error");
       return;
     }
     setBusy(true);
@@ -351,7 +363,7 @@ export default function Telegram() {
       null,
     );
     if (data) {
-      notify(`Synced ${data.count} chats`, "success");
+      notify(t("telegram.syncedChats", { count: data.count }), "success");
       await loadUserChats();
     }
   }
@@ -359,7 +371,7 @@ export default function Telegram() {
   async function sendAsUser(event) {
     event.preventDefault();
     if (!userSendChat) {
-      notify("Choose a chat first", "error");
+      notify(t("telegram.chooseChatFirst"), "error");
       return;
     }
     const formData = new FormData();
@@ -368,7 +380,7 @@ export default function Telegram() {
     const data = await userMutate(
       "/telegram/user-session/send",
       { method: "POST", body: formData },
-      "Sent",
+      t("telegram.sent"),
     );
     if (data) setUserSendText("");
   }
@@ -395,8 +407,7 @@ export default function Telegram() {
               Telegram
             </h1>
             <p className="mt-1 text-base-content/60">
-              Send and schedule Telegram messages, and mirror them to and from
-              WhatsApp.
+              {t("telegram.subtitle")}
             </p>
           </div>
           {connected ? (
@@ -408,18 +419,22 @@ export default function Telegram() {
                 type="button"
                 className="btn btn-outline btn-sm gap-2"
                 onClick={() =>
-                  mutate("/telegram/sync", { method: "POST" }, "Sync queued")
+                  mutate(
+                    "/telegram/sync",
+                    { method: "POST" },
+                    t("telegram.syncQueued"),
+                  )
                 }
                 disabled={busy}
               >
                 <i className="fa-solid fa-rotate" />
-                Sync chats
+                {t("telegram.syncChats")}
               </button>
             </div>
           ) : (
             <Link to="/session" className="btn btn-info gap-2">
               <i className="fa-brands fa-telegram" />
-              Connect Telegram
+              {t("telegram.connect")}
             </Link>
           )}
         </div>
@@ -436,11 +451,11 @@ export default function Telegram() {
             <ConnectionGate
               connected={connected}
               everConnected={chats.length > 0}
-              title="Connect a Telegram bot to get started"
-              message="No chats have been discovered yet — a bot can't list its own chats, so one appears here only after someone messages it or you sync/add one. Connect a bot on the Connections page first."
-              offlineMessage="Telegram bot isn't connected. Link rules and scheduled messages are kept while disconnected."
+              title={t("telegram.gateTitle")}
+              message={t("telegram.gateMessage")}
+              offlineMessage={t("telegram.gateOffline")}
               ctaHref="/session"
-              ctaLabel="Connect Telegram"
+              ctaLabel={t("telegram.connect")}
             />
           </div>
         )}
@@ -454,7 +469,7 @@ export default function Telegram() {
               onClick={() => setTab(entry.key)}
             >
               <i className={`fa-solid ${entry.icon}`} />
-              {entry.label}
+              {t(entry.labelKey)}
             </button>
           ))}
         </div>
@@ -465,7 +480,7 @@ export default function Telegram() {
               <form onSubmit={sendMessage} className="space-y-4">
                 <div className="form-control">
                   <label htmlFor="tg-chat" className="label py-0">
-                    <span className="text-sm">Chat</span>
+                    <span className="text-sm">{t("telegram.chat")}</span>
                   </label>
                   <select
                     id="tg-chat"
@@ -473,12 +488,16 @@ export default function Telegram() {
                     value={composeChat}
                     onChange={(event) => setComposeChat(event.target.value)}
                   >
-                    <option value="">Choose a chat…</option>
+                    <option value="">{t("telegram.chooseChat")}</option>
                     {chats
                       .filter((chat) => chat.canPost && chat.isActive)
                       .map((chat) => (
                         <option key={chat.chatId} value={chat.chatId}>
-                          {chat.label} ({chat.type})
+                          {chat.label} (
+                          {t(`telegramChatType.${chat.type}`, {
+                            defaultValue: chat.type,
+                          })}
+                          )
                         </option>
                       ))}
                   </select>
@@ -487,7 +506,7 @@ export default function Telegram() {
                 <MarkdownEditor
                   value={composeText}
                   onChange={setComposeText}
-                  label="Message"
+                  label={t("common.message")}
                   platform="telegram"
                   rows={8}
                 />
@@ -505,7 +524,9 @@ export default function Telegram() {
                         }
                       }}
                     />
-                    <span className="text-sm">Schedule for later</span>
+                    <span className="text-sm">
+                      {t("telegram.scheduleLater")}
+                    </span>
                   </label>
                   {isScheduled && (
                     <input
@@ -528,10 +549,7 @@ export default function Telegram() {
                 ) && (
                   <div className="alert alert-info text-sm">
                     <i className="fa-solid fa-link" />
-                    <span>
-                      This chat is linked — the message will also be sent to the
-                      linked WhatsApp target(s).
-                    </span>
+                    <span>{t("telegram.linkedNotice")}</span>
                   </div>
                 )}
 
@@ -544,7 +562,7 @@ export default function Telegram() {
                     <span className="loading loading-spinner loading-xs" />
                   )}
                   <i className="fa-solid fa-paper-plane" />
-                  {isScheduled ? "Schedule" : "Send"}
+                  {isScheduled ? t("telegram.schedule") : t("templates.send")}
                 </button>
               </form>
             </div>
@@ -557,12 +575,11 @@ export default function Telegram() {
               <div className="card-body">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="card-title text-lg">Chats</h2>
+                    <h2 className="card-title text-lg">
+                      {t("campaign.chats")}
+                    </h2>
                     <p className="text-xs text-base-content/60">
-                      A bot cannot list its own chats. One appears here after
-                      someone messages the bot, or after the bot is added to a
-                      group or channel and you run “Sync chats”. You can also
-                      add one by id or @username.
+                      {t("telegram.chatsHint")}
                     </p>
                   </div>
                   <button
@@ -572,7 +589,7 @@ export default function Telegram() {
                     onClick={() => chatModal.current?.showModal()}
                   >
                     <i className="fa-solid fa-plus" />
-                    Add chat
+                    {t("telegram.addChat")}
                   </button>
                 </div>
 
@@ -585,19 +602,25 @@ export default function Telegram() {
                       onClick={() => setChatFilter(entry.key)}
                     >
                       <i className={`fa-solid ${entry.icon}`} />
-                      {entry.label}
+                      {t(entry.labelKey)}
                     </button>
                   ))}
                 </div>
 
                 <DataTable
-                  columns={["Chat", "Type", "Members", "Added", "Actions"]}
+                  columns={[
+                    t("telegram.chat"),
+                    t("common.type"),
+                    t("telegram.members"),
+                    t("telegram.added"),
+                    t("common.actions"),
+                  ]}
                   empty={filteredChats.length === 0}
                   emptyIcon="fa-comments"
                   emptyText={
                     chats.length === 0
-                      ? "No Telegram chats yet"
-                      : "No chats match this filter"
+                      ? t("telegram.noChats")
+                      : t("telegram.noChatsForFilter")
                   }
                   containerClassName="overflow-x-auto w-full"
                   tableClassName="table table-zebra w-full"
@@ -619,7 +642,9 @@ export default function Telegram() {
                       </td>
                       <td>
                         <span className="badge badge-ghost badge-sm">
-                          {chat.type}
+                          {t(`telegramChatType.${chat.type}`, {
+                            defaultValue: chat.type,
+                          })}
                         </span>
                       </td>
                       <td>
@@ -630,7 +655,9 @@ export default function Telegram() {
                       </td>
                       <td>
                         <ActionMenu
-                          label={`Actions for ${chat.label}`}
+                          label={t("telegram.chatActions", {
+                            label: chat.label,
+                          })}
                           buttonClassName="btn btn-ghost btn-xs btn-square"
                           menuClassName="w-44"
                         >
@@ -647,7 +674,7 @@ export default function Telegram() {
                               }}
                             >
                               <i className="fa-solid fa-link" />
-                              Link to WhatsApp
+                              {t("telegram.linkToWhatsApp")}
                             </button>
                           </li>
                           <li>
@@ -658,12 +685,12 @@ export default function Telegram() {
                                 mutate(
                                   `/telegram/chats/${encodeURIComponent(chat.chatId)}`,
                                   { method: "DELETE" },
-                                  "Chat removed",
+                                  t("telegram.chatRemoved"),
                                 )
                               }
                             >
                               <i className="fa-solid fa-trash" />
-                              Remove
+                              {t("common.remove")}
                             </button>
                           </li>
                         </ActionMenu>
@@ -680,14 +707,14 @@ export default function Telegram() {
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="card-title text-lg">
-                        Your personal account chats
+                        {t("telegram.personalChats")}
                       </h2>
                       <p className="text-xs text-base-content/60">
-                        {userStatus.username
-                          ? `@${userStatus.username}`
-                          : userStatus.phoneNumber}
-                        's real dialog list. Click a chat to send from it as
-                        yourself.
+                        {t("telegram.personalChatsHint", {
+                          account: userStatus.username
+                            ? `@${userStatus.username}`
+                            : userStatus.phoneNumber,
+                        })}
                       </p>
                     </div>
                     <button
@@ -697,7 +724,7 @@ export default function Telegram() {
                       disabled={userBusy}
                     >
                       <i className="fa-solid fa-rotate" />
-                      Sync chats
+                      {t("telegram.syncChats")}
                     </button>
                   </div>
 
@@ -710,20 +737,24 @@ export default function Telegram() {
                         onClick={() => setUserChatFilter(entry.key)}
                       >
                         <i className={`fa-solid ${entry.icon}`} />
-                        {entry.label}
+                        {t(entry.labelKey)}
                       </button>
                     ))}
                   </div>
 
                   <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <DataTable
-                      columns={["Chat", "Type", "Unread"]}
+                      columns={[
+                        t("telegram.chat"),
+                        t("common.type"),
+                        t("telegram.unread"),
+                      ]}
                       empty={filteredUserChats.length === 0}
                       emptyIcon="fa-comments"
                       emptyText={
                         userChats.length === 0
-                          ? "No chats synced yet"
-                          : "No chats match this filter"
+                          ? t("telegram.noSyncedChats")
+                          : t("telegram.noChatsForFilter")
                       }
                       containerClassName="overflow-x-auto w-full max-h-96 overflow-y-auto"
                       tableClassName="table table-zebra w-full"
@@ -744,13 +775,17 @@ export default function Telegram() {
                           </td>
                           <td>
                             <span className="badge badge-ghost badge-sm">
-                              {chat.isBot ? "bot" : chat.type}
+                              {chat.isBot
+                                ? t("telegram.bot")
+                                : t(`telegramChatType.${chat.type}`, {
+                                    defaultValue: chat.type,
+                                  })}
                             </span>
                           </td>
                           <td>
                             {chat.unreadCount > 0 ? (
                               <span className="badge badge-primary badge-sm">
-                                {chat.unreadCount}
+                                {formatCount(chat.unreadCount)}
                               </span>
                             ) : (
                               "—"
@@ -762,13 +797,12 @@ export default function Telegram() {
 
                     <form onSubmit={sendAsUser} className="space-y-3">
                       <p className="text-xs text-base-content/60">
-                        Click a chat on the left, then send — this goes out from
-                        your real account, immediately.
+                        {t("telegram.sendAsYourselfHint")}
                       </p>
                       <MarkdownEditor
                         value={userSendText}
                         onChange={setUserSendText}
-                        label="Send as yourself"
+                        label={t("telegram.sendAsYourself")}
                         platform="telegram"
                         rows={5}
                       />
@@ -781,7 +815,7 @@ export default function Telegram() {
                           <span className="loading loading-spinner loading-xs" />
                         )}
                         <i className="fa-solid fa-paper-plane" />
-                        Send
+                        {t("templates.send")}
                       </button>
                     </form>
                   </div>
@@ -789,12 +823,12 @@ export default function Telegram() {
               </div>
             ) : (
               <p className="mt-4 text-xs text-base-content/50">
-                <i className="fa-solid fa-circle-info" /> Personal account not
-                connected.{" "}
+                <i className="fa-solid fa-circle-info" />{" "}
+                {t("telegram.personalNotConnected")}{" "}
                 <Link to="/session" className="link link-primary">
-                  Connect it on the Connections page
+                  {t("telegram.personalConnectLink")}
                 </Link>{" "}
-                to see and send from your own chats.
+                {t("telegram.personalConnectAfter")}
               </p>
             )}
           </>
@@ -805,10 +839,11 @@ export default function Telegram() {
             <div className="card-body">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="card-title text-lg">Mirroring rules</h2>
+                  <h2 className="card-title text-lg">
+                    {t("telegram.mirroringRules")}
+                  </h2>
                   <p className="text-xs text-base-content/60">
-                    One rule per pair. Add several rules to fan one WhatsApp
-                    target out to multiple Telegram chats, and vice versa.
+                    {t("telegram.mirroringHint")}
                   </p>
                 </div>
                 <button
@@ -817,21 +852,21 @@ export default function Telegram() {
                   onClick={() => linkModal.current?.showModal()}
                 >
                   <i className="fa-solid fa-plus" />
-                  Add link
+                  {t("telegram.addLink")}
                 </button>
               </div>
 
               <DataTable
                 columns={[
                   "WhatsApp",
-                  "Direction",
+                  t("telegram.direction"),
                   "Telegram",
-                  "Mirrored",
-                  "Actions",
+                  t("telegram.mirrored"),
+                  t("common.actions"),
                 ]}
                 empty={links.length === 0}
                 emptyIcon="fa-link"
-                emptyText="No links yet"
+                emptyText={t("telegram.noLinks")}
                 containerClassName="overflow-x-auto w-full"
                 tableClassName="table table-zebra w-full"
               >
@@ -845,7 +880,9 @@ export default function Telegram() {
                     </td>
                     <td>
                       <span className="badge badge-outline badge-sm">
-                        {link.directionLabel}
+                        {t(`telegramDirection.${link.direction}`, {
+                          defaultValue: link.directionLabel,
+                        })}
                       </span>
                     </td>
                     <td>
@@ -857,7 +894,9 @@ export default function Telegram() {
                     <td className="text-sm">
                       {link.mirroredCount > 0 ? (
                         <>
-                          {formatCount(link.mirroredCount)}×
+                          {t("telegram.mirroredTimes", {
+                            count: link.mirroredCount,
+                          })}
                           <span className="block text-xs opacity-60">
                             {formatDateTime(link.lastMirroredAt)}
                           </span>
@@ -872,7 +911,11 @@ export default function Telegram() {
                           type="checkbox"
                           className="toggle toggle-sm"
                           checked={link.enabled}
-                          aria-label={`${link.enabled ? "Disable" : "Enable"} link`}
+                          aria-label={
+                            link.enabled
+                              ? t("telegram.disableLink")
+                              : t("telegram.enableLink")
+                          }
                           onChange={() =>
                             mutate(
                               `/telegram/links/${link.id}`,
@@ -883,12 +926,12 @@ export default function Telegram() {
                                   enabled: !link.enabled,
                                 }),
                               },
-                              "Link updated",
+                              t("telegram.linkUpdated"),
                             )
                           }
                         />
                         <ActionMenu
-                          label="Link actions"
+                          label={t("telegram.linkActions")}
                           buttonClassName="btn btn-ghost btn-xs btn-square"
                           menuClassName="w-40"
                         >
@@ -900,12 +943,12 @@ export default function Telegram() {
                                 mutate(
                                   `/telegram/links/${link.id}`,
                                   { method: "DELETE" },
-                                  "Link removed",
+                                  t("telegram.linkRemoved"),
                                 )
                               }
                             >
                               <i className="fa-solid fa-trash" />
-                              Remove
+                              {t("common.remove")}
                             </button>
                           </li>
                         </ActionMenu>
@@ -924,15 +967,22 @@ export default function Telegram() {
               <div className="mb-2 flex flex-wrap gap-2">
                 {["completed", "scheduled", "pending", "failed"].map((key) => (
                   <span key={key} className="badge badge-ghost gap-1">
-                    {key}: {stats[key] ?? 0}
+                    {t(`jobStatus.${key}`, { defaultValue: key })}:{" "}
+                    {formatCount(stats[key] ?? 0)}
                   </span>
                 ))}
               </div>
               <DataTable
-                columns={["Chat", "Message", "Status", "Scheduled", "Actions"]}
+                columns={[
+                  t("telegram.chat"),
+                  t("common.message"),
+                  t("common.status"),
+                  t("nav.scheduled"),
+                  t("common.actions"),
+                ]}
                 empty={messages.length === 0}
                 emptyIcon="fa-paper-plane"
-                emptyText="No Telegram messages yet"
+                emptyText={t("telegram.noMessages")}
                 containerClassName="overflow-x-auto w-full"
                 tableClassName="table table-zebra w-full"
               >
@@ -943,18 +993,24 @@ export default function Telegram() {
                       {message.isMirrored && (
                         <span className="badge badge-info badge-xs gap-1">
                           <i className="fa-solid fa-link" />
-                          mirrored
+                          {t("telegram.mirroredBadge")}
                         </span>
                       )}
                     </td>
                     <td className="max-w-[280px] truncate text-sm">
-                      {message.text || message.caption || `(${message.type})`}
+                      {message.text ||
+                        message.caption ||
+                        `(${t(`messageType.${message.type}`, {
+                          defaultValue: message.type,
+                        })})`}
                     </td>
                     <td>
                       <span
                         className={`badge badge-sm ${STATUS_CLASSES[message.status] || ""}`}
                       >
-                        {message.status}
+                        {t(`jobStatus.${message.status}`, {
+                          defaultValue: message.status,
+                        })}
                       </span>
                       {message.lastError && (
                         <p className="mt-1 max-w-[220px] truncate text-xs text-error">
@@ -976,12 +1032,12 @@ export default function Telegram() {
                             await mutate(
                               `/telegram/messages/${message.jobId}/cancel`,
                               { method: "POST" },
-                              "Message cancelled",
+                              t("telegram.messageCancelled"),
                             );
                             await loadMessages();
                           }}
                         >
-                          Cancel
+                          {t("common.cancel")}
                         </button>
                       )}
                     </td>
@@ -995,12 +1051,11 @@ export default function Telegram() {
         <dialog ref={chatModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <form onSubmit={addChat}>
-              <h3 className="mb-2 text-lg font-bold">Add a chat</h3>
+              <h3 className="mb-2 text-lg font-bold">
+                {t("telegram.addChatTitle")}
+              </h3>
               <p className="mb-4 text-sm text-base-content/60">
-                Enter a numeric chat id or a public{" "}
-                <code>@channelusername</code>. The bot must already be a member
-                (and, for channels, an admin) — Telegram will reject the lookup
-                otherwise.
+                {t("telegram.addChatHint")}
               </p>
               <input
                 className="input w-full"
@@ -1015,25 +1070,32 @@ export default function Telegram() {
                   className="btn"
                   onClick={() => chatModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button type="submit" className="btn btn-info" disabled={busy}>
-                  Add
+                  {t("common.add")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={chatModal} label="Close add chat form" />
+          <ModalBackdrop
+            modalRef={chatModal}
+            label={t("telegram.closeAddChat")}
+          />
         </dialog>
 
         <dialog ref={linkModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <form onSubmit={saveLink}>
-              <h3 className="mb-4 text-lg font-bold">Link a chat</h3>
+              <h3 className="mb-4 text-lg font-bold">
+                {t("telegram.linkChat")}
+              </h3>
 
               <div className="form-control mb-3">
                 <label htmlFor="link-wa" className="label py-0">
-                  <span className="text-sm">WhatsApp target</span>
+                  <span className="text-sm">
+                    {t("telegram.whatsAppTarget")}
+                  </span>
                 </label>
                 <select
                   id="link-wa"
@@ -1044,10 +1106,10 @@ export default function Telegram() {
                   }
                   required
                 >
-                  <option value="">Choose…</option>
+                  <option value="">{t("select.placeholder")}</option>
                   {waTargets.map((target) => (
                     <option key={target.jid} value={target.jid}>
-                      {target.kind}: {target.label}
+                      {t(target.kindKey)}: {target.label}
                     </option>
                   ))}
                 </select>
@@ -1055,7 +1117,7 @@ export default function Telegram() {
 
               <div className="form-control mb-3">
                 <label htmlFor="link-tg" className="label py-0">
-                  <span className="text-sm">Telegram chat</span>
+                  <span className="text-sm">{t("telegram.telegramChat")}</span>
                 </label>
                 <select
                   id="link-tg"
@@ -1069,7 +1131,7 @@ export default function Telegram() {
                   }
                   required
                 >
-                  <option value="">Choose…</option>
+                  <option value="">{t("select.placeholder")}</option>
                   {chats.map((chat) => (
                     <option key={chat.chatId} value={chat.chatId}>
                       {chat.label}
@@ -1080,7 +1142,7 @@ export default function Telegram() {
 
               <div className="form-control mb-3">
                 <label htmlFor="link-direction" className="label py-0">
-                  <span className="text-sm">Direction</span>
+                  <span className="text-sm">{t("telegram.direction")}</span>
                 </label>
                 <select
                   id="link-direction"
@@ -1092,7 +1154,7 @@ export default function Telegram() {
                 >
                   {DIRECTIONS.map((entry) => (
                     <option key={entry.key} value={entry.key}>
-                      {entry.label}
+                      {entry.label ?? t(entry.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -1100,7 +1162,7 @@ export default function Telegram() {
 
               <input
                 className="input w-full"
-                placeholder="Note (optional)"
+                placeholder={t("telegram.notePlaceholder")}
                 value={linkForm.note}
                 onChange={(event) =>
                   setLinkForm({ ...linkForm, note: event.target.value })
@@ -1113,15 +1175,18 @@ export default function Telegram() {
                   className="btn"
                   onClick={() => linkModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button type="submit" className="btn btn-info" disabled={busy}>
-                  Save link
+                  {t("telegram.saveLink")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={linkModal} label="Close link form" />
+          <ModalBackdrop
+            modalRef={linkModal}
+            label={t("telegram.closeLinkForm")}
+          />
         </dialog>
       </div>
     </DashboardLayout>

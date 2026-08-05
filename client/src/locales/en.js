@@ -526,6 +526,106 @@ export default {
       "This system is self-hosted. Your WhatsApp session and data never leave your server.",
   },
 
+  telegramChatType: {
+    private: "Private",
+    group: "Group",
+    supergroup: "Supergroup",
+    channel: "Channel",
+    user: "Private",
+  },
+
+  telegramDirection: {
+    wa_to_tg: "WhatsApp \u2192 Telegram",
+    tg_to_wa: "Telegram \u2192 WhatsApp",
+    both: "Two-way",
+  },
+
+  telegram: {
+    subtitle:
+      "Send and schedule Telegram messages, and mirror them to and from WhatsApp.",
+    links: "Links",
+    messages: "Messages",
+    private: "Private",
+    bots: "Bots",
+    bot: "bot",
+    channel: "Channel",
+    twoWay: "Two-way",
+    connect: "Connect Telegram",
+    syncChats: "Sync chats",
+    syncQueued: "Sync queued",
+    syncResult: "Telegram sync: {discovered} new chats, {updated} updated",
+    syncedChats: {
+      one: "Synced 1 chat",
+      other: "Synced {count} chats",
+    },
+    sendFailed: "Telegram send failed: {error}",
+    gateTitle: "Connect a Telegram bot to get started",
+    gateMessage:
+      "No chats have been discovered yet \u2014 a bot can\u2019t list its own chats, so one appears here only after someone messages it or you sync/add one. Connect a bot on the Connections page first.",
+    gateOffline:
+      "Telegram bot isn\u2019t connected. Link rules and scheduled messages are kept while disconnected.",
+    chat: "Chat",
+    chooseChat: "Choose a chat\u2026",
+    chooseChatFirst: "Choose a chat first",
+    scheduleLater: "Schedule for later",
+    schedule: "Schedule",
+    linkedNotice:
+      "This chat is linked \u2014 the message will also be sent to the linked WhatsApp targets.",
+    chatsHint:
+      "A bot cannot list its own chats. One appears here after someone messages the bot, or after the bot is added to a group or channel and you run \u201CSync chats\u201D. You can also add one by id or @username.",
+    addChat: "Add chat",
+    addChatTitle: "Add a chat",
+    addChatHint:
+      "Enter a numeric chat id or a public @channelusername. The bot must already be a member (and, for channels, an admin) \u2014 Telegram will reject the lookup otherwise.",
+    closeAddChat: "Close add chat form",
+    chatAdded: "Chat added",
+    chatRemoved: "Chat removed",
+    members: "Members",
+    added: "Added",
+    unread: "Unread",
+    noChats: "No Telegram chats yet",
+    noChatsForFilter: "No chats match this filter",
+    noSyncedChats: "No chats synced yet",
+    chatActions: "Actions for {label}",
+    linkToWhatsApp: "Link to WhatsApp",
+    personalChats: "Your personal account chats",
+    personalChatsHint:
+      "{account}\u2019s real dialog list. Click a chat to send from it as yourself.",
+    sendAsYourself: "Send as yourself",
+    sendAsYourselfHint:
+      "Click a chat on the left, then send \u2014 this goes out from your real account, immediately.",
+    sent: "Sent",
+    personalNotConnected: "Personal account not connected.",
+    personalConnectLink: "Connect it on the Connections page",
+    personalConnectAfter: "to see and send from your own chats.",
+    mirroringRules: "Mirroring rules",
+    mirroringHint:
+      "One rule per pair. Add several rules to fan one WhatsApp target out to multiple Telegram chats, and vice versa.",
+    addLink: "Add link",
+    direction: "Direction",
+    mirrored: "Mirrored",
+    mirroredTimes: {
+      one: "once",
+      other: "{count}\u00d7",
+    },
+    noLinks: "No links yet",
+    enableLink: "Enable link",
+    disableLink: "Disable link",
+    linkActions: "Link actions",
+    linkUpdated: "Link updated",
+    linkRemoved: "Link removed",
+    linkSaved: "Link saved",
+    linkChat: "Link a chat",
+    whatsAppTarget: "WhatsApp target",
+    telegramChat: "Telegram chat",
+    notePlaceholder: "Note (optional)",
+    saveLink: "Save link",
+    closeLinkForm: "Close link form",
+    mirroredBadge: "mirrored",
+    noMessages: "No Telegram messages yet",
+    messageCancelled: "Message cancelled",
+  },
+
   templates: {
     subtitle:
       "Reusable messages with dynamic variables, versioned edits and Excel bulk send. Every edit becomes a numbered version a campaign can be pinned to.",
