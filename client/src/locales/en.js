@@ -429,7 +429,82 @@ export default {
     files: "Files",
   },
 
+  storageArea: {
+    gallery: {
+      label: "Media gallery",
+      description:
+        "Media you have saved for reuse. Bounded by the gallery limit.",
+    },
+    uploads: {
+      label: "Pending uploads",
+      description:
+        "Media attached to queued or scheduled messages. Deleted automatically once the message is sent.",
+    },
+    logs: {
+      label: "Logs",
+      description: "Rotated application logs.",
+    },
+    data: {
+      label: "Application data",
+      description: "Session state and other runtime files.",
+    },
+  },
+
   gallery: {
+    subtitle:
+      "Media you have saved for reuse, plus what the app is using on disk.",
+    upload: "Upload media",
+    full: "Gallery full",
+    fullHint:
+      "The gallery is full. Delete some media or raise the limit below.",
+    space: "Gallery space",
+    spaceSummary: "of {quota} used \u00b7 {remaining} free",
+    searchByNameOrTag: "Search by name or tag\u2026",
+    empty:
+      "Nothing here yet. Upload media, or tick \u201CSave to gallery\u201D when sending a message.",
+    itemActions: "Actions for {title}",
+    details: "Details",
+    download: "Download",
+    usedTimes: {
+      one: "used once",
+      other: "used {count}\u00d7",
+    },
+    deleteTitle: "Delete from gallery?",
+    deleteBody:
+      "\u201C{title}\u201D will be permanently removed. Messages already queued with it are unaffected.",
+    deleted: "Deleted from gallery",
+    updated: "Gallery item updated",
+    uploadFailed: "Upload failed",
+    deduplicated: {
+      one: "1 already existed and was reused.",
+      other: "{count} already existed and were reused.",
+    },
+    spaceManager: "Space manager",
+    fileCount: {
+      one: "1 file",
+      other: "{count} files",
+    },
+    orphanCount: {
+      one: "1 orphaned upload can be reclaimed",
+      other: "{count} orphaned uploads can be reclaimed",
+    },
+    noOrphans: "No orphaned uploads to reclaim",
+    orphanHint:
+      "Uploads left behind by a failed request, older than six hours and referenced by nothing.",
+    reclaim: "Reclaim space",
+    reclaimTitle: "Reclaim orphaned uploads?",
+    reclaimBody:
+      "Deletes uploaded media that no queued message, campaign, template or gallery item refers to and that is more than six hours old. Nothing in use is touched.",
+    maxSpace: "Maximum gallery space (MB)",
+    saveLimit: "Save limit",
+    mediaDetails: "Media details",
+    titleField: "Title",
+    tagsField: "Tags (comma separated)",
+    file: "File",
+    size: "Size",
+    added: "Added",
+    timesUsed: "Times used",
+    closeDetails: "Close details",
     searchPlaceholder: "Search saved media…",
     closePicker: "Close gallery",
     pickerEmpty:
@@ -440,7 +515,6 @@ export default {
     },
     useCount: "Use ({count})",
     pickerTitle: "Choose from the gallery",
-    empty: "Nothing in the gallery yet",
     use: "Use selection",
   },
 };
