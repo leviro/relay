@@ -19,6 +19,7 @@ export const JOB_FIELDS = [
   "mediaPath",
   "mediaPaths",
   "mediaUrl",
+  "interactive",
   "scheduleAt",
   "attempts",
   "maxAttempts",
@@ -90,6 +91,10 @@ export function toJobDto(doc, extra = {}) {
     media_paths: doc.mediaPaths ?? [],
     mediaUrl: doc.mediaUrl ?? null,
     media_url: doc.mediaUrl ?? null,
+    // The normalized poll / buttons / list payload. Needed so the queue's edit
+    // dialog can reopen the builder on what was actually queued rather than on
+    // a blank form.
+    interactive: doc.interactive ?? null,
     scheduleAt,
     schedule_at: scheduleAt,
     attempts: num(doc.attempts),
@@ -211,7 +216,12 @@ export function toTelegramJobDto(doc) {
     // Telegram's Bot API can edit and delete too, but this app never stored the
     // returned message id, so there is nothing to address. Reported as "no
     // actions" rather than omitted, so `JobRow` needs no platform branch.
-    revision: { canEdit: false, canRevoke: false, queued: false },
+    revision: {
+      canEdit: false,
+      canRevoke: false,
+      queued: false,
+      editKind: null,
+    },
     statusDeleted: false,
     status_deleted: false,
     statusDeletedAt: null,

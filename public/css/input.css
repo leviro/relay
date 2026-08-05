@@ -374,6 +374,45 @@ label,
   color: #111b21;
 }
 
+/*
+ * Telegram's chat chrome, for the compose preview's platform toggle.
+ *
+ * Telegram is not a re-skin of WhatsApp: the outgoing bubble is a paler green
+ * on a blue-grey patterned wallpaper, the timestamp and ticks sit in the
+ * accent green rather than blue, and the corner radius is larger. Getting
+ * these wrong makes the preview read as "WhatsApp with different words",
+ * which defeats the point of having a toggle at all.
+ */
+.tg-outgoing-bubble {
+  background: #effdde;
+  border: 1px solid rgb(0 0 0 / 4%);
+  color: #000;
+}
+
+.tg-chat-bg {
+  background-color: #d3dfe8;
+  background-image:
+    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 35%) 0 12%, transparent 13%),
+    radial-gradient(circle at 75% 65%, rgb(255 255 255 / 25%) 0 10%, transparent 11%),
+    radial-gradient(circle at 45% 85%, rgb(255 255 255 / 20%) 0 9%, transparent 10%);
+  background-size: 140px 140px;
+}
+
+[data-theme="night"] .tg-outgoing-bubble {
+  background: #2b5278;
+  border-color: rgb(255 255 255 / 6%);
+  color: #f5f5f5;
+}
+
+[data-theme="night"] .tg-chat-bg {
+  background-color: #0e1621;
+  background-image:
+    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 5%) 0 12%, transparent 13%),
+    radial-gradient(circle at 75% 65%, rgb(255 255 255 / 4%) 0 10%, transparent 11%),
+    radial-gradient(circle at 45% 85%, rgb(255 255 255 / 3%) 0 9%, transparent 10%);
+  background-size: 140px 140px;
+}
+
 .whatsapp-document-card {
   background: rgb(255 255 255 / 40%);
 }

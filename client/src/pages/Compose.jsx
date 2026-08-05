@@ -11,6 +11,9 @@ import InteractiveBuilder, {
   emptyInteractive,
 } from "../components/InteractiveBuilder.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
+import MessagePreview, {
+  PreviewPlatformToggle,
+} from "../components/MessagePreview.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
@@ -146,6 +149,9 @@ export default function Compose() {
   const [isPhoneValid, setIsPhoneValid] = useState(true);
 
   const [messageType, setMessageType] = useState("text");
+  // Which platform's chrome the mockup wears. Independent of where the message
+  // is actually going: an operator sending to both wants to check each.
+  const [previewPlatform, setPreviewPlatform] = useState("whatsapp");
   const [text, setText] = useState("");
   const [mediaFiles, setMediaFiles] = useState([]); // [{file, preview}]
   // Media picked from the gallery: sent by id, so nothing is re-uploaded.
@@ -285,6 +291,16 @@ export default function Compose() {
     if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
   }, [messageType, wantsTelegram]);
 
+  // Polls, buttons and list menus are WhatsApp-only in this app. Dropping back
+  // rather than letting the form hold a combination the server rejects — and,
+  // before this guard existed, "both" quietly sent the WhatsApp half and threw
+  // the Telegram half away while reporting success.
+  useEffect(() => {
+    if (INTERACTIVE_TYPES.includes(messageType) && wantsTelegram) {
+      setSendPlatforms("whatsapp");
+    }
+  }, [messageType, wantsTelegram]);
+
   // Land on whichever Telegram identity is actually connected. Defaulting to
   // "Bot" when only the personal account is linked leaves the form pointing at
   // a disabled tab with an empty chat list, which reads as broken.
@@ -404,6 +420,7 @@ export default function Compose() {
 
   const attachmentCount = mediaFiles.length + galleryPicks.length;
   const isInteractive = INTERACTIVE_TYPES.includes(messageType);
+  const isTelegramPreview = previewPlatform === "telegram";
   // An interactive message carries neither `text` nor an attachment — its
   // content lives in `interactive` — so gating the preview and the send button
   // on those two alone left polls, buttons and list menus permanently
@@ -592,6 +609,19 @@ export default function Compose() {
   } = pageData;
 
   const anyTelegramConnected = telegramConnected || telegramPersonalConnected;
+
+  // Why the Telegram platform tabs are unavailable, if they are. Ordered by
+  // what the operator can act on: connect an account first, then the two
+  // message types this app cannot send there.
+  const telegramBlocked =
+    !anyTelegramConnected || messageType === "album" || isInteractive;
+  const telegramBlockedReason = !anyTelegramConnected
+    ? t("compose.connectTelegramFirst")
+    : messageType === "album"
+      ? t("compose.albumsWhatsAppOnly")
+      : isInteractive
+        ? t("compose.interactiveWhatsAppOnly")
+        : undefined;
   const telegramChatOptions =
     telegramIdentity === "personal"
       ? telegramUserChats.map((chat) => ({
@@ -705,16 +735,8 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={
-                        messageType === "album" || !anyTelegramConnected
-                      }
-                      title={
-                        !anyTelegramConnected
-                          ? t("compose.connectTelegramFirst")
-                          : messageType === "album"
-                            ? t("compose.albumsWhatsAppOnly")
-                            : undefined
-                      }
+                      disabled={telegramBlocked}
+                      title={telegramBlockedReason}
                       className={`tab gap-2 ${sendPlatforms === "both" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
                       onClick={() => setSendPlatforms("both")}
                     >
@@ -726,16 +748,8 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={
-                        messageType === "album" || !anyTelegramConnected
-                      }
-                      title={
-                        !anyTelegramConnected
-                          ? t("compose.connectTelegramFirst")
-                          : messageType === "album"
-                            ? t("compose.albumsWhatsAppOnly")
-                            : undefined
-                      }
+                      disabled={telegramBlocked}
+                      title={telegramBlockedReason}
                       className={`tab gap-2 ${sendPlatforms === "telegram" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
                       onClick={() => setSendPlatforms("telegram")}
                     >
@@ -1757,15 +1771,33 @@ export default function Compose() {
           </div>
 
           <div className="lg:col-span-5 xl:col-span-4 sticky top-24 hidden lg:block">
-            <h2 className="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ms-1 flex items-center gap-2">
-              <i className="fa-solid fa-eye text-primary" />
-              {t("compose.livePreview")}
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 ms-1">
+              <h2 className="text-sm uppercase tracking-wide opacity-70 font-bold flex items-center gap-2">
+                <i className="fa-solid fa-eye text-primary" />
+                {t("compose.livePreview")}
+              </h2>
+              {targetType !== "status" && (
+                <PreviewPlatformToggle
+                  value={previewPlatform}
+                  onChange={setPreviewPlatform}
+                />
+              )}
+            </div>
             <div className="mockup-phone rounded-xl! border-primary shadow-2xl">
               <div className="display h-full w-full">
-                <div className="artboard h-full artboard-demo phone-1 whatsapp-bg justify-start pt-12 px-2 relative overflow-hidden">
+                <div
+                  className={`artboard h-full artboard-demo phone-1 justify-start pt-12 px-2 relative overflow-hidden ${
+                    isTelegramPreview ? "tg-chat-bg" : "whatsapp-bg"
+                  }`}
+                >
                   {targetType !== "status" && (
-                    <div className="whatsapp-preview-header absolute top-0 start-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md">
+                    <div
+                      className={`absolute top-0 start-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md ${
+                        isTelegramPreview
+                          ? "bg-[#527da3] text-white"
+                          : "whatsapp-preview-header"
+                      }`}
+                    >
                       <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs">
                         <i
                           className={`fa-solid ${["group", "contact_group"].includes(targetType) ? "fa-users" : targetType === "channel" ? "fa-bullhorn" : "fa-user"}`}
@@ -1833,68 +1865,37 @@ export default function Compose() {
                   {targetType !== "status" && (
                     <div className="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
                       <div className="flex justify-center my-2">
-                        <span className="whatsapp-date-chip text-[10px] px-2 py-0.5 rounded shadow-sm">
-                          Today
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded shadow-sm ${
+                            isTelegramPreview
+                              ? "bg-black/20 text-white"
+                              : "whatsapp-date-chip"
+                          }`}
+                        >
+                          {t("preview.today")}
                         </span>
                       </div>
 
                       {hasContent ? (
                         <div className="space-y-1">
-                          {isInteractive && (
-                            <div className="chat chat-end w-full">
-                              <div className="whatsapp-outgoing-bubble chat-bubble chat-bubble-success shadow-sm max-w-[85%] break-words text-sm">
-                                {/* The plain-text rendering, which is exactly
-                                    what a recipient whose client cannot show
-                                    native flow receives — a real outcome, not
-                                    an idealised one. */}
-                                <div className="whitespace-pre-wrap">
-                                  {interactivePreviewText(
-                                    messageType,
-                                    interactive,
-                                  )}
-                                </div>
-                                {messageType !== "poll" && (
-                                  <div className="mt-1 border-t border-black/10 pt-1 text-[10px] opacity-70">
-                                    {t("compose.interactivePreviewNote")}
-                                  </div>
-                                )}
-                                <div className="text-[9px] text-end mt-0.5 opacity-60 flex justify-end gap-1 items-center">
-                                  <span>
-                                    {new Date().toLocaleTimeString([], {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    })}
-                                  </span>
-                                  <i className="fa-solid fa-check-double text-blue-500" />
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {messageType === "text" && (
-                            <div className="chat chat-end w-full">
-                              <div className="whatsapp-outgoing-bubble chat-bubble chat-bubble-success shadow-sm max-w-[85%] break-words text-sm">
-                                <div className="whitespace-pre-wrap">
-                                  {previewText}
-                                </div>
-                                <div className="text-[9px] text-end mt-0.5 opacity-60 flex justify-end gap-1 items-center">
-                                  <span>
-                                    {new Date().toLocaleTimeString([], {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    })}
-                                  </span>
-                                  <i className="fa-solid fa-check-double text-blue-500" />
-                                </div>
-                              </div>
-                            </div>
+                          {(isInteractive || messageType === "text") && (
+                            <MessagePreview
+                              platform={previewPlatform}
+                              type={messageType}
+                              text={text}
+                              interactive={interactive}
+                            />
                           )}
 
                           {messageType !== "text" &&
                             mediaFiles.slice(0, 4).map((f, idx) => (
                               <div key={f.uid} className="chat chat-end w-full">
                                 <div
-                                  className={`whatsapp-outgoing-bubble chat-bubble chat-bubble-success p-1 shadow-sm max-w-[75%] flex flex-col gap-1 ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
+                                  className={`chat-bubble chat-bubble-success p-1 shadow-sm max-w-[75%] flex flex-col gap-1 ${
+                                    isTelegramPreview
+                                      ? "tg-outgoing-bubble rounded-xl"
+                                      : "whatsapp-outgoing-bubble"
+                                  } ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
                                 >
                                   {messageType === "image" && (
                                     <div

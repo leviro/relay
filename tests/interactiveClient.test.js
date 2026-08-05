@@ -107,6 +107,23 @@ describe("completeness", () => {
   });
 });
 
+describe("editing a queued interactive message", () => {
+  // The queue's edit dialog reuses this to decide whether "Save" is allowed,
+  // exactly as compose does — one rule, so an edit cannot put a shape into the
+  // queue that the compose form would have refused.
+  test("an emptied option blocks the save", () => {
+    expect(
+      isInteractiveComplete("poll", { ...POLL, options: ["Pizza", ""] }),
+    ).toBe(false);
+  });
+
+  test("a still-valid edit is allowed", () => {
+    expect(
+      isInteractiveComplete("poll", { ...POLL, options: ["Pizza", "Sushi"] }),
+    ).toBe(true);
+  });
+});
+
 describe("preview text matches the server", () => {
   // The mockup shows what a client that cannot render native flow receives.
   // If the two renderings drift, the preview is a lie.

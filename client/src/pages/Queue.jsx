@@ -4,7 +4,14 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import InteractiveBuilder, {
+  emptyInteractive,
+} from "../components/InteractiveBuilder.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
+import MessagePreview, {
+  PreviewFrame,
+  PreviewPlatformToggle,
+} from "../components/MessagePreview.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
@@ -15,6 +22,7 @@ import {
   toDateTimeLocalValue,
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import { isInteractiveComplete } from "../lib/interactive.js";
 import socket from "../lib/socket.js";
 
 const FILTERS = [
@@ -85,6 +93,10 @@ export default function Queue() {
   const editModal = useRef(null);
   const [editing, setEditing] = useState(null);
   const [editText, setEditText] = useState("");
+  // A poll edited through a text box would silently lose its options, so the
+  // dialog opens whichever editor matches the message it is editing.
+  const [editInteractive, setEditInteractive] = useState(null);
+  const [editPreviewPlatform, setEditPreviewPlatform] = useState("whatsapp");
   const [data, setData] = useState({
     jobs: [],
     stats: {},
@@ -219,19 +231,38 @@ export default function Queue() {
   }
 
   function openEdit(job) {
-    // The body lives in `text` for a text message and in `caption` for media —
-    // whichever one the send path will actually use is the one to show.
     setEditing(job);
-    setEditText((job.type === "text" ? job.text : job.caption) || "");
+    setEditPreviewPlatform("whatsapp");
+
+    if (job.revision?.editKind === "interactive") {
+      // `interactive` is the stored, already-normalized payload; falling back
+      // to an empty one keeps the builder usable for a row written before the
+      // field existed rather than rendering a blank form with no structure.
+      setEditInteractive(job.interactive || emptyInteractive(job.type));
+      setEditText("");
+    } else {
+      // The body lives in `text` for a text message and in `caption` for media
+      // — whichever one the send path will actually use is the one to show.
+      setEditInteractive(null);
+      setEditText((job.type === "text" ? job.text : job.caption) || "");
+    }
     editModal.current?.showModal();
   }
 
   function submitEdit() {
-    if (!editText.trim()) {
+    const job = editing;
+    const interactiveEdit = job?.revision?.editKind === "interactive";
+
+    if (interactiveEdit) {
+      if (!isInteractiveComplete(job.type, editInteractive)) {
+        notify(t("queue.editIncomplete"), "error");
+        return;
+      }
+    } else if (!editText.trim()) {
       notify(t("queue.editEmpty"), "error");
       return;
     }
-    const job = editing;
+
     editModal.current?.close();
     mutate(
       `/queue/${job.job_id}`,
@@ -239,7 +270,11 @@ export default function Queue() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          job.type === "text" ? { text: editText } : { caption: editText },
+          interactiveEdit
+            ? { interactive: editInteractive }
+            : job.type === "text"
+              ? { text: editText }
+              : { caption: editText },
         ),
       },
       job.revision?.queued ? t("queue.editedQueued") : t("queue.editedSent"),
@@ -509,7 +544,7 @@ export default function Queue() {
         </dialog>
 
         <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
-          <div className="modal-box max-w-2xl">
+          <div className="modal-box max-w-4xl">
             <h3 className="font-bold text-lg flex items-center gap-2">
               <i className="fa-solid fa-pen text-primary" />
               {editing?.revision?.queued
@@ -521,14 +556,50 @@ export default function Queue() {
                 ? t("queue.editQueuedHint")
                 : t("queue.editSentHint")}
             </p>
-            <div className="mt-4">
-              <MarkdownEditor
-                value={editText}
-                onChange={setEditText}
-                rows={5}
-                platform="whatsapp"
-                label={t("queue.editLabel")}
-              />
+            <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <div className="min-w-0">
+                {editing?.revision?.editKind === "interactive" ? (
+                  <InteractiveBuilder
+                    type={editing.type}
+                    value={editInteractive ?? {}}
+                    onChange={setEditInteractive}
+                  />
+                ) : (
+                  <MarkdownEditor
+                    value={editText}
+                    onChange={setEditText}
+                    rows={5}
+                    platform="whatsapp"
+                    label={t("queue.editLabel")}
+                  />
+                )}
+              </div>
+
+              {/* The same preview the compose page shows, so "what will this
+                  look like after the edit" is answered here rather than after
+                  the message has gone. */}
+              <div className="hidden lg:flex lg:flex-col lg:gap-2">
+                <div className="flex justify-end">
+                  <PreviewPlatformToggle
+                    value={editPreviewPlatform}
+                    onChange={setEditPreviewPlatform}
+                  />
+                </div>
+                <div className="h-80">
+                  <PreviewFrame
+                    platform={editPreviewPlatform}
+                    title={editing?.recipient_name || t("common.unknown")}
+                  >
+                    <MessagePreview
+                      platform={editPreviewPlatform}
+                      type={editing?.type || "text"}
+                      text={editText}
+                      caption={editText}
+                      interactive={editInteractive}
+                    />
+                  </PreviewFrame>
+                </div>
+              </div>
             </div>
             <div className="modal-action">
               <button
@@ -683,6 +754,22 @@ function JobRow({
                     ? t("queue.editBeforeSending")
                     : t("queue.editSent")}
                 </button>
+              </li>
+            )}
+            {/* Shown disabled rather than omitted when there is a reason worth
+                giving. A missing action leaves the operator wondering whether
+                the app is broken; "polls can't be edited after sending" is an
+                answer. Rows with no reason at all (a failed job) still show
+                nothing. */}
+            {!revision.canEdit && revision.editBlockedReason && (
+              <li className="menu-disabled">
+                <span
+                  className="gap-2"
+                  title={t(`queue.editBlocked.${revision.editBlockedReason}`)}
+                >
+                  <i className="fa-solid fa-pen-slash" />
+                  {t(`queue.editBlocked.${revision.editBlockedReason}`)}
+                </span>
               </li>
             )}
             {revision.canRevoke && (

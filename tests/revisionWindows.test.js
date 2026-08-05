@@ -33,17 +33,21 @@ describe("queued messages", () => {
         queued: true,
         canEdit: true,
         canRevoke: false,
+        editKind: "text",
+        editBlockedReason: null,
       });
     }
   });
 
-  test("a poll or an interactive message has no editable text", () => {
-    // Their body lives in `interactive`, not in `text` — a text box would
-    // silently drop the options.
+  test("a poll or list menu is editable, but through its own builder", () => {
+    // Their body lives in `interactive`, not in `text`. Offering a text box
+    // would silently drop the options, so the row says which editor to open
+    // rather than refusing the edit outright.
     for (const type of ["poll", "buttons", "list"]) {
-      expect(revisionCapabilities({ status: "pending", type }).canEdit).toBe(
-        false,
-      );
+      expect(revisionCapabilities({ status: "pending", type })).toMatchObject({
+        canEdit: true,
+        editKind: "interactive",
+      });
     }
   });
 
@@ -59,6 +63,8 @@ describe("delivered messages", () => {
       queued: false,
       canEdit: true,
       canRevoke: true,
+      editKind: "text",
+      editBlockedReason: null,
     });
   });
 
@@ -105,6 +111,27 @@ describe("delivered messages", () => {
     ).toMatchObject({ canEdit: false, canRevoke: false });
   });
 
+  test("a delivered poll can be recalled but never edited", () => {
+    // WhatsApp's edit protocol replaces a message's text. There is no
+    // equivalent for the options of a poll people may already have voted in,
+    // so offering the action would produce a silent no-op.
+    expect(revisionCapabilities(sent({ type: "poll" }))).toMatchObject({
+      canEdit: false,
+      canRevoke: true,
+      editKind: null,
+      // "type" is permanent; "window" is not. The row shows a different
+      // tooltip for each, so conflating them would tell the operator to wait
+      // for something that will never change.
+      editBlockedReason: "type",
+    });
+  });
+
+  test("a stale text message is blocked by the window, not by its type", () => {
+    expect(
+      revisionCapabilities(sent({ createdAt: minutesAgo(60) })),
+    ).toMatchObject({ canEdit: false, editBlockedReason: "window" });
+  });
+
   test("a status update can be neither edited nor recalled here", () => {
     // Statuses have their own 24-hour revoke endpoint and cannot be edited at
     // all, so this path must not offer either.
@@ -119,6 +146,8 @@ describe("delivered messages", () => {
         queued: false,
         canEdit: false,
         canRevoke: false,
+        editKind: null,
+        editBlockedReason: null,
       });
     }
   });
@@ -128,6 +157,8 @@ describe("delivered messages", () => {
       queued: false,
       canEdit: false,
       canRevoke: false,
+      editKind: null,
+      editBlockedReason: null,
     });
   });
 });

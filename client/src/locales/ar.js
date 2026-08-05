@@ -218,6 +218,24 @@ export default {
     channel: "قنوات",
   },
 
+  preview: {
+    today: "اليوم",
+    online: "متصل",
+    pollSingle: "استطلاع",
+    pollMultiple: "استطلاع · إجابات متعددة",
+    pollVotes: {
+      zero: "لا أصوات",
+      one: "صوت واحد",
+      two: "صوتان",
+      few: "{count} أصوات",
+      many: "{count} صوتًا",
+      other: "{count} صوت",
+    },
+    listFallback: "فتح القائمة",
+    telegramFlattened:
+      "الاستطلاعات والأزرار على WhatsApp فقط هنا — أما Telegram فيصله المحتوى كنص عادي.",
+  },
+
   backupStatus: {
     never: "لم يعمل بعد",
     running: "قيد التنفيذ",
@@ -610,6 +628,8 @@ export default {
     step2: "٢. محتوى الرسالة",
     both: "كلاهما",
     connectTelegramFirst: "اربط Telegram أولًا",
+    interactiveWhatsAppOnly:
+      "الاستطلاعات والأزرار وقوائم الخيارات على WhatsApp فقط",
     albumsWhatsAppOnly: "الألبومات متاحة في WhatsApp فقط",
     telegramNotConnected: "لم يُربط Telegram بعد.",
     connectBotOrAccount: "اربط بوتًا أو حسابك",
@@ -1351,6 +1371,12 @@ export default {
     editQueuedHint: "لم تُرسل هذه الرسالة بعد — النص الجديد هو ما سيصل.",
     editSentHint:
       "يقبل WhatsApp التعديل خلال 15 دقيقة من التسليم فقط، ويظهر للمستلم أن الرسالة مُعدَّلة.",
+    editBlocked: {
+      type: "لا يمكن تعديل هذا النوع من الرسائل",
+      window: "انتهت مهلة التعديل (15 دقيقة)",
+      revoked: "حُذفت لدى الجميع بالفعل",
+    },
+    editIncomplete: "أكمل كل الحقول المطلوبة قبل الحفظ",
     editEmpty: "لا يمكن ترك الرسالة فارغة",
     editedQueued: "تم تحديث الرسالة قبل إرسالها",
     editedSent: "تم تعديل الرسالة على WhatsApp",

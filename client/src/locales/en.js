@@ -218,6 +218,20 @@ export default {
     channel: "Channels",
   },
 
+  preview: {
+    today: "Today",
+    online: "online",
+    pollSingle: "Poll",
+    pollMultiple: "Poll \u00b7 multiple answers",
+    pollVotes: {
+      one: "1 vote",
+      other: "{count} votes",
+    },
+    listFallback: "Open menu",
+    telegramFlattened:
+      "Polls and buttons are WhatsApp-only here \u2014 Telegram receives this as plain text.",
+  },
+
   backupStatus: {
     never: "never",
     running: "running",
@@ -592,6 +606,7 @@ export default {
     step2: "2. Message Content",
     both: "Both",
     connectTelegramFirst: "Connect Telegram first",
+    interactiveWhatsAppOnly: "Polls, buttons and list menus are WhatsApp-only",
     albumsWhatsAppOnly: "Albums are WhatsApp-only",
     telegramNotConnected: "Telegram isn\u2019t connected yet.",
     connectBotOrAccount: "Connect a bot or your account",
@@ -1283,6 +1298,12 @@ export default {
       "This message has not been sent yet — the new text is what will go out.",
     editSentHint:
       "WhatsApp only accepts an edit for 15 minutes after delivery. The recipient sees the message marked as edited.",
+    editBlocked: {
+      type: "This message type can\u2019t be edited",
+      window: "The 15-minute edit window has passed",
+      revoked: "Already deleted for everyone",
+    },
+    editIncomplete: "Fill in every required field before saving",
     editEmpty: "The message cannot be empty",
     editedQueued: "Message updated before sending",
     editedSent: "Message edited on WhatsApp",

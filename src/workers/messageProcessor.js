@@ -119,9 +119,15 @@ export async function processMessageJob(job, _sock, publisher) {
   // succeeded and deliberately non-fatal: a Telegram outage must not mark a
   // delivered WhatsApp message as failed.
   const { mirrorToTelegram } = await import("../services/messageMirror.js");
-  // Telegram has no equivalent of a WhatsApp button or list, so an interactive
-  // message mirrors as its plain-text rendering — the options still reach the
-  // linked chat, just without the controls.
+  // An interactive message mirrors as its plain-text rendering, so the options
+  // still reach the linked chat, just without the controls.
+  //
+  // To be accurate about why: the Bot API *does* have `sendPoll` and inline
+  // keyboards. What it has no equivalent of is WhatsApp's list-menu sheet, and
+  // wiring up reply buttons would need an inbound `callback_query` receiver
+  // this app deliberately does not have. So this is a limit of what is
+  // implemented here, not of Telegram — worth knowing before someone "fixes"
+  // it by assuming the platform cannot do it.
   const { interactivePreviewText } = await import(
     "../lib/interactiveMessage.js"
   );
