@@ -11,7 +11,7 @@ export default function AuthLayout({ children }) {
 
   useEffect(() => {
     const bodyClasses = [
-      "min-h-screen",
+      "min-h-dvh",
       "bg-base-200",
       "text-base-content",
       "font-sans",

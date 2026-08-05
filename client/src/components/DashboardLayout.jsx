@@ -69,7 +69,7 @@ function DashboardShell({ children }) {
 
   useEffect(() => {
     const bodyClasses = [
-      "min-h-screen",
+      "min-h-dvh",
       "flex",
       "flex-col",
       "bg-base-200",
@@ -133,7 +133,7 @@ function DashboardShell({ children }) {
           onChange={(event) => setDrawerOpen(event.target.checked)}
         />
         <div
-          className={`drawer-content flex min-w-0 flex-col transition-[margin-left] duration-200 lg:min-h-screen ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+          className={`drawer-content flex min-w-0 flex-col transition-[margin-left] duration-200 lg:min-h-dvh ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
         >
           <header className="safe-area-top sticky top-0 z-40 border-b border-base-200 bg-base-100/95 shadow-sm backdrop-blur">
             <div className="flex min-h-16 items-center gap-2 px-3 sm:px-4 lg:px-6">
