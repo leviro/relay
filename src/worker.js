@@ -16,6 +16,7 @@ import { createLogger } from "./lib/logger.js";
 import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { closeTelegramQueue } from "./queues/telegramQueue.js";
+import { closeWebhookQueue } from "./queues/webhookQueue.js";
 import { startWorkerRuntime } from "./workers/runtime.js";
 
 const workerLogger = createLogger("worker");
@@ -58,6 +59,7 @@ async function shutdown(signal) {
       closeMessageQueue(),
       closeTelegramQueue(),
       closeBackupQueue(),
+      closeWebhookQueue(),
     ]);
     await Promise.allSettled([
       redisConnection.quit(),

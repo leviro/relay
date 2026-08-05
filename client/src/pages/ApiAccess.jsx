@@ -14,17 +14,17 @@ const emptyCreate = {
   expiresIn: "",
   maxRequests: "",
   rateLimit: 100,
-  allowedOrigins: "",
+  allowedIps: "",
   password: "",
 };
 const emptyEdit = {
   name: "",
   maxRequests: "",
   rateLimit: "",
-  allowedOrigins: "",
+  allowedIps: "",
 };
 
-function parseAllowedOrigins(value) {
+function parseAllowedIps(value) {
   return [
     ...new Set(
       value
@@ -89,7 +89,7 @@ export default function ApiAccess() {
         expiresIn: form.expiresIn ? parseInt(form.expiresIn, 10) : null,
         maxRequests: form.maxRequests ? parseInt(form.maxRequests, 10) : null,
         rateLimit: form.rateLimit ? parseInt(form.rateLimit, 10) : 100,
-        allowedOrigins: parseAllowedOrigins(form.allowedOrigins),
+        allowedIps: parseAllowedIps(form.allowedIps),
         password: form.password,
       };
       const response = await api("/api/auth/tokens", {
@@ -124,7 +124,7 @@ export default function ApiAccess() {
         name: token.name || "",
         maxRequests: token.max_requests || "",
         rateLimit: token.rate_limit || "",
-        allowedOrigins: (token.allowed_origins || []).join(", "),
+        allowedIps: (token.allowedIps || []).join(", "),
       });
       editModal.current?.showModal();
     } catch (error) {
@@ -145,7 +145,7 @@ export default function ApiAccess() {
           ? parseInt(editForm.maxRequests, 10)
           : null,
         rateLimit: editForm.rateLimit ? parseInt(editForm.rateLimit, 10) : 100,
-        allowedOrigins: parseAllowedOrigins(editForm.allowedOrigins),
+        allowedIps: parseAllowedIps(editForm.allowedIps),
       };
       const response = await api(`/api/auth/tokens/${editTokenId}`, {
         method: "PATCH",
@@ -226,14 +226,32 @@ export default function ApiAccess() {
               {t("apiAccess.subtitle")}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary w-full gap-2 sm:w-auto"
-            onClick={openCreateModal}
-          >
-            <i className="fa-solid fa-plus" />
-            {t("apiAccess.newKey")}
-          </button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            {/* A plain anchor, not a router link: the reference is a server
+                rendered page outside the SPA, and it is public so it can be
+                handed to whoever is writing the integration. */}
+            <a
+              href="/docs/api"
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-outline gap-2"
+            >
+              <i className="fa-solid fa-book" />
+              {t("apiAccess.reference")}
+            </a>
+            <a href="/docs/postman" className="btn btn-outline gap-2" download>
+              <i className="fa-solid fa-download" />
+              {t("apiAccess.postman")}
+            </a>
+            <button
+              type="button"
+              className="btn btn-primary gap-2"
+              onClick={openCreateModal}
+            >
+              <i className="fa-solid fa-plus" />
+              {t("apiAccess.newKey")}
+            </button>
+          </div>
         </div>
         {errorMsg && (
           <div className="alert alert-error mb-6">
@@ -495,12 +513,10 @@ export default function ApiAccess() {
                   placeholder={t("apiAccess.rateLimitPlaceholder")}
                 />
                 <Input
-                  label={t("apiAccess.allowedOrigins")}
-                  value={form.allowedOrigins}
-                  onChange={(allowedOrigins) =>
-                    setForm({ ...form, allowedOrigins })
-                  }
-                  placeholder={t("apiAccess.allowedOriginsPlaceholder")}
+                  label={t("apiAccess.allowedIps")}
+                  value={form.allowedIps}
+                  onChange={(allowedIps) => setForm({ ...form, allowedIps })}
+                  placeholder={t("apiAccess.allowedIpsPlaceholder")}
                 />
                 <Input
                   label={t("apiAccess.adminPassword")}
@@ -569,12 +585,12 @@ export default function ApiAccess() {
                   />
                 </div>
                 <Input
-                  label={t("apiAccess.allowedOrigins")}
-                  value={editForm.allowedOrigins}
-                  onChange={(allowedOrigins) =>
-                    setEditForm({ ...editForm, allowedOrigins })
+                  label={t("apiAccess.allowedIps")}
+                  value={editForm.allowedIps}
+                  onChange={(allowedIps) =>
+                    setEditForm({ ...editForm, allowedIps })
                   }
-                  placeholder={t("apiAccess.allowedOriginsPlaceholder")}
+                  placeholder={t("apiAccess.allowedIpsPlaceholder")}
                 />
                 {editErrorMsg && (
                   <div className="label">

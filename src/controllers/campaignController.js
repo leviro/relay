@@ -34,6 +34,10 @@ import {
   queueCampaign,
 } from "../services/campaign.js";
 import * as contactsService from "../services/contacts.js";
+import {
+  editCampaignMessages,
+  revokeCampaignMessages,
+} from "../services/messageRevisions.js";
 import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
 import { getTemplates } from "../services/templatesService.js";
 import {
@@ -452,6 +456,50 @@ export async function handleDeleteCampaign(req, res) {
     return sendSuccess(res, null, "Campaign deleted");
   } catch (err) {
     logger.error({ err }, "handleDeleteCampaign error");
+    return sendError(
+      res,
+      err.message,
+      err.message.includes("not found") ? 404 : 400,
+    );
+  }
+}
+
+/**
+ * PATCH /campaign/:id/message — Rewrite every delivered message of a campaign.
+ *
+ * The response reports how many were queued and how many were skipped rather
+ * than a bare "done": some recipients will have fallen outside WhatsApp's edit
+ * window, and an operator who is not told that will believe the whole audience
+ * saw the correction.
+ */
+export async function handleEditCampaignMessage(req, res) {
+  try {
+    const { text } = req.body || {};
+    if (typeof text !== "string" || !text.trim()) {
+      return sendValidationError(res, ["New text is required"]);
+    }
+
+    const result = await editCampaignMessages(req.params.id, text);
+    return sendSuccess(res, result, "Edits queued");
+  } catch (err) {
+    logger.error({ err }, "handleEditCampaignMessage error");
+    return sendError(
+      res,
+      err.message,
+      err.message.includes("not found") ? 404 : 400,
+    );
+  }
+}
+
+/**
+ * DELETE /campaign/:id/message — Recall every delivered message of a campaign
+ */
+export async function handleRevokeCampaignMessage(req, res) {
+  try {
+    const result = await revokeCampaignMessages(req.params.id);
+    return sendSuccess(res, result, "Deletions queued");
+  } catch (err) {
+    logger.error({ err }, "handleRevokeCampaignMessage error");
     return sendError(
       res,
       err.message,

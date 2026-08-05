@@ -8,6 +8,7 @@ import {
   toCampaignDetailDto,
   toCampaignDtoList,
 } from "../dto/index.js";
+import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
 import { optionalDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
@@ -17,6 +18,7 @@ import { Label } from "../models/Label.js";
 import { getSettings } from "../models/Settings.js";
 import { addCampaignBatch } from "../queues/messageQueue.js";
 import { addTelegramCampaignBatch } from "../queues/telegramQueue.js";
+import { emitWebhookEvent } from "./webhooks.js";
 import { buildCampaignDelays } from "./workingHours.js";
 
 const logger = createLogger("campaign-service");
@@ -186,6 +188,13 @@ export async function queueCampaign(
   logger.info(
     `Campaign ${campaignId} queued: ${recipients.length} jobs, first at ${adjustedStart.toISOString()}`,
   );
+  await emitWebhookEvent(WEBHOOK_EVENTS.CAMPAIGN_STARTED, {
+    campaignId: String(campaignId),
+    name: campaign.name,
+    platform: campaign.platform,
+    totalRecipients: recipients.length,
+    startsAt: adjustedStart.toISOString(),
+  });
   return campaign;
 }
 
@@ -262,7 +271,7 @@ export async function updateRecipientStatus(
   campaignId,
   recipientIndex,
   status,
-  { error, sentAt, bullmqJobId } = {},
+  { error, sentAt, bullmqJobId, messageKey } = {},
 ) {
   const update = {
     [`recipients.${recipientIndex}.status`]: status,
@@ -271,6 +280,8 @@ export async function updateRecipientStatus(
   if (sentAt) update[`recipients.${recipientIndex}.sentAt`] = sentAt;
   if (bullmqJobId)
     update[`recipients.${recipientIndex}.bullmqJobId`] = bullmqJobId;
+  if (messageKey)
+    update[`recipients.${recipientIndex}.messageKey`] = messageKey;
 
   // Increment stat counters
   const sentInc = status === "sent" ? 1 : 0;
@@ -306,6 +317,27 @@ export async function updateRecipientStatus(
   if (allDone) {
     await Campaign.findByIdAndUpdate(campaignId, { $set: { status: "done" } });
     if (campaign.source !== "template") cleanupFiles(campaign.mediaPaths);
+    await emitWebhookEvent(WEBHOOK_EVENTS.CAMPAIGN_COMPLETED, {
+      campaignId: String(campaignId),
+      name: campaign.name,
+      platform: campaign.platform ?? "whatsapp",
+      totalRecipients: campaign.totalRecipients,
+      sentCount: campaign.sentCount,
+      failedCount: campaign.failedCount,
+    });
+  } else {
+    // Progress fires per recipient, which is the same cadence the dashboard
+    // gets. A subscriber that only wants the outcome subscribes to
+    // `campaign.completed` instead — that is what the per-event subscription
+    // list is for.
+    await emitWebhookEvent(WEBHOOK_EVENTS.CAMPAIGN_PROGRESS, {
+      campaignId: String(campaignId),
+      platform: campaign.platform ?? "whatsapp",
+      totalRecipients: campaign.totalRecipients,
+      sentCount: campaign.sentCount,
+      failedCount: campaign.failedCount,
+      lastStatus: status,
+    });
   }
 
   return campaign;

@@ -10,6 +10,7 @@ import {
   toApiKeyDtoList,
 } from "../dto/index.js";
 import { optionalDate } from "../lib/dates.js";
+import { isIpAllowed } from "../lib/ipAllowlist.js";
 import { createLogger } from "../lib/logger.js";
 import { ApiKey } from "../models/ApiKey.js";
 
@@ -28,7 +29,7 @@ export async function createToken({
   name,
   expiresIn = null,
   maxRequests = null,
-  allowedOrigins = null,
+  allowedIps = null,
   rateLimit = 100,
   createdBy,
 }) {
@@ -47,7 +48,7 @@ export async function createToken({
     createdBy,
     expiresAt,
     maxRequests,
-    allowedOrigins: allowedOrigins || [],
+    allowedIps: allowedIps || [],
     rateLimit,
     isActive: true,
     usageCount: 0,
@@ -60,11 +61,11 @@ export async function createToken({
     expiresAt,
     maxRequests,
     rateLimit,
-    allowedOrigins,
+    allowedIps,
   };
 }
 
-export async function validateToken(token, origin = null) {
+export async function validateToken(token, clientIp = null) {
   if (!token?.startsWith(TOKEN_PREFIX)) return null;
   const hash = crypto.createHash("sha256").update(token).digest("hex");
   const key = await ApiKey.findOne({ keyHash: hash, isActive: true }).lean();
@@ -77,11 +78,15 @@ export async function validateToken(token, origin = null) {
     logger.warn({ keyId: key._id }, "API key usage limit reached");
     return null;
   }
-  if (key.allowedOrigins && key.allowedOrigins.length > 0) {
-    if (!origin || !key.allowedOrigins.includes(origin)) {
-      logger.warn({ keyId: key._id, origin }, "API key origin invalid");
-      return null;
-    }
+  // The address is asserted by the network rather than by the caller, which
+  // is what the old Origin-header check could never be: any non-browser client
+  // holding a stolen key just sent the expected header and passed.
+  if (!isIpAllowed(clientIp, key.allowedIps)) {
+    logger.warn(
+      { keyId: key._id, clientIp },
+      "API key used from a disallowed address",
+    );
+    return null;
   }
   // The stored hash stays in this function; callers only get what they need to
   // enforce limits and attribute the request.
@@ -135,15 +140,14 @@ export async function getToken(id) {
 
 export async function updateToken(
   id,
-  { name, maxRequests, rateLimit, allowedOrigins, isActive },
+  { name, maxRequests, rateLimit, allowedIps, isActive },
 ) {
   const update = {};
   if (name !== undefined) update.name = name;
   if (maxRequests !== undefined) update.maxRequests = maxRequests;
   if (rateLimit !== undefined) update.rateLimit = rateLimit;
   if (isActive !== undefined) update.isActive = isActive;
-  if (allowedOrigins !== undefined)
-    update.allowedOrigins = allowedOrigins || [];
+  if (allowedIps !== undefined) update.allowedIps = allowedIps || [];
   if (Object.keys(update).length === 0) return false;
   const result = await ApiKey.updateOne({ _id: id }, update);
   return result.modifiedCount > 0;

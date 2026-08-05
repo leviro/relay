@@ -34,6 +34,7 @@ export default {
     confirm: "Confirm",
     search: "Search",
     filter: "Filter",
+    copy: "Copy",
     clear: "Clear",
     refresh: "Refresh",
     retry: "Try again",
@@ -109,6 +110,7 @@ export default {
     telegram: "Telegram",
     apiAccess: "API Access",
     backups: "Backups",
+    webhooks: "Webhooks",
     logs: "Logs",
     settings: "Settings",
     appName: "WA Scheduler",
@@ -195,11 +197,103 @@ export default {
     clearSelection: "Clear selection",
   },
 
+  // The shared vocabulary the server classifies both sides of a mirroring rule
+  // into (src/lib/chatKind.js), so a "group ↔ group" filter means the same
+  // thing on WhatsApp and on Telegram.
+  chatKind: {
+    person: "Person",
+    group: "Group",
+    channel: "Channel",
+    status: "Status",
+    unknown: "Unknown",
+  },
+
+  chatType: {
+    private: "Private",
+    group: "Groups",
+    supergroup: "Groups",
+    channel: "Channels",
+  },
+
   backupStatus: {
     never: "never",
     running: "running",
     success: "success",
     failed: "failed",
+  },
+
+  // Event names are a public contract with somebody else's integration, so the
+  // dotted identifier is never translated — only the sentence describing it.
+  webhookEvent: {
+    "session.connected": "WhatsApp connected",
+    "session.disconnected": "WhatsApp disconnected",
+    "session.qr": "New QR code waiting",
+    "message.sent": "Message sent",
+    "message.failed": "Message failed",
+    "message.delivered": "Message delivered",
+    "message.read": "Message read",
+    "campaign.started": "Campaign started",
+    "campaign.progress": "Campaign progress",
+    "campaign.completed": "Campaign completed",
+  },
+
+  webhooks: {
+    title: "Webhooks",
+    subtitle:
+      "Have this server POST an event to your own endpoint when something happens.",
+    add: "New webhook",
+    addTitle: "New webhook",
+    editTitle: "Edit webhook",
+    empty: "No webhook yet",
+    emptyHint:
+      "Add one to have deliveries, failures and connection changes pushed to your own service instead of polling for them.",
+    name: "Name",
+    url: "Endpoint URL",
+    urlHint:
+      "Must be reachable from this server over http or https. Private and loopback addresses are refused.",
+    events: "Events",
+    description: "Notes",
+    pickEvent: "Choose at least one event",
+    saved: "Webhook saved",
+    deleted: "Webhook deleted",
+    deleteTitle: "Delete this webhook?",
+    deleteBody: "“{name}” will stop receiving events immediately.",
+    deleteConfirm: "Delete webhook",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    enable: "Enable",
+    disable: "Disable",
+    test: "Send test",
+    testOk: "Endpoint answered {status}",
+    lastDelivery: "Last delivery",
+    counts: "Delivered / failed",
+    secret: "Signing secret",
+    rotate: "Rotate secret",
+    rotateTitle: "Rotate the signing secret?",
+    rotateBody:
+      "The current secret stops working the moment the new one is issued. Any receiver still verifying with the old one will reject every delivery until you update it.",
+    rotateConfirm: "Rotate secret",
+    secretTitle: "Your signing secret",
+    secretOnce:
+      "This is the only time it is shown. It is stored encrypted and cannot be read back.",
+    // Angle brackets, not braces: `{timestamp}` would look like an
+    // interpolation placeholder in a catalogue where braces mean exactly that.
+    secretUsage:
+      "Verify a delivery by computing HMAC-SHA256 over “<timestamp>.<body>” with this secret and comparing it to the X-WA-Signature header.",
+    secretSaved: "I have saved it",
+    copyFailed: "Could not copy to the clipboard",
+    closeForm: "Close webhook form",
+    closeSecret: "Close secret dialog",
+    group: {
+      session: "Connection",
+      message: "Messages",
+      campaign: "Campaigns",
+    },
+    status: {
+      never: "not yet delivered",
+      success: "delivered",
+      failed: "failed",
+    },
   },
 
   backupTrigger: {
@@ -443,9 +537,46 @@ export default {
     deleteBody:
       "This campaign and its delivery history will be permanently deleted.",
     deleteConfirm: "Delete campaign",
+    editSent: "Edit sent message",
+    editLabel: "Replacement text",
+    editSentHint: {
+      one: "1 delivered message is still inside WhatsApp's 15-minute edit window. The rest keep the original text.",
+      other:
+        "{count} delivered messages are still inside WhatsApp's 15-minute edit window. The rest keep the original text.",
+    },
+    editPendingHint: {
+      one: "1 recipient has not been messaged yet and will receive the new text directly.",
+      other:
+        "{count} recipients have not been messaged yet and will receive the new text directly.",
+    },
+    editEmpty: "The message cannot be empty",
+    editApplied: {
+      one: "1 message updated",
+      other: "{count} messages updated",
+    },
+    editPersonalized:
+      "This campaign was personalized per recipient, so one replacement text would overwrite every personalization. Recall it instead.",
+    editWindowClosed:
+      "No delivered message is still inside WhatsApp's 15-minute edit window.",
+    closeEdit: "Close edit dialog",
+    revoke: "Delete for everyone",
+    revokeTitle: "Delete this campaign's messages for everyone?",
+    revokeBody: {
+      one: "1 delivered message will be removed from its recipient's chat.",
+      other:
+        "{count} delivered messages will be removed from their recipients' chats.",
+    },
+    revokeConfirm: "Delete for everyone",
+    revokeQueued: {
+      one: "1 deletion queued",
+      other: "{count} deletions queued",
+    },
+    revokeWindowClosed:
+      "No delivered message is still inside WhatsApp's 48-hour deletion window.",
   },
 
   compose: {
+    interactive: "Interactive",
     title: "New Broadcast",
     subtitle: "Compose and schedule your WhatsApp campaigns.",
     deviceOffline: "Device Disconnected!",
@@ -816,6 +947,18 @@ export default {
     bots: "Bots",
     bot: "bot",
     channel: "Channel",
+    shapeMatched: "Like for like",
+    shapePerson: "People",
+    shapeGroup: "Groups",
+    shapeChannel: "Channels",
+    shapeMixed: "Mixed",
+    shapeMixedHint:
+      "The two sides are different kinds of chat — worth checking if something mirrors somewhere unexpected.",
+    searchLinks: "Search links…",
+    noMatchingLinks: "No link matches these filters",
+    linkCount: "{shown} of {total}",
+    noWaTargets: "No WhatsApp target — connect WhatsApp first",
+    linkNeedsBothSides: "Choose a WhatsApp target and a Telegram chat",
     twoWay: "Two-way",
     connect: "Connect Telegram",
     syncChats: "Sync chats",
@@ -1032,6 +1175,41 @@ export default {
     refreshFailed: "Failed to refresh data",
   },
 
+  interactive: {
+    deliveryNote:
+      "Buttons and list menus are rendered by the recipient\u2019s WhatsApp client. A client that does not support them shows the message body and the options as plain text instead.",
+    body: "Message body",
+    bodyPlaceholder: "The text shown above the options",
+    header: "Header (optional)",
+    footer: "Footer (optional)",
+    pollQuestion: "Question",
+    pollQuestionPlaceholder: "What should we build next?",
+    pollOptions: "Options",
+    addOption: "Add option",
+    removeOption: "Remove option {index}",
+    allowMultiple: "Allow more than one answer",
+    buttons: "Buttons",
+    addButton: "Add button",
+    removeButton: "Remove button {index}",
+    buttonLabel: "Button label",
+    buttonReply: "Reply",
+    buttonUrl: "Link",
+    buttonCall: "Call",
+    buttonCopy: "Copy",
+    copyCodePlaceholder: "Text to copy",
+    tooManyReplies:
+      "WhatsApp shows at most 3 reply buttons \u2014 use a list menu for more options.",
+    listButton: "Menu button label",
+    listButtonPlaceholder: "Open menu",
+    sectionTitle: "Section title",
+    addSection: "Add section",
+    removeSection: "Remove section {index}",
+    rowTitle: "Option title",
+    rowDescription: "Description (optional)",
+    addRow: "Add option",
+    removeRow: "Remove option {index}",
+  },
+
   jobStatus: {
     pending: "Pending",
     scheduled: "Scheduled",
@@ -1086,9 +1264,31 @@ export default {
     pickDateTime: "Please select a date and time",
     loadFailed: "Failed to load queue",
     requestFailed: "Request failed",
+    editBeforeSending: "Edit before sending",
+    editSent: "Edit on WhatsApp",
+    editLabel: "Message text",
+    editQueuedHint:
+      "This message has not been sent yet — the new text is what will go out.",
+    editSentHint:
+      "WhatsApp only accepts an edit for 15 minutes after delivery. The recipient sees the message marked as edited.",
+    editEmpty: "The message cannot be empty",
+    editedQueued: "Message updated before sending",
+    editedSent: "Message edited on WhatsApp",
+    editedBadge: "edited",
+    closeEdit: "Close edit dialog",
+    revoke: "Delete for everyone",
+    revokeTitle: "Delete this message for everyone?",
+    revokeBody:
+      "The message is removed from the recipient's chat and replaced by a “message was deleted” notice. WhatsApp allows this for 48 hours after delivery.",
+    revokeConfirm: "Delete for everyone",
+    revoked: "Message deleted for everyone",
+    revokedBadge: "recalled",
   },
 
   messageType: {
+    poll: "Poll",
+    buttons: "Buttons",
+    list: "List menu",
     text: "Text",
     image: "Image",
     video: "Video",
@@ -1098,7 +1298,6 @@ export default {
     sticker: "Sticker",
     location: "Location",
     contact: "Contact",
-    poll: "Poll",
   },
 
   variable: {
@@ -1206,6 +1405,8 @@ export default {
   apiAccess: {
     subtitle: "Manage API keys for external application access.",
     newKey: "New API Key",
+    reference: "API reference",
+    postman: "Postman collection",
     empty: "No API keys found",
     tokenPrefix: "Token Prefix",
     expires: "Expires",
@@ -1228,8 +1429,8 @@ export default {
     unlimited: "Unlimited",
     rateLimitField: "Rate Limit (req/min)",
     rateLimitPlaceholder: "Default: 100",
-    allowedOrigins: "Allowed Origins or IPs",
-    allowedOriginsPlaceholder: "Empty = any; comma-separated",
+    allowedIps: "Allowed IP addresses",
+    allowedIpsPlaceholder: "Empty = any address; e.g. 203.0.113.7, 10.0.0.0/8",
     adminPassword: "Admin Password",
     adminPasswordPlaceholder: "Required for verification",
     closeForm: "Close API key form",

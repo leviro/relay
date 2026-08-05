@@ -57,10 +57,11 @@ export async function requireApiKey(req, res, next) {
       );
     }
 
-    // Browser-origin restrictions use the Origin header. Falling back to the
-    // trusted client IP preserves support for server-to-server allowlists.
-    const origin = req.get("origin") || req.ip;
-    const token = await validateToken(apiKey, origin);
+    // `req.ip`, never the Origin header: Origin is set by the caller, so it
+    // constrains browsers and nothing else — exactly the wrong threat model
+    // for a server-side key. This needs `trust proxy` configured correctly or
+    // every request appears to come from the load balancer.
+    const token = await validateToken(apiKey, req.ip);
 
     if (!token) {
       return res.apiError(

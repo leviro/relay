@@ -29,6 +29,8 @@ export async function processMessageJob(job, _sock, publisher) {
     sendDocumentMessage,
     sendMediaAlbum,
     sendMediaFromUrl,
+    sendPollMessage,
+    sendInteractiveMessage,
     isConnected,
   } = await import("../services/whatsapp.js");
 
@@ -72,6 +74,26 @@ export async function processMessageJob(job, _sock, publisher) {
       );
       break;
 
+    case "send-poll":
+      if (!data.interactive) throw new Error("Missing poll payload");
+      result = await sendPollMessage(data.jid, data.interactive);
+      break;
+
+    case "send-interactive":
+      if (!data.interactive) throw new Error("Missing interactive payload");
+      result = await sendInteractiveMessage(
+        data.jid,
+        data.type,
+        data.interactive,
+      );
+      break;
+
+    // Campaign-wide edits and recalls ride the send queue so they inherit its
+    // throttle — rewriting N delivered messages is N sends to WhatsApp.
+    case "edit-message":
+    case "revoke-message":
+      return _processRevision(name, data);
+
     case "campaign-batch":
       result = await _processCampaignBatch(
         job,
@@ -97,10 +119,19 @@ export async function processMessageJob(job, _sock, publisher) {
   // succeeded and deliberately non-fatal: a Telegram outage must not mark a
   // delivered WhatsApp message as failed.
   const { mirrorToTelegram } = await import("../services/messageMirror.js");
+  // Telegram has no equivalent of a WhatsApp button or list, so an interactive
+  // message mirrors as its plain-text rendering — the options still reach the
+  // linked chat, just without the controls.
+  const { interactivePreviewText } = await import(
+    "../lib/interactiveMessage.js"
+  );
+  const mirroredText = data.interactive
+    ? interactivePreviewText(data.type, data.interactive)
+    : data.text;
   await mirrorToTelegram({
     jid: data.jid,
     type: name === "send-text" ? "text" : data.type || "document",
-    text: data.text,
+    text: mirroredText,
     caption: data.caption,
     mediaPath: data.mediaPath || data.mediaPaths?.[0] || null,
     source: data.source,
@@ -108,6 +139,43 @@ export async function processMessageJob(job, _sock, publisher) {
   });
 
   return result;
+}
+
+/**
+ * Rewrite or recall one already-delivered campaign message.
+ *
+ * A failure here is per-recipient and retried by BullMQ; it never touches the
+ * campaign's sent/failed counters, which describe the original delivery and
+ * stay true whether or not the follow-up edit lands.
+ *
+ * @param {"edit-message"|"revoke-message"} name
+ * @param {{campaignId: string, recipientIndex: number, jid: string,
+ *   messageKey: object, text?: string}} data
+ */
+async function _processRevision(name, data) {
+  const { deleteMessage, editMessage } = await import(
+    "../services/whatsapp.js"
+  );
+  const { markRecipientRevision } = await import(
+    "../services/messageRevisions.js"
+  );
+
+  if (!data.messageKey?.id) throw new Error("Missing message key");
+
+  if (name === "revoke-message") {
+    await deleteMessage(data.jid, data.messageKey);
+    await markRecipientRevision(
+      data.campaignId,
+      data.recipientIndex,
+      "revoked",
+    );
+    return { revoked: true };
+  }
+
+  if (!data.text) throw new Error("Missing replacement text");
+  await editMessage(data.jid, data.messageKey, data.text);
+  await markRecipientRevision(data.campaignId, data.recipientIndex, "edited");
+  return { edited: true };
 }
 
 /**
@@ -192,6 +260,9 @@ async function _processCampaignBatch(job, data, senders, publisher) {
       {
         sentAt: new Date(),
         bullmqJobId,
+        // Without the key this recipient's message can never be edited or
+        // recalled — WhatsApp addresses both by key, not by chat.
+        messageKey: result?.key ? JSON.stringify(result.key) : null,
       },
     );
 

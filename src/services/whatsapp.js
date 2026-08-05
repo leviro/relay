@@ -14,7 +14,9 @@ import makeWASocket, {
   generateMessageIDV2,
   generateThumbnail,
   generateWAMessage,
+  generateWAMessageFromContent,
   getAudioDuration,
+  isJidGroup,
   isJidNewsletter,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
@@ -22,6 +24,12 @@ import makeWASocket, {
 import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
 import pino from "pino";
 import QRCode from "qrcode";
+import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
+import {
+  buildInteractiveProto,
+  buildPollContent,
+  nativeFlowNodes,
+} from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { cachedRasterImage } from "../lib/profileImage.js";
@@ -759,10 +767,40 @@ export function isReadyForMessages() {
 }
 
 /**
+ * WhatsApp's own receipt levels, from `proto.WebMessageInfo.Status`. Named here
+ * rather than compared as bare numbers, because `>= 3` in a receipt handler is
+ * unreadable and `>= 4` is indistinguishable from a typo.
+ */
+const WA_MESSAGE_STATUS = { DELIVERED: 3, READ: 4 };
+
+/** Highest receipt level seen per message id, to suppress duplicate webhooks. */
+const lastReceiptStatus = new Map();
+const RECEIPT_CACHE_LIMIT = 5_000;
+
+/**
  * Forward worker state to the configured cross-process event broadcaster.
  */
 function broadcast(event, data) {
   eventBroadcaster?.publish?.(event, data);
+}
+
+/**
+ * Fire an outbound webhook without making it the caller's problem.
+ *
+ * Imported lazily so the webhook service — and the Mongo model and BullMQ queue
+ * behind it — is only loaded in a process that actually reaches this code, and
+ * awaited nowhere: a connection event must not wait on somebody's HTTP endpoint,
+ * and a broken integration must never take the WhatsApp socket down with it.
+ *
+ * @param {string} event a `WEBHOOK_EVENTS` value
+ * @param {object} payload
+ */
+function notifyWebhook(event, payload) {
+  import("./webhooks.js")
+    .then(({ emitWebhookEvent }) => emitWebhookEvent(event, payload))
+    .catch((error) => {
+      logger.error({ err: error, event }, "Webhook dispatch failed");
+    });
 }
 
 /**
@@ -1045,6 +1083,15 @@ async function createConnection(manual = true) {
         broadcast("qr", { raw: qr });
       }
 
+      // The QR itself is deliberately not in the payload. Anyone holding it can
+      // pair their own device to this WhatsApp account, and a webhook body
+      // travels to an operator-supplied URL over a channel this app does not
+      // control. The event says a QR is waiting; the dashboard shows it.
+      notifyWebhook(WEBHOOK_EVENTS.SESSION_QR, {
+        status: "qr",
+        message: "A new QR code is waiting in the dashboard",
+      });
+
       await updateSessionInDb("qr");
     }
 
@@ -1071,6 +1118,12 @@ async function createConnection(manual = true) {
         status: "disconnected",
         directorySyncing: false,
         error: lastDisconnect?.error?.message,
+      });
+      notifyWebhook(WEBHOOK_EVENTS.SESSION_DISCONNECTED, {
+        status: "disconnected",
+        statusCode,
+        willReconnect: Boolean(isManualStart),
+        error: lastDisconnect?.error?.message || null,
       });
 
       await updateSessionInDb("disconnected");
@@ -1136,6 +1189,12 @@ async function createConnection(manual = true) {
         directorySyncing: true,
         sync: syncState, // Include sync state
       });
+      notifyWebhook(WEBHOOK_EVENTS.SESSION_CONNECTED, {
+        status: "connected",
+        phoneNumber: connectionState.phoneNumber || null,
+        name: connectionState.name || null,
+        connectedAt: connectionState.lastConnected,
+      });
 
       await updateSessionInDb(
         "connected",
@@ -1200,6 +1259,46 @@ async function createConnection(manual = true) {
           sync: syncState,
         });
       }
+    }
+  });
+
+  // Delivery and read receipts for messages this account sent.
+  //
+  // Baileys reports them as a status *number* on `messages.update`, and the
+  // numbers are cumulative: a read message reports 4, having already reported
+  // 3. `lastReceiptStatus` keeps the highest value seen per message so a
+  // repeated or out-of-order update does not fire the same webhook twice —
+  // WhatsApp re-sends receipts freely, especially after a reconnect.
+  sock.ev.on("messages.update", (updates) => {
+    if (connectionGeneration !== sessionGeneration) return;
+
+    for (const { key, update } of updates) {
+      const status = Number(update?.status);
+      if (!key?.fromMe || !key.id || !Number.isFinite(status)) continue;
+
+      const previous = lastReceiptStatus.get(key.id) ?? 0;
+      if (status <= previous) continue;
+      lastReceiptStatus.set(key.id, status);
+      if (lastReceiptStatus.size > RECEIPT_CACHE_LIMIT) {
+        // A plain Map iterates in insertion order, so the oldest entry is the
+        // first one — enough to bound memory on a long-lived socket.
+        lastReceiptStatus.delete(lastReceiptStatus.keys().next().value);
+      }
+
+      const event =
+        status >= WA_MESSAGE_STATUS.READ
+          ? WEBHOOK_EVENTS.MESSAGE_READ
+          : status >= WA_MESSAGE_STATUS.DELIVERED
+            ? WEBHOOK_EVENTS.MESSAGE_DELIVERED
+            : null;
+      if (!event) continue;
+
+      notifyWebhook(event, {
+        messageId: key.id,
+        jid: key.remoteJid || null,
+        status,
+        at: new Date().toISOString(),
+      });
     }
   });
 
@@ -1540,6 +1639,88 @@ export async function sendTextMessage(jid, text) {
   const result = await sendViaSocket(jid, messageContent, sendOptions);
   logger.info(`Text message sent to ${jid}`);
   return result;
+}
+
+/**
+ * Send a poll.
+ *
+ * Polls are the one interactive format Baileys builds itself — it generates
+ * the message secret that later lets it decrypt votes — so this goes through
+ * the ordinary send path rather than `relayMessage`.
+ *
+ * @param {string} jid
+ * @param {{name: string, options: string[], selectableCount?: number}} poll
+ * @returns {Promise<object>} the full WAMessage
+ */
+export async function sendPollMessage(jid, poll) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+  const result = await sendViaSocket(jid, buildPollContent(poll));
+  logger.info({ jid }, "Poll sent");
+  return result;
+}
+
+/**
+ * Send a buttons message or a list menu.
+ *
+ * Neither can go through `sendMessage`: Baileys' content builder has no sugar
+ * for `interactiveMessage`, and its sender never attaches the binary nodes the
+ * official client emits. So the message is generated from raw content and
+ * relayed by hand with those nodes — `relayMessage`'s `additionalNodes` is a
+ * documented option, so this needs no fork and no patch.
+ *
+ * A missing or malformed node fails **silently**: the message is delivered
+ * with the interactive payload stripped and the recipient sees only the body
+ * text. There is no error to catch, which is why the node shape is asserted in
+ * `tests/interactiveMessage.test.js` rather than trusted.
+ *
+ * @param {string} jid
+ * @param {"buttons"|"list"} type
+ * @param {object} payload already normalized by `normalizeInteractivePayload`
+ * @returns {Promise<object>} the generated WAMessage
+ */
+export async function sendInteractiveMessage(jid, type, payload) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+  // A channel cannot render native flow, and relaying one there produces an
+  // empty bubble rather than an error — refuse it where the caller can see it.
+  if (isJidNewsletter(jid)) {
+    throw new Error(
+      "Buttons and list menus cannot be sent to a WhatsApp channel",
+    );
+  }
+
+  const content = buildInteractiveProto(type, payload);
+  const generation = sessionGeneration;
+  const socket = sock;
+
+  return runWhatsAppOperation(async () => {
+    if (generation !== sessionGeneration || socket !== sock || !isConnected()) {
+      throw new Error(
+        "WhatsApp connection changed before the message was sent",
+      );
+    }
+
+    const userJid = socket.authState?.creds?.me?.id ?? socket.user?.id;
+    if (!userJid) throw new Error("WhatsApp session has no authenticated user");
+
+    const fullMsg = generateWAMessageFromContent(jid, content, {
+      userJid,
+      messageId: generateMessageIDV2(userJid),
+      timestamp: new Date(),
+    });
+
+    await socket.relayMessage(jid, fullMsg.message, {
+      messageId: fullMsg.key.id,
+      additionalAttributes: {},
+      additionalNodes: nativeFlowNodes(isJidGroup(jid)),
+    });
+
+    logger.info({ jid, type }, "Interactive message sent");
+    return fullMsg;
+  });
 }
 
 /**
@@ -1988,6 +2169,42 @@ export async function refreshData() {
 }
 
 /**
+ * Edit an already-delivered text message in place.
+ *
+ * WhatsApp models an edit as a new message that points at the original's key,
+ * which is why this needs the stored `messageKey` and not just the JID. Only
+ * the body is replaceable: there is no protocol for swapping the media of a
+ * sent message, and a status update cannot be edited at all.
+ *
+ * The 15-minute window is WhatsApp's, not ours. Past it the server accepts the
+ * message and silently drops the edit, so the caller must gate on age — see
+ * `EDIT_WINDOW_MS` in `services/messageRevisions.js`.
+ *
+ * @param {string} jid
+ * @param {Object} messageKey the key returned by the original send
+ * @param {string} text the replacement body, already rendered for WhatsApp
+ * @returns {Promise<Object>} the edit message
+ */
+export async function editMessage(jid, messageKey, text) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+  if (!messageKey?.id) {
+    throw new Error("Message key is required");
+  }
+  if (!text) {
+    throw new Error("Replacement text is required");
+  }
+  if (jid === "status@broadcast") {
+    throw new Error("A status update cannot be edited");
+  }
+
+  const result = await sendViaSocket(jid, { text, edit: messageKey });
+  logger.info({ jid, id: messageKey.id }, "Message edited");
+  return result;
+}
+
+/**
  * Delete a message using its message key
  * @param {string} jid - The JID where the message was sent
  * @param {Object} messageKey - The message key object returned from sendMessage
@@ -2047,11 +2264,14 @@ export default {
   getSocket,
   isConnected,
   sendTextMessage,
+  sendPollMessage,
+  sendInteractiveMessage,
   sendImageMessage,
   sendVideoMessage,
   sendAudioMessage,
   sendMediaFromUrl,
   deleteMessage,
+  editMessage,
   normalizeJid,
   isOnWhatsApp,
   getDirectoryCounts,

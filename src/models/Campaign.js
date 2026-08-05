@@ -21,6 +21,12 @@ const RecipientSchema = new Schema(
     bullmqJobId: String,
     personalizedText: String,
     personalizedCaption: String,
+    // The WhatsApp key of the delivered message, serialized the same way
+    // MessageQueue stores it. Without it a campaign can never be edited or
+    // recalled — WhatsApp addresses both operations by key, not by chat.
+    messageKey: String,
+    editedAt: Date,
+    revokedAt: Date,
   },
   { _id: false },
 );
@@ -96,6 +102,10 @@ const CampaignSchema = new Schema(
 
     // Embedded recipients for atomic progress updates
     recipients: [RecipientSchema],
+
+    // Bumped on every bulk edit or recall. It is the revision, not a clock,
+    // that makes the fan-out job IDs in `addCampaignRevisionBatch` idempotent.
+    revision: { type: Number, default: 0 },
 
     // Stats (denormalized for dashboard performance)
     totalRecipients: { type: Number, default: 0 },

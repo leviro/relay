@@ -6,6 +6,7 @@ import {
   COMMANDS,
   CONTACT_VALIDATION_QUEUE_NAME,
 } from "../events/channels.js";
+import { WEBHOOK_EVENTS, WEBHOOK_QUEUE_NAME } from "../events/webhookEvents.js";
 import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
@@ -20,10 +21,12 @@ import {
   markTelegramJobCompleted,
   markTelegramJobFailed,
 } from "../services/telegramMessages.js";
+import { emitWebhookEvent } from "../services/webhooks.js";
 import { processBackupJob } from "./backupProcessor.js";
 import { processContactValidationJob } from "./contactValidationProcessor.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
+import { processWebhookJob } from "./webhookProcessor.js";
 
 const logger = createLogger("worker-runtime");
 const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
@@ -45,6 +48,21 @@ function attachErrorLogger(worker, queue) {
   });
 }
 
+/**
+ * Not every job on the `messages` queue is backed by a MessageQueue row.
+ * `campaign-batch` writes its own progress into the Campaign document, and the
+ * edit/revoke fan-out writes per-recipient timestamps — for those, mirroring
+ * completion into MessageQueue would look up a jobId that does not exist and
+ * publish a queue event for a row the Queue page never showed.
+ *
+ * @param {string|undefined} jobName
+ */
+function mirrorsToMessageQueue(jobName) {
+  return !["campaign-batch", "edit-message", "revoke-message"].includes(
+    jobName,
+  );
+}
+
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
     .catch((error) => {
@@ -64,6 +82,7 @@ export async function startWorkerRuntime() {
   let messageWorker = null;
   let telegramWorker = null;
   let backupWorker = null;
+  let webhookWorker = null;
   let lastMessageStartedAt = 0;
   let closing = false;
 
@@ -136,6 +155,7 @@ export async function startWorkerRuntime() {
     const {
       deleteMessage,
       deleteSession,
+      editMessage,
       isOnWhatsApp,
       refreshData,
       startConnection,
@@ -198,6 +218,14 @@ export async function startWorkerRuntime() {
         }
         await deleteMessage(jid, messageKey);
         return { deleted: true };
+      }
+      case COMMANDS.EDIT_MESSAGE: {
+        const { jid, messageKey, text } = verified.data || {};
+        if (typeof jid !== "string" || !messageKey?.id || !text) {
+          throw new Error("Invalid message edit request");
+        }
+        await editMessage(jid, messageKey, text);
+        return { edited: true };
       }
       case COMMANDS.TELEGRAM_USER_START_LOGIN: {
         const { phoneNumber } = verified.data || {};
@@ -333,7 +361,7 @@ export async function startWorkerRuntime() {
     track(
       backgroundTasks,
       (async () => {
-        if (job.name !== "campaign-batch") {
+        if (mirrorsToMessageQueue(job.name)) {
           try {
             await markBullJobCompleted(job.id, result);
           } catch (error) {
@@ -345,7 +373,7 @@ export async function startWorkerRuntime() {
         }
 
         logger.info({ jobId: job.id, name: job.name }, "Job completed");
-        if (job.name !== "campaign-batch") {
+        if (mirrorsToMessageQueue(job.name)) {
           await publisher.publish(
             CHANNELS.JOB_COMPLETED,
             JSON.stringify({
@@ -355,6 +383,15 @@ export async function startWorkerRuntime() {
               source: job.data?.source || "dashboard",
             }),
           );
+          await emitWebhookEvent(WEBHOOK_EVENTS.MESSAGE_SENT, {
+            jobId: job.data?.mongoJobId || job.id,
+            jid: job.data?.jid || null,
+            type: job.data?.type || "text",
+            // The key is what a caller needs to correlate this with the
+            // `message.delivered` and `message.read` events that follow.
+            messageId: result?.key?.id || null,
+            source: job.data?.source || "dashboard",
+          });
         }
       })(),
     );
@@ -367,7 +404,7 @@ export async function startWorkerRuntime() {
         const attempts = job?.attemptsMade || 1;
         const maxAttempts = job?.opts?.attempts || 1;
         const willRetry = attempts < maxAttempts;
-        if (job && job.name !== "campaign-batch") {
+        if (job && mirrorsToMessageQueue(job.name)) {
           await markBullJobFailed(job.id, error, attempts, willRetry);
         }
         logger.error(
@@ -385,6 +422,19 @@ export async function startWorkerRuntime() {
             willRetry,
           }),
         );
+        // Only the final failure is reported. A subscriber woken by every
+        // intermediate retry would page someone for a message that then
+        // delivered on attempt three.
+        if (!willRetry) {
+          await emitWebhookEvent(WEBHOOK_EVENTS.MESSAGE_FAILED, {
+            jobId: job?.data?.mongoJobId || job?.id,
+            jid: job?.data?.jid || null,
+            type: job?.data?.type || "text",
+            campaignId: job?.data?.campaignId || null,
+            error: error.message,
+            attempts,
+          });
+        }
       })().catch((stateError) => {
         logger.error(
           { err: stateError, jobId: job?.id },
@@ -495,6 +545,32 @@ export async function startWorkerRuntime() {
   attachErrorLogger(backupWorker, "backups");
   track(backgroundTasks, backupWorker.run());
 
+  // Webhooks get their own worker too. A delivery is a request to a stranger's
+  // server that may take ten seconds to answer; running those on the message
+  // worker would mean one slow receiver throttling WhatsApp sends. Concurrency
+  // is higher than the send queues' 1 because there is nothing to rate-limit —
+  // the receivers are unrelated to each other.
+  webhookWorker = new Worker(WEBHOOK_QUEUE_NAME, processWebhookJob, {
+    ...bullMqConnectionOptions(),
+    autorun: false,
+    concurrency: 5,
+  });
+  webhookWorker.on("failed", (job, error) => {
+    const attempts = job?.attemptsMade || 1;
+    const willRetry = attempts < (job?.opts?.attempts || 1);
+    logger.warn(
+      {
+        err: error,
+        deliveryId: job?.data?.deliveryId,
+        event: job?.data?.event,
+        willRetry,
+      },
+      "Webhook delivery failed",
+    );
+  });
+  attachErrorLogger(webhookWorker, "webhooks");
+  track(backgroundTasks, webhookWorker.run());
+
   // Job schedulers live in Redis. A Redis that was flushed or replaced loses
   // them silently, and a backup that stops firing is the failure nobody
   // notices — so MongoDB is re-read as the source of truth on every start.
@@ -507,6 +583,7 @@ export async function startWorkerRuntime() {
     async close() {
       if (closing) return;
       closing = true;
+      await webhookWorker?.close();
       await backupWorker?.close();
       await telegramWorker?.close();
       await messageWorker?.close();

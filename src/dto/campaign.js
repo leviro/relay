@@ -6,6 +6,12 @@
  * the detail DTO does, and even then the recipient rows are trimmed.
  */
 
+import {
+  EDIT_WINDOW_MINUTES,
+  minutesSince,
+  parseMessageKey,
+  REVOKE_WINDOW_HOURS,
+} from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
 /** List view: everything except the recipients array. */
@@ -92,7 +98,38 @@ export function toCampaignRecipientDto(recipient, index) {
     status: recipient.status ?? "pending",
     error: recipient.error ?? null,
     sentAt: iso(recipient.sentAt),
+    editedAt: iso(recipient.editedAt),
+    revokedAt: iso(recipient.revokedAt),
   };
+}
+
+/**
+ * How many delivered messages are still inside each of WhatsApp's windows.
+ *
+ * Counted over the whole recipients array rather than the rendered page: the
+ * detail view paginates recipients, and "12 of 4000 can still be edited" has to
+ * be true of the campaign, not of whichever 500 rows happen to be on screen.
+ *
+ * @param {object[]} recipients raw sub-documents
+ */
+function revisionCounts(recipients) {
+  let editable = 0;
+  let revocable = 0;
+  let pending = 0;
+  for (const recipient of recipients) {
+    if (["pending", "queued"].includes(recipient?.status)) {
+      pending++;
+      continue;
+    }
+    if (recipient?.status !== "sent" || recipient.revokedAt) continue;
+    if (!parseMessageKey(recipient.messageKey)) continue;
+    const age = minutesSince(recipient.sentAt);
+    if (age <= EDIT_WINDOW_MINUTES) editable++;
+    if (age <= REVOKE_WINDOW_HOURS * 60) revocable++;
+  }
+  // `pending` is what makes a mid-send correction worth offering: those
+  // recipients have not been messaged yet, so the fix costs them nothing.
+  return { editable, revocable, pending };
 }
 
 /**
@@ -114,6 +151,16 @@ export function toCampaignDetailDto(doc, { offset = 0, limit } = {}) {
     ),
     recipientOffset: offset,
     recipientTotal: recipients.length,
+    revision: {
+      ...revisionCounts(recipients),
+      // A personalized campaign cannot take one replacement body — it would
+      // overwrite every recipient's own rendering with the same string.
+      personalized: recipients.some(
+        (r) => r?.personalizedText || r?.personalizedCaption,
+      ),
+      editWindowMinutes: EDIT_WINDOW_MINUTES,
+      revokeWindowHours: REVOKE_WINDOW_HOURS,
+    },
   };
 }
 

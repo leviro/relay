@@ -59,6 +59,16 @@ router.post(
   dashboardController.handleRescheduleJob,
 );
 
+// PATCH /queue/:jobId - Rewrite a queued or already-delivered message
+router.patch("/queue/:jobId", requireAuth, dashboardController.handleEditJob);
+
+// DELETE /queue/:jobId/message - Recall a delivered message for everyone
+router.delete(
+  "/queue/:jobId/message",
+  requireAuth,
+  dashboardController.handleRevokeJob,
+);
+
 // DELETE /queue/:jobId/status - Delete a status message from WhatsApp
 router.delete(
   "/queue/:jobId/status",

@@ -32,6 +32,7 @@ import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeCommandQueue } from "./queues/commandQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { closeTelegramQueue } from "./queues/telegramQueue.js";
+import { closeWebhookQueue } from "./queues/webhookQueue.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 // Routes
 import authRoutes from "./routes/auth.js";
@@ -42,12 +43,14 @@ import calendarRoutes from "./routes/calendar.js";
 import campaignRoutes from "./routes/campaign.js";
 import contactsRoutes from "./routes/contacts.js";
 import dashboardRoutes from "./routes/dashboard.js";
+import docsRoutes from "./routes/docs.js";
 import galleryRoutes from "./routes/gallery.js";
 import mediaRoutes from "./routes/media.js";
 import sessionRoutes from "./routes/session.js";
 import telegramRoutes from "./routes/telegram.js";
 import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
+import webhooksRoutes from "./routes/webhooks.js";
 import { ensureAdminExists } from "./services/auth.js";
 import { setConnectionState, setSyncState } from "./services/sessionState.js";
 
@@ -173,6 +176,11 @@ app.use("/api/media", mediaRoutes);
 // behind requireAuth (see src/routes/backups.js).
 app.use("/api/backups/oauth", backupOauthRoutes);
 
+// The public API reference. Outside /api entirely, so it sits ahead of the
+// audit log, the response envelope and the internalOnly gate — it is a page a
+// third-party developer opens in a browser, not an app endpoint.
+app.use("/docs", docsRoutes);
+
 // Audit logging — logs every API/mutation request to MongoDB
 app.use(auditMiddleware);
 app.use("/api", responseEnvelope);
@@ -197,6 +205,7 @@ app.use("/api/campaign", campaignRoutes);
 app.use("/api/templates", templatesMgRoutes);
 app.use("/api/telegram", telegramRoutes);
 app.use("/api/backups", backupsRoutes);
+app.use("/api/webhooks", webhooksRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/api", dashboardRoutes);
 
@@ -414,6 +423,7 @@ async function shutdown(signal) {
     closeMessageQueue(),
     closeTelegramQueue(),
     closeBackupQueue(),
+    closeWebhookQueue(),
   ]);
   await Promise.allSettled([
     redisConnection.quit(),

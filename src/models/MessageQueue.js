@@ -16,6 +16,11 @@ const MessageQueueSchema = new Schema(
     mediaPaths: [{ type: String }],
     mediaUrl: { type: String },
     caption: { type: String },
+    // Poll / buttons / list payload, already normalized by
+    // lib/interactiveMessage.js. Schemaless on purpose: the three shapes have
+    // nothing in common, and a discriminator per type would buy nothing when
+    // the builder validates them anyway.
+    interactive: { type: Schema.Types.Mixed },
     scheduleAt: { type: Date },
     attempts: { type: Number, default: 0 },
     maxAttempts: { type: Number, default: 5 },
@@ -40,6 +45,11 @@ const MessageQueueSchema = new Schema(
     ptt: { type: Boolean, default: false },
     source: { type: String, default: "dashboard" },
     messageKey: { type: String },
+    // Set once the delivered message has been rewritten or recalled on
+    // WhatsApp. `revokedAt` also gates the row: a recalled message must not
+    // offer "delete for everyone" a second time.
+    editedAt: { type: Date },
+    revokedAt: { type: Date },
     statusDeleted: { type: Boolean, default: false },
     statusDeletedAt: { type: Date },
     processedAt: { type: Date },

@@ -5,6 +5,7 @@
  */
 
 import { cleanupFile } from "../lib/fileCleanup.js";
+import { normalizeIpRules } from "../lib/ipAllowlist.js";
 import { normalizeJid } from "../lib/jid.js";
 import { normalizeRecurrence } from "../lib/recurrence.js";
 import { ApiErrorCodes } from "../middleware/apiResponse.js";
@@ -297,14 +298,8 @@ export async function listApiTokens(_req, res) {
 
 export async function createApiToken(req, res) {
   try {
-    const {
-      name,
-      expiresIn,
-      maxRequests,
-      allowedOrigins,
-      rateLimit,
-      password,
-    } = req.body;
+    const { name, expiresIn, maxRequests, allowedIps, rateLimit, password } =
+      req.body;
 
     if (!name) {
       return res.apiError(
@@ -340,11 +335,18 @@ export async function createApiToken(req, res) {
       return res.apiError(ApiErrorCodes.UNAUTHORIZED, "Invalid password", 401);
     }
 
+    let normalizedIps;
+    try {
+      normalizedIps = normalizeIpRules(allowedIps);
+    } catch (error) {
+      return res.apiError(ApiErrorCodes.VALIDATION_ERROR, error.message, 400);
+    }
+
     const tokenData = await apiTokens.createToken({
       name,
       expiresIn,
       maxRequests,
-      allowedOrigins,
+      allowedIps: normalizedIps,
       rateLimit,
       createdBy: req.user.userId,
     });
@@ -412,7 +414,24 @@ export async function getApiToken(req, res) {
 export async function updateApiToken(req, res) {
   try {
     const { id } = req.params;
-    const data = req.body;
+    // Named fields rather than the raw body: an update that forwards req.body
+    // is one added schema field away from being mass assignment.
+    const { name, maxRequests, rateLimit, allowedIps, isActive } = req.body;
+
+    let data;
+    try {
+      data = {
+        name,
+        maxRequests,
+        rateLimit,
+        isActive,
+        ...(allowedIps === undefined
+          ? {}
+          : { allowedIps: normalizeIpRules(allowedIps) }),
+      };
+    } catch (error) {
+      return res.apiError(ApiErrorCodes.VALIDATION_ERROR, error.message, 400);
+    }
 
     const success = await apiTokens.updateToken(id, data);
 

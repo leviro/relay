@@ -22,6 +22,7 @@ const dataNavigation = [
 
 const systemNavigation = [
   { key: "nav.apiAccess", href: "/api-access", icon: "fa-key" },
+  { key: "nav.webhooks", href: "/webhooks", icon: "fa-tower-broadcast" },
   { key: "nav.backups", href: "/backups", icon: "fa-shield-halved" },
   { key: "nav.logs", href: "/logs", icon: "fa-scroll" },
   { key: "nav.settings", href: "/settings", icon: "fa-gear" },

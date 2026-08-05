@@ -6,6 +6,12 @@
  * an operator can confirm *which* token is configured without the value.
  */
 
+import {
+  isMatchedShape,
+  linkShape,
+  telegramChatKind,
+  waChatKind,
+} from "../lib/chatKind.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
 export const TELEGRAM_ACCOUNT_FIELDS = [
@@ -96,6 +102,7 @@ export const CHANNEL_LINK_FIELDS = [
   "waLabel",
   "telegramChatId",
   "telegramLabel",
+  "telegramType",
   "direction",
   "enabled",
   "note",
@@ -121,12 +128,20 @@ const DIRECTION_LABELS = {
 export function toChannelLinkDto(doc) {
   if (!doc) return null;
   const direction = doc.direction ?? "wa_to_tg";
+  // Both sides classified into one vocabulary, so the links page can filter by
+  // shape ("group ↔ group") without knowing either platform's conventions.
+  const waKind = waChatKind(doc.waJid);
+  const telegramKind = telegramChatKind(doc.telegramType);
   return {
     id: idOf(doc),
     waJid: doc.waJid ?? null,
     waLabel: doc.waLabel || doc.waJid || null,
+    waKind,
     telegramChatId: String(doc.telegramChatId ?? ""),
     telegramLabel: doc.telegramLabel || String(doc.telegramChatId ?? ""),
+    telegramKind,
+    shape: linkShape(waKind, telegramKind),
+    matchedShape: isMatchedShape(waKind, telegramKind),
     direction,
     directionLabel: DIRECTION_LABELS[direction] ?? direction,
     mirrorsToTelegram: direction === "wa_to_tg" || direction === "both",

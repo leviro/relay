@@ -116,27 +116,32 @@ describe("API Tokens Service", () => {
       expect(result).toBeNull();
     });
 
-    it("should enforce an exact origin allowlist", async () => {
+    it("should enforce the IP allowlist", async () => {
+      // The old check compared the Origin header, which the caller sets — so a
+      // stolen key used from curl passed it. The address comes from the
+      // network instead.
       const mockKey = {
         _id: "mock_id",
         isActive: true,
         expiresAt: null,
         maxRequests: null,
         usageCount: 0,
-        allowedOrigins: ["https://scheduler.example.com"],
+        allowedIps: ["203.0.113.0/24"],
       };
       ApiKey.findOne.mockReturnValue({
         lean: jest.fn().mockResolvedValue(mockKey),
       });
 
       await expect(
-        apiTokens.validateToken("wask_test123", "https://evil.example"),
+        apiTokens.validateToken("wask_test123", "198.51.100.9"),
       ).resolves.toBeNull();
       await expect(
-        apiTokens.validateToken(
-          "wask_test123",
-          "https://scheduler.example.com",
-        ),
+        apiTokens.validateToken("wask_test123", "203.0.113.42"),
+      ).resolves.toMatchObject({ id: "mock_id" });
+      // IPv4 arriving as IPv4-mapped IPv6, which is what Node reports on a
+      // dual-stack listener.
+      await expect(
+        apiTokens.validateToken("wask_test123", "::ffff:203.0.113.42"),
       ).resolves.toMatchObject({ id: "mock_id" });
     });
   });

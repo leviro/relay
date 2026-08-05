@@ -4,6 +4,7 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
@@ -81,6 +82,9 @@ export default function Queue() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const modal = useRef(null);
+  const editModal = useRef(null);
+  const [editing, setEditing] = useState(null);
+  const [editText, setEditText] = useState("");
   const [data, setData] = useState({
     jobs: [],
     stats: {},
@@ -211,6 +215,34 @@ export default function Queue() {
         }),
       },
       t("queue.rescheduled"),
+    );
+  }
+
+  function openEdit(job) {
+    // The body lives in `text` for a text message and in `caption` for media —
+    // whichever one the send path will actually use is the one to show.
+    setEditing(job);
+    setEditText((job.type === "text" ? job.text : job.caption) || "");
+    editModal.current?.showModal();
+  }
+
+  function submitEdit() {
+    if (!editText.trim()) {
+      notify(t("queue.editEmpty"), "error");
+      return;
+    }
+    const job = editing;
+    editModal.current?.close();
+    mutate(
+      `/queue/${job.job_id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          job.type === "text" ? { text: editText } : { caption: editText },
+        ),
+      },
+      job.revision?.queued ? t("queue.editedQueued") : t("queue.editedSent"),
     );
   }
 
@@ -383,6 +415,17 @@ export default function Queue() {
                       })
                     }
                     onReschedule={() => openReschedule(job)}
+                    onEdit={() => openEdit(job)}
+                    onRevoke={() =>
+                      confirmMutation({
+                        title: t("queue.revokeTitle"),
+                        message: t("queue.revokeBody"),
+                        confirmLabel: t("queue.revokeConfirm"),
+                        path: `/queue/${job.job_id}/message`,
+                        options: { method: "DELETE" },
+                        successMessage: t("queue.revoked"),
+                      })
+                    }
                     showStatusDelete={canDeleteStatus(job)}
                   />
                 );
@@ -464,6 +507,49 @@ export default function Queue() {
           </div>
           <ModalBackdrop modalRef={modal} label={t("queue.closeReschedule")} />
         </dialog>
+
+        <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
+          <div className="modal-box max-w-2xl">
+            <h3 className="font-bold text-lg flex items-center gap-2">
+              <i className="fa-solid fa-pen text-primary" />
+              {editing?.revision?.queued
+                ? t("queue.editBeforeSending")
+                : t("queue.editSent")}
+            </h3>
+            <p className="text-sm text-base-content/70 mt-1">
+              {editing?.revision?.queued
+                ? t("queue.editQueuedHint")
+                : t("queue.editSentHint")}
+            </p>
+            <div className="mt-4">
+              <MarkdownEditor
+                value={editText}
+                onChange={setEditText}
+                rows={5}
+                platform="whatsapp"
+                label={t("queue.editLabel")}
+              />
+            </div>
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => editModal.current?.close()}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary gap-2"
+                onClick={submitEdit}
+              >
+                <i className="fa-solid fa-check" />
+                {t("common.save")}
+              </button>
+            </div>
+          </div>
+          <ModalBackdrop modalRef={editModal} label={t("queue.closeEdit")} />
+        </dialog>
       </div>
     </DashboardLayout>
   );
@@ -475,9 +561,12 @@ function JobRow({
   onDelete,
   onStatusDelete,
   onReschedule,
+  onEdit,
+  onRevoke,
   showStatusDelete,
 }) {
   const { t } = useTranslation();
+  const revision = job.revision || {};
 
   return (
     <>
@@ -542,6 +631,18 @@ function JobRow({
                 {t("queue.statusDeletedBadge")}
               </span>
             )}
+            {job.revoked_at && (
+              <span className="badge badge-warning gap-1">
+                <i className="fa-solid fa-rotate-left text-xs" />
+                {t("queue.revokedBadge")}
+              </span>
+            )}
+            {job.edited_at && !job.revoked_at && (
+              <span className="badge badge-ghost gap-1">
+                <i className="fa-solid fa-pen text-xs" />
+                {t("queue.editedBadge")}
+              </span>
+            )}
           </div>
         </td>
         <td className="hidden lg:table-cell">
@@ -573,6 +674,28 @@ function JobRow({
                   </button>
                 </li>
               </>
+            )}
+            {revision.canEdit && (
+              <li>
+                <button type="button" className="gap-2" onClick={onEdit}>
+                  <i className="fa-solid fa-pen text-primary" />
+                  {revision.queued
+                    ? t("queue.editBeforeSending")
+                    : t("queue.editSent")}
+                </button>
+              </li>
+            )}
+            {revision.canRevoke && (
+              <li>
+                <button
+                  type="button"
+                  className="gap-2 text-warning"
+                  onClick={onRevoke}
+                >
+                  <i className="fa-solid fa-rotate-left" />
+                  {t("queue.revoke")}
+                </button>
+              </li>
             )}
             {showStatusDelete && (
               <li>

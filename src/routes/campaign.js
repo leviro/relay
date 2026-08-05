@@ -28,6 +28,20 @@ router.get("/:id", requireAuth, campaignController.showCampaign);
 // POST /campaign/:id/queue — queue for sending
 router.post("/:id/queue", requireAuth, campaignController.handleQueueCampaign);
 
+// PATCH /campaign/:id/message — rewrite every delivered message
+router.patch(
+  "/:id/message",
+  requireAuth,
+  campaignController.handleEditCampaignMessage,
+);
+
+// DELETE /campaign/:id/message — recall every delivered message
+router.delete(
+  "/:id/message",
+  requireAuth,
+  campaignController.handleRevokeCampaignMessage,
+);
+
 // DELETE /campaign/:id — delete
 router.delete("/:id", requireAuth, campaignController.handleDeleteCampaign);
 

@@ -7,6 +7,9 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import ConnectionGate from "../components/ConnectionGate.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import GalleryPicker from "../components/GalleryPicker.jsx";
+import InteractiveBuilder, {
+  emptyInteractive,
+} from "../components/InteractiveBuilder.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -66,6 +69,9 @@ const TELEGRAM_IDENTITIES = [
  * Message types WhatsApp refuses for a given target. A channel takes no
  * documents; a status update takes neither documents nor albums.
  */
+/** Poll, buttons and list menu — built by InteractiveBuilder, not the file picker. */
+const INTERACTIVE_TYPES = ["poll", "buttons", "list"];
+
 const UNSUPPORTED_TYPES_BY_TARGET = {
   channel: ["document"],
   status: ["document", "album"],
@@ -123,6 +129,12 @@ export default function Compose() {
   // chat rather than leaving an id the other identity cannot address.
   const [telegramIdentity, setTelegramIdentity] = useState("bot");
   const [telegramChatId, setTelegramChatId] = useState("");
+
+  // Poll / buttons / list payload. Reset whenever the type changes so a half
+  // built poll never leaks into a list menu.
+  const [interactive, setInteractive] = useState(() =>
+    emptyInteractive("poll"),
+  );
 
   const [targetType, setTargetType] = useState("contact");
   const [target, setTarget] = useState("");
@@ -292,7 +304,10 @@ export default function Compose() {
 
   function setMsgType(type) {
     setMessageType(type);
-    if (type === "text") clearAllMedia();
+    if (type !== "text" && !INTERACTIVE_TYPES.includes(type)) return;
+    clearAllMedia();
+    if (INTERACTIVE_TYPES.includes(type))
+      setInteractive(emptyInteractive(type));
   }
 
   function clearAllMedia() {
@@ -480,6 +495,9 @@ export default function Compose() {
     }
 
     formData.append("messageType", messageType);
+    if (INTERACTIVE_TYPES.includes(messageType)) {
+      formData.append("interactive", JSON.stringify(interactive));
+    }
     formData.append("text", text);
     formData.append("caption", caption);
     formData.append("ptt", ptt);
@@ -1234,7 +1252,40 @@ export default function Compose() {
                       <i className="fa-solid fa-photo-film" />
                       {t("compose.media")}
                     </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      className={`tab transition-all duration-300 gap-2 ${INTERACTIVE_TYPES.includes(messageType) ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
+                      onClick={() => setMsgType("poll")}
+                    >
+                      <i className="fa-solid fa-square-poll-vertical" />
+                      {t("compose.interactive")}
+                    </button>
                   </div>
+
+                  {INTERACTIVE_TYPES.includes(messageType) && (
+                    <div className="mb-4 flex flex-wrap gap-2">
+                      {INTERACTIVE_TYPES.map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === kind ? "btn-neutral" : "btn-ghost"}`}
+                          onClick={() => setMsgType(kind)}
+                        >
+                          <i
+                            className={`fa-solid ${
+                              kind === "poll"
+                                ? "fa-square-poll-vertical"
+                                : kind === "buttons"
+                                  ? "fa-hand-pointer"
+                                  : "fa-list-ul"
+                            }`}
+                          />
+                          {t(`messageType.${kind}`)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {["image", "video", "audio", "document"].includes(
                     messageType,
@@ -1303,7 +1354,19 @@ export default function Compose() {
                   )}
 
                   <div className="relative min-h-[200px]">
-                    {messageType === "text" ? (
+                    {INTERACTIVE_TYPES.includes(messageType) ? (
+                      <div className="space-y-3">
+                        <div className="alert alert-info text-xs">
+                          <i className="fa-solid fa-circle-info" />
+                          <span>{t("interactive.deliveryNote")}</span>
+                        </div>
+                        <InteractiveBuilder
+                          type={messageType}
+                          value={interactive}
+                          onChange={setInteractive}
+                        />
+                      </div>
+                    ) : messageType === "text" ? (
                       <div>
                         <MarkdownEditor
                           value={text}

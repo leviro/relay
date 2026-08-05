@@ -19,6 +19,11 @@ import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
+import {
+  INTERACTIVE_TYPES,
+  interactivePreviewText,
+  normalizeInteractivePayload,
+} from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import {
@@ -32,6 +37,10 @@ import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
+import {
+  editJobMessage,
+  revokeJobMessage,
+} from "../services/messageRevisions.js";
 import {
   addJob,
   cancelJob,
@@ -245,6 +254,7 @@ export async function handleCompose(req, res) {
       bypassWorkingHours = false,
       saveToGallery = false,
       galleryItemIds,
+      interactive,
       sendPlatforms = "whatsapp",
       telegramChatId,
       telegramIdentity = "bot",
@@ -504,10 +514,46 @@ export async function handleCompose(req, res) {
       "audio",
       "document",
       "album",
+      ...INTERACTIVE_TYPES,
     ]);
     if (!supportedTypes.has(messageType)) {
       cleanupUnclaimedUploads();
       return sendValidationError(res, ["Invalid message type"]);
+    }
+
+    // Poll, buttons and list menu. Validated here rather than in the worker so
+    // a malformed payload is rejected while the operator is still looking at
+    // the form — for a scheduled send the worker would not notice for days.
+    if (INTERACTIVE_TYPES.includes(messageType)) {
+      cleanupUnclaimedUploads();
+      let payload;
+      try {
+        payload = normalizeInteractivePayload(
+          messageType,
+          typeof interactive === "string"
+            ? JSON.parse(interactive)
+            : interactive,
+        );
+      } catch (error) {
+        return sendValidationError(res, [error.message]);
+      }
+
+      const job = await addJob({
+        jid: normalizedJid,
+        type: messageType,
+        interactive: payload,
+        // The plain-text rendering is what the queue list shows, and what a
+        // recipient whose client strips the controls ends up reading.
+        text: interactivePreviewText(messageType, payload),
+        scheduleAt: scheduleAt || null,
+        recurrence: recurrence || null,
+        source: "dashboard",
+      });
+      return sendSuccess(
+        res,
+        { type: messageType, jid: normalizedJid, job },
+        scheduleAt ? "Message scheduled" : "Message queued",
+      );
     }
     if (messageType === "text" && mediaPaths.length > 0) {
       cleanupUnclaimedUploads();
@@ -938,6 +984,54 @@ export async function handleRescheduleJob(req, res) {
   } catch (error) {
     logger.error({ err: error }, "Reschedule job error");
     return sendError(res, error, 400);
+  }
+}
+
+/**
+ * PATCH /queue/:jobId - Rewrite a message.
+ *
+ * One endpoint covers both cases deliberately: from the operator's side "change
+ * what this says" is one intent, and whether that means rewriting a queued
+ * record or editing a delivered message is a detail of how far the message got.
+ * The response says which happened so the UI can word its toast honestly.
+ */
+export async function handleEditJob(req, res) {
+  try {
+    const { text, caption } = req.body || {};
+    if (text === undefined && caption === undefined) {
+      return sendValidationError(res, ["New text is required"]);
+    }
+    if (text !== undefined && typeof text !== "string") {
+      return sendValidationError(res, ["Text must be a string"]);
+    }
+    if (caption !== undefined && typeof caption !== "string") {
+      return sendValidationError(res, ["Caption must be a string"]);
+    }
+
+    const result = await editJobMessage(req.params.jobId, { text, caption });
+    return sendSuccess(
+      res,
+      { mode: result.mode },
+      result.mode === "queued"
+        ? "Message updated before sending"
+        : "Message edited on WhatsApp",
+    );
+  } catch (error) {
+    logger.error({ err: error }, "Edit job error");
+    return sendError(res, error.message || error, 400);
+  }
+}
+
+/**
+ * DELETE /queue/:jobId/message - Recall a delivered message for everyone
+ */
+export async function handleRevokeJob(req, res) {
+  try {
+    await revokeJobMessage(req.params.jobId);
+    return sendSuccess(res, null, "Message deleted for everyone");
+  } catch (error) {
+    logger.error({ err: error }, "Revoke job error");
+    return sendError(res, error.message || error, 400);
   }
 }
 
