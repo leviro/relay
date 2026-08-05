@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api, apiJson, isAbortError } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -41,7 +41,7 @@ export default function Gallery() {
   const uploadInput = useRef(null);
   const detailModal = useRef(null);
   const { confirm } = useAppDialog();
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
 
   const [items, setItems] = useState([]);
   const [usage, setUsage] = useState(null);
@@ -125,15 +125,20 @@ export default function Gallery() {
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
 
-      const deduped = (result.data.items || []).filter((i) => i.deduplicated);
-      notify(
-        deduped.length > 0
-          ? `${result.message}. ${t("gallery.deduplicated", {
-              count: deduped.length,
-            })}`
-          : result.message,
-        result.data.errors?.length > 0 ? "warning" : "success",
-      );
+      // Built from the counts rather than echoing `result.message`, which is
+      // English prose. The response already carries everything the sentence
+      // needs, so no server change is required to say it in Arabic.
+      const items = result.data.items || [];
+      const failed = result.data.errors || [];
+      const deduped = items.filter((item) => item.deduplicated);
+      const parts = [t("gallery.uploaded", { count: items.length })];
+      if (failed.length > 0) {
+        parts.push(t("gallery.uploadRejected", { count: failed.length }));
+      }
+      if (deduped.length > 0) {
+        parts.push(t("gallery.deduplicated", { count: deduped.length }));
+      }
+      notify(parts.join(" "), failed.length > 0 ? "warning" : "success");
       await Promise.all([loadGallery(), loadStorage()]);
     } catch (uploadError) {
       notify(uploadError.message || t("gallery.uploadFailed"), "error");
@@ -198,7 +203,12 @@ export default function Gallery() {
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       setUsage(result.data.usage);
-      notify(result.message, "success");
+      notify(
+        result.data.usage?.isFull
+          ? t("gallery.limitSavedBelowUsage")
+          : t("gallery.limitSaved"),
+        result.data.usage?.isFull ? "warning" : "success",
+      );
       await loadStorage();
     } catch (limitError) {
       notify(limitError.message, "error");
@@ -219,7 +229,12 @@ export default function Gallery() {
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       setStorage(result.data.overview);
-      notify(result.message, "success");
+      notify(
+        result.data.deleted === 0
+          ? t("gallery.nothingReclaimed")
+          : t("gallery.reclaimed", { count: result.data.deleted }),
+        "success",
+      );
     } catch (cleanupError) {
       notify(cleanupError.message, "error");
     }
@@ -234,7 +249,6 @@ export default function Gallery() {
 
   return (
     <DashboardLayout>
-      <ToastHost toasts={toasts} onDismiss={dismiss} />
       <div className="w-full py-2 sm:py-4">
         <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>

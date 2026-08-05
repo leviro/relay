@@ -3,7 +3,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -133,7 +133,7 @@ export default function Backups() {
   const formModal = useRef(null);
   const tokensModal = useRef(null);
   const { confirm } = useAppDialog();
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
 
   const [data, setData] = useState({
     destinations: [],
@@ -231,7 +231,9 @@ export default function Backups() {
       const response = await api(path, options);
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
-      if (successMessage) notify(result.message || successMessage, "success");
+      // Localized copy first: `result.message` is English, and for these
+      // mutations it says nothing the caller did not already know.
+      if (successMessage) notify(successMessage || result.message, "success");
       await load();
       return result.data;
     } catch (err) {
@@ -299,7 +301,6 @@ export default function Backups() {
 
   return (
     <DashboardLayout>
-      <ToastHost toasts={toasts} onDismiss={dismiss} />
       <div className="w-full py-2 sm:py-4">
         <header className="mb-6 flex flex-col justify-between gap-4 md:mb-8 md:flex-row md:items-center">
           <div>

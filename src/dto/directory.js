@@ -112,10 +112,20 @@ export const WA_CHANNEL_PROJECTION = projection(WA_CHANNEL_FIELDS);
  */
 function channelAvatarUrl(doc) {
   if (!doc?.jid) return null;
-  // `imageId` is WhatsApp's own picture revision; `hasImage` covers documents
-  // synced before imageId existed.
-  const hasImage = Boolean(doc.imageId || doc.hasImage || doc.image);
+
+  // Only actual stored image data counts. `imageId` is WhatsApp's picture
+  // *revision*, which the sync records from channel metadata whether or not the
+  // download that follows succeeds — so treating it as proof of an avatar
+  // pointed every channel with a failed or skipped download at a URL that
+  // 404s, and the client rendered its placeholder after a wasted request.
+  //
+  // `hasImage` is computed in MongoDB by the channel-list aggregation (the
+  // base64 payload is far too big to project); `image` covers a document read
+  // whole, as the tests do.
+  const hasImage = Boolean(doc.hasImage ?? doc.image);
   if (!hasImage) return null;
+
+  // The revision is still the best cache key when there is an image.
   const version = doc.imageId || iso(doc.imageUpdatedAt) || "";
   const query = version ? `?v=${encodeURIComponent(version)}` : "";
   return `/api/media/channel/${encodeURIComponent(doc.jid)}/avatar${query}`;

@@ -72,16 +72,50 @@ function getApiCredentials() {
   return { apiId, apiHash };
 }
 
+/**
+ * Route the MTProto client's own errors into our logger.
+ *
+ * Its update loop pings Telegram every 9s and gives the pong 10s to arrive
+ * (three attempts). A missed pong throws a bare `Error: TIMEOUT` from deep in
+ * `teleproto/client/updates.js` — which the loop then handles itself by
+ * reconnecting. It is a routine consequence of a sleeping laptop, a NAT
+ * rebind or a slow link, not a failure of ours, so it is logged at `debug`
+ * with the reconnect stated; anything else is a real error.
+ *
+ * The library also prints the raw stack with its own `console.error` on both
+ * branches of that catch, regardless of log level, so a `TIMEOUT` trace still
+ * reaches stderr. That is the library's noise, not an unhandled rejection —
+ * the worker is not at risk from it.
+ *
+ * @param {import("teleproto").TelegramClient} instance
+ * @returns {import("teleproto").TelegramClient} the same instance
+ */
+function withErrorLogging(instance) {
+  instance.onError = async (error) => {
+    if (error?.message === "TIMEOUT") {
+      logger.debug(
+        { err: error },
+        "Telegram keepalive ping timed out; the client will reconnect",
+      );
+      return;
+    }
+    logger.error({ err: error }, "Telegram user client error");
+  };
+  return instance;
+}
+
 function newClient(sessionString = "") {
   const { apiId, apiHash } = getApiCredentials();
-  return new TelegramClient(
-    new sessions.StringSession(sessionString),
-    apiId,
-    apiHash,
-    {
-      connectionRetries: 5,
-      baseLogger: new Logger(LogLevel.WARN),
-    },
+  return withErrorLogging(
+    new TelegramClient(
+      new sessions.StringSession(sessionString),
+      apiId,
+      apiHash,
+      {
+        connectionRetries: 5,
+        baseLogger: new Logger(LogLevel.WARN),
+      },
+    ),
   );
 }
 

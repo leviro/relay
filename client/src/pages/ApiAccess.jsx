@@ -4,7 +4,7 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import { formatCount, formatDate } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -55,7 +55,7 @@ export default function ApiAccess() {
   const [errorMsg, setErrorMsg] = useState("");
   const [editErrorMsg, setEditErrorMsg] = useState("");
   const [copied, setCopied] = useState(false);
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
 
   const loadTokens = useCallback(async () => {
     try {
@@ -649,7 +649,6 @@ export default function ApiAccess() {
             onClose={loadTokens}
           />
         </dialog>
-        <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
     </DashboardLayout>
   );

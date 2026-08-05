@@ -23,7 +23,6 @@ export function toContactDto(doc) {
   if (!doc) return null;
   return {
     id: idOf(doc),
-    _id: idOf(doc),
     name: doc.name ?? "",
     phoneNumber: doc.phoneNumber ?? "",
     phone_number: doc.phoneNumber ?? "",
@@ -56,7 +55,6 @@ export function toContactGroupDto(doc) {
     : (doc.members?.length ?? 0);
   return {
     id: idOf(doc),
-    _id: idOf(doc),
     name: doc.name ?? "",
     memberCount,
     member_count: memberCount,

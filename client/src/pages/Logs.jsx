@@ -611,7 +611,7 @@ function AuditLogTab() {
             tableClassName="table table-sm table-zebra"
           >
             {logs.map((log) => (
-              <tr key={log._id} className="hover">
+              <tr key={log.id} className="hover">
                 <td className="text-xs whitespace-nowrap text-base-content/60">
                   {formatDateTime(log.timestamp)}
                 </td>

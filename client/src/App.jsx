@@ -10,6 +10,7 @@ import { AppDialogProvider } from "./components/AppDialog.jsx";
 import DashboardLayout from "./components/DashboardLayout.jsx";
 import { LocalizedErrorBoundary } from "./components/ErrorBoundary.jsx";
 import PwaManager from "./components/PwaManager.jsx";
+import { ToastProvider } from "./components/Toast.jsx";
 import Login from "./pages/Login.jsx";
 import NotFound from "./pages/NotFound.jsx";
 
@@ -48,44 +49,49 @@ function AuthRedirectBridge() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppDialogProvider>
-        <AuthRedirectBridge />
-        <PwaManager />
-        <Routes>
-          <Route
-            path="/auth/login"
-            element={
-              <LocalizedErrorBoundary>
-                <Login />
-              </LocalizedErrorBoundary>
-            }
-          />
-          <Route element={<DashboardLayout />}>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/calendar" element={<Calendar />} />
-            <Route path="/templates" element={<Templates />} />
-            <Route path="/templates/quick" element={<QuickTemplates />} />
-            <Route path="/api-access" element={<ApiAccess />} />
-            <Route path="/backups" element={<Backups />} />
-            <Route path="/session" element={<Session />} />
-            <Route path="/queue" element={<Queue />} />
-            <Route path="/logs" element={<Logs />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/campaign" element={<Campaign />} />
+      {/* One toast stack for the whole app, above the router so a toast raised
+          by an action that navigates ("Backup started") outlives the page that
+          raised it. */}
+      <ToastProvider>
+        <AppDialogProvider>
+          <AuthRedirectBridge />
+          <PwaManager />
+          <Routes>
             <Route
-              path="/templates-v2"
-              element={<Navigate to="/templates" replace />}
+              path="/auth/login"
+              element={
+                <LocalizedErrorBoundary>
+                  <Login />
+                </LocalizedErrorBoundary>
+              }
             />
-            <Route path="/audit" element={<Navigate to="/logs" replace />} />
-            <Route path="/scheduled" element={<Scheduled />} />
-            <Route path="/contacts" element={<Contacts />} />
-            <Route path="/gallery" element={<Gallery />} />
-            <Route path="/telegram" element={<Telegram />} />
-            <Route path="/compose" element={<Compose />} />
-          </Route>
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </AppDialogProvider>
+            <Route element={<DashboardLayout />}>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/calendar" element={<Calendar />} />
+              <Route path="/templates" element={<Templates />} />
+              <Route path="/templates/quick" element={<QuickTemplates />} />
+              <Route path="/api-access" element={<ApiAccess />} />
+              <Route path="/backups" element={<Backups />} />
+              <Route path="/session" element={<Session />} />
+              <Route path="/queue" element={<Queue />} />
+              <Route path="/logs" element={<Logs />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/campaign" element={<Campaign />} />
+              <Route
+                path="/templates-v2"
+                element={<Navigate to="/templates" replace />}
+              />
+              <Route path="/audit" element={<Navigate to="/logs" replace />} />
+              <Route path="/scheduled" element={<Scheduled />} />
+              <Route path="/contacts" element={<Contacts />} />
+              <Route path="/gallery" element={<Gallery />} />
+              <Route path="/telegram" element={<Telegram />} />
+              <Route path="/compose" element={<Compose />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </AppDialogProvider>
+      </ToastProvider>
     </BrowserRouter>
   );
 }

@@ -1187,7 +1187,7 @@ export default function Compose() {
                         </li>
                       ) : (
                         templates.map((template) => (
-                          <li key={template.id ?? template._id}>
+                          <li key={template.id}>
                             <button
                               type="button"
                               onClick={() => loadTemplate(template)}

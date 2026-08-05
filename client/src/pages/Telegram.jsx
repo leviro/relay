@@ -6,7 +6,7 @@ import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
-import ToastHost, { useToast } from "../components/Toast.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import {
   formatCount,
@@ -100,7 +100,7 @@ export default function Telegram() {
   const { t } = useTranslation();
   const chatModal = useRef(null);
   const linkModal = useRef(null);
-  const { toasts, notify, dismiss } = useToast();
+  const { notify } = useToast();
 
   const [account, setAccount] = useState(null);
   const [chats, setChats] = useState([]);
@@ -259,7 +259,7 @@ export default function Telegram() {
       const response = await api(path, options);
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
-      notify(result.message || successMessage, "success");
+      notify(successMessage || result.message, "success");
       await load();
       return result.data;
     } catch (mutateError) {
@@ -328,7 +328,12 @@ export default function Telegram() {
       });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
-      notify(result.message, "success");
+      notify(
+        isScheduled && composeSchedule
+          ? t("telegram.messageScheduled")
+          : t("telegram.messageSent"),
+        "success",
+      );
       setComposeText("");
       setComposeSchedule("");
       setIsScheduled(false);
@@ -346,7 +351,7 @@ export default function Telegram() {
       const response = await api(path, options);
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
-      if (successMessage) notify(result.message || successMessage, "success");
+      if (successMessage) notify(successMessage || result.message, "success");
       return result.data;
     } catch (mutateError) {
       notify(mutateError.message, "error");
@@ -398,7 +403,6 @@ export default function Telegram() {
 
   return (
     <DashboardLayout>
-      <ToastHost toasts={toasts} onDismiss={dismiss} />
       <div className="w-full py-2 sm:py-4">
         <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>

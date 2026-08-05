@@ -124,7 +124,7 @@ export default function TemplatesV2() {
     event.preventDefault();
     setBusy(true);
     try {
-      const response = await api(`/templates/${selected.id ?? selected._id}`, {
+      const response = await api(`/templates/${selected.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -171,7 +171,7 @@ export default function TemplatesV2() {
     });
     if (!accepted) return;
 
-    const templateId = selected.id ?? selected._id;
+    const templateId = selected.id;
     try {
       const response = await api(
         `/templates/${templateId}/versions/${version}/restore`,
@@ -189,14 +189,11 @@ export default function TemplatesV2() {
 
   async function runPreview() {
     try {
-      const response = await api(
-        `/templates/${selected.id ?? selected._id}/preview`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ variables: vars }),
-        },
-      );
+      const response = await api(`/templates/${selected.id}/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ variables: vars }),
+      });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       setPreviewText(result.data.preview);
@@ -213,14 +210,12 @@ export default function TemplatesV2() {
       tone: "danger",
     });
     if (!accepted) return;
-    const id = template.id ?? template._id;
+    const id = template.id;
     try {
       const response = await api(`/templates/${id}`, { method: "DELETE" });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
-      setTemplates((current) =>
-        current.filter((entry) => (entry.id ?? entry._id) !== id),
-      );
+      setTemplates((current) => current.filter((entry) => entry.id !== id));
     } catch (err) {
       setError(err.message);
     }
@@ -238,10 +233,10 @@ export default function TemplatesV2() {
       formData.append("excel", file);
       formData.append("delayMinSeconds", minDelay);
       formData.append("delayMaxSeconds", maxDelay);
-      const response = await api(
-        `/templates/${selected.id ?? selected._id}/bulk-send`,
-        { method: "POST", body: formData },
-      );
+      const response = await api(`/templates/${selected.id}/bulk-send`, {
+        method: "POST",
+        body: formData,
+      });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
       bulkModal.current?.close();
@@ -280,7 +275,7 @@ export default function TemplatesV2() {
     setVersions([]);
     setExpandedVersion(null);
     historyModal.current?.showModal();
-    loadVersions(template.id ?? template._id);
+    loadVersions(template.id);
   }
 
   function openBulk(template) {
@@ -353,7 +348,7 @@ export default function TemplatesV2() {
           )}
           {templates.map((template) => (
             <div
-              key={template.id ?? template._id}
+              key={template.id}
               className="card bg-base-100 border border-base-200 shadow hover:shadow-md"
             >
               <div className="card-body p-4">

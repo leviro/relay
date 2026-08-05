@@ -162,7 +162,12 @@ export const schemas = {
 };
 
 /**
- * Sanitize HTML to prevent XSS
+ * Escape HTML special characters.
+ *
+ * For output that really is HTML. It must never be applied to a whole request
+ * body — escaping user text on the way *in* corrupts it at rest (see the note
+ * in `middleware/sanitize.js`). Escaping belongs at the point of rendering,
+ * where the target format is known.
  */
 export function sanitizeHtml(input) {
   if (typeof input !== "string") return input;
@@ -174,29 +179,6 @@ export function sanitizeHtml(input) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#x27;")
     .replace(/\//g, "&#x2F;");
-}
-
-/**
- * Middleware to sanitize all string inputs
- */
-export function sanitizeInputs(req, _res, next) {
-  const sanitizeObject = (obj) => {
-    if (!obj || typeof obj !== "object") return obj;
-
-    for (const key in obj) {
-      if (typeof obj[key] === "string") {
-        obj[key] = sanitizeHtml(obj[key]);
-      } else if (typeof obj[key] === "object") {
-        sanitizeObject(obj[key]);
-      }
-    }
-    return obj;
-  };
-
-  if (req.body) sanitizeObject(req.body);
-  if (req.query) sanitizeObject(req.query);
-
-  next();
 }
 
 export function validateJobId(req, res, next) {
@@ -213,5 +195,4 @@ export default {
   validateParams,
   schemas,
   sanitizeHtml,
-  sanitizeInputs,
 };

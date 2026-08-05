@@ -48,7 +48,6 @@ export function toCampaignDto(doc) {
   const failed = num(doc.failedCount);
   return {
     id: idOf(doc),
-    _id: idOf(doc),
     name: doc.name ?? "",
     description: doc.description ?? "",
     platform: doc.platform ?? "whatsapp",

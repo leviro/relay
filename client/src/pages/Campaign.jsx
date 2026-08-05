@@ -125,7 +125,7 @@ export default function Campaign() {
       setData((current) => ({
         ...current,
         campaigns: current.campaigns.map((campaign) =>
-          campaign._id === event.campaignId
+          campaign.id === event.campaignId
             ? {
                 ...campaign,
                 status: event.isDone ? "done" : "running",
@@ -501,10 +501,10 @@ export default function Campaign() {
             >
               {data.campaigns.map((campaign) => {
                 const percent =
-                  progress[campaign._id]?.progress ??
+                  progress[campaign.id]?.progress ??
                   (campaign.status === "done" ? 100 : 0);
                 return (
-                  <tr key={campaign._id} className="hover">
+                  <tr key={campaign.id} className="hover">
                     <td>
                       <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-sm shrink-0">
@@ -613,7 +613,7 @@ export default function Campaign() {
                             type="button"
                             className="btn btn-xs btn-success gap-1"
                             onClick={() =>
-                              queueCampaign(campaign._id).catch((err) =>
+                              queueCampaign(campaign.id).catch((err) =>
                                 setError(err.message),
                               )
                             }
@@ -628,7 +628,7 @@ export default function Campaign() {
                           <button
                             type="button"
                             className="btn btn-xs btn-ghost text-error"
-                            onClick={() => deleteCampaign(campaign._id)}
+                            onClick={() => deleteCampaign(campaign.id)}
                           >
                             <i className="fa-solid fa-trash" />
                           </button>

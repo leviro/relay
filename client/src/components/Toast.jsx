@@ -1,4 +1,12 @@
-import { useCallback, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "../lib/i18n.jsx";
 
 const ALERT_CLASS = {
@@ -17,21 +25,35 @@ const ICON = {
 /** How long a toast stays up. Errors are excluded on purpose — see below. */
 const AUTO_DISMISS_MS = 4000;
 
+const ToastContext = createContext(null);
+
 /**
- * Toast state for a page. Returns `notify(message, type)` plus the list to
- * hand to <ToastHost/>. Replaces the blocking notification calls the old
- * Alpine pages used.
+ * One toast stack for the whole app.
+ *
+ * This used to be per-page state with a `<ToastHost/>` rendered by each page,
+ * which meant every page owned its own fixed-position overlay: two of them
+ * could be mounted at once during a route transition (stacking two lists in the
+ * same corner), and a toast raised by an action that navigates away — "Backup
+ * started", then straight to the run list — unmounted before anyone read it.
+ * Mounted once above the router, the stack outlives navigation and there is
+ * exactly one live region for screen readers to track.
  *
  * **Errors do not auto-dismiss.** A failure toast is usually the only place
  * the reason appears ("Backup failed: the specified bucket does not exist"),
  * and four seconds is not long enough to read one, let alone act on it.
  * Info and success stay transient; errors wait to be dismissed.
  */
-export function useToast() {
+export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const nextId = useRef(0);
+  const timers = useRef(new Map());
 
   const dismiss = useCallback((id) => {
+    const timer = timers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timers.current.delete(id);
+    }
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
@@ -41,13 +63,49 @@ export function useToast() {
       const id = nextId.current++;
       setToasts((current) => [...current, { id, message, type }]);
       if (type !== "error") {
-        window.setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
+        timers.current.set(
+          id,
+          window.setTimeout(() => dismiss(id), AUTO_DISMISS_MS),
+        );
       }
     },
     [dismiss],
   );
 
-  return { toasts, notify, dismiss };
+  // The provider outlives every page now, so its pending timers are the one
+  // thing that could leak across a full unmount (a logout, a hot reload).
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const timer of pending.values()) window.clearTimeout(timer);
+      pending.clear();
+    };
+  }, []);
+
+  // `notify` and `dismiss` are already stable, so consumers can list `notify`
+  // in an effect's dependencies (several do) without re-subscribing on every
+  // render — but the wrapper object has to be stable too, or every consumer
+  // re-renders each time any toast appears or clears.
+  const value = useMemo(() => ({ notify, dismiss }), [notify, dismiss]);
+
+  return (
+    <ToastContext value={value}>
+      {children}
+      <ToastHost toasts={toasts} onDismiss={dismiss} />
+    </ToastContext>
+  );
+}
+
+/**
+ * @returns {{notify: (message: string, type?: "info"|"success"|"warning"|"error") => void,
+ *   dismiss: (id: number) => void}}
+ */
+export function useToast() {
+  const value = useContext(ToastContext);
+  if (!value) {
+    throw new Error("useToast must be used inside <ToastProvider>");
+  }
+  return value;
 }
 
 /**
