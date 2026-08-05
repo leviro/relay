@@ -21,6 +21,7 @@
 
 export default {
   common: {
+    or: "أو",
     loadingWord: "جارٍ التحميل",
     save: "حفظ",
     saveChanges: "حفظ التغييرات",
@@ -310,6 +311,63 @@ export default {
     aboutDatabase: "قاعدة البيانات",
     aboutSelfHosted:
       "هذا النظام مُستضاف ذاتيًا. لا تغادر جلسة WhatsApp وبياناتك خادمك أبدًا.",
+  },
+
+  templates: {
+    subtitle:
+      "رسائل قابلة لإعادة الاستخدام بمتغيّرات ديناميكية، مع تعديلات مُصدَّرة بإصدارات وإرسال جماعي من Excel. كل تعديل يصبح إصدارًا مرقّمًا يمكن تثبيت حملة عليه.",
+    empty: "لا توجد قوالب بعد. أنشئ أول قالب لك!",
+    noText: "(بدون نص)",
+    versionShort: "إصدار {version}",
+    versionTooltip: "الإصدار {version} \u2014 افتح السجل",
+    updated: "حُدِّث {when}",
+    updatedBy: "حُدِّث {when} بواسطة {who}",
+    history: "السجل",
+    moreActions: "إجراءات أخرى لـ{name}",
+    bulkSend: "إرسال جماعي",
+    archive: "أرشفة",
+    messageText: "نص الرسالة",
+    messageTextPlaceholder: "نص الرسالة \u2014 استخدم {{name}} للمتغيّرات",
+    detectedVariables: "المتغيّرات المكتشفة:",
+    category: "الفئة",
+    editTitle: "تعديل: {name}",
+    editHint:
+      "الإصدار الحالي هو {version}. حفظ أي تغيير يُسجّل إصدارًا جديدًا \u2014 والحملات المُدرَجة سابقًا من إصدار أقدم تستمر في إرسال ما أُدرِجت به تمامًا.",
+    changeSummaryPlaceholder: "ما الذي تغيّر؟ (اختياري \u2014 يظهر في السجل)",
+    closeEdit: "إغلاق نموذج التعديل",
+    historyTitle: "السجل: {name}",
+    historyHint:
+      "كل تعديل محفوظ. الاستعادة تُعيد المحتوى القديم كإصدار جديد بدل محو ما جاء بعده.",
+    noHistory: "لم يُسجَّل أي تاريخ لهذا القالب بعد.",
+    changeCreate: "أُنشئ",
+    changeEdit: "عُدِّل",
+    changeRestore: "استُعيد",
+    current: "الحالي",
+    hide: "إخفاء",
+    view: "عرض",
+    restore: "استعادة",
+    closeHistory: "إغلاق السجل",
+    restoreTitle: "استعادة الإصدار {version}؟",
+    restoreBody:
+      "سيُستبدل المحتوى الحالي للقالب بالإصدار {version}. يُسجَّل ذلك كإصدار جديد، فلا يُفقد شيء من السجل، والحملات المُدرَجة سابقًا لا تتأثر.",
+    restoreConfirm: "استعادة الإصدار {version}",
+    archiveTitle: "أرشفة القالب؟",
+    archiveBody:
+      "يُخفى القالب من هذه القائمة مع الاحتفاظ بسجله، فتستمر الحملات التي تشير إليه في العمل.",
+    archiveConfirm: "أرشفة القالب",
+    previewTitle: "معاينة: {name}",
+    apply: "تطبيق",
+    closePreview: "إغلاق المعاينة",
+    bulkTitle: "إرسال جماعي: {name}",
+    bulkPinned:
+      "هذه الحملة مثبَّتة على الإصدار {version}. لن تغيّر التعديلات اللاحقة على القالب ما تُرسله.",
+    bulkFormatBefore: "ارفع ملف CSV أو XLSX يحتوي على عمود",
+    bulkFormatAfter: "(حتى 1000 صف).",
+    minDelay: "أقل تأخير (ثانية)",
+    maxDelay: "أقصى تأخير (ثانية)",
+    send: "إرسال",
+    closeBulk: "إغلاق نموذج الإرسال الجماعي",
+    selectFile: "يُرجى اختيار ملف Excel",
   },
 
   telegramConnect: {

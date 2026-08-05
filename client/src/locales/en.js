@@ -17,6 +17,7 @@
 
 export default {
   common: {
+    or: "or",
     loadingWord: "Loading",
     save: "Save",
     saveChanges: "Save changes",
@@ -301,6 +302,64 @@ export default {
     aboutDatabase: "Database",
     aboutSelfHosted:
       "This system is self-hosted. Your WhatsApp session and data never leave your server.",
+  },
+
+  templates: {
+    subtitle:
+      "Reusable messages with dynamic variables, versioned edits and Excel bulk send. Every edit becomes a numbered version a campaign can be pinned to.",
+    empty: "No templates yet. Create your first one!",
+    noText: "(no text)",
+    versionShort: "v{version}",
+    versionTooltip: "Version {version} \u2014 open history",
+    updated: "Updated {when}",
+    updatedBy: "Updated {when} by {who}",
+    history: "History",
+    moreActions: "More actions for {name}",
+    bulkSend: "Bulk send",
+    archive: "Archive",
+    messageText: "Message text",
+    messageTextPlaceholder: "Message text \u2014 use {{name}} for variables",
+    detectedVariables: "Detected variables:",
+    category: "Category",
+    editTitle: "Edit: {name}",
+    editHint:
+      "Currently at version {version}. Saving a change records a new version \u2014 campaigns already queued from an earlier version keep sending exactly what they were queued with.",
+    changeSummaryPlaceholder:
+      "What changed? (optional \u2014 shown in the history)",
+    closeEdit: "Close edit form",
+    historyTitle: "History: {name}",
+    historyHint:
+      "Every edit is kept. Restoring puts old content back as a new version rather than erasing what came after it.",
+    noHistory: "No history recorded for this template yet.",
+    changeCreate: "Created",
+    changeEdit: "Edited",
+    changeRestore: "Restored",
+    current: "current",
+    hide: "Hide",
+    view: "View",
+    restore: "Restore",
+    closeHistory: "Close history",
+    restoreTitle: "Restore version {version}?",
+    restoreBody:
+      "The template\u2019s current content will be replaced with version {version}. This is recorded as a new version, so nothing in the history is lost, and campaigns already queued are unaffected.",
+    restoreConfirm: "Restore version {version}",
+    archiveTitle: "Archive template?",
+    archiveBody:
+      "The template is hidden from this list but its history is kept, so campaigns that reference it keep working.",
+    archiveConfirm: "Archive template",
+    previewTitle: "Preview: {name}",
+    apply: "Apply",
+    closePreview: "Close preview",
+    bulkTitle: "Bulk Send: {name}",
+    bulkPinned:
+      "This campaign is pinned to version {version}. Later edits to the template will not change what it sends.",
+    bulkFormatBefore: "Upload CSV or XLSX with a",
+    bulkFormatAfter: "column (up to 1,000 rows).",
+    minDelay: "Min delay (s)",
+    maxDelay: "Max delay (s)",
+    send: "Send",
+    closeBulk: "Close bulk send form",
+    selectFile: "Please select an Excel file",
   },
 
   telegramConnect: {

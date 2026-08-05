@@ -6,7 +6,8 @@ import DashboardLayout from "../components/DashboardLayout.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { api, apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const EMPTY_FORM = {
   name: "",
@@ -19,10 +20,14 @@ const EMPTY_FORM = {
 const MESSAGE_TYPES = ["text", "image", "video", "document"];
 
 const CHANGE_TYPE_META = {
-  create: { label: "Created", icon: "fa-plus", tone: "badge-success" },
-  update: { label: "Edited", icon: "fa-pen", tone: "badge-info" },
+  create: {
+    key: "templates.changeCreate",
+    icon: "fa-plus",
+    tone: "badge-success",
+  },
+  update: { key: "templates.changeEdit", icon: "fa-pen", tone: "badge-info" },
   restore: {
-    label: "Restored",
+    key: "templates.changeRestore",
     icon: "fa-clock-rotate-left",
     tone: "badge-warning",
   },
@@ -38,6 +43,7 @@ function detectVariables(text) {
 }
 
 export default function TemplatesV2() {
+  const { t } = useTranslation();
   const createModal = useRef(null);
   const editModal = useRef(null);
   const historyModal = useRef(null);
@@ -159,12 +165,9 @@ export default function TemplatesV2() {
 
   async function restoreVersion(version) {
     const accepted = await confirm({
-      title: `Restore version ${version}?`,
-      message:
-        `The template's current content will be replaced with version ${version}. ` +
-        "This is recorded as a new version, so nothing in the history is lost, " +
-        "and campaigns already queued are unaffected.",
-      confirmLabel: `Restore version ${version}`,
+      title: t("templates.restoreTitle", { version }),
+      message: t("templates.restoreBody", { version }),
+      confirmLabel: t("templates.restoreConfirm", { version }),
     });
     if (!accepted) return;
 
@@ -204,11 +207,9 @@ export default function TemplatesV2() {
 
   async function remove(template) {
     const accepted = await confirm({
-      title: "Archive template?",
-      message:
-        "The template is hidden from this list but its history is kept, so " +
-        "campaigns that reference it keep working.",
-      confirmLabel: "Archive template",
+      title: t("templates.archiveTitle"),
+      message: t("templates.archiveBody"),
+      confirmLabel: t("templates.archiveConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -228,7 +229,7 @@ export default function TemplatesV2() {
   async function sendBulk(event) {
     event.preventDefault();
     if (!file) {
-      setError("Please select an Excel file");
+      setError(t("templates.selectFile"));
       return;
     }
     setBusy(true);
@@ -295,12 +296,10 @@ export default function TemplatesV2() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-file-lines text-primary" />
-              Templates
+              {t("nav.templates")}
             </h1>
             <p className="text-base-content/60 mt-1">
-              Reusable messages with dynamic variables, versioned edits and
-              Excel bulk send. Every edit becomes a numbered version a campaign
-              can be pinned to.
+              {t("templates.subtitle")}
             </p>
           </div>
           <button
@@ -313,7 +312,7 @@ export default function TemplatesV2() {
             }}
           >
             <i className="fa-solid fa-plus" />
-            New Template
+            {t("quickTemplates.newTemplate")}
           </button>
         </div>
 
@@ -349,7 +348,7 @@ export default function TemplatesV2() {
           {templates.length === 0 && (
             <div className="col-span-full text-center py-16 text-base-content/40">
               <i className="fa-solid fa-file-circle-plus text-5xl mb-3 block" />
-              No templates yet. Create your first one!
+              {t("templates.empty")}
             </div>
           )}
           {templates.map((template) => (
@@ -366,19 +365,25 @@ export default function TemplatesV2() {
                     <button
                       type="button"
                       className="badge badge-sm badge-primary badge-outline gap-1 font-mono"
-                      title={`Version ${template.version} — open history`}
+                      title={t("templates.versionTooltip", {
+                        version: template.version,
+                      })}
                       onClick={() => openHistory(template)}
                     >
-                      <i className="fa-solid fa-code-branch text-[0.6rem]" />v
-                      {template.version}
+                      <i className="fa-solid fa-code-branch text-[0.6rem]" />
+                      {t("templates.versionShort", {
+                        version: formatCount(template.version),
+                      })}
                     </button>
                     <span className="badge badge-sm badge-ghost">
-                      {template.messageType || "text"}
+                      {t(`messageType.${template.messageType || "text"}`, {
+                        defaultValue: template.messageType || "text",
+                      })}
                     </span>
                   </div>
                 </div>
                 <p className="text-xs text-base-content/60 line-clamp-3 mt-1">
-                  {template.text || "(no text)"}
+                  {template.text || t("templates.noText")}
                 </p>
                 <div className="flex flex-wrap gap-1 mt-2">
                   {(template.variables || []).map((variable) => (
@@ -389,8 +394,14 @@ export default function TemplatesV2() {
                   ))}
                 </div>
                 <p className="mt-2 text-[0.7rem] text-base-content/50">
-                  Updated {formatDateTime(template.updatedAt)}
-                  {template.updatedBy ? ` by ${template.updatedBy}` : ""}
+                  {template.updatedBy
+                    ? t("templates.updatedBy", {
+                        when: formatDateTime(template.updatedAt),
+                        who: template.updatedBy,
+                      })
+                    : t("templates.updated", {
+                        when: formatDateTime(template.updatedAt),
+                      })}
                 </p>
                 <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-base-200">
                   <button
@@ -399,7 +410,7 @@ export default function TemplatesV2() {
                     onClick={() => openEdit(template)}
                   >
                     <i className="fa-solid fa-pen" />
-                    Edit
+                    {t("common.edit")}
                   </button>
                   {/* History sat behind the overflow menu, which made the
                       versioning invisible unless you went looking for it. */}
@@ -409,11 +420,13 @@ export default function TemplatesV2() {
                     onClick={() => openHistory(template)}
                   >
                     <i className="fa-solid fa-clock-rotate-left" />
-                    History
+                    {t("templates.history")}
                   </button>
                   <div className="ms-auto">
                     <ActionMenu
-                      label={`More actions for ${template.name}`}
+                      label={t("templates.moreActions", {
+                        name: template.name,
+                      })}
                       buttonClassName="btn btn-xs btn-ghost btn-square"
                       menuClassName="w-44"
                     >
@@ -424,7 +437,7 @@ export default function TemplatesV2() {
                           onClick={() => openBulk(template)}
                         >
                           <i className="fa-solid fa-paper-plane text-success" />
-                          Bulk send
+                          {t("templates.bulkSend")}
                         </button>
                       </li>
                       <li>
@@ -434,7 +447,7 @@ export default function TemplatesV2() {
                           onClick={() => openPreview(template)}
                         >
                           <i className="fa-solid fa-eye" />
-                          Preview
+                          {t("editor.preview")}
                         </button>
                       </li>
                       <li>
@@ -444,7 +457,7 @@ export default function TemplatesV2() {
                           onClick={() => remove(template)}
                         >
                           <i className="fa-solid fa-box-archive" />
-                          Archive
+                          {t("templates.archive")}
                         </button>
                       </li>
                     </ActionMenu>
@@ -461,10 +474,12 @@ export default function TemplatesV2() {
         >
           <div className="modal-box">
             <form onSubmit={createTemplate}>
-              <h3 className="font-bold text-lg mb-4">New Template</h3>
+              <h3 className="font-bold text-lg mb-4">
+                {t("quickTemplates.newTemplate")}
+              </h3>
               <input
                 className="input  w-full mb-3"
-                placeholder="Name"
+                placeholder={t("common.name")}
                 value={form.name}
                 onChange={(event) =>
                   setForm({ ...form, name: event.target.value })
@@ -474,14 +489,14 @@ export default function TemplatesV2() {
               <MarkdownEditor
                 value={form.text}
                 onChange={(value) => setForm({ ...form, text: value })}
-                label="Message text"
+                label={t("templates.messageText")}
                 rows={5}
                 platform="whatsapp"
-                placeholder="Message text — use {{name}} for variables"
+                placeholder={t("templates.messageTextPlaceholder")}
               />
               {detectedVars.length > 0 && (
                 <p className="text-xs text-primary mt-1">
-                  Detected variables:{" "}
+                  {t("templates.detectedVariables")}{" "}
                   {detectedVars.map((v) => `{{ ${v} }}`).join(" ")}
                 </p>
               )}
@@ -495,13 +510,13 @@ export default function TemplatesV2() {
                 >
                   {MESSAGE_TYPES.map((type) => (
                     <option key={type} value={type}>
-                      {type}
+                      {t(`messageType.${type}`, { defaultValue: type })}
                     </option>
                   ))}
                 </select>
                 <input
                   className="input "
-                  placeholder="Category"
+                  placeholder={t("templates.category")}
                   value={form.category}
                   onChange={(event) =>
                     setForm({ ...form, category: event.target.value })
@@ -513,10 +528,10 @@ export default function TemplatesV2() {
                   <MarkdownEditor
                     value={form.caption}
                     onChange={(value) => setForm({ ...form, caption: value })}
-                    label="Caption"
+                    label={t("quickTemplates.caption")}
                     rows={3}
                     platform="whatsapp"
-                    placeholder="Caption"
+                    placeholder={t("quickTemplates.caption")}
                   />
                 </div>
               )}
@@ -526,7 +541,7 @@ export default function TemplatesV2() {
                   className="btn"
                   onClick={() => createModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -536,26 +551,29 @@ export default function TemplatesV2() {
                   {busy && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Create
+                  {t("common.create")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={createModal} label="Close template form" />
+          <ModalBackdrop
+            modalRef={createModal}
+            label={t("quickTemplates.closeForm")}
+          />
         </dialog>
 
         <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box max-w-2xl">
             <form onSubmit={saveEdit}>
-              <h3 className="font-bold text-lg">Edit: {selected?.name}</h3>
+              <h3 className="font-bold text-lg">
+                {t("templates.editTitle", { name: selected?.name })}
+              </h3>
               <p className="text-xs text-base-content/60 mb-4">
-                Currently at version {selected?.version}. Saving a change
-                records a new version — campaigns already queued from an earlier
-                version keep sending exactly what they were queued with.
+                {t("templates.editHint", { version: selected?.version })}
               </p>
               <input
                 className="input w-full mb-3"
-                placeholder="Name"
+                placeholder={t("common.name")}
                 value={editForm.name}
                 onChange={(event) =>
                   setEditForm({ ...editForm, name: event.target.value })
@@ -565,14 +583,14 @@ export default function TemplatesV2() {
               <MarkdownEditor
                 value={editForm.text}
                 onChange={(value) => setEditForm({ ...editForm, text: value })}
-                label="Message text"
+                label={t("templates.messageText")}
                 rows={7}
                 platform="whatsapp"
-                placeholder="Message text — use {{name}} for variables"
+                placeholder={t("templates.messageTextPlaceholder")}
               />
               {editDetectedVars.length > 0 && (
                 <p className="text-xs text-primary mt-1">
-                  Detected variables:{" "}
+                  {t("templates.detectedVariables")}{" "}
                   {editDetectedVars.map((v) => `{{ ${v} }}`).join(" ")}
                 </p>
               )}
@@ -589,13 +607,13 @@ export default function TemplatesV2() {
                 >
                   {MESSAGE_TYPES.map((type) => (
                     <option key={type} value={type}>
-                      {type}
+                      {t(`messageType.${type}`, { defaultValue: type })}
                     </option>
                   ))}
                 </select>
                 <input
                   className="input"
-                  placeholder="Category"
+                  placeholder={t("templates.category")}
                   value={editForm.category}
                   onChange={(event) =>
                     setEditForm({ ...editForm, category: event.target.value })
@@ -609,16 +627,16 @@ export default function TemplatesV2() {
                     onChange={(value) =>
                       setEditForm({ ...editForm, caption: value })
                     }
-                    label="Caption"
+                    label={t("quickTemplates.caption")}
                     rows={3}
                     platform="whatsapp"
-                    placeholder="Caption"
+                    placeholder={t("quickTemplates.caption")}
                   />
                 </div>
               )}
               <input
                 className="input w-full mt-3"
-                placeholder="What changed? (optional — shown in the history)"
+                placeholder={t("templates.changeSummaryPlaceholder")}
                 value={editForm.changeSummary}
                 onChange={(event) =>
                   setEditForm({
@@ -637,14 +655,14 @@ export default function TemplatesV2() {
                   }}
                 >
                   <i className="fa-solid fa-clock-rotate-left" />
-                  History
+                  {t("templates.history")}
                 </button>
                 <button
                   type="button"
                   className="btn"
                   onClick={() => editModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -654,12 +672,15 @@ export default function TemplatesV2() {
                   {busy && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Save changes
+                  {t("common.saveChanges")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={editModal} label="Close edit form" />
+          <ModalBackdrop
+            modalRef={editModal}
+            label={t("templates.closeEdit")}
+          />
         </dialog>
 
         <dialog
@@ -667,10 +688,11 @@ export default function TemplatesV2() {
           className="modal modal-bottom sm:modal-middle"
         >
           <div className="modal-box max-w-3xl">
-            <h3 className="font-bold text-lg">History: {selected?.name}</h3>
+            <h3 className="font-bold text-lg">
+              {t("templates.historyTitle", { name: selected?.name })}
+            </h3>
             <p className="text-xs text-base-content/60 mb-4">
-              Every edit is kept. Restoring puts old content back as a new
-              version rather than erasing what came after it.
+              {t("templates.historyHint")}
             </p>
 
             {loadingVersions ? (
@@ -679,7 +701,7 @@ export default function TemplatesV2() {
               </div>
             ) : versions.length === 0 ? (
               <p className="py-8 text-center text-base-content/50">
-                No history recorded for this template yet.
+                {t("templates.noHistory")}
               </p>
             ) : (
               <ul className="flex flex-col gap-2">
@@ -696,15 +718,17 @@ export default function TemplatesV2() {
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="badge badge-sm">
-                          v{version.version}
+                          {t("templates.versionShort", {
+                            version: formatCount(version.version),
+                          })}
                         </span>
                         <span className={`badge badge-sm ${meta.tone} gap-1`}>
                           <i className={`fa-solid ${meta.icon}`} />
-                          {meta.label}
+                          {t(meta.key)}
                         </span>
                         {isCurrent && (
                           <span className="badge badge-sm badge-primary">
-                            current
+                            {t("templates.current")}
                           </span>
                         )}
                         <span className="text-xs text-base-content/60">
@@ -721,7 +745,9 @@ export default function TemplatesV2() {
                               )
                             }
                           >
-                            {isExpanded ? "Hide" : "View"}
+                            {isExpanded
+                              ? t("templates.hide")
+                              : t("templates.view")}
                           </button>
                           {!isCurrent && (
                             <button
@@ -729,7 +755,7 @@ export default function TemplatesV2() {
                               className="btn btn-xs btn-outline"
                               onClick={() => restoreVersion(version.version)}
                             >
-                              Restore
+                              {t("templates.restore")}
                             </button>
                           )}
                         </div>
@@ -753,7 +779,7 @@ export default function TemplatesV2() {
                       )}
                       {isExpanded && (
                         <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 text-xs">
-                          {version.text || "(no text)"}
+                          {version.text || t("templates.noText")}
                         </pre>
                       )}
                     </li>
@@ -768,11 +794,14 @@ export default function TemplatesV2() {
                 className="btn"
                 onClick={() => historyModal.current?.close()}
               >
-                Close
+                {t("common.close")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={historyModal} label="Close history" />
+          <ModalBackdrop
+            modalRef={historyModal}
+            label={t("templates.closeHistory")}
+          />
         </dialog>
 
         <dialog
@@ -781,7 +810,7 @@ export default function TemplatesV2() {
         >
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4">
-              Preview: {selected?.name}
+              {t("templates.previewTitle", { name: selected?.name })}
             </h3>
             {(selected?.variables || []).map((variable) => (
               <input
@@ -803,7 +832,7 @@ export default function TemplatesV2() {
                 className="btn btn-sm btn-outline"
                 onClick={runPreview}
               >
-                Apply
+                {t("templates.apply")}
               </button>
             )}
             <div className="bg-base-200 rounded-xl p-4 text-sm whitespace-pre-wrap min-h-[80px] mt-4">
@@ -815,28 +844,31 @@ export default function TemplatesV2() {
                 className="btn"
                 onClick={() => previewModal.current?.close()}
               >
-                Close
+                {t("common.close")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={previewModal} label="Close preview" />
+          <ModalBackdrop
+            modalRef={previewModal}
+            label={t("templates.closePreview")}
+          />
         </dialog>
 
         <dialog ref={bulkModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <form onSubmit={sendBulk}>
               <h3 className="font-bold text-lg mb-1">
-                Bulk Send: {selected?.name}
+                {t("templates.bulkTitle", { name: selected?.name })}
               </h3>
               <p className="mb-4 text-xs text-base-content/60">
-                This campaign is pinned to version {selected?.version}. Later
-                edits to the template will not change what it sends.
+                {t("templates.bulkPinned", { version: selected?.version })}
               </p>
               <div className="alert alert-info mb-4 text-sm">
                 <i className="fa-solid fa-circle-info" />
                 <span>
-                  Upload CSV or XLSX with a <code>phone</code> or{" "}
-                  <code>phone_number</code> column (up to 1,000 rows).
+                  {t("templates.bulkFormatBefore")} <code>phone</code>{" "}
+                  {t("common.or")} <code>phone_number</code>{" "}
+                  {t("templates.bulkFormatAfter")}
                 </span>
               </div>
               <input
@@ -849,7 +881,7 @@ export default function TemplatesV2() {
               <div className="my-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="form-control">
                   <label htmlFor="min-delay-s" className="label py-0">
-                    <span className=" text-xs">Min delay (s)</span>
+                    <span className=" text-xs">{t("templates.minDelay")}</span>
                   </label>
                   <input
                     id="min-delay-s"
@@ -862,7 +894,7 @@ export default function TemplatesV2() {
                 </div>
                 <div className="form-control">
                   <label htmlFor="max-delay-s" className="label py-0">
-                    <span className=" text-xs">Max delay (s)</span>
+                    <span className=" text-xs">{t("templates.maxDelay")}</span>
                   </label>
                   <input
                     id="max-delay-s"
@@ -880,7 +912,7 @@ export default function TemplatesV2() {
                   className="btn"
                   onClick={() => bulkModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -890,12 +922,15 @@ export default function TemplatesV2() {
                   {busy && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Send
+                  {t("templates.send")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={bulkModal} label="Close bulk send form" />
+          <ModalBackdrop
+            modalRef={bulkModal}
+            label={t("templates.closeBulk")}
+          />
         </dialog>
       </div>
     </DashboardLayout>
