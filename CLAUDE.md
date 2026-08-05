@@ -66,6 +66,43 @@ WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires es
 
 Italic is `__`, not a single `*`: with `**bold**` in the same syntax a one-character italic marker makes the toolbar toggle ambiguous (wrapping bold text produces `***x***`, and un-toggling strips one `*` off each bold marker). `*i*` and `_i_` still *parse* as italic so older drafts keep rendering, but the editor only ever writes `__`.
 
+### Localization (English + Arabic, RTL)
+
+The SPA ships two locales. There is no i18n library: [client/src/lib/i18n.jsx](client/src/lib/i18n.jsx)
+is a ~150-line provider giving `useTranslation()` → `t(key, values)`, and
+[client/src/locales/](client/src/locales/) holds the two catalogues. The pieces
+that matter when adding UI:
+
+- **Every user-facing string goes through `t()`.** `tests/locales.test.js`
+  fails the build if a literal key is missing, if an interpolated key's group
+  doesn't exist, or if the catalogues disagree about placeholders.
+- **Missing keys fall back English → key.** Partial coverage renders as English
+  rather than as a dotted path, which is what makes incremental translation
+  safe. It also hides typos, hence the test above.
+- **Plurals go through `Intl.PluralRules`, never a ternary.** Arabic has six
+  categories against English's two, and `count === 1 ? a : b` is wrong there for
+  2, for 3–10 and for 11–99. A catalogue entry opts in by being an object of
+  categories; the test asserts every Arabic plural entry covers all six.
+- **`defaultValue`** is for keys built from server data (`messageType.${type}`)
+  so a value the API starts returning renders as itself, not as a key path.
+- **Direction is a property of the locale**, applied to `<html dir>` by
+  [client/src/lib/locale.js](client/src/lib/locale.js) — there is no separate
+  RTL toggle to drift out of step. `client/theme-init.js` sets `lang`/`dir`
+  before first paint, alongside the theme, so the layout never flips after load.
+- **Use logical CSS properties** (`ms-*`, `ps-*`, `start-*`, `text-start`,
+  `border-e`), never physical ones. Two exceptions are deliberate: syntax and
+  identifiers (`cron`, JIDs, phone numbers, path templates, `used / max` pairs)
+  carry `dir="ltr"` because bidi reordering makes them unreadable, and only the
+  icons in the allowlist in `public/css/input.css` are mirrored — a blanket
+  `scaleX(-1)` produces backwards logos and magnifying glasses.
+- `Intl` is given an explicit tag **and numbering system** from `locale.js`,
+  never `undefined`. Latin digits are pinned on purpose: a scheduler full of
+  phone numbers and chat ids is far harder to cross-reference against WhatsApp
+  itself in Eastern Arabic numerals. [client/src/lib/date.js](client/src/lib/date.js)
+  is the only place that calls `Intl` for dates and numbers.
+- Product names (WhatsApp, Telegram, Google Drive, S3, R2, cron, Baileys) stay
+  in Latin script in both catalogues.
+
 ### Message pipeline (BullMQ queue `messages`)
 
 Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/messageQueue.js)): `send-text`, `send-media`, `send-album`, `campaign-batch`. The processor lives in [src/workers/messageProcessor.js](src/workers/messageProcessor.js).
