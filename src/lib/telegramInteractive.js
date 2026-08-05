@@ -40,9 +40,6 @@ export const TELEGRAM_POLL_MIN_OPTIONS = 2;
 export const TELEGRAM_POLL_QUESTION_MAX = 300;
 export const TELEGRAM_POLL_OPTION_MAX = 100;
 
-/** Buttons whose Telegram form is an inline keyboard entry. */
-const CTA_TYPES = ["url", "call", "copy"];
-
 const isReply = (button) => (button?.type ?? "reply") === "reply";
 
 /**

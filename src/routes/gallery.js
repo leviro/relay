@@ -4,6 +4,7 @@
 
 import { Router } from "express";
 import * as ctrl from "../controllers/galleryController.js";
+import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -19,7 +20,7 @@ router.put("/storage/limit", ctrl.setGalleryLimit);
 router.get("/", ctrl.listGallery);
 router.post(
   "/",
-  ctrl.uploadGalleryMedia.array("media", 20),
+  handleUploadErrors(ctrl.uploadGalleryMedia.array("media", 20)),
   ctrl.uploadToGallery,
 );
 

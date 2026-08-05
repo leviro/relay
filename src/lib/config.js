@@ -148,7 +148,7 @@ const envSchema = z.object({
   ALLOWED_MIME_TYPES: z
     .string()
     .default(
-      "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
+      "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,audio/mp4,audio/aac,audio/flac,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/rtf,application/zip,application/x-zip-compressed,application/x-7z-compressed,application/x-rar-compressed,application/vnd.rar,application/gzip,application/x-tar,application/json,application/xml,text/xml,text/plain,text/csv,text/markdown",
     ),
 
   // Connection retry
@@ -210,7 +210,7 @@ try {
       GALLERY_MAX_MB: 2048,
       GALLERY_MAX_LIMIT_MB: 51200,
       ALLOWED_MIME_TYPES:
-        "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain",
+        "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,audio/mp4,audio/aac,audio/flac,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/rtf,application/zip,application/x-zip-compressed,application/x-7z-compressed,application/x-rar-compressed,application/vnd.rar,application/gzip,application/x-tar,application/json,application/xml,text/xml,text/plain,text/csv,text/markdown",
       MAX_RECONNECT_ATTEMPTS: 5,
       RECONNECT_BASE_DELAY_MS: 5000,
       LOG_LEVEL: "info",
@@ -295,7 +295,11 @@ export const config = {
   upload: {
     maxFileSizeMb: parsedEnv.MAX_FILE_SIZE_MB,
     maxFileSize: parsedEnv.MAX_FILE_SIZE_MB * 1024 * 1024,
-    allowedMimeTypes: parsedEnv.ALLOWED_MIME_TYPES.split(","),
+    // Trimmed: an operator writing the list across several lines in `.env`
+    // otherwise ends up with types that can never match a real header.
+    allowedMimeTypes: parsedEnv.ALLOWED_MIME_TYPES.split(",")
+      .map((type) => type.trim())
+      .filter(Boolean),
   },
 
   // Scheduled backups. The queue is separate from the send queues for the same

@@ -4,6 +4,7 @@
 
 import { Router } from "express";
 import * as ctrl from "../controllers/templatesMgController.js";
+import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -16,7 +17,7 @@ router.get("/", ctrl.showTemplates);
 // POST /api/templates — create
 router.post(
   "/",
-  ctrl.uploadTemplateFiles.single("media"),
+  handleUploadErrors(ctrl.uploadTemplateFiles.single("media")),
   ctrl.handleCreateTemplate,
 );
 
@@ -38,7 +39,7 @@ router.post("/:id/preview", ctrl.handlePreviewTemplate);
 // POST /api/templates/:id/bulk-send — upload Excel + queue campaign
 router.post(
   "/:id/bulk-send",
-  ctrl.uploadTemplateFiles.single("excel"),
+  handleUploadErrors(ctrl.uploadTemplateFiles.single("excel")),
   ctrl.handleBulkSend,
 );
 

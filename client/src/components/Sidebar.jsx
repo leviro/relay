@@ -34,18 +34,26 @@ const SECTIONS = [
     ],
   },
   {
-    // Both of these are for someone integrating against the app rather than
-    // operating it, which is a different job from "system maintenance".
-    titleKey: "nav.sectionDeveloper",
-    items: [
-      { key: "nav.apiAccess", href: "/api-access", icon: "fa-key" },
-      { key: "nav.webhooks", href: "/webhooks", icon: "fa-tower-broadcast" },
-    ],
-  },
-  {
     titleKey: "nav.sectionSystem",
     items: [
       { key: "nav.logs", href: "/logs", icon: "fa-scroll" },
+      {
+        // Both of these are for someone integrating against the app rather
+        // than operating it, which is a different job from "system
+        // maintenance" — and a job most days involve none of, so the group
+        // folds away like Settings does instead of standing as its own
+        // section header with two permanently-visible rows under it.
+        key: "nav.sectionDeveloper",
+        icon: "fa-code",
+        children: [
+          { key: "nav.apiAccess", href: "/api-access", icon: "fa-key" },
+          {
+            key: "nav.webhooks",
+            href: "/webhooks",
+            icon: "fa-tower-broadcast",
+          },
+        ],
+      },
       {
         key: "nav.settings",
         href: "/settings",

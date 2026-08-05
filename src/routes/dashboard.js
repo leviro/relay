@@ -7,6 +7,7 @@
 import { Router } from "express";
 import { getAuditLogs, showAuditLog } from "../controllers/auditController.js";
 import * as dashboardController from "../controllers/dashboardController.js";
+import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -31,7 +32,7 @@ router.get(
 router.post(
   "/compose",
   requireAuth,
-  dashboardController.upload.array("media", 10),
+  handleUploadErrors(dashboardController.upload.array("media", 10)),
   dashboardController.handleCompose,
 );
 

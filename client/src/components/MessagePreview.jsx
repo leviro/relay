@@ -44,7 +44,6 @@ export default function MessagePreview({
   interactive = null,
   media = null,
 }) {
-  const { t } = useTranslation();
   const isTelegram = platform === "telegram";
   const isInteractive = ["poll", "buttons", "list"].includes(type);
 
