@@ -27,6 +27,7 @@ import {
   deleteDestination,
   listDestinations,
   listRuns,
+  testCredentials,
   testDestination,
   updateDestination,
 } from "../services/backups.js";
@@ -122,6 +123,23 @@ export async function handleTestDestination(req, res) {
   } catch (err) {
     // A failed credential check is the expected answer to "are these
     // credentials right", not a server fault — the message is the point.
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * POST /api/backups/test
+ *
+ * The same check as `/:id/test`, but for credentials still sitting in the
+ * form. Deliberately not mounted under `/:id`: it applies to a destination
+ * that may not exist yet, which is the whole reason it is useful.
+ */
+export async function handleTestCredentials(req, res) {
+  try {
+    const { provider, credentials, id } = req.body || {};
+    const result = await testCredentials({ provider, credentials, id });
+    return sendSuccess(res, result, result.detail);
+  } catch (err) {
     return sendError(res, err.message, 400);
   }
 }
@@ -304,6 +322,7 @@ export default {
   handleUpdateDestination,
   handleDeleteDestination,
   handleTestDestination,
+  handleTestCredentials,
   handleRunBackup,
   handleListRuns,
   handleStartGoogleAuth,

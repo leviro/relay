@@ -295,6 +295,55 @@ export async function testDestination(id) {
 }
 
 /**
+ * Test credentials that have not been saved yet.
+ *
+ * The point of this over `testDestination` is *when* it can be called: a wrong
+ * key or a mistyped endpoint is otherwise only discovered at 3am, by a
+ * scheduled run, hours after the form was filled in.
+ *
+ * `id` is optional and is what makes the button work while **editing** too.
+ * The form never receives the stored secrets — only a four-and-four hint — so
+ * a test of "the bucket I just changed" has no access key to send. Merging
+ * over the stored credentials, exactly the way `updateDestination` does, makes
+ * a blank secret field mean "keep the stored one" here as well; without it the
+ * button would fail on every edit that did not re-type the key.
+ *
+ * Nothing is written, and nothing is uploaded — the provider's own `test`
+ * performs a read.
+ *
+ * @param {{provider?: string, credentials?: object, id?: string}} input
+ * @returns {Promise<{ok: true, detail: string}>}
+ */
+export async function testCredentials({ provider, credentials, id } = {}) {
+  let stored = {};
+  let resolvedProvider = provider;
+
+  if (id) {
+    const existing = await BackupDestination.findById(id)
+      .select("+credentials")
+      .lean();
+    if (!existing) throw new Error("Backup destination not found");
+    // Only reuse the stored secrets while the provider is unchanged: an S3 key
+    // is meaningless to Google Drive, and silently carrying one across would
+    // test something the operator never described.
+    if (!resolvedProvider || resolvedProvider === existing.provider) {
+      resolvedProvider = existing.provider;
+      stored = credentialsOf(existing);
+    }
+  }
+
+  if (!["gdrive", "s3", "r2"].includes(resolvedProvider)) {
+    throw new Error("Unknown backup provider");
+  }
+
+  const merged = {
+    ...stored,
+    ...pickCredentials(resolvedProvider, credentials),
+  };
+  return providerFor(resolvedProvider).test(merged);
+}
+
+/**
  * @param {{destinationId?: string, limit?: number}} [options]
  * @returns {Promise<{runs: object[], total: number}>}
  */

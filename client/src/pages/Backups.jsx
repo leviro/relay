@@ -145,6 +145,9 @@ export default function Backups() {
   const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // The connection test's own result, kept out of `error` so a failed check
+  // reads as an answer inside the form rather than as a page-level failure.
+  const [testState, setTestState] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -196,6 +199,7 @@ export default function Backups() {
     });
     setEditingId(null);
     setError(null);
+    setTestState(null);
     formModal.current?.showModal();
   }
 
@@ -222,6 +226,7 @@ export default function Backups() {
     });
     setEditingId(destination.id);
     setError(null);
+    setTestState(null);
     formModal.current?.showModal();
   }
 
@@ -242,6 +247,42 @@ export default function Backups() {
       return null;
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * Check the credentials in the form against the provider, without saving.
+   *
+   * Deliberately not routed through `mutate`: that reloads the destination
+   * list and raises a page-level error, neither of which belongs to a check
+   * that wrote nothing. A failure here is an answer, not a fault.
+   *
+   * `editingId` goes along so the server can fall back to the stored secrets
+   * for any field left blank — the form is never given them, so testing an
+   * edited bucket would otherwise have no access key to send.
+   */
+  async function testConnection() {
+    setTestState({ status: "testing" });
+    try {
+      const response = await api("/backups/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: form.provider,
+          credentials: form.credentials,
+          id: editingId || undefined,
+        }),
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      setTestState({
+        status: "ok",
+        // The provider's own words — "Bucket reachable", the folder name Drive
+        // resolved — say more than a generic tick.
+        message: result.data?.detail || result.message,
+      });
+    } catch (err) {
+      setTestState({ status: "error", message: err.message });
     }
   }
 
@@ -636,13 +677,14 @@ export default function Backups() {
                       role="tab"
                       aria-selected={form.provider === entry.key}
                       className={`tab gap-2 ${form.provider === entry.key ? "tab-active" : ""}`}
-                      onClick={() =>
+                      onClick={() => {
+                        setTestState(null);
                         setForm({
                           ...form,
                           provider: entry.key,
                           credentials: {},
-                        })
-                      }
+                        });
+                      }}
                     >
                       <i className={`fa-brands ${entry.icon}`} />
                       {entry.label}
@@ -684,15 +726,19 @@ export default function Backups() {
                               : field.placeholder || ""
                         }
                         value={form.credentials[field.key] ?? ""}
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          // A previous verdict describes credentials that no
+                          // longer exist, and a stale green tick is worse than
+                          // no tick at all.
+                          setTestState(null);
                           setForm({
                             ...form,
                             credentials: {
                               ...form.credentials,
                               [field.key]: event.target.value,
                             },
-                          })
-                        }
+                          });
+                        }}
                       />
                     </div>
                   ))}
@@ -722,6 +768,45 @@ export default function Backups() {
                     )}
                   </div>
                 )}
+
+                {/* Before saving, not after: a wrong key or a mistyped
+                    endpoint is otherwise only discovered by a scheduled run,
+                    hours later and with nobody watching. */}
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-base-300 pt-3">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm gap-2"
+                    disabled={testState?.status === "testing"}
+                    onClick={testConnection}
+                  >
+                    {testState?.status === "testing" ? (
+                      <span className="loading loading-spinner loading-xs" />
+                    ) : (
+                      <i className="fa-solid fa-plug-circle-check" />
+                    )}
+                    {t("backups.testConnection")}
+                  </button>
+
+                  {testState?.status === "ok" && (
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs text-success">
+                      <i className="fa-solid fa-circle-check shrink-0" />
+                      <span className="truncate">
+                        {testState.message || t("backups.testPassed")}
+                      </span>
+                    </span>
+                  )}
+                  {testState?.status === "error" && (
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs text-error">
+                      <i className="fa-solid fa-circle-xmark shrink-0" />
+                      <span className="line-clamp-2">{testState.message}</span>
+                    </span>
+                  )}
+                  {!testState && (
+                    <span className="text-xs text-base-content/50">
+                      {t("backups.testHint")}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="form-control">
