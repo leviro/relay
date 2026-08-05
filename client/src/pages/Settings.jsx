@@ -6,9 +6,11 @@ import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
+  const { t } = useTranslation();
   const [show, setShow] = useState(false);
   const fieldId = useId();
 
@@ -35,7 +37,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
           type="button"
           className="absolute end-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
           onClick={() => setShow(!show)}
-          aria-label={show ? "Hide password" : "Show password"}
+          aria-label={show ? t("login.hidePassword") : t("login.showPassword")}
         >
           <i className={`fa-regular ${show ? "fa-eye-slash" : "fa-eye"}`} />
         </button>
@@ -43,7 +45,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
       {minLength && (
         <div className="label">
           <span className="text-sm text-base-content/50">
-            Minimum {minLength} characters
+            {t("settings.minimumCharacters", { count: minLength })}
           </span>
         </div>
       )}
@@ -81,47 +83,47 @@ function Status({ icon, label, value, mono }) {
 
 const ABOUT_FACTS = [
   {
-    label: "Version",
+    key: "settings.aboutVersion",
     icon: "fa-solid fa-code-branch text-primary",
     value: "1.0.0",
   },
   {
-    label: "Baileys",
+    // "Baileys" is the library's name, not a word — it stays as it is, and so
+    // do the values below it (Express, MongoDB, v7.x).
+    key: "settings.aboutBaileys",
     icon: "fa-brands fa-whatsapp text-success",
     value: "v7.x",
   },
   {
-    label: "Framework",
+    key: "settings.aboutFramework",
     icon: "fa-brands fa-node-js text-lime-500",
     value: "Express",
   },
   {
-    label: "Database",
+    key: "settings.aboutDatabase",
     icon: "fa-solid fa-database text-info",
     value: "MongoDB",
   },
 ];
 
 function About() {
+  const { t } = useTranslation();
+
   return (
     <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
       <div className="card-body">
         <h2 className="card-title gap-2">
           <i className="fa-solid fa-circle-info text-primary" />
-          About WhatsApp Scheduler
+          {t("settings.aboutTitle")}
         </h2>
-        <p className="text-base-content/70 mt-4">
-          WhatsApp Scheduler is a production-ready messaging system built with
-          Baileys v7. It provides a secure admin panel for managing WhatsApp
-          sessions and scheduling messages.
-        </p>
+        <p className="text-base-content/70 mt-4">{t("settings.aboutBody")}</p>
         <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
           {ABOUT_FACTS.map((fact) => (
             <div
-              key={fact.label}
+              key={fact.key}
               className="stat rounded-lg bg-base-200/50 p-3 sm:p-4"
             >
-              <div className="stat-title text-xs">{fact.label}</div>
+              <div className="stat-title text-xs">{t(fact.key)}</div>
               <div className="stat-value text-lg flex items-center gap-2">
                 <i className={fact.icon} />
                 {fact.value}
@@ -130,8 +132,7 @@ function About() {
           ))}
         </div>
         <p className="text-sm text-base-content/60 mt-4 text-center">
-          🔒 This system is self-hosted. Your WhatsApp session and data never
-          leave your server.
+          🔒 {t("settings.aboutSelfHosted")}
         </p>
       </div>
     </section>
@@ -139,6 +140,8 @@ function About() {
 }
 
 function AccountRow({ icon, iconClass, name, detail, connected }) {
+  const { t } = useTranslation();
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-base-300 p-4">
       <div className="flex items-center gap-3">
@@ -154,7 +157,7 @@ function AccountRow({ icon, iconClass, name, detail, connected }) {
         <i
           className={`fa-solid ${connected ? "fa-circle-check" : "fa-circle-minus"}`}
         />
-        {connected ? "Connected" : "Not connected"}
+        {connected ? t("common.connected") : t("common.notConnected")}
       </span>
     </div>
   );
@@ -167,6 +170,7 @@ function AccountRow({ icon, iconClass, name, detail, connected }) {
  * controls here was only ever a way to leave two views disagreeing.
  */
 function ConnectedAccounts({ whatsAppSession }) {
+  const { t } = useTranslation();
   const [telegram, setTelegram] = useState({ bot: false, personal: false });
 
   useEffect(() => {
@@ -192,15 +196,15 @@ function ConnectedAccounts({ whatsAppSession }) {
           <div>
             <h2 className="card-title gap-2">
               <i className="fa-solid fa-link text-info" />
-              Connected Accounts
+              {t("settings.connectedAccounts")}
             </h2>
             <p className="text-sm text-base-content/60">
-              Which messaging accounts this app can send from.
+              {t("settings.connectedAccountsHint")}
             </p>
           </div>
           <Link to="/session" className="btn btn-outline btn-sm gap-2">
             <i className="fa-solid fa-plug" />
-            Manage connections
+            {t("settings.manageConnections")}
           </Link>
         </div>
 
@@ -214,30 +218,30 @@ function ConnectedAccounts({ whatsAppSession }) {
               whatsAppSession.status === "connected"
                 ? whatsAppSession.name ||
                   whatsAppSession.phoneNumber ||
-                  "Connected"
-                : "Required to compose or schedule WhatsApp messages."
+                  t("common.connected")
+                : t("settings.whatsAppRequired")
             }
           />
           <AccountRow
             icon="fa-brands fa-telegram"
             iconClass="text-info"
-            name="Telegram bot"
+            name={t("telegramConnect.bot")}
             connected={telegram.bot}
             detail={
               telegram.bot
                 ? `@${telegram.botUsername}`
-                : "Token-controlled — good for queued, unattended sends."
+                : t("settings.telegramBotHint")
             }
           />
           <AccountRow
             icon="fa-solid fa-user-shield"
             iconClass="text-info"
-            name="Telegram personal account"
+            name={t("telegramConnect.personal")}
             connected={telegram.personal}
             detail={
               telegram.personal
                 ? telegram.personalName
-                : "Sends from a real account, to its own chats and channels."
+                : t("settings.telegramPersonalHint")
             }
           />
         </div>
@@ -247,6 +251,7 @@ function ConnectedAccounts({ whatsAppSession }) {
 }
 
 export default function Settings() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const whatsAppSession = useWhatsAppSession();
   const usernameModal = useRef(null);
@@ -278,13 +283,16 @@ export default function Settings() {
   async function changePassword(event) {
     event.preventDefault();
     if (next !== confirm) {
-      setPasswordResult({ success: false, message: "Passwords do not match" });
+      setPasswordResult({
+        success: false,
+        message: t("settings.passwordsDoNotMatch"),
+      });
       return;
     }
     if (next.length < 8) {
       setPasswordResult({
         success: false,
-        message: "Password must be at least 8 characters",
+        message: t("settings.passwordTooShort", { count: 8 }),
       });
       return;
     }
@@ -310,7 +318,7 @@ export default function Settings() {
         }, 2000);
       }
     } catch {
-      setPasswordResult({ success: false, message: "An error occurred" });
+      setPasswordResult({ success: false, message: t("common.genericError") });
     } finally {
       setLoading(false);
     }
@@ -321,7 +329,7 @@ export default function Settings() {
     if (newUsername.length < 3) {
       setUsernameResult({
         success: false,
-        message: "Username must be at least 3 characters",
+        message: t("settings.usernameTooShort", { count: 3 }),
       });
       return;
     }
@@ -346,7 +354,7 @@ export default function Settings() {
           navigate("/auth/login", { replace: true });
         }, 2000);
     } catch {
-      setUsernameResult({ success: false, message: "An error occurred" });
+      setUsernameResult({ success: false, message: t("common.genericError") });
     } finally {
       setUsernameLoading(false);
     }
@@ -357,12 +365,12 @@ export default function Settings() {
     : null;
   const passwordChangedLabel =
     passwordChangedDays === null
-      ? "Never"
+      ? t("common.never")
       : passwordChangedDays === 0
-        ? "Today"
+        ? t("settings.today")
         : passwordChangedDays === 1
-          ? "Yesterday"
-          : `${passwordChangedDays} days ago`;
+          ? t("settings.yesterday")
+          : t("settings.daysAgo", { count: passwordChangedDays });
 
   return (
     <DashboardLayout>
@@ -370,11 +378,9 @@ export default function Settings() {
         <div className="mb-6 sm:mb-8">
           <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
             <i className="fa-solid fa-gear text-primary" />
-            Settings
+            {t("nav.settings")}
           </h1>
-          <p className="text-base-content/60 mt-1">
-            Manage your account and preferences
-          </p>
+          <p className="text-base-content/60 mt-1">{t("settings.subtitle")}</p>
         </div>
 
         <div className="flex flex-col gap-8">
@@ -383,7 +389,7 @@ export default function Settings() {
               <div>
                 <h2 className="card-title gap-2 mb-2">
                   <i className="fa-solid fa-user-circle text-info" />
-                  Account Information
+                  {t("settings.accountInformation")}
                 </h2>
                 <div className="flex items-center gap-4 p-4 bg-base-200/50 rounded-lg">
                   <WhatsAppAvatar
@@ -398,7 +404,7 @@ export default function Settings() {
                       <button
                         type="button"
                         className="btn btn-xs btn-ghost btn-circle text-primary shrink-0"
-                        title="Change Username"
+                        title={t("settings.changeUsername")}
                         onClick={() => {
                           setNewUsername("");
                           setUsernamePassword("");
@@ -410,7 +416,7 @@ export default function Settings() {
                       </button>
                     </p>
                     <p className="text-sm text-base-content/60">
-                      Administrator
+                      {t("nav.administrator")}
                       {whatsAppSession.status === "connected" && (
                         <span className="ms-2 text-success">
                           ·{" "}
@@ -424,36 +430,36 @@ export default function Settings() {
                 <div className="mt-6">
                   <h3 className="font-semibold flex items-center gap-2 mb-3">
                     <i className="fa-solid fa-shield-halved text-success" />
-                    Security Status
+                    {t("settings.securityStatus")}
                   </h3>
                   <div className="space-y-3 text-sm">
                     <Status
                       icon="fa-clock"
-                      label="Last login:"
+                      label={t("settings.lastLogin")}
                       value={
                         security.lastLogin
                           ? formatDateTime(security.lastLogin)
-                          : "Never"
+                          : t("common.never")
                       }
                     />
                     <Status
                       icon="fa-globe"
-                      label="Last login IP:"
-                      value={security.lastLoginIp || "N/A"}
+                      label={t("settings.lastLoginIp")}
+                      value={security.lastLoginIp || t("settings.notAvailable")}
                       mono
                     />
                     <Status
                       icon="fa-key"
-                      label="Password changed:"
+                      label={t("settings.passwordChanged")}
                       value={passwordChangedLabel}
                     />
                     <div className="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg">
                       <i className="fa-solid fa-desktop text-success w-5" />
                       <span className="text-base-content/70">
-                        Active sessions:
+                        {t("settings.activeSessions")}
                       </span>
                       <span className="badge badge-success badge-sm ms-auto">
-                        {security.activeSessions || 0}
+                        {formatCount(security.activeSessions || 0)}
                       </span>
                     </div>
                   </div>
@@ -463,22 +469,22 @@ export default function Settings() {
               <div>
                 <h2 className="card-title gap-2">
                   <i className="fa-solid fa-key text-warning" />
-                  Change Password
+                  {t("settings.changePassword")}
                 </h2>
                 <form className="mt-4" onSubmit={changePassword}>
                   <PasswordInput
-                    label="Current Password"
+                    label={t("settings.currentPassword")}
                     value={current}
                     onChange={setCurrent}
                   />
                   <PasswordInput
-                    label="New Password"
+                    label={t("settings.newPassword")}
                     value={next}
                     onChange={setNext}
                     minLength={8}
                   />
                   <PasswordInput
-                    label="Confirm New Password"
+                    label={t("settings.confirmNewPassword")}
                     value={confirm}
                     onChange={setConfirm}
                   />
@@ -493,7 +499,7 @@ export default function Settings() {
                       ) : (
                         <>
                           <i className="fa-solid fa-check" />
-                          Change Password
+                          {t("settings.changePassword")}
                         </>
                       )}
                     </button>
@@ -516,16 +522,15 @@ export default function Settings() {
           <div className="modal-box">
             <h3 className="font-bold text-lg flex items-center gap-2">
               <i className="fa-solid fa-user-pen text-primary" />
-              Change Username
+              {t("settings.changeUsername")}
             </h3>
             <p className="py-4 text-sm text-base-content/70">
-              Enter your new username and confirm with your password. You will
-              need to login again after changing.
+              {t("settings.changeUsernameHint")}
             </p>
             <form onSubmit={changeUsername}>
               <div className="form-control">
                 <label htmlFor="new-username" className="label">
-                  <span>New Username</span>
+                  <span>{t("settings.newUsername")}</span>
                 </label>
                 <input
                   id="new-username"
@@ -538,10 +543,10 @@ export default function Settings() {
                 />
               </div>
               <PasswordInput
-                label="Current Password"
+                label={t("settings.currentPassword")}
                 value={usernamePassword}
                 onChange={setUsernamePassword}
-                placeholder="Confirm with password"
+                placeholder={t("settings.confirmWithPassword")}
               />
               <Result result={usernameResult} />
               <div className="modal-action">
@@ -550,7 +555,7 @@ export default function Settings() {
                   className="btn"
                   onClick={() => usernameModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -560,12 +565,15 @@ export default function Settings() {
                   {usernameLoading && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Save Changes
+                  {t("common.saveChanges")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={usernameModal} label="Close username form" />
+          <ModalBackdrop
+            modalRef={usernameModal}
+            label={t("settings.closeUsernameForm")}
+          />
         </dialog>
       </div>
     </DashboardLayout>

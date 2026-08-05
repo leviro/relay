@@ -252,6 +252,57 @@ export default {
     viewAll: "View All",
   },
 
+  settings: {
+    subtitle: "Manage your account and preferences",
+    accountInformation: "Account Information",
+    securityStatus: "Security Status",
+    lastLogin: "Last login:",
+    lastLoginIp: "Last login IP:",
+    passwordChanged: "Password changed:",
+    activeSessions: "Active sessions:",
+    notAvailable: "N/A",
+    today: "Today",
+    yesterday: "Yesterday",
+    daysAgo: {
+      one: "1 day ago",
+      other: "{count} days ago",
+    },
+    changePassword: "Change Password",
+    currentPassword: "Current Password",
+    newPassword: "New Password",
+    confirmNewPassword: "Confirm New Password",
+    minimumCharacters: {
+      one: "Minimum 1 character",
+      other: "Minimum {count} characters",
+    },
+    passwordsDoNotMatch: "Passwords do not match",
+    passwordTooShort: "Password must be at least {count} characters",
+    changeUsername: "Change Username",
+    changeUsernameHint:
+      "Enter your new username and confirm with your password. You will need to log in again after changing it.",
+    newUsername: "New Username",
+    confirmWithPassword: "Confirm with password",
+    usernameTooShort: "Username must be at least {count} characters",
+    closeUsernameForm: "Close username form",
+    connectedAccounts: "Connected Accounts",
+    connectedAccountsHint: "Which messaging accounts this app can send from.",
+    manageConnections: "Manage connections",
+    whatsAppRequired: "Required to compose or schedule WhatsApp messages.",
+    telegramBotHint:
+      "Token-controlled \u2014 good for queued, unattended sends.",
+    telegramPersonalHint:
+      "Sends from a real account, to its own chats and channels.",
+    aboutTitle: "About WhatsApp Scheduler",
+    aboutBody:
+      "WhatsApp Scheduler is a production-ready messaging system built with Baileys v7. It provides a secure admin panel for managing WhatsApp sessions and scheduling messages.",
+    aboutVersion: "Version",
+    aboutBaileys: "Baileys",
+    aboutFramework: "Framework",
+    aboutDatabase: "Database",
+    aboutSelfHosted:
+      "This system is self-hosted. Your WhatsApp session and data never leave your server.",
+  },
+
   telegramConnect: {
     bot: "Telegram bot",
     botHint:

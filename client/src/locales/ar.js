@@ -256,6 +256,62 @@ export default {
     viewAll: "عرض الكل",
   },
 
+  settings: {
+    subtitle: "أدِر حسابك وتفضيلاتك",
+    accountInformation: "معلومات الحساب",
+    securityStatus: "حالة الأمان",
+    lastLogin: "آخر تسجيل دخول:",
+    lastLoginIp: "عنوان IP لآخر تسجيل دخول:",
+    passwordChanged: "آخر تغيير لكلمة المرور:",
+    activeSessions: "الجلسات النشطة:",
+    notAvailable: "غير متاح",
+    today: "اليوم",
+    yesterday: "أمس",
+    daysAgo: {
+      one: "منذ يوم واحد",
+      two: "منذ يومين",
+      few: "منذ {count} أيام",
+      many: "منذ {count} يومًا",
+      other: "منذ {count} يوم",
+    },
+    changePassword: "تغيير كلمة المرور",
+    currentPassword: "كلمة المرور الحالية",
+    newPassword: "كلمة المرور الجديدة",
+    confirmNewPassword: "تأكيد كلمة المرور الجديدة",
+    minimumCharacters: {
+      one: "حرف واحد على الأقل",
+      two: "حرفان على الأقل",
+      few: "{count} أحرف على الأقل",
+      many: "{count} حرفًا على الأقل",
+      other: "{count} حرف على الأقل",
+    },
+    passwordsDoNotMatch: "كلمتا المرور غير متطابقتين",
+    passwordTooShort: "يجب أن تتكون كلمة المرور من {count} أحرف على الأقل",
+    changeUsername: "تغيير اسم المستخدم",
+    changeUsernameHint:
+      "أدخل اسم المستخدم الجديد وأكّد بكلمة المرور. ستحتاج إلى تسجيل الدخول مرة أخرى بعد التغيير.",
+    newUsername: "اسم المستخدم الجديد",
+    confirmWithPassword: "أكّد بكلمة المرور",
+    usernameTooShort: "يجب أن يتكون اسم المستخدم من {count} أحرف على الأقل",
+    closeUsernameForm: "إغلاق نموذج اسم المستخدم",
+    connectedAccounts: "الحسابات المرتبطة",
+    connectedAccountsHint: "حسابات المراسلة التي يمكن للتطبيق الإرسال منها.",
+    manageConnections: "إدارة الاتصالات",
+    whatsAppRequired: "مطلوب لإنشاء رسائل WhatsApp أو جدولتها.",
+    telegramBotHint:
+      "يُتحكَّم فيه عبر رمز \u2014 مناسب لعمليات الإرسال المُدرَجة في القائمة دون إشراف.",
+    telegramPersonalHint: "يرسل من حساب حقيقي إلى محادثاته وقنواته الخاصة.",
+    aboutTitle: "عن WhatsApp Scheduler",
+    aboutBody:
+      "‏WhatsApp Scheduler نظام مراسلة جاهز للإنتاج مبني على Baileys الإصدار 7، ويوفّر لوحة تحكم آمنة لإدارة جلسات WhatsApp وجدولة الرسائل.",
+    aboutVersion: "الإصدار",
+    aboutBaileys: "Baileys",
+    aboutFramework: "إطار العمل",
+    aboutDatabase: "قاعدة البيانات",
+    aboutSelfHosted:
+      "هذا النظام مُستضاف ذاتيًا. لا تغادر جلسة WhatsApp وبياناتك خادمك أبدًا.",
+  },
+
   telegramConnect: {
     bot: "بوت Telegram",
     botHint:
