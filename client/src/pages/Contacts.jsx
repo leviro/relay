@@ -8,6 +8,7 @@ import ToastHost, { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import socket from "../lib/socket.js";
 
 /**
@@ -19,21 +20,23 @@ const CONTACT_IMPORT_COLUMNS = [
   {
     name: "name",
     required: true,
+    // The aliases are the literal header strings the parser matches, so they
+    // are data, not copy — including the Arabic ones, which the parser has
+    // always accepted.
     aliases: ["full name", "fullname", "contact name", "الاسم", "اسم"],
-    rules: "Any text. Rows without a name are skipped.",
+    rulesKey: "contacts.importRuleName",
   },
   {
     name: "phone",
     required: true,
     aliases: ["phone number", "mobile", "tel", "telephone", "رقم الهاتف"],
-    rules:
-      "Digits, optionally with a leading +. Spaces, dashes and brackets are stripped. Stored in E.164 form.",
+    rulesKey: "contacts.importRulePhone",
   },
   {
     name: "notes",
     required: false,
     aliases: ["note", "comments", "ملاحظات"],
-    rules: "Free text, shown in the contacts table.",
+    rulesKey: "contacts.importRuleNotes",
   },
 ];
 
@@ -63,11 +66,13 @@ function normalizeChannels(channels) {
 }
 
 function ValidationBadge({ validated }) {
+  const { t } = useTranslation();
+
   if (validated === 1) {
     return (
       <span className="badge badge-success gap-1">
         <i className="fa-brands fa-whatsapp text-xs" />
-        On WhatsApp
+        {t("contacts.onWhatsApp")}
       </span>
     );
   }
@@ -75,7 +80,7 @@ function ValidationBadge({ validated }) {
     return (
       <span className="badge badge-warning gap-1">
         <i className="fa-solid fa-user-slash text-xs" />
-        Not on WhatsApp
+        {t("contacts.notOnWhatsApp")}
       </span>
     );
   }
@@ -83,26 +88,27 @@ function ValidationBadge({ validated }) {
     return (
       <span className="badge badge-error gap-1">
         <i className="fa-solid fa-triangle-exclamation text-xs" />
-        Invalid Number
+        {t("contacts.invalidNumber")}
       </span>
     );
   }
   return (
     <span className="badge badge-ghost gap-1">
       <i className="fa-solid fa-circle-question text-xs" />
-      Not Validated
+      {t("contacts.notValidated")}
     </span>
   );
 }
 
-function getTimeGreeting() {
+function greetingKey() {
   const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
+  if (hour < 12) return "contacts.goodMorning";
+  if (hour < 18) return "contacts.goodAfternoon";
+  return "contacts.goodEvening";
 }
 
 export default function Contacts() {
+  const { t } = useTranslation();
   const contactModal = useRef(null);
   const groupModal = useRef(null);
   const membersModal = useRef(null);
@@ -166,9 +172,9 @@ export default function Contacts() {
       setContacts(data.contacts || []);
       setGroups(data.groups || []);
     } catch (err) {
-      setError(err.message || "Failed to load contacts");
+      setError(err.message || t("contacts.loadFailed"));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     loadContacts();
@@ -192,16 +198,19 @@ export default function Contacts() {
         setValidationProgress((p) => ({ ...p, active: false }));
         setValidatingId(null);
         notify(
-          `Validated: ${data.onWhatsApp} on WhatsApp, ${data.notOnWhatsApp} not found`,
+          t("contacts.validationSummary", {
+            onWhatsApp: formatCount(data.onWhatsApp),
+            notFound: formatCount(data.notOnWhatsApp),
+          }),
           "success",
         );
       } else if (evt === "validation_error" && !data.willRetry) {
         setValidationProgress((p) => ({ ...p, active: false }));
         setValidatingId(null);
-        notify(data.message || "Contact validation failed", "error");
+        notify(data.message || t("contacts.validationFailed"), "error");
       }
     },
-    [notify],
+    [notify, t],
   );
 
   useEffect(() => {
@@ -242,11 +251,12 @@ export default function Contacts() {
         body: JSON.stringify({ contactIds }),
       });
       const data = await response.json();
-      if (!data.success) throw new Error(data.error || "Validation failed");
+      if (!data.success)
+        throw new Error(data.error || t("contacts.validationFailed"));
       return true;
     } catch (validationError) {
       setValidationProgress((current) => ({ ...current, active: false }));
-      notify(validationError.message || "Validation error", "error");
+      notify(validationError.message || t("contacts.validationError"), "error");
       return false;
     }
   }
@@ -268,7 +278,7 @@ export default function Contacts() {
   async function createContact(event) {
     event.preventDefault();
     if (!newContact.name || !newContact.phone_number) {
-      notify("Name and phone number are required", "error");
+      notify(t("contacts.nameAndPhoneRequired"), "error");
       return;
     }
     setCreatingContact(true);
@@ -282,13 +292,13 @@ export default function Contacts() {
       if (data.success) {
         setContacts((current) => [data.data, ...current]);
         contactModal.current?.close();
-        notify("Contact created! Validating...", "success");
+        notify(t("contacts.created"), "success");
         void triggerValidation([contactId(data.data)]);
       } else {
-        notify(data.error || "Failed to create contact", "error");
+        notify(data.error || t("contacts.createFailed"), "error");
       }
     } catch {
-      notify("Error creating contact", "error");
+      notify(t("contacts.createError"), "error");
     } finally {
       setCreatingContact(false);
     }
@@ -302,7 +312,7 @@ export default function Contacts() {
       const data = await apiJson("/contacts/channels");
       setChannels(normalizeChannels(data.channels || []));
     } catch {
-      notify("Failed to load channels", "error");
+      notify(t("contacts.channelsLoadFailed"), "error");
     } finally {
       setLoadingChannels(false);
     }
@@ -314,7 +324,7 @@ export default function Contacts() {
     const formData = new FormData();
     formData.append("file", file);
     try {
-      notify("Uploading contacts...", "info");
+      notify(t("contacts.uploading"), "info");
       const response = await api("/contacts/upload", {
         method: "POST",
         body: formData,
@@ -326,16 +336,18 @@ export default function Contacts() {
         uploadResultModal.current?.showModal();
         if (data.data.insertedIds?.length > 0) {
           notify(
-            `Validating ${data.data.insertedIds.length} new contacts...`,
+            t("contacts.validatingNew", {
+              count: data.data.insertedIds.length,
+            }),
             "info",
           );
           void triggerValidation(data.data.insertedIds);
         }
       } else {
-        notify(data.error || "Upload failed", "error");
+        notify(data.error || t("contacts.uploadFailed"), "error");
       }
     } catch {
-      notify("Error uploading file", "error");
+      notify(t("contacts.uploadError"), "error");
     } finally {
       event.target.value = "";
     }
@@ -350,7 +362,7 @@ export default function Contacts() {
       active: true,
     }));
     try {
-      notify("Validating contacts...", "info");
+      notify(t("contacts.validating"), "info");
       const response = await api("/contacts/validate-batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -360,17 +372,20 @@ export default function Contacts() {
       if (data.success) {
         if (data.data.total === 0) {
           setValidationProgress((current) => ({ ...current, active: false }));
-          notify("All contacts are already validated", "info");
+          notify(t("contacts.allValidated"), "info");
         } else {
-          notify(`Queued ${data.data.total} contacts for validation`, "info");
+          notify(
+            t("contacts.queuedForValidation", { count: data.data.total }),
+            "info",
+          );
         }
       } else {
         setValidationProgress((current) => ({ ...current, active: false }));
-        notify(data.error || "Validation failed", "error");
+        notify(data.error || t("contacts.validationFailed"), "error");
       }
     } catch {
       setValidationProgress((current) => ({ ...current, active: false }));
-      notify("Validation error", "error");
+      notify(t("contacts.validationError"), "error");
     } finally {
       setValidating(false);
     }
@@ -414,13 +429,13 @@ export default function Contacts() {
             contactId(c) === editForm.id ? { ...c, ...data.data } : c,
           ),
         );
-        notify("Contact updated", "success");
+        notify(t("contacts.updated"), "success");
         editModal.current?.close();
       } else {
-        notify(data.error || "Update failed", "error");
+        notify(data.error || t("contacts.updateFailed"), "error");
       }
     } catch {
-      notify("Error updating contact", "error");
+      notify(t("contacts.updateError"), "error");
     } finally {
       setUpdating(false);
     }
@@ -428,10 +443,9 @@ export default function Contacts() {
 
   async function deleteContact(id) {
     const accepted = await confirm({
-      title: "Delete contact?",
-      message:
-        "The contact will be removed from your address book and local groups.",
-      confirmLabel: "Delete contact",
+      title: t("contacts.deleteTitle"),
+      message: t("contacts.deleteBody"),
+      confirmLabel: t("contacts.deleteConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -439,12 +453,12 @@ export default function Contacts() {
       const response = await api(`/contacts/${id}`, { method: "DELETE" });
       if (response.ok) {
         setContacts((current) => current.filter((c) => contactId(c) !== id));
-        notify("Contact deleted successfully", "success");
+        notify(t("contacts.deleted"), "success");
       } else {
-        notify("Failed to delete contact", "error");
+        notify(t("contacts.deleteFailed"), "error");
       }
     } catch {
-      notify("Error deleting contact", "error");
+      notify(t("contacts.deleteError"), "error");
     }
   }
 
@@ -460,21 +474,20 @@ export default function Contacts() {
       if (data.success) {
         setGroups((current) => [...current, data.data]);
         groupModal.current?.close();
-        notify("Group created successfully", "success");
+        notify(t("contacts.groupCreated"), "success");
       } else {
         notify(data.error, "error");
       }
     } catch {
-      notify("Error creating group", "error");
+      notify(t("contacts.groupCreateError"), "error");
     }
   }
 
   async function deleteGroup(id) {
     const accepted = await confirm({
-      title: "Delete group?",
-      message:
-        "The group will be deleted. Its contacts will remain in your address book.",
-      confirmLabel: "Delete group",
+      title: t("contacts.deleteGroupTitle"),
+      message: t("contacts.deleteGroupBody"),
+      confirmLabel: t("contacts.deleteGroupConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -485,10 +498,10 @@ export default function Contacts() {
       if (response.ok) {
         setGroups((current) => current.filter((g) => g.id !== id));
         if (selectedGroup === id) setSelectedGroup(null);
-        notify("Group deleted successfully", "success");
+        notify(t("contacts.groupDeleted"), "success");
       }
     } catch {
-      notify("Error deleting group", "error");
+      notify(t("contacts.groupDeleteError"), "error");
     }
   }
 
@@ -500,7 +513,7 @@ export default function Contacts() {
       const data = await apiJson(`/contacts/groups/${groupId}/members`);
       setCurrentGroupMembers(data.members || []);
     } catch (err) {
-      notify(err.message || "Failed to load group members", "error");
+      notify(err.message || t("contacts.membersLoadFailed"), "error");
     }
   }
 
@@ -525,9 +538,9 @@ export default function Contacts() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactIds: [cId] }),
       });
-      notify("Member added", "success");
+      notify(t("contacts.memberAdded"), "success");
     } catch {
-      notify("Failed to add member", "error");
+      notify(t("contacts.memberAddFailed"), "error");
       setCurrentGroupMembers((current) =>
         current.filter((m) => contactId(m) !== cId),
       );
@@ -543,9 +556,9 @@ export default function Contacts() {
       await api(`/contacts/groups/${currentGroupId}/members/${cId}`, {
         method: "DELETE",
       });
-      notify("Member removed", "info");
+      notify(t("contacts.memberRemoved"), "info");
     } catch {
-      notify("Failed to remove member", "error");
+      notify(t("contacts.memberRemoveFailed"), "error");
       setCurrentGroupMembers((current) => [...current, member]);
     }
   }
@@ -576,7 +589,7 @@ export default function Contacts() {
                 <div className="flex justify-between items-center mb-4">
                   <h2 className="card-title text-lg gap-2">
                     <i className="fa-solid fa-folder text-primary" />
-                    Groups
+                    {t("campaign.groups")}
                   </h2>
                   <button
                     type="button"
@@ -598,8 +611,10 @@ export default function Contacts() {
                       className={`gap-2 ${selectedGroup === null ? "menu-active" : ""}`}
                     >
                       <i className="fa-solid fa-users" />
-                      <span className="flex-1">All Contacts</span>
-                      <span className="badge badge-sm">{contacts.length}</span>
+                      <span className="flex-1">{t("contacts.all")}</span>
+                      <span className="badge badge-sm">
+                        {formatCount(contacts.length)}
+                      </span>
                     </button>
                   </li>
                   {groups.map((group) => (
@@ -615,11 +630,13 @@ export default function Contacts() {
                           <i className="fa-solid fa-folder-open" />
                           <span className="flex-1 truncate">{group.name}</span>
                           <span className="badge badge-sm">
-                            {group.member_count}
+                            {formatCount(group.member_count)}
                           </span>
                         </button>
                         <ActionMenu
-                          label={`Actions for group ${group.name}`}
+                          label={t("contacts.groupActions", {
+                            name: group.name,
+                          })}
                           align="left"
                           buttonClassName="btn btn-ghost btn-xs btn-circle"
                           menuClassName="w-44"
@@ -631,7 +648,7 @@ export default function Contacts() {
                               className="text-info gap-2"
                             >
                               <i className="fa-solid fa-users-gear" />
-                              Manage Members
+                              {t("contacts.manageMembers")}
                             </button>
                           </li>
                           <li>
@@ -641,7 +658,7 @@ export default function Contacts() {
                               className="text-error gap-2"
                             >
                               <i className="fa-solid fa-trash" />
-                              Delete
+                              {t("common.delete")}
                             </button>
                           </li>
                         </ActionMenu>
@@ -663,11 +680,13 @@ export default function Contacts() {
                         className={`fa-solid ${curTab === "contacts" ? "fa-address-book text-primary" : "fa-bullhorn text-secondary"}`}
                       />
                       <span>
-                        {curTab === "contacts" ? "Contacts" : "Channels"}
+                        {curTab === "contacts"
+                          ? t("nav.contacts")
+                          : t("campaign.channels")}
                       </span>
                     </h2>
                     <p className="text-sm text-base-content/70">
-                      {getTimeGreeting()}
+                      {t(greetingKey())}
                     </p>
                   </div>
 
@@ -678,14 +697,14 @@ export default function Contacts() {
                         className={`tab me-2 ${curTab === "contacts" ? "tab-active" : ""}`}
                         onClick={() => setCurTab("contacts")}
                       >
-                        Contacts
+                        {t("nav.contacts")}
                       </button>
                       <button
                         type="button"
                         className={`tab ${curTab === "channels" ? "tab-active" : ""}`}
                         onClick={fetchChannels}
                       >
-                        Channels
+                        {t("campaign.channels")}
                       </button>
                     </div>
                     {curTab === "contacts" && (
@@ -696,13 +715,13 @@ export default function Contacts() {
                             type="text"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
-                            placeholder="Search contacts..."
+                            placeholder={t("contacts.searchPlaceholder")}
                             className="input  w-full ps-10"
                           />
                         </div>
                         <div className="flex flex-wrap items-stretch gap-2">
                           <ActionMenu
-                            label="Import contacts"
+                            label={t("contacts.import")}
                             icon="fa-file-import"
                             align="top"
                             showLabel
@@ -713,7 +732,7 @@ export default function Contacts() {
                             <li>
                               <label className="gap-2 cursor-pointer">
                                 <i className="fa-solid fa-file-csv text-success" />
-                                Upload CSV/Excel
+                                {t("contacts.uploadFile")}
                                 <input
                                   type="file"
                                   accept=".csv,.xlsx"
@@ -729,7 +748,7 @@ export default function Contacts() {
                                 className="gap-2"
                               >
                                 <i className="fa-solid fa-download text-info" />
-                                Download template
+                                {t("contacts.downloadTemplate")}
                               </a>
                             </li>
                             <li>
@@ -741,7 +760,7 @@ export default function Contacts() {
                                 }
                               >
                                 <i className="fa-solid fa-table-list text-warning" />
-                                File format &amp; columns
+                                {t("contacts.fileFormat")}
                               </button>
                             </li>
                           </ActionMenu>
@@ -756,8 +775,8 @@ export default function Contacts() {
                             />
                             <span>
                               {validating || validationProgress.active
-                                ? "Validating..."
-                                : "Validate All"}
+                                ? t("contacts.validating")
+                                : t("contacts.validateAll")}
                             </span>
                           </button>
                           <button
@@ -766,7 +785,7 @@ export default function Contacts() {
                             onClick={openContactModal}
                           >
                             <i className="fa-solid fa-plus" />
-                            <span>Add Contact</span>
+                            <span>{t("contacts.add")}</span>
                           </button>
                         </div>
                       </div>
@@ -780,11 +799,11 @@ export default function Contacts() {
                         <div className="flex-1">
                           <div className="flex justify-between text-sm mb-1">
                             <span className="font-medium">
-                              Validating contacts...
+                              {t("contacts.validating")}
                             </span>
-                            <span>
-                              {validationProgress.current}/
-                              {validationProgress.total}
+                            <span dir="ltr">
+                              {formatCount(validationProgress.current)}/
+                              {formatCount(validationProgress.total)}
                             </span>
                           </div>
                           <progress
@@ -800,18 +819,22 @@ export default function Contacts() {
                   {curTab === "contacts" && (
                     <DataTable
                       columns={[
-                        "Name",
-                        "Phone",
-                        { label: "Status", className: "hidden sm:table-cell" },
-                        { label: "Notes", className: "hidden md:table-cell" },
-                        { label: "Actions", className: "text-end" },
+                        t("common.name"),
+                        t("contacts.phone"),
+                        {
+                          label: t("common.status"),
+                          className: "hidden sm:table-cell",
+                        },
+                        {
+                          label: t("contacts.notes"),
+                          className: "hidden md:table-cell",
+                        },
+                        { label: t("common.actions"), className: "text-end" },
                       ]}
                       empty={visibleContacts.length === 0}
                       emptyIcon="fa-user-plus"
                       emptyText={
-                        search
-                          ? "No contacts match your search"
-                          : "No contacts found. Add one to get started!"
+                        search ? t("contacts.noMatches") : t("contacts.empty")
                       }
                       containerClassName="overflow-x-auto w-full"
                       tableClassName="table table-zebra w-full"
@@ -846,7 +869,7 @@ export default function Contacts() {
                                   validateSingle(contactId(contact))
                                 }
                                 disabled={validatingId === contactId(contact)}
-                                title="Validate on WhatsApp"
+                                title={t("contacts.validateOne")}
                               >
                                 <i
                                   className={`fa-solid fa-circle-check ${validatingId === contactId(contact) ? "animate-spin" : ""}`}
@@ -856,7 +879,7 @@ export default function Contacts() {
                                 type="button"
                                 className="btn btn-ghost btn-sm btn-square text-warning"
                                 onClick={() => openEditModal(contact)}
-                                title="Edit contact"
+                                title={t("contacts.editContact")}
                               >
                                 <i className="fa-solid fa-pen" />
                               </button>
@@ -866,7 +889,7 @@ export default function Contacts() {
                                 onClick={() =>
                                   deleteContact(contactId(contact))
                                 }
-                                title="Delete contact"
+                                title={t("contacts.deleteContact")}
                               >
                                 <i className="fa-solid fa-trash" />
                               </button>
@@ -882,7 +905,9 @@ export default function Contacts() {
                       {loadingChannels ? (
                         <div className="p-8 text-center text-base-content/50">
                           <span className="loading loading-spinner loading-lg" />
-                          <p className="mt-2">Loading channels...</p>
+                          <p className="mt-2">
+                            {t("contacts.loadingChannels")}
+                          </p>
                         </div>
                       ) : (
                         <div>
@@ -925,12 +950,15 @@ export default function Contacts() {
                                     </div>
                                     <div className="flex gap-2 text-xs opacity-70">
                                       <span className="badge badge-sm badge-outline">
-                                        {channel.role}
+                                        {t(`channelRole.${channel.role}`, {
+                                          defaultValue: channel.role,
+                                        })}
                                       </span>
                                       {channel.subscriberCount > 0 && (
                                         <span>
-                                          {formatCount(channel.subscriberCount)}{" "}
-                                          subs
+                                          {t("contacts.subsShort", {
+                                            count: channel.subscriberCount,
+                                          })}
                                         </span>
                                       )}
                                     </div>
@@ -945,7 +973,7 @@ export default function Contacts() {
                           {channels.length === 0 && (
                             <div className="text-center py-12 opacity-50">
                               <i className="fa-solid fa-bullhorn text-4xl mb-4 opacity-30 block" />
-                              No WhatsApp channels found
+                              {t("contacts.noChannels")}
                             </div>
                           )}
                         </div>
@@ -965,7 +993,7 @@ export default function Contacts() {
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-user-plus text-primary" />
-              Add New Contact
+              {t("contacts.addNew")}
             </h3>
             <form onSubmit={createContact} className="space-y-4">
               <div className="form-control">
@@ -990,7 +1018,7 @@ export default function Contacts() {
                 <label htmlFor="field-6" className="label">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-phone text-base-content/50" />
-                    Phone Number (with country code)
+                    {t("contacts.phoneWithCode")}
                   </span>
                 </label>
                 <input
@@ -1004,7 +1032,7 @@ export default function Contacts() {
                     })
                   }
                   className="input  w-full"
-                  placeholder="e.g. 201012345678"
+                  placeholder={t("contacts.phonePlaceholder")}
                   required
                 />
               </div>
@@ -1012,7 +1040,7 @@ export default function Contacts() {
                 <label htmlFor="field-5" className="label">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-sticky-note text-base-content/50" />
-                    Notes
+                    {t("contacts.notes")}
                   </span>
                 </label>
                 <textarea
@@ -1041,26 +1069,31 @@ export default function Contacts() {
                     className={`fa-solid ${creatingContact ? "fa-spinner animate-spin" : "fa-check"}`}
                   />
                   <span>
-                    {creatingContact ? "Creating..." : "Save Contact"}
+                    {creatingContact
+                      ? t("contacts.creating")
+                      : t("contacts.saveContact")}
                   </span>
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={contactModal} label="Close contact form" />
+          <ModalBackdrop
+            modalRef={contactModal}
+            label={t("contacts.closeForm")}
+          />
         </dialog>
 
         <dialog ref={groupModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-folder-plus text-primary" />
-              Create New Group
+              {t("contacts.createGroup")}
             </h3>
             <div className="form-control w-full">
               <label htmlFor="field-4" className="label">
                 <span className=" flex items-center gap-2">
                   <i className="fa-solid fa-tag text-base-content/50" />
-                  Group Name
+                  {t("contacts.groupName")}
                 </span>
               </label>
               <input
@@ -1077,7 +1110,7 @@ export default function Contacts() {
                 className="btn"
                 onClick={() => groupModal.current?.close()}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1085,11 +1118,14 @@ export default function Contacts() {
                 onClick={createGroup}
               >
                 <i className="fa-solid fa-check" />
-                Create
+                {t("common.create")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={groupModal} label="Close group form" />
+          <ModalBackdrop
+            modalRef={groupModal}
+            label={t("contacts.closeGroupForm")}
+          />
         </dialog>
 
         <dialog
@@ -1099,19 +1135,19 @@ export default function Contacts() {
           <div className="modal-box w-11/12 max-w-3xl">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-users-gear text-primary" />
-              Manage Group Members
+              {t("contacts.manageGroupMembers")}
             </h3>
             <div className="flex gap-4 h-96">
               <div className="flex-1 flex flex-col border rounded-lg p-2">
                 <h4 className="font-bold text-sm mb-2 text-center text-base-content/70 flex items-center justify-center gap-2">
                   <i className="fa-solid fa-users" />
-                  Available Contacts
+                  {t("contacts.availableContacts")}
                 </h4>
                 <input
                   type="text"
                   value={memberSearch}
                   onChange={(event) => setMemberSearch(event.target.value)}
-                  placeholder="Search..."
+                  placeholder={t("select.searchPlaceholder")}
                   className="input input-sm  mb-2 w-full"
                 />
                 <div className="overflow-y-auto flex-1 space-y-1">
@@ -1140,7 +1176,7 @@ export default function Contacts() {
               <div className="flex-1 flex flex-col border rounded-lg p-2 bg-base-200/50">
                 <h4 className="font-bold text-sm mb-2 text-center text-base-content/70 flex items-center justify-center gap-2">
                   <i className="fa-solid fa-user-group" />
-                  Current Members
+                  {t("contacts.currentMembers")}
                 </h4>
                 <div className="overflow-y-auto flex-1 space-y-1">
                   {currentGroupMembers.map((member) => (
@@ -1161,7 +1197,7 @@ export default function Contacts() {
                   {currentGroupMembers.length === 0 && (
                     <div className="text-center text-xs opacity-50 mt-10">
                       <i className="fa-solid fa-users-slash text-2xl mb-2 opacity-30 block" />
-                      No members yet
+                      {t("contacts.noMembers")}
                     </div>
                   )}
                 </div>
@@ -1173,18 +1209,21 @@ export default function Contacts() {
                 className="btn"
                 onClick={() => membersModal.current?.close()}
               >
-                Done
+                {t("common.done")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={membersModal} label="Close group members" />
+          <ModalBackdrop
+            modalRef={membersModal}
+            label={t("contacts.closeMembers")}
+          />
         </dialog>
 
         <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-user-pen text-warning" />
-              Edit Contact
+              {t("contacts.editContact")}
             </h3>
             <form onSubmit={updateContact} className="space-y-4">
               <div className="form-control">
@@ -1209,7 +1248,7 @@ export default function Contacts() {
                 <label htmlFor="field-2" className="label">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-phone text-base-content/50" />
-                    Phone Number (with country code)
+                    {t("contacts.phoneWithCode")}
                   </span>
                 </label>
                 <input
@@ -1223,7 +1262,7 @@ export default function Contacts() {
                     })
                   }
                   className="input  w-full"
-                  placeholder="e.g. 201012345678"
+                  placeholder={t("contacts.phonePlaceholder")}
                   required
                 />
               </div>
@@ -1231,7 +1270,7 @@ export default function Contacts() {
                 <label htmlFor="field" className="label">
                   <span className=" flex items-center gap-2">
                     <i className="fa-solid fa-sticky-note text-base-content/50" />
-                    Notes
+                    {t("contacts.notes")}
                   </span>
                 </label>
                 <textarea
@@ -1259,12 +1298,17 @@ export default function Contacts() {
                   <i
                     className={`fa-solid fa-check ${updating ? "animate-spin" : ""}`}
                   />
-                  <span>{updating ? "Saving..." : "Save Changes"}</span>
+                  <span>
+                    {updating ? t("common.saving") : t("common.saveChanges")}
+                  </span>
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={editModal} label="Close contact editor" />
+          <ModalBackdrop
+            modalRef={editModal}
+            label={t("contacts.closeEditor")}
+          />
         </dialog>
 
         <dialog
@@ -1274,33 +1318,35 @@ export default function Contacts() {
           <div className="modal-box">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-file-import text-success" />
-              Import Results
+              {t("contacts.importResults")}
             </h3>
             <div className="space-y-3">
               <div className="stats stats-vertical w-full shadow">
                 <div className="stat">
-                  <div className="stat-title">Inserted</div>
+                  <div className="stat-title">{t("contacts.inserted")}</div>
                   <div className="stat-value text-success">
-                    {uploadResult.inserted}
+                    {formatCount(uploadResult.inserted)}
                   </div>
                 </div>
                 <div className="stat">
-                  <div className="stat-title">Skipped (duplicates)</div>
+                  <div className="stat-title">{t("contacts.skipped")}</div>
                   <div className="stat-value text-warning">
-                    {uploadResult.skipped}
+                    {formatCount(uploadResult.skipped)}
                   </div>
                 </div>
                 <div className="stat">
-                  <div className="stat-title">Invalid Format</div>
+                  <div className="stat-title">
+                    {t("contacts.invalidFormat")}
+                  </div>
                   <div className="stat-value text-error">
-                    {uploadResult.invalidFormat}
+                    {formatCount(uploadResult.invalidFormat)}
                   </div>
                 </div>
               </div>
               {uploadResult.errors?.length > 0 && (
                 <div className="alert alert-warning">
                   <div>
-                    <h4 className="font-bold">Errors:</h4>
+                    <h4 className="font-bold">{t("contacts.errors")}</h4>
                     <ul className="text-xs mt-1 list-disc list-inside">
                       {uploadResult.errors.slice(0, 5).map((err) => (
                         <li
@@ -1308,7 +1354,10 @@ export default function Contacts() {
                         >
                           {err.name
                             ? `${err.name}: ${err.error}`
-                            : `Row ${err.row}: ${err.reason}`}
+                            : t("contacts.rowError", {
+                                row: err.row,
+                                reason: err.reason,
+                              })}
                         </li>
                       ))}
                     </ul>
@@ -1324,13 +1373,13 @@ export default function Contacts() {
                   uploadResultModal.current?.close();
                 }}
               >
-                Done
+                {t("common.done")}
               </button>
             </div>
           </div>
           <ModalBackdrop
             modalRef={uploadResultModal}
-            label="Close upload results"
+            label={t("contacts.closeResults")}
           />
         </dialog>
 
@@ -1341,22 +1390,20 @@ export default function Contacts() {
           <div className="modal-box max-w-2xl">
             <h3 className="mb-1 flex items-center gap-2 text-lg font-bold">
               <i className="fa-solid fa-table-list text-warning" />
-              Import file format
+              {t("contacts.importFormat")}
             </h3>
             <p className="mb-4 text-sm text-base-content/70">
-              A <code>.csv</code> or <code>.xlsx</code> file whose{" "}
-              <strong>first row is the header</strong>. Column names are matched
-              case-insensitively, and any column not listed here is ignored.
+              {t("contacts.importFormatHint")}
             </p>
 
             <div className="overflow-x-auto rounded-box border border-base-300">
               <table className="table table-sm">
                 <thead>
                   <tr>
-                    <th>Column</th>
-                    <th>Required</th>
-                    <th>Also accepted</th>
-                    <th>Rules</th>
+                    <th>{t("contacts.column")}</th>
+                    <th>{t("common.required")}</th>
+                    <th>{t("contacts.alsoAccepted")}</th>
+                    <th>{t("contacts.rules")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1366,11 +1413,11 @@ export default function Contacts() {
                       <td>
                         {column.required ? (
                           <span className="badge badge-error badge-sm">
-                            Required
+                            {t("common.required")}
                           </span>
                         ) : (
                           <span className="badge badge-ghost badge-sm">
-                            Optional
+                            {t("contacts.optional")}
                           </span>
                         )}
                       </td>
@@ -1385,7 +1432,7 @@ export default function Contacts() {
                         ))}
                       </td>
                       <td className="text-xs text-base-content/70">
-                        {column.rules}
+                        {t(column.rulesKey)}
                       </td>
                     </tr>
                   ))}
@@ -1394,7 +1441,9 @@ export default function Contacts() {
             </div>
 
             <div className="mt-4">
-              <p className="mb-1 text-sm font-medium">Example</p>
+              <p className="mb-1 text-sm font-medium">
+                {t("contacts.example")}
+              </p>
               <pre className="overflow-x-auto rounded-box bg-base-200 p-3 font-mono text-xs">
                 {CONTACT_IMPORT_EXAMPLE}
               </pre>
@@ -1403,20 +1452,15 @@ export default function Contacts() {
             <ul className="mt-4 space-y-1.5 text-xs text-base-content/70">
               <li className="flex gap-2">
                 <i className="fa-solid fa-circle-info mt-0.5 text-info" />
-                Numbers are parsed with the country code. A number written
-                without one is read as Egyptian (<code>+20</code>) — write it in
-                full international form to avoid that.
+                {t("contacts.importNoteCountry")}
               </li>
               <li className="flex gap-2">
                 <i className="fa-solid fa-circle-info mt-0.5 text-info" />
-                Rows missing a name or a phone number, and rows whose number
-                fails validation, are reported back per row and skipped — the
-                rest of the file still imports.
+                {t("contacts.importNoteSkipped")}
               </li>
               <li className="flex gap-2">
-                <i className="fa-solid fa-circle-info mt-0.5 text-info" />A
-                number that already exists is counted as a duplicate and left
-                untouched.
+                <i className="fa-solid fa-circle-info mt-0.5 text-info" />
+                {t("contacts.importNoteDuplicate")}
               </li>
             </ul>
 
@@ -1427,20 +1471,20 @@ export default function Contacts() {
                 className="btn btn-outline gap-2"
               >
                 <i className="fa-solid fa-download" />
-                Download template
+                {t("contacts.downloadTemplate")}
               </a>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => importSchemaModal.current?.close()}
               >
-                Got it
+                {t("pwa.gotIt")}
               </button>
             </div>
           </div>
           <ModalBackdrop
             modalRef={importSchemaModal}
-            label="Close import format help"
+            label={t("contacts.closeFormatHelp")}
           />
         </dialog>
 
@@ -1451,7 +1495,7 @@ export default function Contacts() {
           <div className="modal-box max-w-lg">
             <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
               <i className="fa-solid fa-bullhorn text-primary" />
-              Channel Details
+              {t("contacts.channelDetails")}
             </h3>
             {selectedChannel && (
               <div className="py-2 space-y-4">
@@ -1473,18 +1517,21 @@ export default function Contacts() {
                     </div>
                     <div className="flex flex-wrap gap-2 mt-1">
                       <span className="badge badge-primary">
-                        {selectedChannel.role}
+                        {t(`channelRole.${selectedChannel.role}`, {
+                          defaultValue: selectedChannel.role,
+                        })}
                       </span>
                       {selectedChannel.subscriberCount > 0 && (
                         <span className="badge badge-ghost">
-                          {formatCount(selectedChannel.subscriberCount)}{" "}
-                          subscribers
+                          {t("contacts.subscribers", {
+                            count: selectedChannel.subscriberCount,
+                          })}
                         </span>
                       )}
                       {selectedChannel.isMuted && (
                         <span className="badge badge-warning gap-1">
                           <i className="fa-solid fa-bell-slash text-xs" />
-                          Muted
+                          {t("contacts.muted")}
                         </span>
                       )}
                     </div>
@@ -1493,7 +1540,7 @@ export default function Contacts() {
                 {selectedChannel.description && (
                   <div className="p-3 bg-base-200 rounded-lg">
                     <div className="text-xs uppercase opacity-50 mb-2">
-                      Description
+                      {t("contacts.description")}
                     </div>
                     <p className="text-sm whitespace-pre-wrap">
                       {selectedChannel.description}
@@ -1504,7 +1551,7 @@ export default function Contacts() {
                   <i className="fa-solid fa-fingerprint text-info" />
                   <div className="flex-1 min-w-0">
                     <div className="text-xs uppercase opacity-50">
-                      Channel ID
+                      {t("contacts.channelId")}
                     </div>
                     <span className="font-mono text-sm break-all">
                       {selectedChannel.jid}
@@ -1516,7 +1563,7 @@ export default function Contacts() {
                     <i className="fa-solid fa-link text-success" />
                     <div className="flex-1 min-w-0">
                       <div className="text-xs uppercase opacity-50">
-                        Invite Link
+                        {t("contacts.inviteLink")}
                       </div>
                       <a
                         href={`https://whatsapp.com/channel/${selectedChannel.inviteCode}`}
@@ -1534,7 +1581,7 @@ export default function Contacts() {
                         navigator.clipboard.writeText(
                           `https://whatsapp.com/channel/${selectedChannel.inviteCode}`,
                         );
-                        notify("Link copied!", "success");
+                        notify(t("contacts.linkCopied"), "success");
                       }}
                     >
                       <i className="fa-solid fa-copy" />
@@ -1546,7 +1593,7 @@ export default function Contacts() {
                     <i className="fa-solid fa-calendar-plus text-warning" />
                     <div>
                       <div className="text-xs uppercase opacity-50">
-                        Added to DB
+                        {t("contacts.addedToDb")}
                       </div>
                       <span className="text-sm">
                         {formatDateTime(selectedChannel.createdAt)}
@@ -1565,7 +1612,7 @@ export default function Contacts() {
                   className="btn btn-success gap-2"
                 >
                   <i className="fa-brands fa-whatsapp" />
-                  Open in WhatsApp
+                  {t("contacts.openInWhatsApp")}
                 </a>
               )}
               <button
@@ -1574,13 +1621,13 @@ export default function Contacts() {
                 onClick={() => channelModal.current?.close()}
               >
                 <i className="fa-solid fa-xmark" />
-                Close
+                {t("common.close")}
               </button>
             </div>
           </div>
           <ModalBackdrop
             modalRef={channelModal}
-            label="Close channel details"
+            label={t("contacts.closeChannelDetails")}
           />
         </dialog>
 
