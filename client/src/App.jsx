@@ -8,7 +8,7 @@ import {
 } from "react-router-dom";
 import { AppDialogProvider } from "./components/AppDialog.jsx";
 import DashboardLayout from "./components/DashboardLayout.jsx";
-import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import { LocalizedErrorBoundary } from "./components/ErrorBoundary.jsx";
 import PwaManager from "./components/PwaManager.jsx";
 import Login from "./pages/Login.jsx";
 import NotFound from "./pages/NotFound.jsx";
@@ -55,9 +55,9 @@ export default function App() {
           <Route
             path="/auth/login"
             element={
-              <ErrorBoundary>
+              <LocalizedErrorBoundary>
                 <Login />
-              </ErrorBoundary>
+              </LocalizedErrorBoundary>
             }
           />
           <Route element={<DashboardLayout />}>

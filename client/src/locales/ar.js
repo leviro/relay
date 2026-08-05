@@ -1,0 +1,244 @@
+/**
+ * Arabic catalogue (Modern Standard Arabic, Egypt-leaning where the term is
+ * genuinely regional).
+ *
+ * Translation notes worth keeping, because they are the ones that get
+ * "corrected" back to something wrong:
+ *
+ *  - Product names stay Latin: WhatsApp, Telegram, Google Drive, S3, R2, cron.
+ *    Arabic users of these tools read the Latin names; transliterating them
+ *    ("واتساب" is common, "تيليجرام" less so) makes cross-referencing the real
+ *    apps harder, and mixed-script sentences are exactly where bidi rendering
+ *    goes wrong. Where the app's own copy embeds one, the surrounding sentence
+ *    is written so the Latin word sits cleanly.
+ *  - Any key whose value is missing here falls back to English, so partial
+ *    coverage renders as English rather than as a raw key.
+ *  - `{placeholder}` names must match the English exactly — they are looked up
+ *    by name, not by position.
+ *  - Plural objects need Arabic's six categories where the count can realistically
+ *    reach them; `other` alone is accepted and used as the fallback.
+ */
+
+export default {
+  common: {
+    loadingWord: "جارٍ التحميل",
+    save: "حفظ",
+    saveChanges: "حفظ التغييرات",
+    cancel: "إلغاء",
+    close: "إغلاق",
+    delete: "حذف",
+    remove: "إزالة",
+    edit: "تعديل",
+    add: "إضافة",
+    create: "إنشاء",
+    done: "تم",
+    confirm: "تأكيد",
+    search: "بحث",
+    filter: "تصفية",
+    clear: "مسح",
+    refresh: "تحديث",
+    retry: "إعادة المحاولة",
+    loading: "جارٍ التحميل…",
+    saving: "جارٍ الحفظ…",
+    sending: "جارٍ الإرسال…",
+    all: "الكل",
+    none: "لا شيء",
+    yes: "نعم",
+    no: "لا",
+    enabled: "مُفعّل",
+    disabled: "مُعطّل",
+    connected: "متصل",
+    notConnected: "غير متصل",
+    connect: "اتصال",
+    disconnect: "قطع الاتصال",
+    manage: "إدارة",
+    actions: "إجراءات",
+    status: "الحالة",
+    name: "الاسم",
+    type: "النوع",
+    date: "التاريخ",
+    time: "الوقت",
+    message: "الرسالة",
+    optional: "اختياري",
+    required: "مطلوب",
+    never: "أبدًا",
+    unknown: "غير معروف",
+    dismiss: "إخفاء",
+    dismissError: "إخفاء الخطأ",
+    genericError: "حدث خطأ ما. يُرجى المحاولة مرة أخرى.",
+    justNow: "الآن",
+    perPage: "لكل صفحة:",
+    page: "صفحة {page} من {pages}",
+    selectedCount: "{count} محدد",
+    nothingToShow: "لا يوجد ما يُعرض",
+    previous: "السابق",
+    next: "التالي",
+  },
+
+  bottomNav: {
+    label: "التنقل على الجوال",
+    home: "الرئيسية",
+    menu: "القائمة",
+  },
+
+  dialog: {
+    confirmTitle: "يُرجى التأكيد",
+    close: "إغلاق النافذة",
+    cancelAndClose: "إلغاء وإغلاق النافذة",
+  },
+
+  avatar: {
+    profile: "صورة WhatsApp",
+    profileOf: "صورة {name} على WhatsApp",
+  },
+
+  nav: {
+    sectionNavigation: "التنقل",
+    sectionData: "البيانات",
+    sectionSystem: "النظام",
+    dashboard: "لوحة التحكم",
+    connections: "الاتصالات",
+    compose: "إنشاء رسالة",
+    queue: "قائمة الإرسال",
+    scheduled: "المجدولة",
+    contacts: "جهات الاتصال",
+    templates: "القوالب",
+    quickSnippets: "مقتطفات سريعة",
+    gallery: "معرض الوسائط",
+    calendar: "التقويم",
+    campaigns: "الحملات",
+    telegram: "Telegram",
+    apiAccess: "واجهة الـAPI",
+    backups: "النسخ الاحتياطي",
+    logs: "السجلات",
+    settings: "الإعدادات",
+    appName: "WA Scheduler",
+    openMenu: "فتح القائمة",
+    expandSidebar: "توسيع القائمة الجانبية",
+    collapseSidebar: "تصغير القائمة الجانبية",
+    closeSidebar: "إغلاق القائمة الجانبية",
+    logout: "تسجيل الخروج",
+    logoutTitle: "تسجيل الخروج من WA Scheduler",
+    openSession: "فتح جلسة WhatsApp",
+    administrator: "مسؤول",
+    syncingDirectory: "جارٍ مزامنة البيانات…",
+    loadingPage: "جارٍ تحميل الصفحة",
+    toggleDrawer: "إظهار أو إخفاء قائمة التنقل",
+  },
+
+  theme: {
+    toggle: "تغيير المظهر",
+    light: "فاتح",
+    dark: "داكن",
+    switchToDark: "التبديل إلى المظهر الداكن",
+    switchToLight: "التبديل إلى المظهر الفاتح",
+  },
+
+  language: {
+    label: "اللغة",
+    switch: "تغيير اللغة",
+  },
+
+  errorBoundary: {
+    title: "تعذّر تحميل هذه الصفحة",
+    body: "حدث خطأ أثناء عرض هذه الصفحة. باقي التطبيق يعمل بشكل طبيعي — أعد المحاولة أو انتقل إلى صفحة أخرى.",
+    reload: "إعادة تحميل التطبيق",
+  },
+
+  connectionGate: {
+    connectWhatsApp: "ربط WhatsApp",
+    offlineTitle: "WhatsApp غير متصل",
+  },
+
+  editor: {
+    label: "الرسالة",
+    placeholder: "اكتب رسالتك… **عريض**، __مائل__، ~~مشطوب~~، `كود`",
+    preview: "معاينة",
+    hidePreview: "إخفاء المعاينة",
+    previewPlatform: "معاينة — {platform}",
+    nothingToPreview: "لا يوجد ما يُعاين بعد",
+    showRaw: "عرض الناتج الخام لـ{platform}",
+    rawTelegram:
+      "تُرسَل إلى Telegram بصيغة MarkdownV2. الشرطات المائلة العكسية مطلوبة للهروب — يرفض Telegram الرسالة بدونها، ولا تظهر للمستلم.",
+    rawWhatsApp:
+      "تُرسَل إلى WhatsApp كما هي تمامًا — لا يحتاج WhatsApp إلى أي هروب.",
+    bold: "عريض",
+    italic: "مائل",
+    strikethrough: "مشطوب",
+    inlineCode: "كود داخل السطر",
+    codeBlock: "كتلة كود",
+    hintBold: "عريض",
+    hintItalic: "مائل",
+    hintStrike: "مشطوب",
+    hintCode: "كود داخل السطر",
+    hintCodeBlock: "كتلة كود",
+  },
+
+  login: {
+    title: "WA Scheduler",
+    subtitle: "سجّل الدخول إلى حسابك",
+    username: "اسم المستخدم",
+    usernamePlaceholder: "أدخل اسم المستخدم",
+    password: "كلمة المرور",
+    passwordPlaceholder: "أدخل كلمة المرور",
+    signIn: "تسجيل الدخول",
+    signingIn: "جارٍ تسجيل الدخول…",
+    showPassword: "إظهار كلمة المرور",
+    hidePassword: "إخفاء كلمة المرور",
+    invalidCredentials: "بيانات الدخول غير صحيحة",
+  },
+
+  select: {
+    noMatches: "لا توجد نتائج مطابقة",
+    placeholder: "اختر…",
+    empty: "لا توجد خيارات",
+    searchPlaceholder: "بحث…",
+    clearSelection: "مسح الاختيار",
+  },
+
+  pwa: {
+    offline:
+      "أنت غير متصل بالإنترنت. الشاشات المحفوظة مؤقتًا لا تزال متاحة، أما البيانات الحية والتعديلات فتحتاج إلى اتصال.",
+    updateReady: "تحديث جاهز",
+    updateBody: "يتوفر إصدار أحدث من WA Scheduler وجاهز للاستخدام.",
+    updateNow: "التحديث الآن",
+    later: "لاحقًا",
+    installTitle: "تثبيت WA Scheduler",
+    installBody: "أضِفه إلى هذا الجهاز للحصول على تطبيق مستقل يعمل دون اتصال.",
+    install: "تثبيت",
+    notNow: "ليس الآن",
+    gotIt: "فهمت",
+    installStepsApple:
+      "في Safari، اضغط على زر المشاركة ثم اختر \u201Cإضافة إلى الشاشة الرئيسية\u201D.",
+    installSteps:
+      "افتح قائمة المتصفح واختر \u201Cتثبيت التطبيق\u201D أو \u201Cإضافة إلى الشاشة الرئيسية\u201D. يتطلب ذلك HTTPS أو localhost.",
+    installed: "تم تثبيت WA Scheduler بنجاح.",
+    alreadyInstalled: "‏WA Scheduler مثبَّت بالفعل على هذا الجهاز.",
+  },
+
+  media: {
+    images: "صور",
+    video: "فيديو",
+    audio: "صوت",
+    files: "ملفات",
+  },
+
+  gallery: {
+    searchPlaceholder: "ابحث في الوسائط المحفوظة…",
+    closePicker: "إغلاق معرض الوسائط",
+    pickerEmpty:
+      "لا يوجد شيء محفوظ بعد. فعّل \u201Cالحفظ في المعرض\u201D عند إرسال وسائط، أو ارفع ملفات من صفحة معرض الوسائط.",
+    usage: {
+      zero: "لا توجد عناصر \u00b7 مُستخدَم {used} من {quota}",
+      one: "عنصر واحد \u00b7 مُستخدَم {used} من {quota}",
+      two: "عنصران \u00b7 مُستخدَم {used} من {quota}",
+      few: "{count} عناصر \u00b7 مُستخدَم {used} من {quota}",
+      many: "{count} عنصرًا \u00b7 مُستخدَم {used} من {quota}",
+      other: "{count} عنصر \u00b7 مُستخدَم {used} من {quota}",
+    },
+    useCount: "استخدام ({count})",
+    pickerTitle: "اختر من معرض الوسائط",
+    empty: "لا توجد وسائط في المعرض بعد",
+    use: "استخدام المحدد",
+  },
+};

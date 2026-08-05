@@ -208,12 +208,12 @@ export default function Dashboard() {
                     <td>
                       <span className="badge badge-sm badge-outline">
                         <i
-                          className={`fa-solid ${typeIcon[job.type] || "fa-message"} mr-1`}
+                          className={`fa-solid ${typeIcon[job.type] || "fa-message"} me-1`}
                         />
                         {job.type}
                       </span>
                       {job.recurrence && (
-                        <span className="badge badge-sm badge-primary ml-1 gap-1">
+                        <span className="badge badge-sm badge-primary ms-1 gap-1">
                           <i className="fa-solid fa-repeat" />
                           {job.recurrence}
                         </span>

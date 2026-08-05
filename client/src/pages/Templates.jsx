@@ -232,7 +232,7 @@ export default function Templates() {
                 </p>
                 <div className="card-actions justify-between items-center mt-4">
                   <span className="text-xs text-base-content/50">
-                    <i className="fa-regular fa-clock mr-1" />
+                    <i className="fa-regular fa-clock me-1" />
                     {formatDate(template.created_at)}
                   </span>
                   <button

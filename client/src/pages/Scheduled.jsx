@@ -30,7 +30,7 @@ function CountdownBadge({ scheduleAt }) {
   const mins = Math.floor((diff % 3600000) / 60000);
   return (
     <span className="badge badge-ghost badge-sm">
-      <i className="fa-solid fa-hourglass-half mr-1" />
+      <i className="fa-solid fa-hourglass-half me-1" />
       {hours > 0 ? `in ${hours}h ${mins}m` : `in ${mins} minutes`}
     </span>
   );
@@ -164,7 +164,7 @@ export default function Scheduled() {
                                 )}
                               </p>
                             </div>
-                            <div className="shrink-0 text-left sm:text-right">
+                            <div className="shrink-0 text-start sm:text-end">
                               <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
                                 <i className="fa-solid fa-clock text-warning" />
                                 {formatDateTime(job.schedule_at)}

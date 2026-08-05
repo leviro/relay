@@ -209,7 +209,7 @@ function SystemLogsTab() {
                     onClick={() => update({ file: file.name, page: "1" })}
                   >
                     <i
-                      className={`fa-solid mr-2 ${file.name === data.currentFile ? "fa-circle-dot text-primary" : "fa-file-lines"}`}
+                      className={`fa-solid me-2 ${file.name === data.currentFile ? "fa-circle-dot text-primary" : "fa-file-lines"}`}
                     />
                     {file.name}
                   </button>
@@ -299,11 +299,11 @@ function SystemLogsTab() {
 
       <div className="mb-4 flex w-full flex-col items-start justify-center gap-1 text-sm text-base-content/70">
         <span>
-          <i className="fa-solid fa-file-lines mr-1" />
+          <i className="fa-solid fa-file-lines me-1" />
           Viewing: <strong>{data.currentFile}</strong>
         </span>
         <span>
-          <i className="fa-solid fa-hashtag mr-1" />
+          <i className="fa-solid fa-hashtag me-1" />
           Total: <strong>{data.totalLogs}</strong> entries
         </span>
       </div>
@@ -332,7 +332,7 @@ function SystemLogsTab() {
                 className="hover"
               >
                 <td className="text-xs font-mono whitespace-nowrap">
-                  <i className="fa-regular fa-clock mr-1 text-base-content/50" />
+                  <i className="fa-regular fa-clock me-1 text-base-content/50" />
                   {formatDateTime(log.time)}
                 </td>
                 <td>

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const ALERT_CLASS = {
   success: "alert-success",
@@ -59,6 +60,7 @@ export function useToast() {
  * pause). That distinction is what the two roles are for.
  */
 export default function ToastHost({ toasts, onDismiss }) {
+  const { t } = useTranslation();
   const items = toasts ?? [];
 
   return (
@@ -82,7 +84,7 @@ export default function ToastHost({ toasts, onDismiss }) {
             type="button"
             className="btn btn-xs btn-ghost"
             onClick={() => onDismiss(toast.id)}
-            aria-label="Dismiss"
+            aria-label={t("common.dismiss")}
           >
             <i className="fa-solid fa-xmark" />
           </button>

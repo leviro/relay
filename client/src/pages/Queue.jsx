@@ -318,7 +318,7 @@ export default function Queue() {
                 "Status",
                 { label: "Attempts", className: "hidden lg:table-cell" },
                 { label: "Created", className: "hidden md:table-cell" },
-                { label: "Actions", className: "text-right" },
+                { label: "Actions", className: "text-end" },
               ]}
               empty={data.jobs.length === 0}
               emptyIcon="fa-list-check"
@@ -545,7 +545,7 @@ function JobRow({
         <td className="hidden md:table-cell text-sm max-w-[200px] truncate">
           {formatDateTime(job.created_at)}
         </td>
-        <td className="text-right">
+        <td className="text-end">
           <ActionMenu label={`Actions for message ${job.job_id}`}>
             {["pending", "scheduled"].includes(job.status) && (
               <>
@@ -597,7 +597,7 @@ function JobRow({
       {job.last_error && (
         <tr>
           <td colSpan="8" className="text-error text-xs bg-error/10 py-2">
-            <i className="fa-solid fa-triangle-exclamation mr-2" />
+            <i className="fa-solid fa-triangle-exclamation me-2" />
             Error: {job.last_error}
           </td>
         </tr>

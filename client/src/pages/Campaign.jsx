@@ -538,7 +538,7 @@ export default function Campaign() {
                       </span>{" "}
                       / {campaign.totalRecipients || 0}
                       {campaign.failedCount > 0 && (
-                        <span className="text-error ml-1">
+                        <span className="text-error ms-1">
                           ({campaign.failedCount} failed)
                         </span>
                       )}

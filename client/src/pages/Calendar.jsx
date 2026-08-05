@@ -514,7 +514,7 @@ export default function Calendar() {
                           className={`fa-solid ${props.isGroup ? "fa-users" : "fa-user"}`}
                         />
                         <i
-                          className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
+                          className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -end-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
                           title={
                             props.platform === "telegram"
                               ? "Telegram"
@@ -539,11 +539,11 @@ export default function Calendar() {
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/55">
                           <span>
-                            <i className="fa-regular fa-clock mr-1" />
+                            <i className="fa-regular fa-clock me-1" />
                             {formatTime(event.start)}
                           </span>
                           <span>
-                            <i className="fa-regular fa-message mr-1" />
+                            <i className="fa-regular fa-message me-1" />
                             {props.messageType || "text"}
                           </span>
                           <span>{props.isGroup ? "Group" : "Contact"}</span>

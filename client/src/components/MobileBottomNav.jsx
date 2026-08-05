@@ -1,19 +1,21 @@
 import { Link, useLocation } from "react-router-dom";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const items = [
-  { label: "Home", href: "/", icon: "fa-house" },
-  { label: "Compose", href: "/compose", icon: "fa-pen-to-square" },
-  { label: "Queue", href: "/queue", icon: "fa-list-check" },
-  { label: "Calendar", href: "/calendar", icon: "fa-calendar-days" },
+  { key: "bottomNav.home", href: "/", icon: "fa-house" },
+  { key: "nav.compose", href: "/compose", icon: "fa-pen-to-square" },
+  { key: "nav.queue", href: "/queue", icon: "fa-list-check" },
+  { key: "nav.calendar", href: "/calendar", icon: "fa-calendar-days" },
 ];
 
 export default function MobileBottomNav({ onOpenMenu }) {
+  const { t } = useTranslation();
   const { pathname } = useLocation();
 
   return (
     <nav
       className="mobile-bottom-nav safe-area-bottom fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100/95 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] backdrop-blur lg:hidden"
-      aria-label="Mobile navigation"
+      aria-label={t("bottomNav.label")}
     >
       <div className="mx-auto grid min-h-16 max-w-lg grid-cols-5 px-1">
         {items.map((item) => {
@@ -29,7 +31,7 @@ export default function MobileBottomNav({ onOpenMenu }) {
               aria-current={active ? "page" : undefined}
             >
               <i className={`fa-solid ${item.icon} text-lg`} />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{t(item.key)}</span>
             </Link>
           );
         })}
@@ -37,10 +39,10 @@ export default function MobileBottomNav({ onOpenMenu }) {
           type="button"
           className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[0.68rem] font-medium text-base-content/55 transition-colors hover:text-base-content"
           onClick={onOpenMenu}
-          aria-label="Open menu"
+          aria-label={t("nav.openMenu")}
         >
           <i className="fa-solid fa-bars text-lg" />
-          <span>Menu</span>
+          <span>{t("bottomNav.menu")}</span>
         </button>
       </div>
     </nav>

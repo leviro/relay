@@ -8,7 +8,9 @@ import {
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
-import ErrorBoundary from "./ErrorBoundary.jsx";
+import { useTranslation } from "../lib/i18n.jsx";
+import { LocalizedErrorBoundary } from "./ErrorBoundary.jsx";
+import LanguageToggle from "./LanguageToggle.jsx";
 import MobileBottomNav from "./MobileBottomNav.jsx";
 import PageLoader from "./PageLoader.jsx";
 import Sidebar from "./Sidebar.jsx";
@@ -18,25 +20,22 @@ import WhatsAppAvatar from "./WhatsAppAvatar.jsx";
 const DashboardShellContext = createContext(false);
 const SIDEBAR_STORAGE_KEY = "wa-scheduler-sidebar-collapsed";
 const ROUTE_META = {
-  "/": { label: "Dashboard", icon: "fa-solid fa-gauge-high" },
-  "/session": { label: "Connections", icon: "fa-solid fa-plug" },
-  "/compose": { label: "Compose", icon: "fa-solid fa-pen-to-square" },
-  "/queue": { label: "Queue", icon: "fa-solid fa-list-check" },
-  "/scheduled": { label: "Scheduled", icon: "fa-solid fa-clock" },
-  "/contacts": { label: "Contacts", icon: "fa-solid fa-address-book" },
-  "/templates": { label: "Templates", icon: "fa-solid fa-file-lines" },
-  "/templates/quick": {
-    label: "Quick snippets",
-    icon: "fa-solid fa-bolt",
-  },
-  "/calendar": { label: "Calendar", icon: "fa-solid fa-calendar-days" },
-  "/campaign": { label: "Campaigns", icon: "fa-solid fa-rocket" },
-  "/gallery": { label: "Gallery", icon: "fa-solid fa-images" },
-  "/telegram": { label: "Telegram", icon: "fa-brands fa-telegram" },
-  "/api-access": { label: "API Access", icon: "fa-solid fa-key" },
-  "/backups": { label: "Backups", icon: "fa-solid fa-shield-halved" },
-  "/logs": { label: "Logs", icon: "fa-solid fa-scroll" },
-  "/settings": { label: "Settings", icon: "fa-solid fa-gear" },
+  "/": { key: "nav.dashboard", icon: "fa-solid fa-gauge-high" },
+  "/session": { key: "nav.connections", icon: "fa-solid fa-plug" },
+  "/compose": { key: "nav.compose", icon: "fa-solid fa-pen-to-square" },
+  "/queue": { key: "nav.queue", icon: "fa-solid fa-list-check" },
+  "/scheduled": { key: "nav.scheduled", icon: "fa-solid fa-clock" },
+  "/contacts": { key: "nav.contacts", icon: "fa-solid fa-address-book" },
+  "/templates": { key: "nav.templates", icon: "fa-solid fa-file-lines" },
+  "/templates/quick": { key: "nav.quickSnippets", icon: "fa-solid fa-bolt" },
+  "/calendar": { key: "nav.calendar", icon: "fa-solid fa-calendar-days" },
+  "/campaign": { key: "nav.campaigns", icon: "fa-solid fa-rocket" },
+  "/gallery": { key: "nav.gallery", icon: "fa-solid fa-images" },
+  "/telegram": { key: "nav.telegram", icon: "fa-brands fa-telegram" },
+  "/api-access": { key: "nav.apiAccess", icon: "fa-solid fa-key" },
+  "/backups": { key: "nav.backups", icon: "fa-solid fa-shield-halved" },
+  "/logs": { key: "nav.logs", icon: "fa-solid fa-scroll" },
+  "/settings": { key: "nav.settings", icon: "fa-solid fa-gear" },
 };
 
 function savedSidebarState() {
@@ -48,10 +47,11 @@ function savedSidebarState() {
 }
 
 function RouteLoader() {
+  const { t } = useTranslation();
   return (
     <div className="flex min-h-72 items-center justify-center text-base-content/60">
       <span className="loading loading-spinner loading-lg text-primary" />
-      <span className="sr-only">Loading page</span>
+      <span className="sr-only">{t("nav.loadingPage")}</span>
     </div>
   );
 }
@@ -63,8 +63,9 @@ function DashboardShell({ children }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const whatsAppSession = useWhatsAppSession();
+  const { t } = useTranslation();
   const route = ROUTE_META[pathname] || {
-    label: "WA Scheduler",
+    key: "nav.appName",
     icon: "fa-solid fa-link",
   };
 
@@ -128,20 +129,20 @@ function DashboardShell({ children }) {
           id="drawer"
           type="checkbox"
           className="drawer-toggle"
-          aria-label="Toggle navigation drawer"
+          aria-label={t("nav.toggleDrawer")}
           aria-controls="dashboard-navigation"
           checked={drawerOpen}
           onChange={(event) => setDrawerOpen(event.target.checked)}
         />
         <div
-          className={`drawer-content flex min-w-0 flex-col transition-[margin-left] duration-200 lg:min-h-dvh ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+          className={`drawer-content flex min-w-0 flex-col transition-[margin-left] duration-200 lg:min-h-dvh ${sidebarCollapsed ? "lg:ms-20" : "lg:ms-64"}`}
         >
           <header className="safe-area-top sticky top-0 z-40 border-b border-base-200 bg-base-100/95 shadow-sm backdrop-blur">
             <div className="flex min-h-16 items-center gap-2 px-3 sm:px-4 lg:px-6">
               <button
                 type="button"
                 className="btn btn-ghost btn-square lg:hidden"
-                aria-label="Open menu"
+                aria-label={t("nav.openMenu")}
                 aria-expanded={drawerOpen}
                 aria-controls="dashboard-navigation"
                 onClick={() => setDrawerOpen(true)}
@@ -151,12 +152,18 @@ function DashboardShell({ children }) {
               <button
                 type="button"
                 className="btn btn-ghost btn-square hidden lg:inline-flex"
-                aria-label={
-                  sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"
-                }
+                aria-label={t(
+                  sidebarCollapsed
+                    ? "nav.expandSidebar"
+                    : "nav.collapseSidebar",
+                )}
                 aria-pressed={sidebarCollapsed}
                 onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-                title={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
+                title={t(
+                  sidebarCollapsed
+                    ? "nav.expandSidebar"
+                    : "nav.collapseSidebar",
+                )}
               >
                 <i
                   className={`fa-solid ${sidebarCollapsed ? "fa-angles-right" : "fa-angles-left"}`}
@@ -166,14 +173,14 @@ function DashboardShell({ children }) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 font-semibold">
                   <i className={`${route.icon} text-primary`} />
-                  <span className="truncate">{route.label}</span>
+                  <span className="truncate">{t(route.key)}</span>
                 </div>
               </div>
 
               <Link
                 to="/session"
                 className="platform-account hidden min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 sm:flex"
-                title="Open WhatsApp session"
+                title={t("nav.openSession")}
               >
                 <WhatsAppAvatar
                   image={whatsAppSession.profileImage}
@@ -183,26 +190,27 @@ function DashboardShell({ children }) {
                 />
                 <span className="hidden min-w-0 xl:block">
                   <span className="block max-w-40 truncate text-sm font-semibold">
-                    {whatsAppSession.name || username || "Administrator"}
+                    {whatsAppSession.name || username || t("nav.administrator")}
                   </span>
                   <span
                     className={`block text-[0.68rem] capitalize ${whatsAppSession.status === "connected" ? "text-success" : "text-base-content/50"}`}
                   >
                     {whatsAppSession.status === "connected"
                       ? whatsAppSession.directorySyncing
-                        ? "Syncing directory…"
-                        : whatsAppSession.phoneNumber || "Connected"
+                        ? t("nav.syncingDirectory")
+                        : whatsAppSession.phoneNumber || t("common.connected")
                       : whatsAppSession.status}
                   </span>
                 </span>
               </Link>
+              <LanguageToggle compact className="navbar-action" />
               <ThemeToggle compact className="navbar-action" />
               <button
                 type="button"
                 className="btn btn-ghost btn-circle navbar-action text-error"
                 onClick={logout}
-                aria-label="Log out of WA Scheduler"
-                title="Log out"
+                aria-label={t("nav.logoutTitle")}
+                title={t("nav.logout")}
               >
                 <i className="fa-solid fa-right-from-bracket" />
               </button>
@@ -211,18 +219,18 @@ function DashboardShell({ children }) {
           <main className="fade-in mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-24 sm:px-4 md:px-6 lg:px-8 lg:pb-8">
             {/* Keyed on the route so navigating away from a broken page
                 clears the error rather than pinning the boundary open. */}
-            <ErrorBoundary key={pathname}>
+            <LocalizedErrorBoundary key={pathname}>
               <Suspense fallback={<RouteLoader />}>
                 {children || <Outlet />}
               </Suspense>
-            </ErrorBoundary>
+            </LocalizedErrorBoundary>
           </main>
           <MobileBottomNav onOpenMenu={() => setDrawerOpen(true)} />
         </div>
         <div id="dashboard-navigation" className="drawer-side z-50">
           <button
             type="button"
-            aria-label="close sidebar"
+            aria-label={t("nav.closeSidebar")}
             className="drawer-overlay border-0 p-0 lg:hidden"
             onClick={() => setDrawerOpen(false)}
           />

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 
 /**
  * Circular WhatsApp avatar with a graceful fallback.
@@ -22,6 +23,7 @@ export default function WhatsAppAvatar({
   connected = false,
   className = "size-9",
 }) {
+  const { t } = useTranslation();
   // Keyed by URL rather than a boolean so a new avatar gets a fresh attempt
   // after WhatsApp rotates the picture.
   const [failedImage, setFailedImage] = useState(null);
@@ -34,7 +36,7 @@ export default function WhatsAppAvatar({
         {showImage ? (
           <img
             src={image}
-            alt={name ? `${name}'s WhatsApp profile` : "WhatsApp profile"}
+            alt={name ? t("avatar.profileOf", { name }) : t("avatar.profile")}
             className="h-full w-full object-cover"
             loading="lazy"
             decoding="async"

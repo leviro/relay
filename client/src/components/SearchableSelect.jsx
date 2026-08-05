@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "../lib/i18n.jsx";
 
 /**
  * A type-to-filter select, for pickers with more options than a native
@@ -33,12 +34,13 @@ export default function SearchableSelect({
   options,
   value,
   onChange,
-  placeholder = "Search…",
+  placeholder,
   groupBy = false,
   disabled = false,
-  emptyText = "No options",
+  emptyText,
   id,
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(0);
@@ -166,8 +168,12 @@ export default function SearchableSelect({
           aria-expanded={open}
           aria-controls={`${inputId}-listbox`}
           autoComplete="off"
-          className="input w-full pr-8"
-          placeholder={selected ? selected.label : placeholder}
+          className="input w-full pe-8"
+          placeholder={
+            selected
+              ? selected.label
+              : (placeholder ?? t("select.searchPlaceholder"))
+          }
           value={displayValue}
           disabled={disabled}
           onFocus={() => {
@@ -178,7 +184,7 @@ export default function SearchableSelect({
           onKeyDown={handleKeyDown}
         />
         <i
-          className={`fa-solid fa-chevron-down pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-base-content/40 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`fa-solid fa-chevron-down pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-xs text-base-content/40 transition-transform ${open ? "rotate-180" : ""}`}
         />
       </div>
 
@@ -194,7 +200,9 @@ export default function SearchableSelect({
           >
             {filtered.length === 0 && (
               <div className="px-3 py-2 text-sm text-base-content/50">
-                {options.length === 0 ? emptyText : "No matches"}
+                {options.length === 0
+                  ? (emptyText ?? t("select.empty"))
+                  : t("select.noMatches")}
               </div>
             )}
             {groups.map((group, groupIndex) => (
@@ -213,7 +221,7 @@ export default function SearchableSelect({
                       role="option"
                       aria-selected={option.value === value}
                       disabled={option.disabled}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-start text-sm transition-colors ${
                         flatIndex === highlighted
                           ? "bg-primary/10 text-primary"
                           : "hover:bg-base-200"

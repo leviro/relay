@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useTranslation } from "../lib/i18n.jsx";
 import {
   applyTheme,
   currentTheme,
@@ -11,7 +12,9 @@ import {
 
 export default function ThemeToggle({ compact = false, className = "" }) {
   const [theme, setTheme] = useState(currentTheme);
+  const { t } = useTranslation();
   const isDark = theme === DARK_THEME;
+  const label = t(isDark ? "theme.switchToLight" : "theme.switchToDark");
 
   useEffect(() => {
     const onThemeChange = (event) => setTheme(event.detail.theme);
@@ -37,12 +40,12 @@ export default function ThemeToggle({ compact = false, className = "" }) {
       type="button"
       className={`${compact ? "btn btn-ghost btn-circle" : "btn btn-ghost btn-sm w-full justify-start gap-3"} ${className}`.trim()}
       onClick={() => applyTheme(isDark ? LIGHT_THEME : DARK_THEME)}
-      aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
+      aria-label={label}
       aria-pressed={isDark}
-      title={`Switch to ${isDark ? "light" : "dark"} mode`}
+      title={label}
     >
       <i className={`fa-solid ${isDark ? "fa-sun" : "fa-moon"}`} />
-      {!compact && <span>{isDark ? "Light mode" : "Dark mode"}</span>}
+      {!compact && <span>{t(isDark ? "theme.light" : "theme.dark")}</span>}
     </button>
   );
 }

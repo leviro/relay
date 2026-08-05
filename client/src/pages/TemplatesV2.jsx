@@ -411,7 +411,7 @@ export default function TemplatesV2() {
                     <i className="fa-solid fa-clock-rotate-left" />
                     History
                   </button>
-                  <div className="ml-auto">
+                  <div className="ms-auto">
                     <ActionMenu
                       label={`More actions for ${template.name}`}
                       buttonClassName="btn btn-xs btn-ghost btn-square"
@@ -711,7 +711,7 @@ export default function TemplatesV2() {
                           {formatDateTime(version.createdAt)}
                           {version.createdBy ? ` · ${version.createdBy}` : ""}
                         </span>
-                        <div className="ml-auto flex gap-1">
+                        <div className="ms-auto flex gap-1">
                           <button
                             type="button"
                             className="btn btn-xs btn-ghost"

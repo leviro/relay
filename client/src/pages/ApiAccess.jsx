@@ -577,12 +577,12 @@ export default function ApiAccess() {
               shown again.
             </p>
             <div className="bg-base-200 p-4 rounded-lg flex items-center gap-2 relative group">
-              <code className="font-mono text-sm break-all flex-1 pr-5">
+              <code className="font-mono text-sm break-all flex-1 pe-5">
                 {createdToken}
               </code>
               <button
                 type="button"
-                className="btn btn-square btn-sm btn-ghost absolute right-2 top-2"
+                className="btn btn-square btn-sm btn-ghost absolute end-2 top-2"
                 onClick={copyToken}
               >
                 <i
@@ -630,7 +630,7 @@ function Input({
     <div className="form-control">
       <label htmlFor={fieldId} className="label">
         <span>
-          {icon && <i className={`fa-solid ${icon} mr-2`} />}
+          {icon && <i className={`fa-solid ${icon} me-2`} />}
           {label}
         </span>
       </label>

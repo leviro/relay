@@ -3,8 +3,10 @@ import { useNavigate } from "react-router-dom";
 
 import AuthLayout from "../components/AuthLayout.jsx";
 import { api } from "../lib/api.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 export default function Login() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const passwordInput = useRef(null);
   const [username, setUsername] = useState("");
@@ -34,11 +36,11 @@ export default function Login() {
         navigate("/", { replace: true });
       } else {
         setPassword("");
-        setError(data.error || "Invalid credentials");
+        setError(data.error || t("login.invalidCredentials"));
       }
     } catch (loginError) {
       setPassword("");
-      setError(loginError.message || "Something went wrong. Please try again.");
+      setError(loginError.message || t("common.genericError"));
     } finally {
       setLoading(false);
       if (!authenticated) {
@@ -57,8 +59,10 @@ export default function Login() {
               alt=""
               className="mx-auto mb-4 h-14 w-14 rounded-2xl shadow-md"
             />
-            <h1 className="text-2xl font-bold sm:text-3xl">WA Scheduler</h1>
-            <p className="text-base-content/60 mt-2">Sign in to your account</p>
+            <h1 className="text-2xl font-bold sm:text-3xl">
+              {t("login.title")}
+            </h1>
+            <p className="text-base-content/60 mt-2">{t("login.subtitle")}</p>
           </div>
 
           {error && (
@@ -75,7 +79,7 @@ export default function Login() {
           <form onSubmit={login} className="space-y-4" aria-busy={loading}>
             <div className="form-control">
               <label className="label" htmlFor="username">
-                <span>Username</span>
+                <span>{t("login.username")}</span>
               </label>
               <input
                 id="username"
@@ -83,7 +87,7 @@ export default function Login() {
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 className="input "
-                placeholder="Enter username"
+                placeholder={t("login.usernamePlaceholder")}
                 autoComplete="username"
                 required
               />
@@ -91,7 +95,7 @@ export default function Login() {
 
             <div className="form-control">
               <label className="label" htmlFor="password">
-                <span>Password</span>
+                <span>{t("login.password")}</span>
               </label>
               <input
                 id="password"
@@ -100,7 +104,7 @@ export default function Login() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 className="input "
-                placeholder="Enter password"
+                placeholder={t("login.passwordPlaceholder")}
                 autoComplete="current-password"
                 required
               />
@@ -115,10 +119,10 @@ export default function Login() {
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <span className="loading loading-spinner loading-sm" />
-                    Signing in…
+                    {t("login.signingIn")}
                   </span>
                 ) : (
-                  "Sign In"
+                  t("login.signIn")
                 )}
               </button>
             </div>

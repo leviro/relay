@@ -745,7 +745,7 @@ export default function Compose() {
                               {type.label}
                             </span>
                             {targetType === type.id && (
-                              <div className="absolute top-2 right-2 text-primary-content">
+                              <div className="absolute top-2 end-2 text-primary-content">
                                 <i className="fa-solid fa-circle-check" />
                               </div>
                             )}
@@ -887,7 +887,7 @@ export default function Compose() {
                                       phoneInputRef.current = el;
                                       if (el) initPhoneInput();
                                     }}
-                                    className="input  w-full pl-10"
+                                    className="input  w-full ps-10"
                                     placeholder="Enter phone number"
                                     value={customNumber}
                                     onBlur={validatePhone}
@@ -1405,7 +1405,7 @@ export default function Compose() {
                                       event.stopPropagation();
                                       removeMedia(index);
                                     }}
-                                    className="absolute top-1 right-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+                                    className="absolute top-1 end-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
                                   >
                                     <i className="fa-solid fa-xmark" />
                                   </button>
@@ -1664,7 +1664,7 @@ export default function Compose() {
           </div>
 
           <div className="lg:col-span-5 xl:col-span-4 sticky top-24 hidden lg:block">
-            <h2 className="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ml-1 flex items-center gap-2">
+            <h2 className="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ms-1 flex items-center gap-2">
               <i className="fa-solid fa-eye text-primary" />
               Live Preview
             </h2>
@@ -1672,7 +1672,7 @@ export default function Compose() {
               <div className="display h-full w-full">
                 <div className="artboard h-full artboard-demo phone-1 whatsapp-bg justify-start pt-12 px-2 relative overflow-hidden">
                   {targetType !== "status" && (
-                    <div className="whatsapp-preview-header absolute top-0 left-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md">
+                    <div className="whatsapp-preview-header absolute top-0 start-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md">
                       <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs">
                         <i
                           className={`fa-solid ${["group", "contact_group"].includes(targetType) ? "fa-users" : targetType === "channel" ? "fa-bullhorn" : "fa-user"}`}
@@ -1720,7 +1720,7 @@ export default function Compose() {
                             />
                           )}
                           {caption && (
-                            <div className="absolute bottom-10 left-0 w-full p-2 text-center">
+                            <div className="absolute bottom-10 start-0 w-full p-2 text-center">
                               <span className="bg-black/50 text-white px-2 py-1 rounded text-sm">
                                 {previewCaption}
                               </span>
@@ -1753,7 +1753,7 @@ export default function Compose() {
                                 <div className="whitespace-pre-wrap">
                                   {previewText}
                                 </div>
-                                <div className="text-[9px] text-right mt-0.5 opacity-60 flex justify-end gap-1 items-center">
+                                <div className="text-[9px] text-end mt-0.5 opacity-60 flex justify-end gap-1 items-center">
                                   <span>
                                     {new Date().toLocaleTimeString([], {
                                       hour: "2-digit",
@@ -1846,7 +1846,7 @@ export default function Compose() {
                                       <div className="flex-1">
                                         <div className="relative h-1 bg-gray-400/30 rounded-full w-full mb-1">
                                           <div
-                                            className="absolute top-0 left-0 h-full bg-[#25D366] rounded-full transition-all"
+                                            className="absolute top-0 start-0 h-full bg-[#25D366] rounded-full transition-all"
                                             style={{
                                               width: `${audioProgress[idx] || 0}%`,
                                             }}
@@ -1918,7 +1918,7 @@ export default function Compose() {
                                       </div>
                                     )}
                                   <div
-                                    className={`text-[9px] text-right opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 right-2 text-white drop-shadow-md" : ""}`}
+                                    className={`text-[9px] text-end opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 end-2 text-white drop-shadow-md" : ""}`}
                                   >
                                     <span>
                                       {new Date().toLocaleTimeString([], {

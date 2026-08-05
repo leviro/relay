@@ -603,7 +603,7 @@ export default function Contacts() {
                     </button>
                   </li>
                   {groups.map((group) => (
-                    <li key={group.id} className="pl-6">
+                    <li key={group.id} className="ps-6">
                       <div
                         className={`flex items-center gap-2 w-full relative ${selectedGroup === group.id ? "menu-active" : ""}`}
                       >
@@ -675,7 +675,7 @@ export default function Contacts() {
                     <div className="tabs tabs-box">
                       <button
                         type="button"
-                        className={`tab mr-2 ${curTab === "contacts" ? "tab-active" : ""}`}
+                        className={`tab me-2 ${curTab === "contacts" ? "tab-active" : ""}`}
                         onClick={() => setCurTab("contacts")}
                       >
                         Contacts
@@ -691,13 +691,13 @@ export default function Contacts() {
                     {curTab === "contacts" && (
                       <div className="flex flex-col gap-2 flex-wrap justify-end w-full">
                         <div className="form-control w-full sm:w-auto relative">
-                          <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-base-content/50" />
+                          <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
                           <input
                             type="text"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
                             placeholder="Search contacts..."
-                            className="input  w-full pl-10"
+                            className="input  w-full ps-10"
                           />
                         </div>
                         <div className="flex flex-wrap items-stretch gap-2">
@@ -804,7 +804,7 @@ export default function Contacts() {
                         "Phone",
                         { label: "Status", className: "hidden sm:table-cell" },
                         { label: "Notes", className: "hidden md:table-cell" },
-                        { label: "Actions", className: "text-right" },
+                        { label: "Actions", className: "text-end" },
                       ]}
                       empty={visibleContacts.length === 0}
                       emptyIcon="fa-user-plus"
@@ -837,7 +837,7 @@ export default function Contacts() {
                           <td className="text-sm hidden md:table-cell max-w-[250px] truncate">
                             {contact.notes || "-"}
                           </td>
-                          <td className="text-right">
+                          <td className="text-end">
                             <div className="flex gap-1 justify-end">
                               <button
                                 type="button"
@@ -1378,7 +1378,7 @@ export default function Contacts() {
                         {column.aliases.map((alias) => (
                           <code
                             key={alias}
-                            className="mr-1 inline-block rounded bg-base-200 px-1"
+                            className="me-1 inline-block rounded bg-base-200 px-1"
                           >
                             {alias}
                           </code>

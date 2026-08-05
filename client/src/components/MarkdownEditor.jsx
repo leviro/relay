@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 import {
   applyMarker,
   MARKERS,
@@ -24,14 +25,29 @@ const BUBBLE_PLATFORMS = [
 /** Keyboard shortcut → marker style, checked against the platform modifier key. */
 const SHORTCUT_STYLES = { b: "bold", i: "italic", e: "code" };
 
-/** The canonical syntax, shown under the toolbar so it is never a guess. */
+/**
+ * The canonical syntax, shown under the toolbar so it is never a guess.
+ *
+ * The `syntax` column is deliberately **not** translated: it is the literal
+ * text the user has to type, and `**عريض**` would teach an Arabic reader a
+ * marker that produces nothing. Only the description next to it is localised.
+ */
 const SYNTAX_HINTS = [
-  { syntax: "**bold**", label: "bold" },
-  { syntax: "__italic__", label: "italic" },
-  { syntax: "~~strike~~", label: "strikethrough" },
-  { syntax: "`code`", label: "inline code" },
-  { syntax: "```js …```", label: "code block" },
+  { syntax: "**bold**", key: "editor.hintBold" },
+  { syntax: "__italic__", key: "editor.hintItalic" },
+  { syntax: "~~strike~~", key: "editor.hintStrike" },
+  { syntax: "`code`", key: "editor.hintCode" },
+  { syntax: "```js …```", key: "editor.hintCodeBlock" },
 ];
+
+/** Toolbar button labels, by `MARKERS` key. */
+const MARKER_LABEL_KEYS = {
+  bold: "editor.bold",
+  italic: "editor.italic",
+  strike: "editor.strikethrough",
+  code: "editor.inlineCode",
+  codeBlock: "editor.codeBlock",
+};
 
 /**
  * Markdown editor shared by the WhatsApp and Telegram compose forms.
@@ -58,12 +74,13 @@ const SYNTAX_HINTS = [
 export default function MarkdownEditor({
   value,
   onChange,
-  placeholder = "Write your message… **bold**, __italic__, ~~strike~~, `code`",
+  placeholder,
   rows = 4,
-  label = "Message",
+  label,
   platform = "both",
   ref,
 }) {
+  const { t } = useTranslation();
   const textareaRef = useRef(null);
   useImperativeHandle(ref, () => textareaRef.current);
   const editorId = useId();
@@ -83,6 +100,12 @@ export default function MarkdownEditor({
     }),
     [value],
   );
+
+  const bubbleClassName = `markdown-preview ms-auto max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm ${
+    activeBubble === "telegram"
+      ? "telegram-outgoing-bubble"
+      : "whatsapp-outgoing-bubble"
+  }`;
 
   // The raw view follows whichever bubble is showing. Tracking it in its own
   // state let the two drift apart — switching the preview to Telegram left the
@@ -167,23 +190,26 @@ export default function MarkdownEditor({
         <label htmlFor={editorId} className="label py-0">
           <span className="flex items-center gap-2 text-sm">
             <i className="fa-solid fa-pen-nib text-base-content/50" />
-            {label}
+            {label ?? t("editor.label")}
           </span>
         </label>
 
-        <div className="ml-auto flex items-center gap-1">
-          {Object.entries(MARKERS).map(([style, marker]) => (
-            <button
-              key={style}
-              type="button"
-              className="btn btn-ghost btn-xs btn-square"
-              title={`${marker.label} (${marker.prefix.trim()}text${marker.suffix.trim()})`}
-              aria-label={marker.label}
-              onClick={() => format(style)}
-            >
-              <i className={`fa-solid ${marker.icon}`} />
-            </button>
-          ))}
+        <div className="ms-auto flex items-center gap-1">
+          {Object.entries(MARKERS).map(([style, marker]) => {
+            const markerLabel = t(MARKER_LABEL_KEYS[style] ?? style);
+            return (
+              <button
+                key={style}
+                type="button"
+                className="btn btn-ghost btn-xs btn-square"
+                title={`${markerLabel} (${marker.prefix.trim()}text${marker.suffix.trim()})`}
+                aria-label={markerLabel}
+                onClick={() => format(style)}
+              >
+                <i className={`fa-solid ${marker.icon}`} />
+              </button>
+            );
+          })}
           <button
             type="button"
             className="btn btn-ghost btn-xs gap-1"
@@ -193,7 +219,7 @@ export default function MarkdownEditor({
               className={`fa-solid ${showPreview ? "fa-eye-slash" : "fa-eye"}`}
             />
             <span className="hidden sm:inline">
-              {showPreview ? "Hide preview" : "Preview"}
+              {showPreview ? t("editor.hidePreview") : t("editor.preview")}
             </span>
           </button>
         </div>
@@ -204,7 +230,7 @@ export default function MarkdownEditor({
         ref={textareaRef}
         className="textarea w-full resize-none text-sm leading-relaxed"
         rows={rows}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("editor.placeholder")}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
@@ -216,7 +242,7 @@ export default function MarkdownEditor({
             <code className="rounded bg-base-200 px-1 py-0.5 font-mono">
               {hint.syntax}
             </code>
-            <span className="hidden sm:inline">{hint.label}</span>
+            <span className="hidden sm:inline">{t(hint.key)}</span>
           </span>
         ))}
       </div>
@@ -242,24 +268,34 @@ export default function MarkdownEditor({
               </div>
             ) : (
               <span className="text-xs text-base-content/50">
-                Preview —{" "}
-                {activeBubble === "telegram" ? "Telegram" : "WhatsApp"}
+                {t("editor.previewPlatform", {
+                  platform:
+                    activeBubble === "telegram" ? "Telegram" : "WhatsApp",
+                })}
               </span>
             )}
           </div>
 
           <div className="whatsapp-bg rounded-box p-3">
-            <div
-              className={`markdown-preview ml-auto max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm ${activeBubble === "telegram" ? "telegram-outgoing-bubble" : "whatsapp-outgoing-bubble"}`}
-              // Safe: toPreviewHtml escapes every text node before adding
-              // markup, so message content cannot inject HTML.
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: content is escaped in toPreviewHtml
-              dangerouslySetInnerHTML={{
-                __html:
-                  rendered.html ||
-                  '<span class="opacity-40">Nothing to preview yet</span>',
-              }}
-            />
+            {/* The empty state is a React node rather than a string spliced
+                into the HTML above: it is now translated copy, and building
+                markup out of a catalogue value is the one way this preview
+                could grow an injection point. */}
+            {rendered.html ? (
+              <div
+                className={bubbleClassName}
+                // Safe: toPreviewHtml escapes every text node before adding
+                // markup, so message content cannot inject HTML.
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: content is escaped in toPreviewHtml
+                dangerouslySetInnerHTML={{ __html: rendered.html }}
+              />
+            ) : (
+              <div className={bubbleClassName}>
+                <span className="opacity-40">
+                  {t("editor.nothingToPreview")}
+                </span>
+              </div>
+            )}
           </div>
 
           <details
@@ -268,14 +304,15 @@ export default function MarkdownEditor({
             onToggle={(event) => setShowRaw(event.target.open)}
           >
             <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-base-content/60">
-              Show raw {rawPlatform === "telegram" ? "Telegram" : "WhatsApp"}{" "}
-              output
+              {t("editor.showRaw", {
+                platform: rawPlatform === "telegram" ? "Telegram" : "WhatsApp",
+              })}
             </summary>
             <div className="border-t border-base-300 p-3">
               <p className="mb-1 text-xs text-base-content/60">
                 {rawPlatform === "telegram"
-                  ? "Sent to Telegram as MarkdownV2. The backslashes are required escaping — Telegram rejects the message without them, and they are not shown to the recipient."
-                  : "Sent to WhatsApp exactly as shown — WhatsApp needs no escaping."}
+                  ? t("editor.rawTelegram")
+                  : t("editor.rawWhatsApp")}
               </p>
               <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-box bg-base-200 p-3 font-mono text-xs">
                 {(rawPlatform === "telegram"

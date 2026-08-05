@@ -307,10 +307,10 @@ export default function Gallery() {
 
         <div className="mb-4 flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-base-content/50" />
+            <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
             <input
               type="text"
-              className="input w-full pl-10"
+              className="input w-full ps-10"
               placeholder="Search by name or tag..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}

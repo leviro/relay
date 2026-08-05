@@ -24,7 +24,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
         <input
           id={fieldId}
           type={show ? "text" : "password"}
-          className="input  w-full pr-10"
+          className="input  w-full pe-10"
           value={value}
           onChange={(event) => onChange(event.target.value)}
           minLength={minLength}
@@ -33,7 +33,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
         />
         <button
           type="button"
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
+          className="absolute end-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
           onClick={() => setShow(!show)}
           aria-label={show ? "Hide password" : "Show password"}
         >
@@ -71,7 +71,7 @@ function Status({ icon, label, value, mono }) {
       <i className={`fa-solid ${icon} text-primary w-5`} />
       <span className="text-base-content/70">{label}</span>
       <span
-        className={`font-medium ml-auto text-right break-all ${mono ? "font-mono" : ""}`}
+        className={`font-medium ms-auto text-end break-all ${mono ? "font-mono" : ""}`}
       >
         {value}
       </span>
@@ -412,7 +412,7 @@ export default function Settings() {
                     <p className="text-sm text-base-content/60">
                       Administrator
                       {whatsAppSession.status === "connected" && (
-                        <span className="ml-2 text-success">
+                        <span className="ms-2 text-success">
                           ·{" "}
                           {whatsAppSession.name || whatsAppSession.phoneNumber}
                         </span>
@@ -452,7 +452,7 @@ export default function Settings() {
                       <span className="text-base-content/70">
                         Active sessions:
                       </span>
-                      <span className="badge badge-success badge-sm ml-auto">
+                      <span className="badge badge-success badge-sm ms-auto">
                         {security.activeSessions || 0}
                       </span>
                     </div>

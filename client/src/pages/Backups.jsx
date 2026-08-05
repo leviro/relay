@@ -521,7 +521,7 @@ export default function Backups() {
                 <tr key={run.id} className="hover">
                   <td className="whitespace-nowrap text-sm">
                     {formatDateTime(run.startedAt)}
-                    <span className="ml-1 badge badge-ghost badge-xs">
+                    <span className="ms-1 badge badge-ghost badge-xs">
                       {run.trigger}
                     </span>
                   </td>
@@ -542,7 +542,7 @@ export default function Backups() {
                     {formatBytes(run.sizeBytes)}
                     {run.pruned && (
                       <span
-                        className="ml-1 badge badge-ghost badge-xs"
+                        className="ms-1 badge badge-ghost badge-xs"
                         title="This copy has since been deleted by the retention window"
                       >
                         expired
@@ -762,7 +762,7 @@ export default function Backups() {
                       />
                       <span className="text-sm">
                         {entry.label}
-                        <span className="ml-1 text-xs text-base-content/50">
+                        <span className="ms-1 text-xs text-base-content/50">
                           ({entry.hint})
                         </span>
                       </span>
