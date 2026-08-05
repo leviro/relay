@@ -88,6 +88,12 @@ export async function processMessageJob(job, _sock, publisher) {
       );
       break;
 
+    // Campaign-wide edits and recalls ride the send queue so they inherit its
+    // throttle — rewriting N delivered messages is N sends to WhatsApp.
+    case "edit-message":
+    case "revoke-message":
+      return _processRevision(name, data);
+
     case "campaign-batch":
       result = await _processCampaignBatch(
         job,
@@ -133,6 +139,43 @@ export async function processMessageJob(job, _sock, publisher) {
   });
 
   return result;
+}
+
+/**
+ * Rewrite or recall one already-delivered campaign message.
+ *
+ * A failure here is per-recipient and retried by BullMQ; it never touches the
+ * campaign's sent/failed counters, which describe the original delivery and
+ * stay true whether or not the follow-up edit lands.
+ *
+ * @param {"edit-message"|"revoke-message"} name
+ * @param {{campaignId: string, recipientIndex: number, jid: string,
+ *   messageKey: object, text?: string}} data
+ */
+async function _processRevision(name, data) {
+  const { deleteMessage, editMessage } = await import(
+    "../services/whatsapp.js"
+  );
+  const { markRecipientRevision } = await import(
+    "../services/messageRevisions.js"
+  );
+
+  if (!data.messageKey?.id) throw new Error("Missing message key");
+
+  if (name === "revoke-message") {
+    await deleteMessage(data.jid, data.messageKey);
+    await markRecipientRevision(
+      data.campaignId,
+      data.recipientIndex,
+      "revoked",
+    );
+    return { revoked: true };
+  }
+
+  if (!data.text) throw new Error("Missing replacement text");
+  await editMessage(data.jid, data.messageKey, data.text);
+  await markRecipientRevision(data.campaignId, data.recipientIndex, "edited");
+  return { edited: true };
 }
 
 /**
@@ -217,6 +260,9 @@ async function _processCampaignBatch(job, data, senders, publisher) {
       {
         sentAt: new Date(),
         bullmqJobId,
+        // Without the key this recipient's message can never be edited or
+        // recalled — WhatsApp addresses both by key, not by chat.
+        messageKey: result?.key ? JSON.stringify(result.key) : null,
       },
     );
 

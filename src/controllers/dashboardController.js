@@ -38,6 +38,10 @@ import apiTokens from "../services/apiTokens.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
 import {
+  editJobMessage,
+  revokeJobMessage,
+} from "../services/messageRevisions.js";
+import {
   addJob,
   cancelJob,
   deleteJob,
@@ -980,6 +984,54 @@ export async function handleRescheduleJob(req, res) {
   } catch (error) {
     logger.error({ err: error }, "Reschedule job error");
     return sendError(res, error, 400);
+  }
+}
+
+/**
+ * PATCH /queue/:jobId - Rewrite a message.
+ *
+ * One endpoint covers both cases deliberately: from the operator's side "change
+ * what this says" is one intent, and whether that means rewriting a queued
+ * record or editing a delivered message is a detail of how far the message got.
+ * The response says which happened so the UI can word its toast honestly.
+ */
+export async function handleEditJob(req, res) {
+  try {
+    const { text, caption } = req.body || {};
+    if (text === undefined && caption === undefined) {
+      return sendValidationError(res, ["New text is required"]);
+    }
+    if (text !== undefined && typeof text !== "string") {
+      return sendValidationError(res, ["Text must be a string"]);
+    }
+    if (caption !== undefined && typeof caption !== "string") {
+      return sendValidationError(res, ["Caption must be a string"]);
+    }
+
+    const result = await editJobMessage(req.params.jobId, { text, caption });
+    return sendSuccess(
+      res,
+      { mode: result.mode },
+      result.mode === "queued"
+        ? "Message updated before sending"
+        : "Message edited on WhatsApp",
+    );
+  } catch (error) {
+    logger.error({ err: error }, "Edit job error");
+    return sendError(res, error.message || error, 400);
+  }
+}
+
+/**
+ * DELETE /queue/:jobId/message - Recall a delivered message for everyone
+ */
+export async function handleRevokeJob(req, res) {
+  try {
+    await revokeJobMessage(req.params.jobId);
+    return sendSuccess(res, null, "Message deleted for everyone");
+  } catch (error) {
+    logger.error({ err: error }, "Revoke job error");
+    return sendError(res, error.message || error, 400);
   }
 }
 

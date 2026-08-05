@@ -127,7 +127,13 @@ export function parseIp(value) {
   }
 
   if (!address.includes(":")) return null;
-  const bytes = parseIpv6(address);
+
+  // A link-local address carries a zone index (`fe80::1%eth0`) identifying the
+  // interface it arrived on, and Node passes it straight through into `req.ip`.
+  // The zone is not part of the address, so strip it — otherwise such a client
+  // parses as null and fails closed against every rule.
+  const zoned = address.indexOf("%");
+  const bytes = parseIpv6(zoned === -1 ? address : address.slice(0, zoned));
   if (!bytes) return null;
 
   // ::ffff:a.b.c.d — an IPv4 host wearing an IPv6 hat.

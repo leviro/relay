@@ -2077,6 +2077,42 @@ export async function refreshData() {
 }
 
 /**
+ * Edit an already-delivered text message in place.
+ *
+ * WhatsApp models an edit as a new message that points at the original's key,
+ * which is why this needs the stored `messageKey` and not just the JID. Only
+ * the body is replaceable: there is no protocol for swapping the media of a
+ * sent message, and a status update cannot be edited at all.
+ *
+ * The 15-minute window is WhatsApp's, not ours. Past it the server accepts the
+ * message and silently drops the edit, so the caller must gate on age — see
+ * `EDIT_WINDOW_MS` in `services/messageRevisions.js`.
+ *
+ * @param {string} jid
+ * @param {Object} messageKey the key returned by the original send
+ * @param {string} text the replacement body, already rendered for WhatsApp
+ * @returns {Promise<Object>} the edit message
+ */
+export async function editMessage(jid, messageKey, text) {
+  if (!isConnected()) {
+    throw new Error("WhatsApp is not connected");
+  }
+  if (!messageKey?.id) {
+    throw new Error("Message key is required");
+  }
+  if (!text) {
+    throw new Error("Replacement text is required");
+  }
+  if (jid === "status@broadcast") {
+    throw new Error("A status update cannot be edited");
+  }
+
+  const result = await sendViaSocket(jid, { text, edit: messageKey });
+  logger.info({ jid, id: messageKey.id }, "Message edited");
+  return result;
+}
+
+/**
  * Delete a message using its message key
  * @param {string} jid - The JID where the message was sent
  * @param {Object} messageKey - The message key object returned from sendMessage
@@ -2143,6 +2179,7 @@ export default {
   sendAudioMessage,
   sendMediaFromUrl,
   deleteMessage,
+  editMessage,
   normalizeJid,
   isOnWhatsApp,
   getDirectoryCounts,

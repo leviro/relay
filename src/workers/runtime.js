@@ -45,6 +45,21 @@ function attachErrorLogger(worker, queue) {
   });
 }
 
+/**
+ * Not every job on the `messages` queue is backed by a MessageQueue row.
+ * `campaign-batch` writes its own progress into the Campaign document, and the
+ * edit/revoke fan-out writes per-recipient timestamps — for those, mirroring
+ * completion into MessageQueue would look up a jobId that does not exist and
+ * publish a queue event for a row the Queue page never showed.
+ *
+ * @param {string|undefined} jobName
+ */
+function mirrorsToMessageQueue(jobName) {
+  return !["campaign-batch", "edit-message", "revoke-message"].includes(
+    jobName,
+  );
+}
+
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
     .catch((error) => {
@@ -136,6 +151,7 @@ export async function startWorkerRuntime() {
     const {
       deleteMessage,
       deleteSession,
+      editMessage,
       isOnWhatsApp,
       refreshData,
       startConnection,
@@ -198,6 +214,14 @@ export async function startWorkerRuntime() {
         }
         await deleteMessage(jid, messageKey);
         return { deleted: true };
+      }
+      case COMMANDS.EDIT_MESSAGE: {
+        const { jid, messageKey, text } = verified.data || {};
+        if (typeof jid !== "string" || !messageKey?.id || !text) {
+          throw new Error("Invalid message edit request");
+        }
+        await editMessage(jid, messageKey, text);
+        return { edited: true };
       }
       case COMMANDS.TELEGRAM_USER_START_LOGIN: {
         const { phoneNumber } = verified.data || {};
@@ -333,7 +357,7 @@ export async function startWorkerRuntime() {
     track(
       backgroundTasks,
       (async () => {
-        if (job.name !== "campaign-batch") {
+        if (mirrorsToMessageQueue(job.name)) {
           try {
             await markBullJobCompleted(job.id, result);
           } catch (error) {
@@ -345,7 +369,7 @@ export async function startWorkerRuntime() {
         }
 
         logger.info({ jobId: job.id, name: job.name }, "Job completed");
-        if (job.name !== "campaign-batch") {
+        if (mirrorsToMessageQueue(job.name)) {
           await publisher.publish(
             CHANNELS.JOB_COMPLETED,
             JSON.stringify({
@@ -367,7 +391,7 @@ export async function startWorkerRuntime() {
         const attempts = job?.attemptsMade || 1;
         const maxAttempts = job?.opts?.attempts || 1;
         const willRetry = attempts < maxAttempts;
-        if (job && job.name !== "campaign-batch") {
+        if (job && mirrorsToMessageQueue(job.name)) {
           await markBullJobFailed(job.id, error, attempts, willRetry);
         }
         logger.error(

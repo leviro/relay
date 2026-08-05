@@ -60,6 +60,7 @@ export const COMMANDS = {
   VALIDATE_CONTACTS: "wa:cmd:validate-contacts",
   CHECK_JID: "wa:cmd:check-jid",
   DELETE_MESSAGE: "wa:cmd:delete-message",
+  EDIT_MESSAGE: "wa:cmd:edit-message",
 
   // Telegram personal-account (MTProto) login and use
   TELEGRAM_USER_START_LOGIN: "tgu:cmd:start-login",

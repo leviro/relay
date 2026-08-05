@@ -6,6 +6,7 @@
  * `messageKey` — the UI only needs to know whether one exists — or `__v`.
  */
 
+import { revisionCapabilities } from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
 /** Fields a queue row needs to render. */
@@ -30,6 +31,8 @@ export const JOB_FIELDS = [
   "ptt",
   "source",
   "messageKey",
+  "editedAt",
+  "revokedAt",
   "statusDeleted",
   "statusDeletedAt",
   "processedAt",
@@ -108,6 +111,14 @@ export function toJobDto(doc, extra = {}) {
     // "delete status" action on its presence.
     hasMessageKey: Boolean(doc.messageKey),
     message_key: Boolean(doc.messageKey),
+    editedAt: iso(doc.editedAt),
+    edited_at: iso(doc.editedAt),
+    revokedAt: iso(doc.revokedAt),
+    revoked_at: iso(doc.revokedAt),
+    // Computed here rather than in the client so the row offers exactly what
+    // the server would accept. Both windows are wall-clock, so a row that has
+    // been on screen a while can go stale — the endpoint re-checks.
+    revision: revisionCapabilities(doc),
     statusDeleted: Boolean(doc.statusDeleted),
     status_deleted: Boolean(doc.statusDeleted),
     statusDeletedAt: iso(doc.statusDeletedAt),
@@ -193,6 +204,14 @@ export function toTelegramJobDto(doc) {
     source: doc.source ?? "dashboard",
     hasMessageKey: false,
     message_key: false,
+    editedAt: null,
+    edited_at: null,
+    revokedAt: null,
+    revoked_at: null,
+    // Telegram's Bot API can edit and delete too, but this app never stored the
+    // returned message id, so there is nothing to address. Reported as "no
+    // actions" rather than omitted, so `JobRow` needs no platform branch.
+    revision: { canEdit: false, canRevoke: false, queued: false },
     statusDeleted: false,
     status_deleted: false,
     statusDeletedAt: null,

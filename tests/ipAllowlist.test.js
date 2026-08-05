@@ -46,6 +46,15 @@ describe("IP allowlisting", () => {
     expect(ipMatchesRule("::1", "::1")).toBe(true);
   });
 
+  test("ignores an IPv6 zone index", () => {
+    // Node reports a link-local client as `fe80::1%eth0`. The zone names the
+    // interface, not the host, so it must not stop the address from parsing —
+    // an unparseable address fails closed against every rule.
+    expect(parseIp("fe80::1%eth0")).toEqual(parseIp("fe80::1"));
+    expect(ipMatchesRule("fe80::1%eth0", "fe80::/10")).toBe(true);
+    expect(isIpAllowed("fe80::1%eth0", ["fe80::1"])).toBe(true);
+  });
+
   test("never matches across address families", () => {
     expect(ipMatchesRule("203.0.113.7", "2001:db8::/32")).toBe(false);
     expect(ipMatchesRule("2001:db8::1", "0.0.0.0/0")).toBe(false);

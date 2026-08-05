@@ -443,6 +443,42 @@ export default {
     deleteBody:
       "This campaign and its delivery history will be permanently deleted.",
     deleteConfirm: "Delete campaign",
+    editSent: "Edit sent message",
+    editLabel: "Replacement text",
+    editSentHint: {
+      one: "1 delivered message is still inside WhatsApp's 15-minute edit window. The rest keep the original text.",
+      other:
+        "{count} delivered messages are still inside WhatsApp's 15-minute edit window. The rest keep the original text.",
+    },
+    editPendingHint: {
+      one: "1 recipient has not been messaged yet and will receive the new text directly.",
+      other:
+        "{count} recipients have not been messaged yet and will receive the new text directly.",
+    },
+    editEmpty: "The message cannot be empty",
+    editApplied: {
+      one: "1 message updated",
+      other: "{count} messages updated",
+    },
+    editPersonalized:
+      "This campaign was personalized per recipient, so one replacement text would overwrite every personalization. Recall it instead.",
+    editWindowClosed:
+      "No delivered message is still inside WhatsApp's 15-minute edit window.",
+    closeEdit: "Close edit dialog",
+    revoke: "Delete for everyone",
+    revokeTitle: "Delete this campaign's messages for everyone?",
+    revokeBody: {
+      one: "1 delivered message will be removed from its recipient's chat.",
+      other:
+        "{count} delivered messages will be removed from their recipients' chats.",
+    },
+    revokeConfirm: "Delete for everyone",
+    revokeQueued: {
+      one: "1 deletion queued",
+      other: "{count} deletions queued",
+    },
+    revokeWindowClosed:
+      "No delivered message is still inside WhatsApp's 48-hour deletion window.",
   },
 
   compose: {
@@ -1122,6 +1158,25 @@ export default {
     pickDateTime: "Please select a date and time",
     loadFailed: "Failed to load queue",
     requestFailed: "Request failed",
+    editBeforeSending: "Edit before sending",
+    editSent: "Edit on WhatsApp",
+    editLabel: "Message text",
+    editQueuedHint:
+      "This message has not been sent yet — the new text is what will go out.",
+    editSentHint:
+      "WhatsApp only accepts an edit for 15 minutes after delivery. The recipient sees the message marked as edited.",
+    editEmpty: "The message cannot be empty",
+    editedQueued: "Message updated before sending",
+    editedSent: "Message edited on WhatsApp",
+    editedBadge: "edited",
+    closeEdit: "Close edit dialog",
+    revoke: "Delete for everyone",
+    revokeTitle: "Delete this message for everyone?",
+    revokeBody:
+      "The message is removed from the recipient's chat and replaced by a “message was deleted” notice. WhatsApp allows this for 48 hours after delivery.",
+    revokeConfirm: "Delete for everyone",
+    revoked: "Message deleted for everyone",
+    revokedBadge: "recalled",
   },
 
   messageType: {
@@ -1137,7 +1192,6 @@ export default {
     sticker: "Sticker",
     location: "Location",
     contact: "Contact",
-    poll: "Poll",
   },
 
   variable: {

@@ -5,6 +5,7 @@ import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -72,7 +73,11 @@ export default function Campaign() {
   const { t } = useTranslation();
   const modal = useRef(null);
   const workingHoursModal = useRef(null);
+  const revisionModal = useRef(null);
   const { confirm } = useAppDialog();
+  const { notify } = useToast();
+  const [revision, setRevision] = useState(null);
+  const [revisionText, setRevisionText] = useState("");
   const [data, setData] = useState({
     campaigns: [],
     total: 0,
@@ -336,6 +341,91 @@ export default function Campaign() {
       await load();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  /**
+   * How many of a campaign's delivered messages are still inside WhatsApp's
+   * windows. The counts need the recipients array, which the campaign *list*
+   * deliberately never loads — tens of thousands of sub-documents per row — so
+   * they are fetched from the detail endpoint on demand, with the recipient
+   * page shrunk to nothing since only the aggregate is wanted here.
+   */
+  async function loadRevisionInfo(campaign) {
+    const detail = await apiJson(
+      `/campaign/${campaign.id}?recipientLimit=1&recipientOffset=0`,
+    );
+    return detail.campaign?.revision || {};
+  }
+
+  async function openRevisionEdit(campaign) {
+    try {
+      const info = await loadRevisionInfo(campaign);
+      if (info.personalized) {
+        setError(t("campaign.editPersonalized"));
+        return;
+      }
+      if (!info.editable && !info.pending) {
+        setError(t("campaign.editWindowClosed"));
+        return;
+      }
+      setRevision({ campaign, info });
+      setRevisionText(campaign.text || "");
+      revisionModal.current?.showModal();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function submitRevisionEdit() {
+    if (!revisionText.trim()) {
+      notify(t("campaign.editEmpty"), "error");
+      return;
+    }
+    const { campaign } = revision;
+    revisionModal.current?.close();
+    try {
+      const result = await apiJson(`/campaign/${campaign.id}/message`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: revisionText }),
+      });
+      notify(
+        t("campaign.editApplied", {
+          count: result.queued + result.rewritten,
+        }),
+        "success",
+      );
+      await load();
+    } catch (err) {
+      setError(err.message);
+      notify(err.message, "error");
+    }
+  }
+
+  async function revokeCampaign(campaign) {
+    try {
+      const info = await loadRevisionInfo(campaign);
+      if (!info.revocable) {
+        setError(t("campaign.revokeWindowClosed"));
+        return;
+      }
+      const accepted = await confirm({
+        title: t("campaign.revokeTitle"),
+        message: t("campaign.revokeBody", { count: info.revocable }),
+        confirmLabel: t("campaign.revokeConfirm"),
+        tone: "danger",
+      });
+      if (!accepted) return;
+
+      const result = await apiJson(`/campaign/${campaign.id}/message`, {
+        method: "DELETE",
+      });
+      notify(t("campaign.revokeQueued", { count: result.queued }), "success");
+      await load();
+    } catch (err) {
+      setError(err.message);
+      notify(err.message, "error");
     }
   }
 
@@ -622,6 +712,37 @@ export default function Campaign() {
                             {t("campaign.queue")}
                           </button>
                         )}
+                        {/* WhatsApp only: this app never stored Telegram's
+                            message ids, so there is nothing to address there.
+                            Editing is offered from the moment a campaign is
+                            queued — that is when correcting a typo is cheapest,
+                            because the untouched recipients simply receive the
+                            fixed text. Recalling needs something delivered. */}
+                        {campaign.platform !== "telegram" &&
+                          ["queued", "running", "done"].includes(
+                            campaign.status,
+                          ) && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-xs btn-ghost"
+                                title={t("campaign.editSent")}
+                                onClick={() => openRevisionEdit(campaign)}
+                              >
+                                <i className="fa-solid fa-pen text-primary" />
+                              </button>
+                              {campaign.sentCount > 0 && (
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-ghost"
+                                  title={t("campaign.revoke")}
+                                  onClick={() => revokeCampaign(campaign)}
+                                >
+                                  <i className="fa-solid fa-rotate-left text-warning" />
+                                </button>
+                              )}
+                            </>
+                          )}
                         {["draft", "done", "failed"].includes(
                           campaign.status,
                         ) && (
@@ -1197,6 +1318,60 @@ export default function Campaign() {
           <ModalBackdrop
             modalRef={workingHoursModal}
             label={t("campaign.keepDraft")}
+          />
+        </dialog>
+
+        <dialog
+          ref={revisionModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
+          <div className="modal-box max-w-2xl">
+            <h3 className="font-bold text-lg flex items-center gap-2">
+              <i className="fa-solid fa-pen text-primary" />
+              {t("campaign.editSent")}
+            </h3>
+            <p className="text-sm text-base-content/70 mt-1">
+              {t("campaign.editSentHint", {
+                count: revision?.info?.editable || 0,
+              })}
+            </p>
+            {revision?.info?.pending > 0 && (
+              <p className="text-sm text-base-content/70 mt-1">
+                {t("campaign.editPendingHint", {
+                  count: revision.info.pending,
+                })}
+              </p>
+            )}
+            <div className="mt-4">
+              <MarkdownEditor
+                value={revisionText}
+                onChange={setRevisionText}
+                rows={5}
+                platform="whatsapp"
+                label={t("campaign.editLabel")}
+              />
+            </div>
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => revisionModal.current?.close()}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary gap-2"
+                onClick={submitRevisionEdit}
+              >
+                <i className="fa-solid fa-check" />
+                {t("common.save")}
+              </button>
+            </div>
+          </div>
+          <ModalBackdrop
+            modalRef={revisionModal}
+            label={t("campaign.closeEdit")}
           />
         </dialog>
       </div>

@@ -262,7 +262,7 @@ export async function updateRecipientStatus(
   campaignId,
   recipientIndex,
   status,
-  { error, sentAt, bullmqJobId } = {},
+  { error, sentAt, bullmqJobId, messageKey } = {},
 ) {
   const update = {
     [`recipients.${recipientIndex}.status`]: status,
@@ -271,6 +271,8 @@ export async function updateRecipientStatus(
   if (sentAt) update[`recipients.${recipientIndex}.sentAt`] = sentAt;
   if (bullmqJobId)
     update[`recipients.${recipientIndex}.bullmqJobId`] = bullmqJobId;
+  if (messageKey)
+    update[`recipients.${recipientIndex}.messageKey`] = messageKey;
 
   // Increment stat counters
   const sentInc = status === "sent" ? 1 : 0;

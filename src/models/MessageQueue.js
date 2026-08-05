@@ -45,6 +45,11 @@ const MessageQueueSchema = new Schema(
     ptt: { type: Boolean, default: false },
     source: { type: String, default: "dashboard" },
     messageKey: { type: String },
+    // Set once the delivered message has been rewritten or recalled on
+    // WhatsApp. `revokedAt` also gates the row: a recalled message must not
+    // offer "delete for everyone" a second time.
+    editedAt: { type: Date },
+    revokedAt: { type: Date },
     statusDeleted: { type: Boolean, default: false },
     statusDeletedAt: { type: Date },
     processedAt: { type: Date },
