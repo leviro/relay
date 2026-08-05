@@ -118,6 +118,63 @@ Every response is built by an explicit mapper in [src/dto/](src/dto/) — never 
 
 Every date a DTO emits goes through [src/lib/dates.js](src/lib/dates.js) and is an ISO-8601 string or `null`, never `Invalid Date` and never a raw epoch. The client formats through [client/src/lib/date.js](client/src/lib/date.js). All models use Mongoose's automatic `createdAt`/`updatedAt`; the WhatsApp directory models keep `lastUpdated` only as a read-only virtual.
 
+### Editing and recalling messages
+
+A message the operator wants to change is in one of two states, and they are
+different systems, not variants — [src/services/messageRevisions.js](src/services/messageRevisions.js)
+exists to keep them apart. **Still queued**: rewrite the MongoDB record and
+replace the BullMQ job, so the new text is what gets sent and no edit marker
+ever appears. **Already delivered**: WhatsApp addresses an edit or a recall by
+the original `messageKey`, so it needs the stored key and runs on the worker.
+
+Both of WhatsApp's windows (15 minutes to edit, 48 hours to recall) fail
+*silently* when exceeded — the server accepts the request and does not apply it
+— so they are enforced before the call. [src/lib/revisionWindows.js](src/lib/revisionWindows.js)
+holds that verdict, pure and dependency-free, so the DTO can offer a row exactly
+the actions the endpoint would accept without pulling a BullMQ queue into the
+DTO layer.
+
+A campaign edit does both halves at once: queued recipients get their job data
+rewritten, delivered ones get a WhatsApp edit. Doing only the second would leave
+the tail of the campaign still sending the wrong text. The fan-out rides the
+`messages` queue, not the durable command path — rewriting N delivered messages
+is N sends as far as WhatsApp is concerned. A **personalized** campaign refuses
+a bulk edit, because one replacement body would overwrite every recipient's own
+rendering; recalling is still allowed.
+
+### Webhooks (queue `webhooks`)
+
+Outbound only — this app has no inbound webhook receiver. Its own queue for the
+same reason Telegram and backups have theirs: an event announcing a *failed*
+send must not queue behind the outage that caused it. `emitWebhookEvent` does
+only the cheap half inline (find subscribers, enqueue) and never throws — the
+caller has already done the real work.
+
+The destination URL is operator-supplied and then requested by the server, which
+is the SSRF shape. [src/lib/ssrfGuard.js](src/lib/ssrfGuard.js) checks scheme,
+resolves the hostname and rejects **every** private/loopback/link-local answer,
+and the sender passes `redirect: "manual"` — a URL that passes every check can
+still answer `302 http://169.254.169.254`. The resolution check runs again on
+each attempt, not only when the URL was saved. DNS rebinding is not defeated by
+this and cannot be from inside `fetch`; the limit is documented at the top of
+the module rather than assumed away.
+
+The signature covers `<timestamp>.<body>`; a MAC over the body alone stays valid
+for as long as the secret does. Secrets are AES-256-GCM under their own scrypt
+purpose, `select: false`, and reach a response exactly once. Event names in
+[src/events/webhookEvents.js](src/events/webhookEvents.js) are a **public
+contract** — unlike `CHANNELS`, they cannot be renamed freely.
+
+### Public API docs
+
+[docs/API.md](docs/API.md) is served at `/docs/api` (rendered), `/docs/api.md`
+(raw) and `/docs/postman`, mounted outside `/api` entirely and unauthenticated
+so the reference can be handed to whoever is writing the integration.
+[src/lib/markdownPage.js](src/lib/markdownPage.js) renders it without a
+dependency, handling exactly the constructs the document uses; it escapes on
+output unconditionally and reintroduces markup only from its own recognized
+constructs.
+
 ### Backups (queue `backups`)
 
 Backups run on their own BullMQ queue and worker, scheduled with a **job
