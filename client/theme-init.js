@@ -25,14 +25,14 @@
   // stored locale in an effect renders the app LTR and English first, then
   // flips — which in RTL is the entire layout jumping sides.
   try {
-    var saved = window.localStorage.getItem("wa-scheduler-locale");
-    var supported = { en: "ltr", ar: "rtl" };
-    var locale = supported[saved] ? saved : null;
+    const saved = window.localStorage.getItem("wa-scheduler-locale");
+    const supported = { en: "ltr", ar: "rtl" };
+    let locale = supported[saved] ? saved : null;
 
     if (!locale) {
-      var candidates = navigator.languages || [navigator.language || "en"];
-      for (var i = 0; i < candidates.length; i++) {
-        var base = String(candidates[i]).toLowerCase().split("-")[0];
+      const candidates = navigator.languages || [navigator.language || "en"];
+      for (let i = 0; i < candidates.length; i++) {
+        const base = String(candidates[i]).toLowerCase().split("-")[0];
         if (supported[base]) {
           locale = base;
           break;

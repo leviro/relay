@@ -943,7 +943,16 @@ label,
 /* `type="tel"`, `type="url"` and `type="email"` inputs hold Latin content even
    in an Arabic form; leaving them RTL puts the caret and the +20 on the wrong
    side while typing. */
-[dir="rtl"] :where(input[type="tel"], input[type="url"], input[type="email"], input[type="number"], input[type="datetime-local"], input[type="time"], input[type="date"]) {
+[dir="rtl"]
+:where(
+  input[type="tel"],
+  input[type="url"],
+  input[type="email"],
+  input[type="number"],
+  input[type="datetime-local"],
+  input[type="time"],
+  input[type="date"]
+) {
   direction: ltr;
   text-align: start;
 }
@@ -952,19 +961,31 @@ label,
    to mirror. Non-directional ones (search, trash, gear, user) must not — a
    blanket transform on every icon is the classic RTL mistake, and it produces
    a mirrored magnifying glass and upside-down logos. */
-[dir="rtl"] :where(
-    .fa-arrow-right, .fa-arrow-left,
-    .fa-arrow-right-long, .fa-arrow-left-long,
-    .fa-chevron-right, .fa-chevron-left,
-    .fa-angle-right, .fa-angle-left,
-    .fa-angles-right, .fa-angles-left,
-    .fa-caret-right, .fa-caret-left,
-    .fa-paper-plane,
-    .fa-right-from-bracket, .fa-arrow-right-from-bracket,
-    .fa-right-to-bracket, .fa-arrow-right-to-bracket,
-    .fa-share, .fa-reply, .fa-rotate-left, .fa-rotate-right,
-    .fa-clock-rotate-left
-  ) {
+[dir="rtl"]
+:where(
+  .fa-arrow-right,
+  .fa-arrow-left,
+  .fa-arrow-right-long,
+  .fa-arrow-left-long,
+  .fa-chevron-right,
+  .fa-chevron-left,
+  .fa-angle-right,
+  .fa-angle-left,
+  .fa-angles-right,
+  .fa-angles-left,
+  .fa-caret-right,
+  .fa-caret-left,
+  .fa-paper-plane,
+  .fa-right-from-bracket,
+  .fa-arrow-right-from-bracket,
+  .fa-right-to-bracket,
+  .fa-arrow-right-to-bracket,
+  .fa-share,
+  .fa-reply,
+  .fa-rotate-left,
+  .fa-rotate-right,
+  .fa-clock-rotate-left
+) {
   transform: scaleX(-1);
 }
 
