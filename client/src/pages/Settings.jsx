@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
+  const { t } = useTranslation();
   const [show, setShow] = useState(false);
   const fieldId = useId();
 
@@ -25,7 +26,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
         <input
           id={fieldId}
           type={show ? "text" : "password"}
-          className="input  w-full pr-10"
+          className="input  w-full pe-10"
           value={value}
           onChange={(event) => onChange(event.target.value)}
           minLength={minLength}
@@ -34,9 +35,9 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
         />
         <button
           type="button"
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
+          className="absolute end-3 top-1/2 -translate-y-1/2 text-base-content/50 hover:text-primary"
           onClick={() => setShow(!show)}
-          aria-label={show ? "Hide password" : "Show password"}
+          aria-label={show ? t("login.hidePassword") : t("login.showPassword")}
         >
           <i className={`fa-regular ${show ? "fa-eye-slash" : "fa-eye"}`} />
         </button>
@@ -44,7 +45,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
       {minLength && (
         <div className="label">
           <span className="text-sm text-base-content/50">
-            Minimum {minLength} characters
+            {t("settings.minimumCharacters", { count: minLength })}
           </span>
         </div>
       )}
@@ -72,7 +73,7 @@ function Status({ icon, label, value, mono }) {
       <i className={`fa-solid ${icon} text-primary w-5`} />
       <span className="text-base-content/70">{label}</span>
       <span
-        className={`font-medium ml-auto text-right break-all ${mono ? "font-mono" : ""}`}
+        className={`font-medium ms-auto text-end break-all ${mono ? "font-mono" : ""}`}
       >
         {value}
       </span>
@@ -82,47 +83,47 @@ function Status({ icon, label, value, mono }) {
 
 const ABOUT_FACTS = [
   {
-    label: "Version",
+    key: "settings.aboutVersion",
     icon: "fa-solid fa-code-branch text-primary",
     value: "1.0.0",
   },
   {
-    label: "Baileys",
+    // "Baileys" is the library's name, not a word — it stays as it is, and so
+    // do the values below it (Express, MongoDB, v7.x).
+    key: "settings.aboutBaileys",
     icon: "fa-brands fa-whatsapp text-success",
     value: "v7.x",
   },
   {
-    label: "Framework",
+    key: "settings.aboutFramework",
     icon: "fa-brands fa-node-js text-lime-500",
     value: "Express",
   },
   {
-    label: "Database",
+    key: "settings.aboutDatabase",
     icon: "fa-solid fa-database text-info",
     value: "MongoDB",
   },
 ];
 
 function About() {
+  const { t } = useTranslation();
+
   return (
     <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
       <div className="card-body">
         <h2 className="card-title gap-2">
           <i className="fa-solid fa-circle-info text-primary" />
-          About WhatsApp Scheduler
+          {t("settings.aboutTitle")}
         </h2>
-        <p className="text-base-content/70 mt-4">
-          WhatsApp Scheduler is a production-ready messaging system built with
-          Baileys v7. It provides a secure admin panel for managing WhatsApp
-          sessions and scheduling messages.
-        </p>
+        <p className="text-base-content/70 mt-4">{t("settings.aboutBody")}</p>
         <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
           {ABOUT_FACTS.map((fact) => (
             <div
-              key={fact.label}
+              key={fact.key}
               className="stat rounded-lg bg-base-200/50 p-3 sm:p-4"
             >
-              <div className="stat-title text-xs">{fact.label}</div>
+              <div className="stat-title text-xs">{t(fact.key)}</div>
               <div className="stat-value text-lg flex items-center gap-2">
                 <i className={fact.icon} />
                 {fact.value}
@@ -131,449 +132,126 @@ function About() {
           ))}
         </div>
         <p className="text-sm text-base-content/60 mt-4 text-center">
-          🔒 This system is self-hosted. Your WhatsApp session and data never
-          leave your server.
+          🔒 {t("settings.aboutSelfHosted")}
         </p>
       </div>
     </section>
   );
 }
 
-function TelegramConnection() {
-  const { confirm } = useAppDialog();
-  const connectModal = useRef(null);
-
-  const [account, setAccount] = useState(null);
-  const [personalAvailable, setPersonalAvailable] = useState(false);
-  const [userStatus, setUserStatus] = useState({ connected: false });
-  const [error, setError] = useState(null);
-
-  const [botToken, setBotToken] = useState("");
-  const [botBusy, setBotBusy] = useState(false);
-
-  const [personalBusy, setPersonalBusy] = useState(false);
-  const [loginPhone, setLoginPhone] = useState("");
-  const [loginCode, setLoginCode] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [passwordHint, setPasswordHint] = useState(null);
-
-  const load = useCallback(async () => {
-    try {
-      const data = await apiJson("/telegram");
-      setAccount(data.account);
-      setPersonalAvailable(Boolean(data.personalAccountAvailable));
-      setError(null);
-    } catch (loadError) {
-      setError(loadError.message);
-    }
-  }, []);
-
-  const loadUserStatus = useCallback(async () => {
-    try {
-      const data = await apiJson("/telegram/user-session/status");
-      setUserStatus(data);
-      setPasswordHint(null);
-    } catch {
-      // The bot half of this card can still render on its own.
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    loadUserStatus();
-  }, [load, loadUserStatus]);
-
-  async function connectBot(event) {
-    event.preventDefault();
-    setBotBusy(true);
-    try {
-      const response = await api("/telegram/connect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ botToken }),
-      });
-      const result = await response.json();
-      if (!result.success) throw new Error(result.error);
-      setBotToken("");
-      connectModal.current?.close();
-      await load();
-    } catch (connectError) {
-      setError(connectError.message);
-    } finally {
-      setBotBusy(false);
-    }
-  }
-
-  async function disconnectBot() {
-    const accepted = await confirm({
-      title: "Disconnect the Telegram bot?",
-      message:
-        "The stored bot token is deleted. Chats and link rules are kept, and " +
-        "queued Telegram messages will retry once a bot is connected again.",
-      confirmLabel: "Disconnect",
-      tone: "danger",
-    });
-    if (!accepted) return;
-    setBotBusy(true);
-    try {
-      await api("/telegram/disconnect", { method: "POST" });
-      await load();
-    } finally {
-      setBotBusy(false);
-    }
-  }
-
-  async function personalMutate(path, options) {
-    setPersonalBusy(true);
-    try {
-      const response = await api(path, options);
-      const result = await response.json();
-      if (!result.success) throw new Error(result.error);
-      return result.data;
-    } catch (mutateError) {
-      setError(mutateError.message);
-      return null;
-    } finally {
-      setPersonalBusy(false);
-    }
-  }
-
-  async function startUserLogin(event) {
-    event.preventDefault();
-    const data = await personalMutate("/telegram/user-session/login/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phoneNumber: loginPhone }),
-    });
-    if (data)
-      setUserStatus({
-        connected: false,
-        pending: true,
-        phoneNumber: loginPhone,
-      });
-  }
-
-  async function submitUserCode(event) {
-    event.preventDefault();
-    const data = await personalMutate("/telegram/user-session/login/code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: loginCode }),
-    });
-    if (!data) return;
-    setLoginCode("");
-    if (data.needsPassword) {
-      setPasswordHint(data.hint || null);
-      return;
-    }
-    setLoginPhone("");
-    setUserStatus(data);
-  }
-
-  async function submitUserPassword(event) {
-    event.preventDefault();
-    const data = await personalMutate("/telegram/user-session/login/password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: loginPassword }),
-    });
-    if (!data) return;
-    setLoginPassword("");
-    setLoginPhone("");
-    setPasswordHint(null);
-    setUserStatus(data);
-  }
-
-  async function logoutUserSession() {
-    const accepted = await confirm({
-      title: "Disconnect your Telegram account?",
-      message:
-        "The saved session is revoked and deleted. You'll need to log in with " +
-        "the phone number and code again to reconnect.",
-      confirmLabel: "Disconnect",
-      tone: "danger",
-    });
-    if (!accepted) return;
-    const data = await personalMutate("/telegram/user-session/logout", {
-      method: "POST",
-    });
-    if (data !== null) setUserStatus({ connected: false });
-  }
-
-  const botConnected = account?.isActive;
+function AccountRow({ icon, iconClass, name, detail, connected }) {
+  const { t } = useTranslation();
 
   return (
-    <div className="space-y-4">
-      {error && (
-        <div className="alert alert-error text-sm">
-          <i className="fa-solid fa-circle-xmark" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Bot */}
-      <div className="rounded-lg border border-base-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <i className="fa-brands fa-telegram text-2xl text-info" />
-            <div>
-              <p className="font-semibold">Telegram bot</p>
-              <p className="text-xs text-base-content/60">
-                {botConnected
-                  ? `Connected as @${account.botUsername}`
-                  : "A bot account, controlled by token — good for queued, unattended sends."}
-              </p>
-            </div>
-          </div>
-          {botConnected ? (
-            <div className="flex items-center gap-2">
-              <span className="badge badge-success gap-1">
-                <i className="fa-solid fa-circle-check" />
-                Connected
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm text-error"
-                onClick={disconnectBot}
-                disabled={botBusy}
-              >
-                Disconnect
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-info btn-sm gap-2"
-              onClick={() => connectModal.current?.showModal()}
-            >
-              <i className="fa-brands fa-telegram" />
-              Connect bot
-            </button>
-          )}
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-base-300 p-4">
+      <div className="flex items-center gap-3">
+        <i className={`${icon} text-2xl ${iconClass}`} />
+        <div>
+          <p className="font-semibold">{name}</p>
+          <p className="text-xs text-base-content/60">{detail}</p>
         </div>
       </div>
-
-      {/* Personal account */}
-      <div className="rounded-lg border border-base-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <i className="fa-solid fa-user-shield text-2xl text-info" />
-            <div>
-              <p className="font-semibold">Telegram personal account</p>
-              <p className="text-xs text-base-content/60">
-                {!personalAvailable
-                  ? "Requires TELEGRAM_API_ID and TELEGRAM_API_HASH on the server (from my.telegram.org/apps)."
-                  : userStatus.connected
-                    ? `Connected as ${userStatus.username ? `@${userStatus.username}` : userStatus.phoneNumber}`
-                    : "Log in with a real phone number — sees and sends to the account's actual chats and channels."}
-              </p>
-            </div>
-          </div>
-          {personalAvailable && userStatus.connected && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm text-error"
-              onClick={logoutUserSession}
-              disabled={personalBusy}
-            >
-              Disconnect
-            </button>
-          )}
-        </div>
-
-        {personalAvailable && !userStatus.connected && (
-          <div className="mt-4 max-w-sm">
-            {!userStatus.pending && !passwordHint && (
-              <form onSubmit={startUserLogin} className="space-y-3">
-                <input
-                  type="tel"
-                  className="input w-full"
-                  placeholder="+201234567890"
-                  value={loginPhone}
-                  onChange={(event) => setLoginPhone(event.target.value)}
-                  required
-                />
-                <button
-                  type="submit"
-                  className="btn btn-info btn-sm gap-2"
-                  disabled={personalBusy || !loginPhone}
-                >
-                  {personalBusy && (
-                    <span className="loading loading-spinner loading-xs" />
-                  )}
-                  Send code
-                </button>
-              </form>
-            )}
-
-            {userStatus.pending && !passwordHint && (
-              <form onSubmit={submitUserCode} className="space-y-3">
-                <p className="text-sm text-base-content/70">
-                  Enter the code Telegram sent to{" "}
-                  <span className="font-medium">{userStatus.phoneNumber}</span>.
-                </p>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  className="input w-full font-mono"
-                  placeholder="12345"
-                  value={loginCode}
-                  onChange={(event) => setLoginCode(event.target.value)}
-                  required
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="btn btn-info btn-sm gap-2"
-                    disabled={personalBusy || !loginCode}
-                  >
-                    {personalBusy && (
-                      <span className="loading loading-spinner loading-xs" />
-                    )}
-                    Verify code
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => {
-                      setUserStatus({ connected: false });
-                      setLoginCode("");
-                    }}
-                  >
-                    Start over
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {passwordHint !== null && (
-              <form onSubmit={submitUserPassword} className="space-y-3">
-                <p className="text-sm text-base-content/70">
-                  This account has two-factor authentication enabled.
-                  {passwordHint ? ` Hint: ${passwordHint}` : ""}
-                </p>
-                <input
-                  type="password"
-                  className="input w-full"
-                  placeholder="2FA password"
-                  value={loginPassword}
-                  onChange={(event) => setLoginPassword(event.target.value)}
-                  required
-                />
-                <button
-                  type="submit"
-                  className="btn btn-info btn-sm gap-2"
-                  disabled={personalBusy || !loginPassword}
-                >
-                  {personalBusy && (
-                    <span className="loading loading-spinner loading-xs" />
-                  )}
-                  Verify password
-                </button>
-              </form>
-            )}
-          </div>
-        )}
-      </div>
-
-      <p className="text-xs text-base-content/50">
-        Once connected, compose, sync, and send from{" "}
-        <Link to="/telegram" className="link link-primary">
-          the Telegram page
-        </Link>
-        .
-      </p>
-
-      <dialog ref={connectModal} className="modal modal-bottom sm:modal-middle">
-        <div className="modal-box">
-          <form onSubmit={connectBot}>
-            <h3 className="mb-2 text-lg font-bold">Connect a Telegram bot</h3>
-            <p className="mb-4 text-sm text-base-content/60">
-              Message{" "}
-              <a
-                href="https://t.me/BotFather"
-                target="_blank"
-                rel="noreferrer"
-                className="link"
-              >
-                @BotFather
-              </a>
-              , run <code>/newbot</code>, and paste the token it gives you. The
-              token is verified before it is stored, and is never shown again
-              afterwards.
-            </p>
-            <input
-              type="password"
-              className="input w-full font-mono"
-              placeholder="123456789:AA…"
-              value={botToken}
-              onChange={(event) => setBotToken(event.target.value)}
-              required
-            />
-            <div className="modal-action">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => connectModal.current?.close()}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-info" disabled={botBusy}>
-                {botBusy && (
-                  <span className="loading loading-spinner loading-xs" />
-                )}
-                Connect
-              </button>
-            </div>
-          </form>
-        </div>
-        <ModalBackdrop modalRef={connectModal} label="Close connect form" />
-      </dialog>
+      <span
+        className={`badge gap-1 ${connected ? "badge-success" : "badge-ghost"}`}
+      >
+        <i
+          className={`fa-solid ${connected ? "fa-circle-check" : "fa-circle-minus"}`}
+        />
+        {connected ? t("common.connected") : t("common.notConnected")}
+      </span>
     </div>
   );
 }
 
+/**
+ * Read-only summary. Connecting and disconnecting all happen on the
+ * Connections page (`/session`) — WhatsApp pairing and both Telegram logins
+ * live there together, so having a second, half-complete copy of the same
+ * controls here was only ever a way to leave two views disagreeing.
+ */
 function ConnectedAccounts({ whatsAppSession }) {
+  const { t } = useTranslation();
+  const [telegram, setTelegram] = useState({ bot: false, personal: false });
+
+  useEffect(() => {
+    Promise.all([
+      apiJson("/telegram").catch(() => null),
+      apiJson("/telegram/user-session/status").catch(() => null),
+    ]).then(([account, userStatus]) => {
+      setTelegram({
+        bot: Boolean(account?.account?.isActive),
+        personal: Boolean(userStatus?.connected),
+        botUsername: account?.account?.botUsername,
+        personalName: userStatus?.username
+          ? `@${userStatus.username}`
+          : userStatus?.phoneNumber,
+      });
+    });
+  }, []);
+
   return (
     <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
       <div className="card-body">
-        <h2 className="card-title gap-2 mb-2">
-          <i className="fa-solid fa-link text-info" />
-          Connected Accounts
-        </h2>
-        <p className="text-sm text-base-content/60 mb-4">
-          Manage which messaging accounts this app can send from.
-        </p>
-
-        <div className="rounded-lg border border-base-200 p-4 mb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <i className="fa-brands fa-whatsapp text-2xl text-success" />
-              <div>
-                <p className="font-semibold">WhatsApp</p>
-                <p className="text-xs text-base-content/60">
-                  {whatsAppSession.status === "connected"
-                    ? whatsAppSession.name ||
-                      whatsAppSession.phoneNumber ||
-                      "Connected"
-                    : "Not connected — required to compose or schedule."}
-                </p>
-              </div>
-            </div>
-            <Link to="/session" className="btn btn-outline btn-sm gap-2">
-              <i className="fa-solid fa-plug" />
-              {whatsAppSession.status === "connected" ? "Manage" : "Connect"}
-            </Link>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="card-title gap-2">
+              <i className="fa-solid fa-link text-info" />
+              {t("settings.connectedAccounts")}
+            </h2>
+            <p className="text-sm text-base-content/60">
+              {t("settings.connectedAccountsHint")}
+            </p>
           </div>
+          <Link to="/session" className="btn btn-outline btn-sm gap-2">
+            <i className="fa-solid fa-plug" />
+            {t("settings.manageConnections")}
+          </Link>
         </div>
 
-        <TelegramConnection />
+        <div className="space-y-3">
+          <AccountRow
+            icon="fa-brands fa-whatsapp"
+            iconClass="text-success"
+            name="WhatsApp"
+            connected={whatsAppSession.status === "connected"}
+            detail={
+              whatsAppSession.status === "connected"
+                ? whatsAppSession.name ||
+                  whatsAppSession.phoneNumber ||
+                  t("common.connected")
+                : t("settings.whatsAppRequired")
+            }
+          />
+          <AccountRow
+            icon="fa-brands fa-telegram"
+            iconClass="text-info"
+            name={t("telegramConnect.bot")}
+            connected={telegram.bot}
+            detail={
+              telegram.bot
+                ? `@${telegram.botUsername}`
+                : t("settings.telegramBotHint")
+            }
+          />
+          <AccountRow
+            icon="fa-solid fa-user-shield"
+            iconClass="text-info"
+            name={t("telegramConnect.personal")}
+            connected={telegram.personal}
+            detail={
+              telegram.personal
+                ? telegram.personalName
+                : t("settings.telegramPersonalHint")
+            }
+          />
+        </div>
       </div>
     </section>
   );
 }
 
 export default function Settings() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const whatsAppSession = useWhatsAppSession();
   const usernameModal = useRef(null);
@@ -605,13 +283,16 @@ export default function Settings() {
   async function changePassword(event) {
     event.preventDefault();
     if (next !== confirm) {
-      setPasswordResult({ success: false, message: "Passwords do not match" });
+      setPasswordResult({
+        success: false,
+        message: t("settings.passwordsDoNotMatch"),
+      });
       return;
     }
     if (next.length < 8) {
       setPasswordResult({
         success: false,
-        message: "Password must be at least 8 characters",
+        message: t("settings.passwordTooShort", { count: 8 }),
       });
       return;
     }
@@ -637,7 +318,7 @@ export default function Settings() {
         }, 2000);
       }
     } catch {
-      setPasswordResult({ success: false, message: "An error occurred" });
+      setPasswordResult({ success: false, message: t("common.genericError") });
     } finally {
       setLoading(false);
     }
@@ -648,7 +329,7 @@ export default function Settings() {
     if (newUsername.length < 3) {
       setUsernameResult({
         success: false,
-        message: "Username must be at least 3 characters",
+        message: t("settings.usernameTooShort", { count: 3 }),
       });
       return;
     }
@@ -673,7 +354,7 @@ export default function Settings() {
           navigate("/auth/login", { replace: true });
         }, 2000);
     } catch {
-      setUsernameResult({ success: false, message: "An error occurred" });
+      setUsernameResult({ success: false, message: t("common.genericError") });
     } finally {
       setUsernameLoading(false);
     }
@@ -684,12 +365,12 @@ export default function Settings() {
     : null;
   const passwordChangedLabel =
     passwordChangedDays === null
-      ? "Never"
+      ? t("common.never")
       : passwordChangedDays === 0
-        ? "Today"
+        ? t("settings.today")
         : passwordChangedDays === 1
-          ? "Yesterday"
-          : `${passwordChangedDays} days ago`;
+          ? t("settings.yesterday")
+          : t("settings.daysAgo", { count: passwordChangedDays });
 
   return (
     <DashboardLayout>
@@ -697,11 +378,9 @@ export default function Settings() {
         <div className="mb-6 sm:mb-8">
           <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
             <i className="fa-solid fa-gear text-primary" />
-            Settings
+            {t("nav.settings")}
           </h1>
-          <p className="text-base-content/60 mt-1">
-            Manage your account and preferences
-          </p>
+          <p className="text-base-content/60 mt-1">{t("settings.subtitle")}</p>
         </div>
 
         <div className="flex flex-col gap-8">
@@ -710,7 +389,7 @@ export default function Settings() {
               <div>
                 <h2 className="card-title gap-2 mb-2">
                   <i className="fa-solid fa-user-circle text-info" />
-                  Account Information
+                  {t("settings.accountInformation")}
                 </h2>
                 <div className="flex items-center gap-4 p-4 bg-base-200/50 rounded-lg">
                   <WhatsAppAvatar
@@ -725,7 +404,7 @@ export default function Settings() {
                       <button
                         type="button"
                         className="btn btn-xs btn-ghost btn-circle text-primary shrink-0"
-                        title="Change Username"
+                        title={t("settings.changeUsername")}
                         onClick={() => {
                           setNewUsername("");
                           setUsernamePassword("");
@@ -737,9 +416,9 @@ export default function Settings() {
                       </button>
                     </p>
                     <p className="text-sm text-base-content/60">
-                      Administrator
+                      {t("nav.administrator")}
                       {whatsAppSession.status === "connected" && (
-                        <span className="ml-2 text-success">
+                        <span className="ms-2 text-success">
                           ·{" "}
                           {whatsAppSession.name || whatsAppSession.phoneNumber}
                         </span>
@@ -751,36 +430,36 @@ export default function Settings() {
                 <div className="mt-6">
                   <h3 className="font-semibold flex items-center gap-2 mb-3">
                     <i className="fa-solid fa-shield-halved text-success" />
-                    Security Status
+                    {t("settings.securityStatus")}
                   </h3>
                   <div className="space-y-3 text-sm">
                     <Status
                       icon="fa-clock"
-                      label="Last login:"
+                      label={t("settings.lastLogin")}
                       value={
                         security.lastLogin
                           ? formatDateTime(security.lastLogin)
-                          : "Never"
+                          : t("common.never")
                       }
                     />
                     <Status
                       icon="fa-globe"
-                      label="Last login IP:"
-                      value={security.lastLoginIp || "N/A"}
+                      label={t("settings.lastLoginIp")}
+                      value={security.lastLoginIp || t("settings.notAvailable")}
                       mono
                     />
                     <Status
                       icon="fa-key"
-                      label="Password changed:"
+                      label={t("settings.passwordChanged")}
                       value={passwordChangedLabel}
                     />
                     <div className="flex items-center gap-3 p-2 bg-base-200/30 rounded-lg">
                       <i className="fa-solid fa-desktop text-success w-5" />
                       <span className="text-base-content/70">
-                        Active sessions:
+                        {t("settings.activeSessions")}
                       </span>
-                      <span className="badge badge-success badge-sm ml-auto">
-                        {security.activeSessions || 0}
+                      <span className="badge badge-success badge-sm ms-auto">
+                        {formatCount(security.activeSessions || 0)}
                       </span>
                     </div>
                   </div>
@@ -790,22 +469,22 @@ export default function Settings() {
               <div>
                 <h2 className="card-title gap-2">
                   <i className="fa-solid fa-key text-warning" />
-                  Change Password
+                  {t("settings.changePassword")}
                 </h2>
                 <form className="mt-4" onSubmit={changePassword}>
                   <PasswordInput
-                    label="Current Password"
+                    label={t("settings.currentPassword")}
                     value={current}
                     onChange={setCurrent}
                   />
                   <PasswordInput
-                    label="New Password"
+                    label={t("settings.newPassword")}
                     value={next}
                     onChange={setNext}
                     minLength={8}
                   />
                   <PasswordInput
-                    label="Confirm New Password"
+                    label={t("settings.confirmNewPassword")}
                     value={confirm}
                     onChange={setConfirm}
                   />
@@ -820,7 +499,7 @@ export default function Settings() {
                       ) : (
                         <>
                           <i className="fa-solid fa-check" />
-                          Change Password
+                          {t("settings.changePassword")}
                         </>
                       )}
                     </button>
@@ -843,16 +522,15 @@ export default function Settings() {
           <div className="modal-box">
             <h3 className="font-bold text-lg flex items-center gap-2">
               <i className="fa-solid fa-user-pen text-primary" />
-              Change Username
+              {t("settings.changeUsername")}
             </h3>
             <p className="py-4 text-sm text-base-content/70">
-              Enter your new username and confirm with your password. You will
-              need to login again after changing.
+              {t("settings.changeUsernameHint")}
             </p>
             <form onSubmit={changeUsername}>
               <div className="form-control">
                 <label htmlFor="new-username" className="label">
-                  <span>New Username</span>
+                  <span>{t("settings.newUsername")}</span>
                 </label>
                 <input
                   id="new-username"
@@ -865,10 +543,10 @@ export default function Settings() {
                 />
               </div>
               <PasswordInput
-                label="Current Password"
+                label={t("settings.currentPassword")}
                 value={usernamePassword}
                 onChange={setUsernamePassword}
-                placeholder="Confirm with password"
+                placeholder={t("settings.confirmWithPassword")}
               />
               <Result result={usernameResult} />
               <div className="modal-action">
@@ -877,7 +555,7 @@ export default function Settings() {
                   className="btn"
                   onClick={() => usernameModal.current?.close()}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -887,12 +565,15 @@ export default function Settings() {
                   {usernameLoading && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Save Changes
+                  {t("common.saveChanges")}
                 </button>
               </div>
             </form>
           </div>
-          <ModalBackdrop modalRef={usernameModal} label="Close username form" />
+          <ModalBackdrop
+            modalRef={usernameModal}
+            label={t("settings.closeUsernameForm")}
+          />
         </dialog>
       </div>
     </DashboardLayout>

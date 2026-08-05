@@ -61,6 +61,7 @@ export async function addTelegramJob(record) {
     {
       mongoJobId: jobId,
       chatId: String(record.chatId),
+      identity: record.identity === "personal" ? "personal" : "bot",
       type: record.type || "text",
       text: record.text || null,
       caption: record.caption || null,

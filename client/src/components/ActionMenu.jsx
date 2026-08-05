@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "../lib/i18n.jsx";
 
 /**
  * A "⋮" dropdown that behaves the way users expect a menu to behave: it closes
@@ -33,17 +34,24 @@ import { createPortal } from "react-dom";
  * @param {import("react").ReactNode} props.children `<li>` menu items
  */
 export default function ActionMenu({
-  label = "Actions",
+  label,
   icon = "fa-ellipsis-vertical",
   align = "end",
   buttonClassName = "btn btn-ghost btn-sm btn-square",
   menuClassName = "w-48",
+  // The wrapper is `inline-block` so a table-row trigger shrink-wraps its
+  // icon. A toolbar trigger that wants to fill a flex cell has to widen the
+  // wrapper too — `w-full` on the button alone resolves against an
+  // inline-block whose own width is still shrink-to-fit, so the button ends up
+  // icon-sized inside a full-width slot.
+  containerClassName = "inline-block",
   // Icon-only is right for a dense row of table actions, but a standalone
   // trigger (e.g. a toolbar "Import" button) reads as broken without visible
   // text next to the icon — this opts a specific call site into showing it.
   showLabel = false,
   children,
 }) {
+  const { t, isRtl } = useTranslation();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(null);
   const containerRef = useRef(null);
@@ -65,14 +73,19 @@ export default function ActionMenu({
     } else {
       next.top = rect.bottom + gap;
     }
-    if (align === "left") {
+    // `align` is logical: "end" means the trigger's trailing edge, which is the
+    // right edge in English and the left edge in Arabic. Computing it from the
+    // measured rect (rather than letting a CSS `inset-inline-end` do it) is why
+    // this has to know the direction — a portal into `document.body` is
+    // positioned in physical pixels no matter what `dir` says.
+    const hugStart = align === "left" ? !isRtl : isRtl;
+    if (hugStart) {
       next.left = rect.left;
     } else {
-      // "end" (default) and "top" both hug the trigger's right edge.
       next.right = window.innerWidth - rect.right;
     }
     setPosition(next);
-  }, [align]);
+  }, [align, isRtl]);
 
   useLayoutEffect(() => {
     if (open) updatePosition();
@@ -113,19 +126,19 @@ export default function ActionMenu({
   }, [open, updatePosition]);
 
   return (
-    <div ref={containerRef} className="inline-block">
+    <div ref={containerRef} className={containerClassName}>
       <button
         type="button"
         ref={buttonRef}
         className={buttonClassName}
-        aria-label={showLabel ? undefined : label}
+        aria-label={showLabel ? undefined : (label ?? t("common.actions"))}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((current) => !current)}
       >
         <i className={`fa-solid ${icon}`} />
-        {showLabel && label}
+        {showLabel && (label ?? t("common.actions"))}
       </button>
       {open &&
         position &&

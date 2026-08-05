@@ -35,6 +35,7 @@ import {
 } from "../services/campaign.js";
 import * as contactsService from "../services/contacts.js";
 import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
+import { getTemplates } from "../services/templatesService.js";
 import {
   getChannels,
   getContacts,
@@ -81,6 +82,7 @@ export async function showCampaigns(req, res) {
       telegramUserSession,
       telegramChats,
       telegramUserChats,
+      templates,
     ] = await Promise.all([
       getCampaigns({ page: currentPage, status }),
       getSettings(),
@@ -96,6 +98,9 @@ export async function showCampaigns(req, res) {
         .sort({ title: 1 })
         .lean()
         .catch(() => []),
+      // A campaign can be built from a template, pinned to one of its
+      // versions — the picker needs the list up front.
+      getTemplates().catch(() => []),
     ]);
 
     res.json({
@@ -115,6 +120,7 @@ export async function showCampaigns(req, res) {
         telegramPersonalConnected: Boolean(telegramUserSession?.isActive),
         telegramChats,
         telegramUserChats: toTelegramUserChatDtoList(telegramUserChats),
+        templates,
       },
     });
   } catch (err) {
@@ -202,7 +208,41 @@ export async function handleCreateCampaign(req, res) {
       recipientJids, // JSON string array from multipart
       saveToGallery,
       galleryItemIds,
+      templateId,
+      templateVersion,
     } = req.body;
+
+    // Building from a template pins the exact version snapshot, and the
+    // snapshot — not the live template — supplies the content. Editing the
+    // template afterwards therefore cannot change what this campaign sends.
+    let templateContent = null;
+    let pinnedVersion = null;
+    if (templateId) {
+      const { Template } = await import("../models/Template.js");
+      const { resolveTemplateContent } = await import(
+        "../services/templateVersions.js"
+      );
+      const template = await Template.findById(templateId)
+        .lean()
+        .catch(() => null);
+      if (!template) {
+        cleanupFiles(mediaPaths);
+        return sendValidationError(res, ["Template not found"]);
+      }
+      // No explicit choice means "whatever is current right now" — recorded as
+      // that concrete version number, not left null, so the campaign still
+      // names one exact snapshot after the next edit lands.
+      pinnedVersion = templateVersion
+        ? Number(templateVersion)
+        : template.version;
+      templateContent = await resolveTemplateContent(templateId, pinnedVersion);
+      if (!templateContent) {
+        cleanupFiles(mediaPaths);
+        return sendValidationError(res, [
+          `Version ${pinnedVersion} of that template no longer exists`,
+        ]);
+      }
+    }
 
     if (platform === "telegram" && messageType === "album") {
       cleanupFiles(mediaPaths);
@@ -247,11 +287,22 @@ export async function handleCreateCampaign(req, res) {
       mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
     }
 
+    // A template's own content wins over whatever the form posted, so the
+    // campaign is a faithful copy of the pinned snapshot.
+    const effectiveMessageType = templateContent?.messageType || messageType;
+    const effectiveText = templateContent ? templateContent.text : text;
+    const effectiveCaption = templateContent
+      ? templateContent.caption
+      : caption;
+
     if (!name) {
       cleanupFiles(mediaPaths);
       return sendValidationError(res, ["Campaign name is required"]);
     }
-    if (messageType === "text" && !String(text || "").trim()) {
+    if (
+      effectiveMessageType === "text" &&
+      !String(effectiveText || "").trim()
+    ) {
       cleanupFiles(mediaPaths);
       return sendValidationError(res, ["Campaign message is required"]);
     }
@@ -274,10 +325,13 @@ export async function handleCreateCampaign(req, res) {
       description,
       platform,
       telegramIdentity: platform === "telegram" ? telegramIdentity : null,
-      messageType,
-      text,
-      caption,
+      messageType: effectiveMessageType,
+      text: effectiveText,
+      caption: effectiveCaption,
       mediaPaths,
+      source: templateId ? "template" : "manual",
+      templateId: templateId || null,
+      templateVersion: pinnedVersion,
       ptt: ptt === "true" || ptt === true,
       delayMinSeconds: parseInt(delayMinSeconds, 10),
       delayMaxSeconds: parseInt(delayMaxSeconds, 10),

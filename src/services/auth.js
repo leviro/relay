@@ -23,7 +23,23 @@ const ARGON2_OPTIONS = {
   parallelism: 4,
 };
 
-const JWT_OPTIONS = { expiresIn: "24h", issuer: "wa-scheduler" };
+const JWT_ISSUER = "wa-scheduler";
+const JWT_ALGORITHM = "HS256";
+const JWT_OPTIONS = {
+  expiresIn: "24h",
+  issuer: JWT_ISSUER,
+  algorithm: JWT_ALGORITHM,
+};
+/**
+ * Verification has to assert the algorithm and the issuer, not just the
+ * signature. Without `algorithms`, the library decides from the token's own
+ * header — which is the attacker-controlled half — and an `iss` that is signed
+ * but never checked is decoration.
+ */
+const JWT_VERIFY_OPTIONS = {
+  issuer: JWT_ISSUER,
+  algorithms: [JWT_ALGORITHM],
+};
 
 // Generated with the same parameters as real passwords so an unknown username
 // takes the same expensive verification path as a known username.
@@ -60,7 +76,7 @@ export function generateToken(payload) {
 
 export function verifyToken(token) {
   try {
-    return jwt.verify(token, config.jwtSecret);
+    return jwt.verify(token, config.jwtSecret, JWT_VERIFY_OPTIONS);
   } catch {
     return null;
   }

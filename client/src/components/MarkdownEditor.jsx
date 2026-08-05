@@ -1,12 +1,14 @@
 import {
-  forwardRef,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 import {
   applyMarker,
   MARKERS,
@@ -20,23 +22,42 @@ const BUBBLE_PLATFORMS = [
   { key: "telegram", label: "Telegram", icon: "fa-telegram" },
 ];
 
-const RAW_TABS = [
-  { key: "whatsapp", label: "WhatsApp" },
-  { key: "telegram", label: "Telegram" },
-];
-
 /** Keyboard shortcut → marker style, checked against the platform modifier key. */
 const SHORTCUT_STYLES = { b: "bold", i: "italic", e: "code" };
 
 /**
+ * The canonical syntax, shown under the toolbar so it is never a guess.
+ *
+ * The `syntax` column is deliberately **not** translated: it is the literal
+ * text the user has to type, and `**عريض**` would teach an Arabic reader a
+ * marker that produces nothing. Only the description next to it is localised.
+ */
+const SYNTAX_HINTS = [
+  { syntax: "**bold**", key: "editor.hintBold" },
+  { syntax: "__italic__", key: "editor.hintItalic" },
+  { syntax: "~~strike~~", key: "editor.hintStrike" },
+  { syntax: "`code`", key: "editor.hintCode" },
+  { syntax: "```js …```", key: "editor.hintCodeBlock" },
+];
+
+/** Toolbar button labels, by `MARKERS` key. */
+const MARKER_LABEL_KEYS = {
+  bold: "editor.bold",
+  italic: "editor.italic",
+  strike: "editor.strikethrough",
+  code: "editor.inlineCode",
+  codeBlock: "editor.codeBlock",
+};
+
+/**
  * Markdown editor shared by the WhatsApp and Telegram compose forms.
  *
- * The user writes one canonical syntax (`**bold**`, `*italic*`, `~~strike~~`,
- * `` `code` ``) and the default preview shows a chat-bubble mockup of what the
- * message will actually look like. The raw per-platform wire format (WhatsApp's
- * single-marker syntax, Telegram's MarkdownV2 with its mandatory escaping) is
- * available but tucked behind a disclosure — it matters for debugging, not for
- * everyday composing.
+ * The user writes one canonical syntax (`**bold**`, `__italic__`,
+ * `~~strike~~`, `` `code` ``, ```` ```js … ``` ````) and the default preview
+ * shows a chat-bubble mockup of what the message will actually look like. The
+ * raw per-platform wire format (WhatsApp's single-marker syntax, Telegram's
+ * MarkdownV2 with its mandatory escaping) is available but tucked behind a
+ * disclosure — it matters for debugging, not for everyday composing.
  *
  * @param {object} props
  * @param {string} props.value canonical markdown
@@ -45,21 +66,21 @@ const SHORTCUT_STYLES = { b: "bold", i: "italic", e: "code" };
  * @param {number} [props.rows]
  * @param {string} [props.label]
  * @param {"whatsapp"|"telegram"|"both"} [props.platform] which previews to show
- * @param {import("react").Ref<HTMLTextAreaElement>} [ref] forwarded to the
- *   underlying textarea, so callers that need raw selection access (e.g. to
- *   insert a `{{variable}}` at the cursor) can still get it.
+ * @param {import("react").Ref<HTMLTextAreaElement>} [props.ref] forwarded to
+ *   the underlying textarea, so callers that need raw selection access (e.g.
+ *   to insert a `{{variable}}` at the cursor) can still get it. React 19 takes
+ *   `ref` as an ordinary prop, so no `forwardRef` wrapper is needed.
  */
-const MarkdownEditor = forwardRef(function MarkdownEditor(
-  {
-    value,
-    onChange,
-    placeholder = "Write your message… **bold**, *italic*, ~~strike~~, `code`",
-    rows = 4,
-    label = "Message",
-    platform = "both",
-  },
+export default function MarkdownEditor({
+  value,
+  onChange,
+  placeholder,
+  rows = 4,
+  label,
+  platform = "both",
   ref,
-) {
+}) {
+  const { t } = useTranslation();
   const textareaRef = useRef(null);
   useImperativeHandle(ref, () => textareaRef.current);
   const editorId = useId();
@@ -80,19 +101,53 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
     [value],
   );
 
-  const rawTabs = RAW_TABS.filter(
-    (entry) => platform === "both" || entry.key === platform,
-  );
-  const [rawTab, setRawTab] = useState(activeBubble);
+  const bubbleClassName = `markdown-preview ms-auto max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm ${
+    activeBubble === "telegram"
+      ? "telegram-outgoing-bubble"
+      : "whatsapp-outgoing-bubble"
+  }`;
 
-  // Auto-grow: the box should fit what's typed, not clip it behind a scrollbar.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: value drives scrollHeight indirectly via the DOM, not as a direct reference
-  useEffect(() => {
+  // The raw view follows whichever bubble is showing. Tracking it in its own
+  // state let the two drift apart — switching the preview to Telegram left the
+  // raw pane still showing the WhatsApp rendering.
+  const rawPlatform = activeBubble;
+
+  /**
+   * Auto-grow: the box should fit what's typed, not clip it behind a scrollbar.
+   *
+   * Clearing `height` first (rather than setting `auto`) hands the sizing back
+   * to the `rows` attribute, which matters when the editor is mounted inside a
+   * closed `<dialog>`: there `scrollHeight` is 0, and unconditionally writing
+   * it back collapsed the textarea to a zero-height sliver that never
+   * recovered when the dialog opened.
+   */
+  const resize = useCallback(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [value]);
+    textarea.style.height = "";
+    if (textarea.scrollHeight > textarea.clientHeight) {
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: value drives scrollHeight indirectly via the DOM, not as a direct reference
+  useLayoutEffect(() => {
+    resize();
+  }, [value, resize]);
+
+  // A dialog opening (or the viewport changing) makes a previously
+  // zero-height textarea measurable for the first time.
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(resize);
+    observer.observe(textarea);
+    window.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+    };
+  }, [resize]);
 
   function format(style) {
     const textarea = textareaRef.current;
@@ -112,9 +167,14 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
     const modifier = event.metaKey || event.ctrlKey;
     if (!modifier) return;
     const key = event.key.toLowerCase();
-    if (key === "x" && event.shiftKey) {
-      event.preventDefault();
-      format("strike");
+    if (event.shiftKey) {
+      if (key === "x") {
+        event.preventDefault();
+        format("strike");
+      } else if (key === "c") {
+        event.preventDefault();
+        format("codeBlock");
+      }
       return;
     }
     const style = SHORTCUT_STYLES[key];
@@ -130,23 +190,26 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
         <label htmlFor={editorId} className="label py-0">
           <span className="flex items-center gap-2 text-sm">
             <i className="fa-solid fa-pen-nib text-base-content/50" />
-            {label}
+            {label ?? t("editor.label")}
           </span>
         </label>
 
-        <div className="ml-auto flex items-center gap-1">
-          {Object.entries(MARKERS).map(([style, marker]) => (
-            <button
-              key={style}
-              type="button"
-              className="btn btn-ghost btn-xs btn-square"
-              title={`${marker.label} (${marker.prefix}text${marker.suffix})`}
-              aria-label={marker.label}
-              onClick={() => format(style)}
-            >
-              <i className={`fa-solid ${marker.icon}`} />
-            </button>
-          ))}
+        <div className="ms-auto flex items-center gap-1">
+          {Object.entries(MARKERS).map(([style, marker]) => {
+            const markerLabel = t(MARKER_LABEL_KEYS[style] ?? style);
+            return (
+              <button
+                key={style}
+                type="button"
+                className="btn btn-ghost btn-xs btn-square"
+                title={`${markerLabel} (${marker.prefix.trim()}text${marker.suffix.trim()})`}
+                aria-label={markerLabel}
+                onClick={() => format(style)}
+              >
+                <i className={`fa-solid ${marker.icon}`} />
+              </button>
+            );
+          })}
           <button
             type="button"
             className="btn btn-ghost btn-xs gap-1"
@@ -156,7 +219,7 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
               className={`fa-solid ${showPreview ? "fa-eye-slash" : "fa-eye"}`}
             />
             <span className="hidden sm:inline">
-              {showPreview ? "Hide preview" : "Preview"}
+              {showPreview ? t("editor.hidePreview") : t("editor.preview")}
             </span>
           </button>
         </div>
@@ -165,23 +228,36 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
       <textarea
         id={editorId}
         ref={textareaRef}
-        className="textarea w-full resize-none text-sm"
+        className="textarea w-full resize-none text-sm leading-relaxed"
         rows={rows}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("editor.placeholder")}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
       />
 
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/50">
+        {SYNTAX_HINTS.map((hint) => (
+          <span key={hint.syntax} className="inline-flex items-center gap-1">
+            <code className="rounded bg-base-200 px-1 py-0.5 font-mono">
+              {hint.syntax}
+            </code>
+            <span className="hidden sm:inline">{t(hint.key)}</span>
+          </span>
+        ))}
+      </div>
+
       {showPreview && (
-        <div className="mt-2 space-y-2">
+        <div className="mt-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             {platform === "both" ? (
-              <div className="tabs tabs-box tabs-xs">
+              <div role="tablist" className="tabs tabs-box tabs-xs">
                 {BUBBLE_PLATFORMS.map((entry) => (
                   <button
                     key={entry.key}
                     type="button"
+                    role="tab"
+                    aria-selected={activeBubble === entry.key}
                     className={`tab gap-1 ${activeBubble === entry.key ? "tab-active" : ""}`}
                     onClick={() => setBubblePlatform(entry.key)}
                   >
@@ -191,54 +267,55 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
                 ))}
               </div>
             ) : (
-              <span className="text-xs text-base-content/50">Preview</span>
+              <span className="text-xs text-base-content/50">
+                {t("editor.previewPlatform", {
+                  platform:
+                    activeBubble === "telegram" ? "Telegram" : "WhatsApp",
+                })}
+              </span>
             )}
           </div>
 
           <div className="whatsapp-bg rounded-box p-3">
-            <div
-              className={`ml-auto max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm ${activeBubble === "telegram" ? "telegram-outgoing-bubble" : "whatsapp-outgoing-bubble"}`}
-              // Safe: toPreviewHtml escapes every text node before adding
-              // markup, so message content cannot inject HTML.
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: content is escaped in toPreviewHtml
-              dangerouslySetInnerHTML={{
-                __html:
-                  rendered.html ||
-                  '<span class="opacity-40">Nothing to preview yet</span>',
-              }}
-            />
+            {/* The empty state is a React node rather than a string spliced
+                into the HTML above: it is now translated copy, and building
+                markup out of a catalogue value is the one way this preview
+                could grow an injection point. */}
+            {rendered.html ? (
+              <div
+                className={bubbleClassName}
+                // Safe: toPreviewHtml escapes every text node before adding
+                // markup, so message content cannot inject HTML.
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: content is escaped in toPreviewHtml
+                dangerouslySetInnerHTML={{ __html: rendered.html }}
+              />
+            ) : (
+              <div className={bubbleClassName}>
+                <span className="opacity-40">
+                  {t("editor.nothingToPreview")}
+                </span>
+              </div>
+            )}
           </div>
 
           <details
-            className="rounded-box border border-base-200"
+            className="rounded-box border border-base-300"
             open={showRaw}
             onToggle={(event) => setShowRaw(event.target.open)}
           >
             <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-base-content/60">
-              Show raw output
+              {t("editor.showRaw", {
+                platform: rawPlatform === "telegram" ? "Telegram" : "WhatsApp",
+              })}
             </summary>
-            <div className="border-t border-base-200 p-3">
-              {rawTabs.length > 1 && (
-                <div className="tabs tabs-box tabs-xs mb-2">
-                  {rawTabs.map((entry) => (
-                    <button
-                      key={entry.key}
-                      type="button"
-                      className={`tab ${rawTab === entry.key ? "tab-active" : ""}`}
-                      onClick={() => setRawTab(entry.key)}
-                    >
-                      {entry.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+            <div className="border-t border-base-300 p-3">
               <p className="mb-1 text-xs text-base-content/60">
-                {rawTab === "telegram"
-                  ? "Sent to Telegram as MarkdownV2. The backslashes are required escaping — Telegram rejects the message without them, and they are not shown to the recipient."
-                  : "Sent to WhatsApp exactly as shown — WhatsApp needs no escaping."}
+                {rawPlatform === "telegram"
+                  ? t("editor.rawTelegram")
+                  : t("editor.rawWhatsApp")}
               </p>
               <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-box bg-base-200 p-3 font-mono text-xs">
-                {(rawTab === "telegram"
+                {(rawPlatform === "telegram"
                   ? rendered.telegram
                   : rendered.whatsapp) || "—"}
               </pre>
@@ -248,6 +325,4 @@ const MarkdownEditor = forwardRef(function MarkdownEditor(
       )}
     </div>
   );
-});
-
-export default MarkdownEditor;
+}

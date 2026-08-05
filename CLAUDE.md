@@ -62,7 +62,46 @@ Telegram runs on its **own** BullMQ queue and worker ([src/queues/telegramQueue.
 
 ### Rich text: one canonical form, two renderings
 
-WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires escaping. Message text is therefore stored in **canonical** markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``) and rendered per platform at send time by [src/lib/richText.js](src/lib/richText.js) — never at compose time, so the same stored draft can go to either platform. [client/src/lib/richText.js](client/src/lib/richText.js) mirrors the rules so the editor can preview without a round trip; the server stays authoritative.
+WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires escaping. Message text is therefore stored in **canonical** markdown (`**bold**`, `__italic__`, `~~strike~~`, `` `code` ``, ```` ```lang … ``` ````) and rendered per platform at send time by [src/lib/richText.js](src/lib/richText.js) — never at compose time, so the same stored draft can go to either platform. [client/src/lib/richText.js](client/src/lib/richText.js) mirrors the rules so the editor can preview without a round trip; the server stays authoritative.
+
+Italic is `__`, not a single `*`: with `**bold**` in the same syntax a one-character italic marker makes the toolbar toggle ambiguous (wrapping bold text produces `***x***`, and un-toggling strips one `*` off each bold marker). `*i*` and `_i_` still *parse* as italic so older drafts keep rendering, but the editor only ever writes `__`.
+
+### Localization (English + Arabic, RTL)
+
+The SPA ships two locales. There is no i18n library: [client/src/lib/i18n.jsx](client/src/lib/i18n.jsx)
+is a ~150-line provider giving `useTranslation()` → `t(key, values)`, and
+[client/src/locales/](client/src/locales/) holds the two catalogues. The pieces
+that matter when adding UI:
+
+- **Every user-facing string goes through `t()`.** `tests/locales.test.js`
+  fails the build if a literal key is missing, if an interpolated key's group
+  doesn't exist, or if the catalogues disagree about placeholders.
+- **Missing keys fall back English → key.** Partial coverage renders as English
+  rather than as a dotted path, which is what makes incremental translation
+  safe. It also hides typos, hence the test above.
+- **Plurals go through `Intl.PluralRules`, never a ternary.** Arabic has six
+  categories against English's two, and `count === 1 ? a : b` is wrong there for
+  2, for 3–10 and for 11–99. A catalogue entry opts in by being an object of
+  categories; the test asserts every Arabic plural entry covers all six.
+- **`defaultValue`** is for keys built from server data (`messageType.${type}`)
+  so a value the API starts returning renders as itself, not as a key path.
+- **Direction is a property of the locale**, applied to `<html dir>` by
+  [client/src/lib/locale.js](client/src/lib/locale.js) — there is no separate
+  RTL toggle to drift out of step. `client/theme-init.js` sets `lang`/`dir`
+  before first paint, alongside the theme, so the layout never flips after load.
+- **Use logical CSS properties** (`ms-*`, `ps-*`, `start-*`, `text-start`,
+  `border-e`), never physical ones. Two exceptions are deliberate: syntax and
+  identifiers (`cron`, JIDs, phone numbers, path templates, `used / max` pairs)
+  carry `dir="ltr"` because bidi reordering makes them unreadable, and only the
+  icons in the allowlist in `public/css/input.css` are mirrored — a blanket
+  `scaleX(-1)` produces backwards logos and magnifying glasses.
+- `Intl` is given an explicit tag **and numbering system** from `locale.js`,
+  never `undefined`. Latin digits are pinned on purpose: a scheduler full of
+  phone numbers and chat ids is far harder to cross-reference against WhatsApp
+  itself in Eastern Arabic numerals. [client/src/lib/date.js](client/src/lib/date.js)
+  is the only place that calls `Intl` for dates and numbers.
+- Product names (WhatsApp, Telegram, Google Drive, S3, R2, cron, Baileys) stay
+  in Latin script in both catalogues.
 
 ### Message pipeline (BullMQ queue `messages`)
 
@@ -79,6 +118,37 @@ Every response is built by an explicit mapper in [src/dto/](src/dto/) — never 
 
 Every date a DTO emits goes through [src/lib/dates.js](src/lib/dates.js) and is an ISO-8601 string or `null`, never `Invalid Date` and never a raw epoch. The client formats through [client/src/lib/date.js](client/src/lib/date.js). All models use Mongoose's automatic `createdAt`/`updatedAt`; the WhatsApp directory models keep `lastUpdated` only as a read-only virtual.
 
+### Backups (queue `backups`)
+
+Backups run on their own BullMQ queue and worker, scheduled with a **job
+scheduler** (repeatable cron) rather than the `delay` the send queues use — a
+backup repeats forever on an operator-set cron and must survive restarts.
+Redis holds the timer, but MongoDB is the source of truth: `resyncAllSchedules()`
+re-arms every stored schedule on worker start-up, because a flushed Redis would
+otherwise silently stop backups forever.
+
+A run produces one `.tar.gz` containing `manifest.json`, `database/<collection>.ndjson`
+(MongoDB Extended JSON, written through the driver — **not** `mongodump`, which
+isn't installed) and the `gallery/` files. It is written to a temp file first:
+both upload paths need the exact byte length and payload hash up front. See
+[src/services/backupArchive.js](src/services/backupArchive.js) and the
+dependency-free tar writer in [src/lib/tarStream.js](src/lib/tarStream.js).
+
+Destination credentials are AES-256-GCM ciphertext via
+[src/lib/secretCrypto.js](src/lib/secretCrypto.js), keyed off `config.sessionSecret`
+with a per-caller `purpose` salt. The `credentials` field is `select: false` and
+the DTO never names it — only `credentialHints` (non-secret values in full,
+secrets as a four-and-four preview) reaches the client. S3/R2 uploads sign
+SigV4 by hand ([src/services/storage/s3Client.js](src/services/storage/s3Client.js));
+Google Drive uses the operator's own OAuth client and stores a refresh token
+([src/services/storage/googleDrive.js](src/services/storage/googleDrive.js)).
+The Drive OAuth callback is mounted **before** `internalOnly` in `src/index.js`
+for the same reason `/api/media` is — it arrives as a top-level browser
+navigation and cannot send `X-Requested-With`.
+
+Retention deletes by **recorded `remoteKey`**, never by listing the destination
+and matching names, so a shared bucket can't lose a file to a pattern match.
+
 ### Media: transient uploads vs. the gallery
 
 `uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.
@@ -94,6 +164,37 @@ All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). Th
 ### Security middleware order matters
 
 In [src/index.js](src/index.js): helmet → cors → body parsers → cookie-parser → `sanitizeBody()` → CSRF (skipped only for `/api/v1/*`) → audit logging → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
+
+### Guardrails skill
+
+`.claude/skills/web-stack-guardrails/` holds the correctness/security reference
+for this stack (Node/Express, Mongoose, BullMQ, React, bots, deployment). Read
+`SKILL.md` — it is a router — then the one or two files under `references/`
+matching the layer being changed. `security.md` and `ui-a11y-rtl.md` are
+cross-cutting and worth checking even for work that looks purely backend or
+purely visual.
+
+Rules are tagged `[MUST]` / `[SHOULD]` / `[CONTEXTUAL]` / `[AVOID]`; only
+`[MUST]` is non-negotiable. Where this file and the skill disagree, this file
+wins — it describes what the repo actually does.
+
+Things the last audit against it established, so they don't get re-litigated:
+
+- **The Socket.IO handshake is authenticated** ([src/middleware/socketAuth.js](src/middleware/socketAuth.js)).
+  It has to be: `io.emit()` re-broadcasts every worker event, including
+  `wa:qr`, and anyone holding that QR can pair their own device to the
+  operator's WhatsApp account. Origin is enforced in `allowRequest`, not
+  `cors` — `cors` only covers long-polling, and browsers don't apply CORS to
+  WebSocket connections at all.
+- **`sendError` redacts internal error text in production**
+  ([src/lib/responseHelpers.js](src/lib/responseHelpers.js)) by matching on
+  content, since controllers pass `err.message` through as a string and
+  nothing else distinguishes a driver message from deliberate copy.
+- **Every outbound `fetch` carries a timeout.** Inside a queue handler an
+  unbounded await means BullMQ declares the job stalled and runs it twice.
+- **Inbound message deduplication is not implemented, and doesn't need to be**:
+  `messages.upsert` only logs, and mirroring is triggered from the send paths.
+  Adding an inbound handler would make dedup a requirement.
 
 ### Tests
 

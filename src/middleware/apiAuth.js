@@ -4,54 +4,43 @@
  * Validates API keys and enforces limits
  */
 
+import { createLogger } from "../lib/logger.js";
 import { incrementTokenUsage, validateToken } from "../services/apiTokens.js";
 import { ApiErrorCodes } from "./apiResponse.js";
+import { countHit } from "./rateLimitStore.js";
 
-// In-memory rate limit store
-// Map<tokenId, { count, windowStart }>
-const rateLimits = new Map();
+const logger = createLogger("api-auth");
+
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 
 /**
- * Check rate limit for a token
- * @param {object} token - Token object
- * @returns {boolean} - True if allowed, false if limited
+ * Check (and record) one request against a token's per-minute limit.
+ *
+ * Counted in Redis rather than a module-level Map: the old counter reset on
+ * every deploy and was per process, so a second API instance silently doubled
+ * every key's effective limit. A key's quota is a billing-adjacent promise —
+ * it has to mean the same thing regardless of how many processes are serving.
+ *
+ * A Redis outage lets the request through: this limit exists to shape usage,
+ * not to authenticate, and `validateToken` has already run. Failing closed
+ * here would turn a Redis blip into a total API outage.
+ *
+ * @param {object} token
+ * @returns {Promise<boolean>} whether the request is within the limit
  */
-function checkRateLimit(token) {
+async function checkRateLimit(token) {
   const limit = token.rateLimit ?? token.rate_limit ?? 100;
-  const now = Date.now();
-  const windowSize = 60 * 1000; // 1 minute
-
-  let usage = rateLimits.get(token.id);
-
-  if (!usage || now - usage.windowStart > windowSize) {
-    // Reset window
-    usage = { count: 1, windowStart: now };
-  } else {
-    // Increment count
-    usage.count++;
+  try {
+    const hits = await countHit("apikey", token.id, RATE_LIMIT_WINDOW_MS);
+    return hits <= limit;
+  } catch (error) {
+    logger.error(
+      { err: error, tokenId: token.id },
+      "API key rate limit counter unavailable — allowing the request",
+    );
+    return true;
   }
-
-  rateLimits.set(token.id, usage);
-
-  return usage.count <= limit;
 }
-
-/**
- * Clean up old rate limit entries every hour
- */
-const cleanupTimer = setInterval(
-  () => {
-    const now = Date.now();
-    const windowSize = 60 * 1000;
-    for (const [id, usage] of rateLimits.entries()) {
-      if (now - usage.windowStart > windowSize) {
-        rateLimits.delete(id);
-      }
-    }
-  },
-  60 * 60 * 1000,
-);
-cleanupTimer.unref?.();
 
 /**
  * API Key Authentication Middleware
@@ -81,7 +70,7 @@ export async function requireApiKey(req, res, next) {
       );
     }
 
-    if (!checkRateLimit(token)) {
+    if (!(await checkRateLimit(token))) {
       const limit = token.rateLimit ?? token.rate_limit ?? 100;
       return res.apiError(
         ApiErrorCodes.RATE_LIMITED,

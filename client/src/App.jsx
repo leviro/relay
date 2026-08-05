@@ -8,11 +8,13 @@ import {
 } from "react-router-dom";
 import { AppDialogProvider } from "./components/AppDialog.jsx";
 import DashboardLayout from "./components/DashboardLayout.jsx";
+import { LocalizedErrorBoundary } from "./components/ErrorBoundary.jsx";
 import PwaManager from "./components/PwaManager.jsx";
 import Login from "./pages/Login.jsx";
 import NotFound from "./pages/NotFound.jsx";
 
 const ApiAccess = lazy(() => import("./pages/ApiAccess.jsx"));
+const Backups = lazy(() => import("./pages/Backups.jsx"));
 const Calendar = lazy(() => import("./pages/Calendar.jsx"));
 const Campaign = lazy(() => import("./pages/Campaign.jsx"));
 const Compose = lazy(() => import("./pages/Compose.jsx"));
@@ -25,8 +27,11 @@ const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
 const Session = lazy(() => import("./pages/Session.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Telegram = lazy(() => import("./pages/Telegram.jsx"));
-const Templates = lazy(() => import("./pages/Templates.jsx"));
-const TemplatesV2 = lazy(() => import("./pages/TemplatesV2.jsx"));
+// The versioned template manager (edit history, restore, campaign pinning) is
+// the one the nav points at; `QuickTemplates` is the older snippet list that
+// Compose's insert dropdown reads from.
+const Templates = lazy(() => import("./pages/TemplatesV2.jsx"));
+const QuickTemplates = lazy(() => import("./pages/Templates.jsx"));
 
 function AuthRedirectBridge() {
   const navigate = useNavigate();
@@ -47,18 +52,30 @@ export default function App() {
         <AuthRedirectBridge />
         <PwaManager />
         <Routes>
-          <Route path="/auth/login" element={<Login />} />
+          <Route
+            path="/auth/login"
+            element={
+              <LocalizedErrorBoundary>
+                <Login />
+              </LocalizedErrorBoundary>
+            }
+          />
           <Route element={<DashboardLayout />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/calendar" element={<Calendar />} />
             <Route path="/templates" element={<Templates />} />
+            <Route path="/templates/quick" element={<QuickTemplates />} />
             <Route path="/api-access" element={<ApiAccess />} />
+            <Route path="/backups" element={<Backups />} />
             <Route path="/session" element={<Session />} />
             <Route path="/queue" element={<Queue />} />
             <Route path="/logs" element={<Logs />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/campaign" element={<Campaign />} />
-            <Route path="/templates-v2" element={<TemplatesV2 />} />
+            <Route
+              path="/templates-v2"
+              element={<Navigate to="/templates" replace />}
+            />
             <Route path="/audit" element={<Navigate to="/logs" replace />} />
             <Route path="/scheduled" element={<Scheduled />} />
             <Route path="/contacts" element={<Contacts />} />

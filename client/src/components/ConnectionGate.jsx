@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useTranslation } from "../lib/i18n.jsx";
 
 /**
  * A consistent "this needs a live connection" indicator, with two distinct
@@ -31,8 +32,13 @@ export default function ConnectionGate({
   message,
   offlineMessage,
   ctaHref,
-  ctaLabel = "Connect",
+  ctaLabel,
 }) {
+  const { t } = useTranslation();
+  // Callers pass fully-formed, page-specific copy for `title`/`message`; only
+  // the fallback label belongs to this component.
+  const label = ctaLabel ?? t("common.connect");
+
   if (connected) return null;
 
   if (!everConnected) {
@@ -43,7 +49,7 @@ export default function ConnectionGate({
         <p className="mt-1 text-sm text-base-content/60">{message}</p>
         <Link to={ctaHref} className="btn btn-warning btn-sm mt-4 gap-2">
           <i className="fa-solid fa-plug" />
-          {ctaLabel}
+          {label}
         </Link>
       </div>
     );
@@ -54,7 +60,7 @@ export default function ConnectionGate({
       <i className="fa-solid fa-triangle-exclamation" />
       <span>{offlineMessage ?? message}</span>
       <Link to={ctaHref} className="btn btn-ghost btn-xs gap-1">
-        {ctaLabel}
+        {label}
       </Link>
     </div>
   );

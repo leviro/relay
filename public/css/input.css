@@ -107,7 +107,7 @@ label,
 .toast-container {
   position: fixed;
   bottom: 1rem;
-  right: 1rem;
+  inset-inline-end: 1rem;
   z-index: 1000;
 }
 
@@ -427,6 +427,51 @@ label,
   color: #8696a0;
 }
 
+/* ===== Markdown preview bubble =====
+   The preview renders real markup (<strong>, <code>, <pre>) inside a chat
+   bubble whose colours are fixed per platform, so the code styling has to be
+   readable on both the green WhatsApp bubble and the blue Telegram one —
+   hence a translucent overlay rather than a theme colour. */
+.markdown-preview {
+  overflow-wrap: anywhere;
+}
+
+.markdown-preview :where(.rt-code) {
+  background: rgb(0 0 0 / 8%);
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.3rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.markdown-preview :where(.rt-pre) {
+  background: rgb(0 0 0 / 8%);
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.65rem;
+  margin: 0.35rem 0;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* The language tag is metadata, not message content — shown as a small label
+   above the block so "```js" doesn't look like it got swallowed. */
+.markdown-preview :where(.rt-pre[data-lang])::before {
+  content: attr(data-lang);
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.75em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+[data-theme="night"] .markdown-preview :where(.rt-code, .rt-pre) {
+  background: rgb(255 255 255 / 12%);
+}
+
 /* ===== Glass Effect ===== */
 .glass-card {
   background: rgba(255, 255, 255, 0.1);
@@ -560,17 +605,24 @@ label,
 /* Input itself */
 .iti input {
   @apply input w-full;
-  padding-left: 3.5rem;
+  /* Room for the country selector, which the plugin positions at the start
+     edge — so the padding has to be logical too, or in Arabic the flag button
+     sits on top of the number. */
+  padding-inline-start: 3.5rem;
   background: var(--color-base-100);
   color: var(--color-base-content);
+  /* A phone number is Latin even in an Arabic form. */
+  direction: ltr;
+  text-align: start;
 }
 
 /* Selected country button */
 .iti__selected-country {
   background: var(--color-base-200);
-  border-right: 1px solid
+  border-inline-end: 1px solid
     color-mix(in oklab, var(--color-base-content) 15%, transparent);
-  border-radius: var(--radius-field, 0.5rem) 0 0 var(--radius-field, 0.5rem);
+  border-start-start-radius: var(--radius-field, 0.5rem);
+  border-end-start-radius: var(--radius-field, 0.5rem);
   padding: 0 0.5rem;
   transition: background 0.2s ease;
 }
@@ -631,12 +683,12 @@ label,
 .iti__dial-code {
   color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
   font-size: 0.75rem;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Flags spacing */
 .iti__flag-box {
-  margin-right: 0.5rem;
+  margin-inline-end: 0.5rem;
 }
 
 /* Scrollbar (match your custom-scrollbar) */
@@ -850,6 +902,181 @@ label,
   .hide-desktop {
     display: none;
   }
+}
+
+/* ===== Arabic and RTL =====
+   `dir` is on <html> (see theme-init.js), so every logical utility — ms-*,
+   ps-*, start-*, text-start, border-s — flips on its own. What does not flip
+   on its own is typography and the handful of things that encode a direction
+   in their geometry rather than in a property. */
+
+/* Arabic needs more leading than Latin: ascenders and diacritics collide at
+   the line-height that reads comfortably in English, and the same font-size
+   reads optically smaller, so it is nudged up. */
+[lang="ar"] {
+  font-family:
+    "Noto Sans Arabic", "IBM Plex Sans Arabic", "Cairo", "Tajawal",
+    ui-sans-serif, system-ui, sans-serif;
+  line-height: 1.8;
+  letter-spacing: 0;
+}
+
+[lang="ar"] :where(h1, h2, h3, h4, .card-title, .stat-value) {
+  line-height: 1.5;
+}
+
+/* Justification without proper Arabic justification support opens rivers of
+   whitespace between words. Start-alignment is the safe default. */
+[lang="ar"] :where(p, li, td, th) {
+  text-align: start;
+}
+
+/* Numbers, ids, phone numbers, URLs and code stay left-to-right inside RTL
+   text. Without isolation a chat id like -1001234567890 renders with its sign
+   at the wrong end, and an English word next to Arabic swaps position. */
+[dir="rtl"] :where(.font-mono, code, pre, kbd, samp, time, .badge-mono) {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
+}
+
+/* `type="tel"`, `type="url"` and `type="email"` inputs hold Latin content even
+   in an Arabic form; leaving them RTL puts the caret and the +20 on the wrong
+   side while typing. */
+[dir="rtl"]
+:where(
+  input[type="tel"],
+  input[type="url"],
+  input[type="email"],
+  input[type="number"],
+  input[type="datetime-local"],
+  input[type="time"],
+  input[type="date"]
+) {
+  direction: ltr;
+  text-align: start;
+}
+
+/* Directional icons encode "forward" and "back" in their shape, so they have
+   to mirror. Non-directional ones (search, trash, gear, user) must not — a
+   blanket transform on every icon is the classic RTL mistake, and it produces
+   a mirrored magnifying glass and upside-down logos. */
+[dir="rtl"]
+:where(
+  .fa-arrow-right,
+  .fa-arrow-left,
+  .fa-arrow-right-long,
+  .fa-arrow-left-long,
+  .fa-chevron-right,
+  .fa-chevron-left,
+  .fa-angle-right,
+  .fa-angle-left,
+  .fa-angles-right,
+  .fa-angles-left,
+  .fa-caret-right,
+  .fa-caret-left,
+  .fa-paper-plane,
+  .fa-right-from-bracket,
+  .fa-arrow-right-from-bracket,
+  .fa-right-to-bracket,
+  .fa-arrow-right-to-bracket,
+  .fa-share,
+  .fa-reply,
+  .fa-rotate-left,
+  .fa-rotate-right,
+  .fa-clock-rotate-left
+) {
+  transform: scaleX(-1);
+}
+
+/* The sidebar drawer slides from the start edge; DaisyUI positions it with
+   physical properties. */
+[dir="rtl"] .drawer-side {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+}
+
+/* ===== Dark-mode surface borders =====
+   In the night theme every surface is a near-identical dark grey, so the drop
+   shadow that separates a card from the page in light mode is invisible: cards,
+   modals and stat tiles all read as one flat plane. Give those surfaces an
+   explicit hairline instead. Scoped to the theme, so light mode keeps its
+   shadow-only look, and declared with `:where()` so any `border-*` utility a
+   component already sets still wins. */
+[data-theme="night"] {
+  --surface-border: color-mix(
+    in oklab,
+    var(--color-base-content) 16%,
+    transparent
+  );
+}
+
+[data-theme="night"]
+  :where(
+    .card,
+    .modal-box,
+    .stat,
+    .alert,
+    .tabs-box,
+    .dropdown-content,
+    .collapse,
+    .stats
+  ) {
+  border: 1px solid var(--surface-border);
+}
+
+/* Rounded panels built out of raw utilities (`rounded-lg bg-base-200/50`,
+   picker lists, preview surfaces) need the same treatment — they are cards in
+   everything but class name. */
+[data-theme="night"] :where(.rounded-box, .whatsapp-bg) {
+  border-color: var(--surface-border);
+}
+
+[data-theme="night"] .table :where(tbody tr) {
+  border-color: var(--surface-border);
+}
+
+[data-theme="night"] .divider::before,
+[data-theme="night"] .divider::after {
+  background-color: var(--surface-border);
+}
+
+/* ===== Item spacing =====
+   Table cells, tab bars and dropdown rows were laid out tight enough that
+   labels touched their container edge, which reads as cramped on every page
+   that lists things. These are the shared list primitives, so widening them
+   here is one change instead of thirty. */
+.table :where(th, td) {
+  padding-inline: 1rem;
+}
+
+.table-sm :where(th, td) {
+  padding-inline: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .table :where(th, td) {
+    padding-inline: 0.65rem;
+  }
+}
+
+.tabs-box {
+  padding: 0.25rem;
+  gap: 0.25rem;
+}
+
+.tabs-box .tab {
+  padding-inline: 0.9rem;
+}
+
+/* Dropdown/action menus: rows sat flush against the menu's own rounded edge. */
+.menu :where(li > *:not(ul, .menu-title, details, summary)) {
+  padding-block: 0.5rem;
+}
+
+/* A stat tile's figure was flush against the tile edge on narrow screens. */
+.stat {
+  gap: 0.25rem;
 }
 
 /* ===== Icon Utilities ===== */

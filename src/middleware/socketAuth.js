@@ -1,0 +1,124 @@
+/**
+ * Socket.IO handshake authentication.
+ *
+ * The realtime channel carries the same data the HTTP API does — session
+ * state, message contents, campaign progress — and one thing the HTTP API
+ * never returns: the **WhatsApp pairing QR code**. A client that receives
+ * `wa:qr` can pair its own device to the operator's WhatsApp account. So the
+ * socket has to be authenticated to at least the standard the REST routes are.
+ *
+ * Two rules this implements that are easy to get wrong:
+ *
+ *  - **Authenticate in the handshake, not on the first event.** A socket that
+ *    is allowed to connect and sit there is already receiving every
+ *    `io.emit()` broadcast; refusing individual events afterwards is too late.
+ *  - **Check the origin here, not in the `cors` option.** Socket.IO's `cors`
+ *    setting only applies to the HTTP long-polling transport. Browsers do not
+ *    enforce CORS on WebSocket connections at all, so `cors.origin` is not an
+ *    origin restriction — `allowRequest` is where one can actually be made.
+ *
+ * The token is read from the same `auth_token` cookie the REST middleware
+ * uses, so the browser needs no extra wiring and there is one session concept
+ * rather than two.
+ */
+
+import { AUTH_COOKIE_NAME } from "../lib/authCookie.js";
+import { createLogger } from "../lib/logger.js";
+import { verifyToken } from "../services/auth.js";
+
+const logger = createLogger("socket-auth");
+
+/**
+ * Read one cookie out of a raw `Cookie` header.
+ *
+ * Hand-rolled rather than importing `cookie`: that package is only present
+ * here as a transitive dependency of Express and Socket.IO, and reaching into
+ * one is how a working install breaks on an unrelated upgrade. The session
+ * cookie is unsigned — the JWT's own signature is what authenticates it — so
+ * there is nothing to verify at this layer beyond finding the value.
+ *
+ * @param {string|undefined} header
+ * @param {string} name
+ * @returns {string|null}
+ */
+function readCookie(header, name) {
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index === -1) continue;
+    if (part.slice(0, index).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      return null; // malformed percent-encoding — treat as absent
+    }
+  }
+  return null;
+}
+
+/**
+ * @param {import("socket.io").Socket} socket
+ * @returns {string|null}
+ */
+function tokenFromHandshake(socket) {
+  const fromCookie = readCookie(
+    socket.handshake.headers?.cookie,
+    AUTH_COOKIE_NAME,
+  );
+  if (fromCookie) return fromCookie;
+  // A non-browser client (a CLI, a test) can pass the same JWT explicitly.
+  const provided = socket.handshake.auth?.token;
+  return typeof provided === "string" && provided ? provided : null;
+}
+
+/**
+ * Reject the connection unless it carries a valid session token.
+ *
+ * @param {import("socket.io").Socket} socket
+ * @param {(err?: Error) => void} next
+ */
+export function requireSocketAuth(socket, next) {
+  const token = tokenFromHandshake(socket);
+  const user = token ? verifyToken(token) : null;
+
+  if (!user) {
+    logger.warn(
+      { address: socket.handshake.address },
+      "Rejected an unauthenticated socket connection",
+    );
+    // The message reaches the client's `connect_error` handler, so the SPA can
+    // tell "not logged in" apart from "server unreachable".
+    return next(new Error("Authentication required"));
+  }
+
+  socket.data.user = user;
+  return next();
+}
+
+/**
+ * `allowRequest` handler that enforces the origin allowlist for **both**
+ * transports, since `cors` only covers polling.
+ *
+ * A request with no `Origin` header is allowed: that is a non-browser client,
+ * which the same-origin policy was never protecting anything from, and which
+ * still has to pass {@link requireSocketAuth}.
+ *
+ * @param {string[]} allowedOrigins exact origin strings
+ * @returns {(req: import("node:http").IncomingMessage, callback: (err: string|null, success: boolean) => void) => void}
+ */
+export function originGuard(allowedOrigins) {
+  const allowed = new Set(allowedOrigins.filter(Boolean));
+  return (req, callback) => {
+    const origin = req.headers.origin;
+    if (!origin || allowed.size === 0 || allowed.has(origin)) {
+      return callback(null, true);
+    }
+    logger.warn(
+      { origin },
+      "Rejected a socket connection from an unlisted origin",
+    );
+    return callback("origin_not_allowed", false);
+  };
+}
+
+export default { requireSocketAuth, originGuard };

@@ -22,21 +22,83 @@ export function sendSuccess(
   return res.status(statusCode).json(response);
 }
 
+/** What a client sees instead of an internal error's own text. */
+const GENERIC_ERROR = "An unexpected error occurred";
+
 /**
- * Send an error response
+ * Signatures of a message that came from the database driver, the runtime, or
+ * a stack trace rather than from a deliberate `sendError(res, "…")` string.
+ *
+ * Controllers pass `err.message` straight through in dozens of places, so the
+ * two cannot be told apart by type — a driver message and hand-written copy
+ * are both strings. Matching on content is what distinguishes them.
+ *
+ * Leaking these tells an attacker the collection names, the index names, the
+ * absolute paths on disk, and the library versions.
+ */
+const INTERNAL_ERROR_PATTERNS = [
+  /\bE11000\b/, // duplicate key: names the collection and the index
+  /Cast to \w+ failed/i, // Mongoose CastError: names the field and model
+  /Mongo(Server|Network|Parse|Runtime)?Error/i,
+  /ValidationError:/,
+  /\n\s+at\s/, // a stack trace
+  /(?:^|\s)\/(?:home|app|usr|var|root|Users)\//, // absolute paths
+  /\b(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET)\b/,
+  /\bnode_modules\b/,
+];
+
+/**
+ * @param {unknown} error
+ * @returns {{message: string, statusCode: number|null}} a client-safe message,
+ *   plus the status code the error implies when it has an obvious one
+ */
+function describeError(error) {
+  const raw =
+    typeof error === "string" ? error : error?.message || "An error occurred";
+
+  // Two driver errors have a clear HTTP meaning. Mapping them is both correct
+  // HTTP and the reason their raw text never has to be shown.
+  if (error?.code === 11000 || /\bE11000\b/.test(raw)) {
+    return { message: "That already exists", statusCode: 409 };
+  }
+  if (error?.name === "CastError" || /Cast to \w+ failed/i.test(raw)) {
+    return { message: "Invalid identifier", statusCode: 400 };
+  }
+
+  if (INTERNAL_ERROR_PATTERNS.some((pattern) => pattern.test(raw))) {
+    return { message: GENERIC_ERROR, statusCode: null };
+  }
+  return { message: raw, statusCode: null };
+}
+
+/**
+ * Send an error response.
+ *
+ * Messages are specific in the logs and generic in the response: a controller
+ * that hands this an internal error gets a safe message on the wire, while
+ * deliberate copy ("Campaign name is required") passes through untouched.
+ * Outside production nothing is redacted, because a developer debugging a 500
+ * needs the driver's own words.
  */
 export function sendError(res, error, statusCode = 500, details = null) {
-  const response = {
-    success: false,
-    error:
-      typeof error === "string" ? error : error.message || "An error occurred",
-  };
+  const isProduction = process.env.NODE_ENV === "production";
+  const described = isProduction
+    ? describeError(error)
+    : {
+        message:
+          typeof error === "string"
+            ? error
+            : error?.message || "An error occurred",
+        statusCode: null,
+      };
 
-  if (details && process.env.NODE_ENV !== "production") {
+  const response = { success: false, error: described.message };
+
+  if (details && !isProduction) {
     response.details = details;
   }
 
-  return res.status(statusCode).json(response);
+  return res.status(described.statusCode ?? statusCode).json(response);
 }
 
 /**

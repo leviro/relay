@@ -8,6 +8,7 @@
 
 export * from "./apiKey.js";
 export * from "./audit.js";
+export * from "./backup.js";
 export * from "./campaign.js";
 export * from "./common.js";
 export * from "./contact.js";

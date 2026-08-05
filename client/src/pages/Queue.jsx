@@ -8,10 +8,12 @@ import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import {
+  formatCount,
   formatDateTime,
   parseDate,
   toDateTimeLocalValue,
 } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import socket from "../lib/socket.js";
 
 const FILTERS = [
@@ -23,7 +25,9 @@ const FILTERS = [
   "failed",
 ];
 const PLATFORM_FILTERS = [
-  { key: "all", label: "All", icon: "fa-layer-group" },
+  { key: "all", labelKey: "common.all", icon: "fa-layer-group" },
+  // Product names are not translated — an Arabic operator looks for
+  // "WhatsApp", the same word the app itself shows.
   { key: "whatsapp", label: "WhatsApp", icon: "fa-whatsapp", brand: true },
   { key: "telegram", label: "Telegram", icon: "fa-telegram", brand: true },
 ];
@@ -53,31 +57,28 @@ const PAGE_SIZE = 20;
 const STATS = [
   {
     key: "pending",
-    label: "Pending",
     icon: "fa-clock-rotate-left",
     color: "text-primary",
   },
   {
     key: "processing",
-    label: "Processing",
     icon: "fa-spinner",
     color: "text-warning",
   },
   {
     key: "completed",
-    label: "Completed",
     icon: "fa-circle-check",
     color: "text-success",
   },
   {
     key: "failed",
-    label: "Failed",
     icon: "fa-circle-xmark",
     color: "text-error",
   },
 ];
 
 export default function Queue() {
+  const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const modal = useRef(null);
   const [data, setData] = useState({
@@ -105,13 +106,13 @@ export default function Queue() {
       const response = await api(`/queue?${query}`);
       const result = await response.json();
       if (!result.success)
-        throw new Error(result.error || "Failed to load queue");
+        throw new Error(result.error || t("queue.loadFailed"));
       setData(result.data);
       setError(null);
     } catch (loadError) {
       setError(loadError.message);
     }
-  }, [page, status, platform]);
+  }, [page, status, platform, t]);
 
   useEffect(() => {
     loadQueue();
@@ -155,7 +156,8 @@ export default function Queue() {
     try {
       const response = await api(path, options);
       const result = await response.json();
-      if (!result.success) throw new Error(result.error || "Request failed");
+      if (!result.success)
+        throw new Error(result.error || t("queue.requestFailed"));
       setError(null);
       await loadQueue();
       if (successMessage) notify(successMessage, "success");
@@ -191,7 +193,7 @@ export default function Queue() {
 
   function submitReschedule() {
     if (!rescheduleDate) {
-      notify("Please select a date and time", "error");
+      notify(t("queue.pickDateTime"), "error");
       return;
     }
     modal.current?.close();
@@ -208,7 +210,7 @@ export default function Queue() {
           scheduleAt: parseDate(rescheduleDate)?.toISOString(),
         }),
       },
-      "Job rescheduled successfully",
+      t("queue.rescheduled"),
     );
   }
 
@@ -231,18 +233,16 @@ export default function Queue() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-list-check text-primary" />
-              Message Queue
+              {t("queue.title")}
             </h1>
-            <p className="text-base-content/60 mt-1">
-              Manage and monitor your message jobs
-            </p>
+            <p className="text-base-content/60 mt-1">{t("queue.subtitle")}</p>
           </div>
           <Link
             to="/compose"
             className="btn btn-primary gap-2 w-full sm:w-auto"
           >
             <i className="fa-solid fa-plus" />
-            Compose New
+            {t("queue.composeNew")}
           </Link>
         </div>
 
@@ -255,9 +255,11 @@ export default function Queue() {
               <div className={`stat-figure ${stat.color}`}>
                 <i className={`fa-solid ${stat.icon} text-2xl`} />
               </div>
-              <div className="stat-title text-xs">{stat.label}</div>
+              <div className="stat-title text-xs">
+                {t(`jobStatus.${stat.key}`)}
+              </div>
               <div className={`stat-value ${stat.color} text-2xl`}>
-                {data.stats[stat.key] || 0}
+                {formatCount(data.stats[stat.key] || 0)}
               </div>
             </div>
           ))}
@@ -272,7 +274,7 @@ export default function Queue() {
               onClick={() => setFilter(filter)}
             >
               <i className={`fa-solid ${FILTER_ICONS[filter]}`} />
-              {filter[0].toUpperCase() + filter.slice(1)}
+              {filter === "all" ? t("common.all") : t(`jobStatus.${filter}`)}
             </button>
           ))}
         </div>
@@ -288,7 +290,7 @@ export default function Queue() {
               <i
                 className={`${entry.brand ? "fa-brands" : "fa-solid"} ${entry.icon}`}
               />
-              {entry.label}
+              {entry.label ?? t(entry.labelKey)}
             </button>
           ))}
         </div>
@@ -311,18 +313,24 @@ export default function Queue() {
           <div className="card-body flex flex-col p-0 gap-0">
             <DataTable
               columns={[
-                { label: "Job ID", className: "hidden md:table-cell" },
-                "To",
-                "Type",
-                { label: "Source", className: "hidden lg:table-cell" },
-                "Status",
-                { label: "Attempts", className: "hidden lg:table-cell" },
-                { label: "Created", className: "hidden md:table-cell" },
-                { label: "Actions", className: "text-right" },
+                { label: t("queue.jobId"), className: "hidden md:table-cell" },
+                t("dashboard.columnTo"),
+                t("common.type"),
+                { label: t("queue.source"), className: "hidden lg:table-cell" },
+                t("common.status"),
+                {
+                  label: t("queue.attempts"),
+                  className: "hidden lg:table-cell",
+                },
+                {
+                  label: t("queue.created"),
+                  className: "hidden md:table-cell",
+                },
+                { label: t("common.actions"), className: "text-end" },
               ]}
               empty={data.jobs.length === 0}
               emptyIcon="fa-list-check"
-              emptyText="No messages in queue"
+              emptyText={t("queue.empty")}
               containerClassName="flex-1 overflow-x-auto px-2 sm:px-6"
               tableClassName="table table-zebra w-full"
             >
@@ -335,17 +343,17 @@ export default function Queue() {
                     onCancel={() =>
                       confirmMutation({
                         title: job.recurrence
-                          ? "Cancel recurring series?"
-                          : "Cancel queued message?",
+                          ? t("queue.cancelSeriesTitle")
+                          : t("queue.cancelTitle"),
                         message: job.recurrence
-                          ? "This occurrence and all future deliveries in the recurring series will stop."
-                          : "This message will be removed from the delivery queue.",
-                        confirmLabel: "Cancel message",
+                          ? t("queue.cancelSeriesBody")
+                          : t("queue.cancelBody"),
+                        confirmLabel: t("queue.cancelConfirm"),
                         path: isTelegram
                           ? `/telegram/messages/${job.job_id}/cancel`
                           : `/queue/${job.job_id}/cancel`,
                         options: { method: "POST" },
-                        successMessage: "Job cancelled successfully",
+                        successMessage: t("queue.cancelled"),
                       })
                     }
                     // Telegram has no delete-record endpoint yet (its own
@@ -356,25 +364,22 @@ export default function Queue() {
                         ? null
                         : () =>
                             confirmMutation({
-                              title: "Delete queue record?",
-                              message:
-                                "This job and its stored delivery details will be permanently deleted.",
-                              confirmLabel: "Delete job",
+                              title: t("queue.deleteTitle"),
+                              message: t("queue.deleteBody"),
+                              confirmLabel: t("queue.deleteConfirm"),
                               path: `/queue/${job.job_id}`,
                               options: { method: "DELETE" },
-                              successMessage: "Job deleted successfully",
+                              successMessage: t("queue.deleted"),
                             })
                     }
                     onStatusDelete={() =>
                       confirmMutation({
-                        title: "Delete WhatsApp status?",
-                        message:
-                          "The status will be removed from WhatsApp for every viewer.",
-                        confirmLabel: "Delete status",
+                        title: t("queue.deleteStatusTitle"),
+                        message: t("queue.deleteStatusBody"),
+                        confirmLabel: t("queue.deleteStatusConfirm"),
                         path: `/queue/${job.job_id}/status`,
                         options: { method: "DELETE" },
-                        successMessage:
-                          "Status deleted from WhatsApp successfully",
+                        successMessage: t("queue.statusDeleted"),
                       })
                     }
                     onReschedule={() => openReschedule(job)}
@@ -392,11 +397,11 @@ export default function Queue() {
                       className="join-item btn"
                       onClick={() => setPage(data.currentPage - 1)}
                     >
-                      Previous
+                      {t("common.previous")}
                     </button>
                   )}
                   <button type="button" className="join-item btn btn-disabled">
-                    Page {data.currentPage}
+                    {t("queue.pageNumber", { page: data.currentPage })}
                   </button>
                   {data.jobs.length === PAGE_SIZE && (
                     <button
@@ -404,7 +409,7 @@ export default function Queue() {
                       className="join-item btn"
                       onClick={() => setPage(data.currentPage + 1)}
                     >
-                      Next
+                      {t("common.next")}
                     </button>
                   )}
                 </div>
@@ -413,7 +418,7 @@ export default function Queue() {
               <div className="flex justify-center border-t border-base-200 py-4">
                 <Link to="/compose" className="btn btn-primary gap-2">
                   <i className="fa-solid fa-pen-to-square" />
-                  Send a message
+                  {t("queue.sendMessage")}
                 </Link>
               </div>
             )}
@@ -424,11 +429,11 @@ export default function Queue() {
           <div className="modal-box">
             <h3 className="font-bold text-lg flex items-center gap-2">
               <i className="fa-solid fa-calendar-pen text-primary" />
-              Reschedule Message
+              {t("queue.rescheduleTitle")}
             </h3>
             <div className="form-control mt-4">
               <label htmlFor="new-schedule-time" className="label">
-                <span>New Schedule Time</span>
+                <span>{t("queue.newScheduleTime")}</span>
               </label>
               <input
                 id="new-schedule-time"
@@ -445,7 +450,7 @@ export default function Queue() {
                 className="btn"
                 onClick={() => modal.current?.close()}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -453,11 +458,11 @@ export default function Queue() {
                 onClick={submitReschedule}
               >
                 <i className="fa-solid fa-check" />
-                Reschedule
+                {t("queue.reschedule")}
               </button>
             </div>
           </div>
-          <ModalBackdrop modalRef={modal} label="Close reschedule dialog" />
+          <ModalBackdrop modalRef={modal} label={t("queue.closeReschedule")} />
         </dialog>
 
         <ToastHost toasts={toasts} onDismiss={dismiss} />
@@ -474,6 +479,8 @@ function JobRow({
   onReschedule,
   showStatusDelete,
 }) {
+  const { t } = useTranslation();
+
   return (
     <>
       <tr className="hover">
@@ -489,7 +496,7 @@ function JobRow({
                 className={`fa-brands ${job.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs shrink-0`}
                 title={job.platform === "telegram" ? "Telegram" : "WhatsApp"}
               />
-              {job.recipient_name || "Unknown"}
+              {job.recipient_name || t("common.unknown")}
             </span>
             <span className="text-xs text-base-content/60">
               {job.recipient_phone}
@@ -500,12 +507,14 @@ function JobRow({
           <div className="flex flex-col items-start gap-1">
             <span className="badge badge-outline gap-1">
               <i className={`fa-solid ${TYPE_ICONS[job.type] || "fa-file"}`} />
-              {job.type}
+              {t(`messageType.${job.type}`, { defaultValue: job.type })}
             </span>
             {job.recurrence && (
               <span className="badge badge-primary badge-sm gap-1 capitalize">
                 <i className="fa-solid fa-repeat" />
-                {job.recurrence}
+                {t(`recurrence.${job.recurrence}`, {
+                  defaultValue: job.recurrence,
+                })}
               </span>
             )}
           </div>
@@ -517,42 +526,42 @@ function JobRow({
             </span>
           ) : (
             <span className="badge badge-ghost badge-sm gap-1">
-              <i className="fa-solid fa-desktop" /> Dashboard
+              <i className="fa-solid fa-desktop" /> {t("nav.dashboard")}
             </span>
           )}
         </td>
         <td>
           <div className="flex items-center gap-2">
             <span className={`badge gap-1 ${STATUS_CLASSES[job.status] || ""}`}>
-              {job.status}
+              {t(`jobStatus.${job.status}`, { defaultValue: job.status })}
             </span>
             {job.status_deleted && (
               <span
                 className="badge badge-warning gap-1"
-                title="Status deleted from WhatsApp"
+                title={t("queue.statusDeletedTitle")}
               >
                 <i className="fa-solid fa-eye-slash text-xs" />
-                deleted
+                {t("queue.statusDeletedBadge")}
               </span>
             )}
           </div>
         </td>
         <td className="hidden lg:table-cell">
           {job.status === "completed"
-            ? `${job.attempts} attempt${job.attempts === 1 ? "" : "s"}`
-            : `${job.attempts}/${job.max_attempts}`}
+            ? t("queue.attemptCount", { count: job.attempts })
+            : `${formatCount(job.attempts)}/${formatCount(job.max_attempts)}`}
         </td>
         <td className="hidden md:table-cell text-sm max-w-[200px] truncate">
           {formatDateTime(job.created_at)}
         </td>
-        <td className="text-right">
-          <ActionMenu label={`Actions for message ${job.job_id}`}>
+        <td className="text-end">
+          <ActionMenu label={t("queue.rowActions", { id: job.job_id })}>
             {["pending", "scheduled"].includes(job.status) && (
               <>
                 <li>
                   <button type="button" className="gap-2" onClick={onCancel}>
                     <i className="fa-solid fa-ban text-warning" />
-                    Cancel
+                    {t("common.cancel")}
                   </button>
                 </li>
                 <li>
@@ -562,7 +571,7 @@ function JobRow({
                     onClick={onReschedule}
                   >
                     <i className="fa-solid fa-calendar-pen text-info" />
-                    Reschedule
+                    {t("queue.reschedule")}
                   </button>
                 </li>
               </>
@@ -575,7 +584,7 @@ function JobRow({
                   onClick={onStatusDelete}
                 >
                   <i className="fa-solid fa-eye-slash" />
-                  Delete Status
+                  {t("queue.deleteStatus")}
                 </button>
               </li>
             )}
@@ -587,7 +596,7 @@ function JobRow({
                   onClick={onDelete}
                 >
                   <i className="fa-solid fa-trash" />
-                  Delete
+                  {t("common.delete")}
                 </button>
               </li>
             )}
@@ -597,8 +606,8 @@ function JobRow({
       {job.last_error && (
         <tr>
           <td colSpan="8" className="text-error text-xs bg-error/10 py-2">
-            <i className="fa-solid fa-triangle-exclamation mr-2" />
-            Error: {job.last_error}
+            <i className="fa-solid fa-triangle-exclamation me-2" />
+            {t("queue.errorPrefix")} {job.last_error}
           </td>
         </tr>
       )}

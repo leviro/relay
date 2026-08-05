@@ -315,6 +315,9 @@ async function uploadNewsletterMedia(
           Origin: DEFAULT_ORIGIN,
         },
         body,
+        // Each host gets its own deadline; without one a silent host makes the
+        // loop below hang instead of failing over to the next one.
+        signal: AbortSignal.timeout(NEWSLETTER_UPLOAD_TIMEOUT_MS),
       });
       const text = await res.text();
       if (!res.ok) {
@@ -345,6 +348,12 @@ async function uploadNewsletterMedia(
   throw lastErr || new Error("Newsletter media upload failed on all hosts");
 }
 
+/** Per-host deadline for a newsletter media upload. */
+const NEWSLETTER_UPLOAD_TIMEOUT_MS = 120_000;
+/** Deadline and size ceiling for reading remote media back for a thumbnail. */
+const MEDIA_PROBE_TIMEOUT_MS = 30_000;
+const MEDIA_PROBE_MAX_BYTES = 32 * 1024 * 1024;
+
 /**
  * Resolve message content media into something the thumbnail/duration helpers
  * accept: a local file path (required by ffmpeg for video) or a Buffer.
@@ -361,9 +370,25 @@ async function resolveMediaSource(media, kind) {
   if (!/^https?:\/\//i.test(url)) return url; // local upload path
   if (kind === "video") return null; // would mean downloading the whole video
 
-  const res = await fetch(url);
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(MEDIA_PROBE_TIMEOUT_MS),
+  });
   if (!res.ok) return null;
-  return Buffer.from(await res.arrayBuffer());
+
+  // The body is read into memory to compute a thumbnail, so its size has to be
+  // capped before the read, not after — `arrayBuffer()` on an unbounded
+  // response is an out-of-memory waiting for a large enough file.
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MEDIA_PROBE_MAX_BYTES) {
+    logger.warn(
+      { url: url.slice(0, 120), declared },
+      "Skipping media metadata probe — remote file is larger than the cap",
+    );
+    return null;
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.length > MEDIA_PROBE_MAX_BYTES) return null;
+  return buffer;
 }
 
 /**

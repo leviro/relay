@@ -8,23 +8,49 @@
  *
  * Canonical syntax (what the user types, and what is stored):
  *
- *   **bold**   *italic* or _italic_   ~~strike~~   `code`   ```block```
+ *   **bold**   __italic__   ~~strike~~   `code`   ```js … ```
+ *
+ * `*italic*` and `_italic_` still parse as italic for drafts written before
+ * `__italic__` became canonical, but the toolbar only ever writes `__`.
  */
 
 const TOKEN_PATTERNS = [
-  { type: "codeBlock", regex: /^```([\s\S]*?)```/ },
+  {
+    type: "codeBlock",
+    regex: /^```([A-Za-z0-9_+#.-]*)[ \t]*\r?\n([\s\S]*?)```/,
+    build: (match) => ({
+      type: "codeBlock",
+      language: match[1] || "",
+      value: stripTrailingNewline(match[2]),
+    }),
+  },
+  // ```code``` on a single line is WhatsApp's own monospace syntax, not a
+  // fenced block — parsed as inline code so an imported WhatsApp template
+  // round-trips back to the text it came from.
+  { type: "code", regex: /^```([\s\S]*?)```/ },
   { type: "code", regex: /^`([^`\n]+)`/ },
   { type: "bold", regex: /^\*\*([\s\S]+?)\*\*/ },
   { type: "strike", regex: /^~~([\s\S]+?)~~/ },
+  { type: "italic", regex: /^__([\s\S]+?)__/ },
   { type: "italic", regex: /^\*([^*\n]+?)\*/ },
   { type: "italic", regex: /^_([^_\n]+?)_/ },
 ];
 
+const MARKER_START = new Set(["`", "*", "~", "_"]);
+
 const LITERAL_TYPES = new Set(["code", "codeBlock"]);
 
 /**
+ * @param {string} value
+ * @returns {string}
+ */
+function stripTrailingNewline(value) {
+  return String(value ?? "").replace(/\r?\n$/, "");
+}
+
+/**
  * @param {string} input
- * @returns {{type: string, value?: string, children?: any[]}[]}
+ * @returns {{type: string, value?: string, language?: string, children?: any[]}[]}
  */
 export function parseRichText(input) {
   const source = String(input ?? "");
@@ -40,18 +66,28 @@ export function parseRichText(input) {
   };
 
   while (index < source.length) {
+    if (!MARKER_START.has(source[index])) {
+      text += source[index];
+      index += 1;
+      continue;
+    }
+
     const rest = source.slice(index);
     let matched = false;
 
-    for (const { type, regex } of TOKEN_PATTERNS) {
+    for (const { type, regex, build } of TOKEN_PATTERNS) {
       const match = regex.exec(rest);
       if (!match) continue;
       flushText();
-      nodes.push(
-        LITERAL_TYPES.has(type)
-          ? { type, value: match[1] }
-          : { type, children: parseRichText(match[1]) },
-      );
+      if (build) {
+        nodes.push(build(match));
+      } else {
+        nodes.push(
+          LITERAL_TYPES.has(type)
+            ? { type, value: match[1] }
+            : { type, children: parseRichText(match[1]) },
+        );
+      }
       index += match[0].length;
       matched = true;
       break;
@@ -85,8 +121,9 @@ export function toWhatsApp(input) {
           case "strike":
             return `~${render(node.children ?? [])}~`;
           case "code":
-          case "codeBlock":
             return `\`\`\`${node.value ?? ""}\`\`\``;
+          case "codeBlock":
+            return `\`\`\`\n${node.value ?? ""}\n\`\`\``;
           default:
             return "";
         }
@@ -123,7 +160,7 @@ export function toTelegram(input) {
           case "code":
             return `\`${escapeCode(node.value)}\``;
           case "codeBlock":
-            return `\`\`\`\n${escapeCode(node.value)}\n\`\`\``;
+            return `\`\`\`${node.language || ""}\n${escapeCode(node.value)}\n\`\`\``;
           default:
             return "";
         }
@@ -162,9 +199,11 @@ export function toPreviewHtml(input) {
           case "strike":
             return `<s>${render(node.children ?? [])}</s>`;
           case "code":
-            return `<code>${escapeHtml(node.value)}</code>`;
+            return `<code class="rt-code">${escapeHtml(node.value)}</code>`;
           case "codeBlock":
-            return `<pre><code>${escapeHtml(node.value)}</code></pre>`;
+            return `<pre class="rt-pre"${
+              node.language ? ` data-lang="${escapeHtml(node.language)}"` : ""
+            }><code>${escapeHtml(node.value)}</code></pre>`;
           default:
             return "";
         }
@@ -189,21 +228,43 @@ export function toPlainText(input) {
   return render(parseRichText(input));
 }
 
-/** The markers each style uses in the canonical syntax. */
+/**
+ * The markers each style uses in the canonical syntax.
+ *
+ * Italic is `__`, not `*`: with `**bold**` in the same syntax, a single-`*`
+ * italic marker makes the toggle ambiguous — wrapping a bold run in `*…*`
+ * produces `***x***`, and un-toggling it strips one `*` off each side of the
+ * bold markers instead.
+ */
 export const MARKERS = {
   bold: { prefix: "**", suffix: "**", label: "Bold", icon: "fa-bold" },
-  italic: { prefix: "*", suffix: "*", label: "Italic", icon: "fa-italic" },
+  italic: { prefix: "__", suffix: "__", label: "Italic", icon: "fa-italic" },
   strike: {
     prefix: "~~",
     suffix: "~~",
     label: "Strikethrough",
     icon: "fa-strikethrough",
   },
-  code: { prefix: "`", suffix: "`", label: "Monospace", icon: "fa-code" },
+  code: { prefix: "`", suffix: "`", label: "Inline code", icon: "fa-code" },
+  codeBlock: {
+    prefix: "```\n",
+    suffix: "\n```",
+    label: "Code block",
+    icon: "fa-file-code",
+    // Fences must own whole lines, so the insertion is nudged onto its own.
+    block: true,
+  },
 };
 
 /**
  * Wrap (or unwrap) the current selection in a textarea with a style's markers.
+ *
+ * Three cases are handled, which is what makes the toolbar buttons behave like
+ * a toggle rather than an "add more markers" button:
+ *
+ *  1. the markers sit just outside the selection (`**|bold|**`) — strip them;
+ *  2. the selection includes them (`|**bold**|`) — strip them;
+ *  3. neither — wrap.
  *
  * @param {string} value current text
  * @param {number} start selection start
@@ -219,11 +280,11 @@ export function applyMarker(value, start, end, style) {
   const selected = value.slice(start, end);
   const after = value.slice(end);
 
-  // Toggling off: the selection is already wrapped, so strip the markers.
+  // Case 1: already wrapped, markers outside the selection.
   if (
+    selected &&
     before.endsWith(marker.prefix) &&
-    after.startsWith(marker.suffix) &&
-    selected
+    after.startsWith(marker.suffix)
   ) {
     return {
       value:
@@ -235,9 +296,34 @@ export function applyMarker(value, start, end, style) {
     };
   }
 
+  // Case 2: already wrapped, markers inside the selection.
+  if (
+    selected.length > marker.prefix.length + marker.suffix.length &&
+    selected.startsWith(marker.prefix) &&
+    selected.endsWith(marker.suffix)
+  ) {
+    const inner = selected.slice(
+      marker.prefix.length,
+      selected.length - marker.suffix.length,
+    );
+    return {
+      value: before + inner + after,
+      selectionStart: start,
+      selectionEnd: start + inner.length,
+    };
+  }
+
+  // Case 3: wrap. A block marker needs its fences on their own lines, so a
+  // newline is inserted first when the cursor isn't already at a line start.
+  const leadingBreak =
+    marker.block && before && !before.endsWith("\n") ? "\n" : "";
+  const trailingBreak =
+    marker.block && after && !after.startsWith("\n") ? "\n" : "";
+  const openMarker = leadingBreak + marker.prefix;
+
   return {
-    value: `${before}${marker.prefix}${selected}${marker.suffix}${after}`,
-    selectionStart: start + marker.prefix.length,
-    selectionEnd: end + marker.prefix.length,
+    value: `${before}${openMarker}${selected}${marker.suffix}${trailingBreak}${after}`,
+    selectionStart: start + openMarker.length,
+    selectionEnd: end + openMarker.length,
   };
 }

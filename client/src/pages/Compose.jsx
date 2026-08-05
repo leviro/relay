@@ -11,28 +11,65 @@ import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
-import { formatCount } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import { toWhatsApp } from "../lib/richText.js";
 
 const TARGET_OPTIONS = [
-  { id: "contact", label: "WA Contact", icon: "fa-solid fa-user" },
+  {
+    id: "contact",
+    labelKey: "compose.targetContact",
+    icon: "fa-solid fa-user",
+  },
   {
     id: "local_contact",
-    label: "Local Contact",
+    labelKey: "compose.targetLocalContact",
     icon: "fa-solid fa-address-book",
   },
-  { id: "group", label: "WA Group", icon: "fa-solid fa-users" },
+  { id: "group", labelKey: "compose.targetGroup", icon: "fa-solid fa-users" },
   {
     id: "contact_group",
-    label: "Local Group",
+    labelKey: "compose.targetLocalGroup",
     icon: "fa-solid fa-folder-open",
   },
-  { id: "label", label: "Label", icon: "fa-solid fa-tag" },
-  { id: "channel", label: "Channel", icon: "fa-solid fa-bullhorn" },
-  { id: "status", label: "My Status", icon: "fa-solid fa-circle-dot" },
-  { id: "custom", label: "Manual", icon: "fa-solid fa-phone" },
-  { id: "jid", label: "Custom JID", icon: "fa-solid fa-code" },
+  { id: "label", labelKey: "compose.targetLabel", icon: "fa-solid fa-tag" },
+  {
+    id: "channel",
+    labelKey: "compose.targetChannel",
+    icon: "fa-solid fa-bullhorn",
+  },
+  {
+    id: "status",
+    labelKey: "compose.targetStatus",
+    icon: "fa-solid fa-circle-dot",
+  },
+  { id: "custom", labelKey: "compose.targetManual", icon: "fa-solid fa-phone" },
+  { id: "jid", labelKey: "compose.targetJid", icon: "fa-solid fa-code" },
 ];
+
+/** The two Telegram identities a message can be sent from. */
+const TELEGRAM_IDENTITIES = [
+  {
+    key: "bot",
+    labelKey: "campaign.bot",
+    icon: "fa-robot",
+    hintKey: "compose.botHint",
+  },
+  {
+    key: "personal",
+    labelKey: "compose.myAccount",
+    icon: "fa-user-shield",
+    hintKey: "compose.personalHint",
+  },
+];
+
+/**
+ * Message types WhatsApp refuses for a given target. A channel takes no
+ * documents; a status update takes neither documents nor albums.
+ */
+const UNSUPPORTED_TYPES_BY_TARGET = {
+  channel: ["document"],
+  status: ["document", "album"],
+};
 
 const ACCEPT_TYPES = {
   image: "image/jpeg,image/png,image/gif,image/webp",
@@ -75,11 +112,16 @@ function defaultScheduleTime() {
 }
 
 export default function Compose() {
+  const { t } = useTranslation();
   const [pageData, setPageData] = useState(null);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
   const [sendPlatforms, setSendPlatforms] = useState("whatsapp");
+  // Which Telegram identity sends: the bot, or the connected personal
+  // account. They have separate chat lists, so switching clears the picked
+  // chat rather than leaving an id the other identity cannot address.
+  const [telegramIdentity, setTelegramIdentity] = useState("bot");
   const [telegramChatId, setTelegramChatId] = useState("");
 
   const [targetType, setTargetType] = useState("contact");
@@ -122,32 +164,37 @@ export default function Compose() {
         const data = await apiJson("/compose");
         setPageData(data);
       } catch (err) {
-        setError(err.message || "Failed to load compose page");
+        setError(err.message || t("compose.loadFailed"));
       }
     }
     load();
-  }, []);
+  }, [t]);
 
-  // Reset dependent state when target type changes (mirrors old $watch("targetType")).
-  // Deliberately keyed on targetType alone: the helpers only touch refs and
-  // functional setState, and including their (per-render) identities would
-  // re-run this on every render.
+  // Reset state that belongs to the previous target (mirrors old
+  // $watch("targetType")). Deliberately keyed on targetType alone: the helpers
+  // only touch refs and functional setState, and including their (per-render)
+  // identities would re-run this on every render.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     if (targetType !== "custom") destroyPhoneInput();
     if (targetType !== "label") setLabelChats([]);
-    if (targetType === "channel" && messageType === "document") {
-      setMessageType("text");
-      clearAllMedia();
-    }
-    if (
-      targetType === "status" &&
-      ["document", "album"].includes(messageType)
-    ) {
-      setMessageType("text");
-      clearAllMedia();
-    }
   }, [targetType]);
+
+  // Correct a target/type pair WhatsApp doesn't accept, however it arose.
+  //
+  // The buttons for the unsupported types aren't rendered for these targets,
+  // so the pair can only appear from something that sets the type without
+  // going through them: switching the target while a type is already picked,
+  // or loading a template whose own type is a document. Keying this on both
+  // values is what covers the second path — keyed on `targetType` alone (as it
+  // was) a document template loaded onto a channel stayed selected, invisibly,
+  // until the server rejected the send.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clearAllMedia is re-created each render; the two state values are the real trigger
+  useEffect(() => {
+    if (!UNSUPPORTED_TYPES_BY_TARGET[targetType]?.includes(messageType)) return;
+    setMessageType("text");
+    clearAllMedia();
+  }, [targetType, messageType]);
 
   function initPhoneInput() {
     if (phoneInputInstanceRef.current || !phoneInputRef.current) return;
@@ -223,6 +270,25 @@ export default function Compose() {
   useEffect(() => {
     if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
   }, [messageType, wantsTelegram]);
+
+  // Land on whichever Telegram identity is actually connected. Defaulting to
+  // "Bot" when only the personal account is linked leaves the form pointing at
+  // a disabled tab with an empty chat list, which reads as broken.
+  useEffect(() => {
+    if (!pageData) return;
+    const { telegramConnected, telegramPersonalConnected } = pageData;
+    setTelegramIdentity((current) => {
+      if (current === "bot" && !telegramConnected && telegramPersonalConnected)
+        return "personal";
+      if (
+        current === "personal" &&
+        !telegramPersonalConnected &&
+        telegramConnected
+      )
+        return "bot";
+      return current;
+    });
+  }, [pageData]);
 
   function setMsgType(type) {
     setMessageType(type);
@@ -371,6 +437,7 @@ export default function Compose() {
   function resetComposeForm() {
     destroyPhoneInput();
     setSendPlatforms("whatsapp");
+    setTelegramIdentity("bot");
     setTelegramChatId("");
     setTargetType("contact");
     setTarget("");
@@ -397,7 +464,10 @@ export default function Compose() {
     setSuccess(null);
     const formData = new FormData();
     formData.append("sendPlatforms", sendPlatforms);
-    if (wantsTelegram) formData.append("telegramChatId", telegramChatId);
+    if (wantsTelegram) {
+      formData.append("telegramChatId", telegramChatId);
+      formData.append("telegramIdentity", telegramIdentity);
+    }
 
     if (wantsWhatsAppTarget) {
       formData.append("targetType", targetType);
@@ -440,9 +510,7 @@ export default function Compose() {
         setError(null);
         const baseMessage =
           data.message ||
-          (isScheduled
-            ? "Message scheduled successfully."
-            : "Message queued successfully.");
+          (isScheduled ? t("compose.scheduled") : t("compose.queued"));
         resetComposeForm();
         setSuccess(
           data.data?.telegramWarning
@@ -450,10 +518,10 @@ export default function Compose() {
             : baseMessage,
         );
       } else {
-        setError(data.error || "Failed to send message");
+        setError(data.error || t("compose.sendFailed"));
       }
     } catch {
-      setError("Network error");
+      setError(t("compose.networkError"));
     } finally {
       setLoading(false);
     }
@@ -486,7 +554,20 @@ export default function Compose() {
     connectionState,
     telegramChats = [],
     telegramConnected = false,
+    telegramUserChats = [],
+    telegramPersonalConnected = false,
   } = pageData;
+
+  const anyTelegramConnected = telegramConnected || telegramPersonalConnected;
+  const telegramChatOptions =
+    telegramIdentity === "personal"
+      ? telegramUserChats.map((chat) => ({
+          value: chat.chatId,
+          label: chat.label,
+        }))
+      : telegramChats
+          .filter((chat) => chat.canPost)
+          .map((chat) => ({ value: chat.chatId, label: chat.label }));
 
   const waConnected = connectionState?.status === "connected";
   // "Never connected" vs "was connected, offline now" — the former has
@@ -508,11 +589,9 @@ export default function Compose() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-pen-to-square text-primary" />
-              New Broadcast
+              {t("compose.title")}
             </h1>
-            <p className="text-base-content/60 mt-1">
-              Compose and schedule your WhatsApp campaigns.
-            </p>
+            <p className="text-base-content/60 mt-1">{t("compose.subtitle")}</p>
           </div>
           {connectionState?.status !== "connected" ? (
             <div
@@ -521,20 +600,18 @@ export default function Compose() {
             >
               <i className="fa-solid fa-triangle-exclamation text-xl" />
               <div>
-                <h3 className="font-bold">Device Disconnected!</h3>
-                <div className="text-xs">
-                  Messages will be queued until reconnection.
-                </div>
+                <h3 className="font-bold">{t("compose.deviceOffline")}</h3>
+                <div className="text-xs">{t("compose.deviceOfflineHint")}</div>
               </div>
               <Link to="/session" className="btn btn-sm btn-ghost gap-2">
                 <i className="fa-solid fa-plug" />
-                Connect
+                {t("common.connect")}
               </Link>
             </div>
           ) : (
             <div className="badge badge-success gap-2 p-3 font-semibold text-success-content">
               <div className="w-2 h-2 rounded-full bg-success-content animate-pulse" />
-              Online
+              {t("compose.online")}
             </div>
           )}
         </div>
@@ -547,7 +624,7 @@ export default function Compose() {
               type="button"
               className="btn btn-sm btn-ghost"
               onClick={() => setError(null)}
-              aria-label="Dismiss error"
+              aria-label={t("common.dismissError")}
             >
               <i className="fa-solid fa-xmark" />
             </button>
@@ -562,7 +639,7 @@ export default function Compose() {
               type="button"
               className="btn btn-sm btn-ghost"
               onClick={() => setSuccess(null)}
-              aria-label="Dismiss confirmation"
+              aria-label={t("compose.dismissConfirmation")}
             >
               <i className="fa-solid fa-xmark" />
             </button>
@@ -576,7 +653,7 @@ export default function Compose() {
                 <div className="card-body">
                   <h2 className="card-title text-sm uppercase tracking-wide opacity-70 mb-4 flex items-center gap-2">
                     <i className="fa-solid fa-users text-primary" />
-                    1. Select Recipient
+                    {t("compose.step1")}
                   </h2>
 
                   <div
@@ -595,12 +672,14 @@ export default function Compose() {
                     <button
                       type="button"
                       role="tab"
-                      disabled={messageType === "album" || !telegramConnected}
+                      disabled={
+                        messageType === "album" || !anyTelegramConnected
+                      }
                       title={
-                        !telegramConnected
-                          ? "Connect Telegram first"
+                        !anyTelegramConnected
+                          ? t("compose.connectTelegramFirst")
                           : messageType === "album"
-                            ? "Albums are WhatsApp-only"
+                            ? t("compose.albumsWhatsAppOnly")
                             : undefined
                       }
                       className={`tab gap-2 ${sendPlatforms === "both" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
@@ -609,17 +688,19 @@ export default function Compose() {
                       <i className="fa-brands fa-whatsapp" />
                       <span>+</span>
                       <i className="fa-brands fa-telegram" />
-                      Both
+                      {t("compose.both")}
                     </button>
                     <button
                       type="button"
                       role="tab"
-                      disabled={messageType === "album" || !telegramConnected}
+                      disabled={
+                        messageType === "album" || !anyTelegramConnected
+                      }
                       title={
-                        !telegramConnected
-                          ? "Connect Telegram first"
+                        !anyTelegramConnected
+                          ? t("compose.connectTelegramFirst")
                           : messageType === "album"
-                            ? "Albums are WhatsApp-only"
+                            ? t("compose.albumsWhatsAppOnly")
                             : undefined
                       }
                       className={`tab gap-2 ${sendPlatforms === "telegram" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
@@ -629,14 +710,14 @@ export default function Compose() {
                       Telegram
                     </button>
                   </div>
-                  {!telegramConnected && (
+                  {!anyTelegramConnected && (
                     <p className="text-xs text-base-content/50 mb-4">
-                      <i className="fa-solid fa-circle-info" /> Telegram isn't
-                      connected yet.{" "}
-                      <Link to="/telegram" className="link link-primary">
-                        Set it up
+                      <i className="fa-solid fa-circle-info" />{" "}
+                      {t("compose.telegramNotConnected")}{" "}
+                      <Link to="/session" className="link link-primary">
+                        {t("compose.connectBotOrAccount")}
                       </Link>{" "}
-                      to send there too.
+                      {t("compose.toSendThereToo")}
                     </p>
                   )}
 
@@ -645,10 +726,10 @@ export default function Compose() {
                       <ConnectionGate
                         connected={waConnected}
                         everConnected={waEverConnected}
-                        title="Connect WhatsApp to see synced recipients"
-                        message="No contacts, groups, or channels have synced yet. Local contacts, custom numbers, and a manual JID still work below without a session — connecting one unlocks the rest."
+                        title={t("compose.gateTitle")}
+                        message={t("compose.gateMessage")}
                         ctaHref="/session"
-                        ctaLabel="Connect WhatsApp"
+                        ctaLabel={t("connectionGate.connectWhatsApp")}
                       />
                     </div>
                   )}
@@ -668,10 +749,10 @@ export default function Compose() {
                           >
                             <i className={`${type.icon} text-xl`} />
                             <span className="text-xs font-normal">
-                              {type.label}
+                              {t(type.labelKey)}
                             </span>
                             {targetType === type.id && (
-                              <div className="absolute top-2 right-2 text-primary-content">
+                              <div className="absolute top-2 end-2 text-primary-content">
                                 <i className="fa-solid fa-circle-check" />
                               </div>
                             )}
@@ -686,7 +767,7 @@ export default function Compose() {
                               <label htmlFor="field-9" className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-user text-primary" />
-                                  WhatsApp Contact
+                                  {t("compose.whatsAppContact")}
                                 </span>
                               </label>
                               <SearchableSelect
@@ -696,8 +777,8 @@ export default function Compose() {
                                   setTarget(value);
                                   setTargetName(option?.label || "");
                                 }}
-                                placeholder="Search contacts…"
-                                emptyText="No WhatsApp contacts synced yet"
+                                placeholder={t("compose.searchContacts")}
+                                emptyText={t("compose.noContacts")}
                                 options={contacts.map((contact) => ({
                                   value: contact.jid,
                                   label:
@@ -717,7 +798,7 @@ export default function Compose() {
                               <label htmlFor="field-8" className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-users text-primary" />
-                                  WhatsApp Group
+                                  {t("compose.whatsAppGroup")}
                                 </span>
                               </label>
                               <SearchableSelect
@@ -727,8 +808,8 @@ export default function Compose() {
                                   setTarget(value);
                                   setTargetName(option?.label || "");
                                 }}
-                                placeholder="Search groups…"
-                                emptyText="No WhatsApp groups synced yet"
+                                placeholder={t("compose.searchGroups")}
+                                emptyText={t("compose.noGroups")}
                                 options={groups.map((group) => ({
                                   value: group.jid,
                                   label: group.name || group.subject,
@@ -742,7 +823,7 @@ export default function Compose() {
                               <label htmlFor="field-7" className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-address-book text-primary" />
-                                  Local Contact
+                                  {t("compose.targetLocalContact")}
                                 </span>
                               </label>
                               <SearchableSelect
@@ -752,8 +833,8 @@ export default function Compose() {
                                   setTarget(value);
                                   setTargetName(option?.label || "");
                                 }}
-                                placeholder="Search local contacts…"
-                                emptyText="No local contacts saved yet"
+                                placeholder={t("compose.searchLocalContacts")}
+                                emptyText={t("compose.noLocalContacts")}
                                 options={localContacts.map((contact) => ({
                                   value: contact.phoneNumber,
                                   label: contact.name,
@@ -766,7 +847,7 @@ export default function Compose() {
                                   className="text-sm link link-primary gap-1"
                                 >
                                   <i className="fa-solid fa-gear" />
-                                  Manage Contacts
+                                  {t("compose.manageContacts")}
                                 </Link>
                               </div>
                             </div>
@@ -777,7 +858,7 @@ export default function Compose() {
                               <label htmlFor="field-6" className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-folder-open text-primary" />
-                                  Local Group
+                                  {t("compose.targetLocalGroup")}
                                 </span>
                               </label>
                               <SearchableSelect
@@ -787,8 +868,8 @@ export default function Compose() {
                                   setTarget(value);
                                   setTargetName(option?.label || "");
                                 }}
-                                placeholder="Search local groups…"
-                                emptyText="No local groups saved yet"
+                                placeholder={t("compose.searchLocalGroups")}
+                                emptyText={t("compose.noLocalGroups")}
                                 options={contactGroups.map((group) => ({
                                   value: `lg_${group.id}`,
                                   label: group.name,
@@ -802,7 +883,7 @@ export default function Compose() {
                               <div className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-phone text-primary" />
-                                  Phone Number
+                                  {t("compose.phoneNumber")}
                                 </span>
                               </div>
                               <div className="flex gap-2">
@@ -813,8 +894,8 @@ export default function Compose() {
                                       phoneInputRef.current = el;
                                       if (el) initPhoneInput();
                                     }}
-                                    className="input  w-full pl-10"
-                                    placeholder="Enter phone number"
+                                    className="input  w-full ps-10"
+                                    placeholder={t("compose.phonePlaceholder")}
                                     value={customNumber}
                                     onBlur={validatePhone}
                                     onChange={(event) => {
@@ -826,11 +907,11 @@ export default function Compose() {
                               </div>
                               <div className="label">
                                 <span className="text-sm opacity-70 text-wrap text-center">
-                                  Select your country, then enter the number.
+                                  {t("compose.phoneHint")}
                                 </span>
                                 {!isPhoneValid && customNumber && (
                                   <span className="text-error text-xs">
-                                    Invalid format
+                                    {t("compose.invalidFormat")}
                                   </span>
                                 )}
                               </div>
@@ -842,7 +923,7 @@ export default function Compose() {
                               <label htmlFor="field-5" className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-bullhorn text-primary" />
-                                  Channel
+                                  {t("compose.targetChannel")}
                                 </span>
                               </label>
                               <SearchableSelect
@@ -852,13 +933,15 @@ export default function Compose() {
                                   setTarget(value);
                                   setTargetName(option?.label || "");
                                 }}
-                                placeholder="Search channels…"
-                                emptyText="No WhatsApp channels synced yet"
+                                placeholder={t("compose.searchChannels")}
+                                emptyText={t("compose.noChannels")}
                                 options={channels.map((channel) => ({
                                   value: channel.jid,
                                   label: channel.name,
                                   meta: channel.subscriberCount
-                                    ? `${formatCount(channel.subscriberCount)} subs`
+                                    ? t("contacts.subsShort", {
+                                        count: channel.subscriberCount,
+                                      })
                                     : undefined,
                                 }))}
                               />
@@ -869,16 +952,9 @@ export default function Compose() {
                                 <i className="fa-solid fa-circle-info" />
                                 <div>
                                   <span className="font-semibold">
-                                    Channel Posting:
+                                    {t("compose.channelPosting")}
                                   </span>{" "}
-                                  <span>
-                                    Channels accept{" "}
-                                    <strong>
-                                      text, image, video, audio, and albums
-                                    </strong>
-                                    . Documents are not supported by WhatsApp
-                                    channels.
-                                  </span>
+                                  <span>{t("compose.channelPostingHint")}</span>
                                 </div>
                               </div>
                             </div>
@@ -893,20 +969,17 @@ export default function Compose() {
                                 <i className="fa-solid fa-skull-crossbones" />
                                 <div>
                                   <span className="font-bold">
-                                    ⚠️ Developers Only!
+                                    ⚠️ {t("compose.developersOnly")}
                                   </span>
                                   <p className="text-xs mt-1">
-                                    This feature is for advanced users who
-                                    understand WhatsApp JID formats. Incorrect
-                                    JIDs may cause errors or unexpected
-                                    behavior.
+                                    {t("compose.developersOnlyHint")}
                                   </p>
                                 </div>
                               </div>
                               <div className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-code text-primary" />
-                                  Custom JID
+                                  {t("compose.targetJid")}
                                 </span>
                               </div>
                               <div className="flex gap-2">
@@ -922,7 +995,7 @@ export default function Compose() {
                               </div>
                               <div className="label">
                                 <span className="text-sm opacity-70 text-wrap text-center">
-                                  Valid formats:{" "}
+                                  {t("compose.validFormats")}{" "}
                                   <code className="text-xs">
                                     number@s.whatsapp.net
                                   </code>
@@ -939,7 +1012,7 @@ export default function Compose() {
                           {targetType === "status" && (
                             <div className="alert alert-info gap-2">
                               <i className="fa-solid fa-circle-info" />
-                              Selected: My Status
+                              {t("compose.selectedStatus")}
                             </div>
                           )}
 
@@ -948,15 +1021,15 @@ export default function Compose() {
                               <label htmlFor="field-4" className="label">
                                 <span className=" font-medium flex items-center gap-2">
                                   <i className="fa-solid fa-tag text-primary" />
-                                  WhatsApp Label
+                                  {t("compose.whatsAppLabel")}
                                 </span>
                               </label>
                               <SearchableSelect
                                 id="field-4"
                                 value={target}
                                 onChange={(value) => setTarget(value)}
-                                placeholder="Search labels…"
-                                emptyText="No WhatsApp labels found"
+                                placeholder={t("compose.searchLabels")}
+                                emptyText={t("compose.noLabels")}
                                 options={(labels || []).map((label) => ({
                                   value: label.waId,
                                   label: label.name,
@@ -966,8 +1039,9 @@ export default function Compose() {
                                 <div className="mt-3">
                                   <p className="text-xs text-base-content/60 mb-2">
                                     <i className="fa-solid fa-users text-primary" />{" "}
-                                    {labelChats.length} chats will receive this
-                                    message (auto-campaign)
+                                    {t("compose.labelChatCount", {
+                                      count: labelChats.length,
+                                    })}
                                   </p>
                                   <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
                                     {labelChats.map((c) => (
@@ -984,7 +1058,7 @@ export default function Compose() {
                               {target && labelChats.length === 0 && (
                                 <p className="text-xs text-base-content/50 mt-1">
                                   <i className="fa-solid fa-spinner fa-spin" />{" "}
-                                  Loading chats...
+                                  {t("compose.loadingChats")}
                                 </p>
                               )}
                               <div
@@ -992,8 +1066,7 @@ export default function Compose() {
                                 className="alert alert-info mt-3 text-xs"
                               >
                                 <i className="fa-solid fa-shield-halved" />
-                                Sending to a label auto-creates a campaign with
-                                random delays to reduce ban risk.
+                                {t("compose.labelCampaignHint")}
                               </div>
                             </div>
                           )}
@@ -1010,37 +1083,80 @@ export default function Compose() {
                           : ""
                       }
                     >
+                      <div className="form-control mb-4">
+                        <span className="label font-medium flex items-center gap-2">
+                          <i className="fa-brands fa-telegram text-primary" />
+                          {t("campaign.sendFrom")}
+                        </span>
+                        <div
+                          role="tablist"
+                          className="tabs tabs-box bg-base-200 w-full sm:w-fit"
+                        >
+                          {TELEGRAM_IDENTITIES.map((entry) => {
+                            const available =
+                              entry.key === "personal"
+                                ? telegramPersonalConnected
+                                : telegramConnected;
+                            return (
+                              <button
+                                key={entry.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={telegramIdentity === entry.key}
+                                disabled={!available}
+                                title={
+                                  available
+                                    ? t(entry.hintKey)
+                                    : t("compose.identityNotConnected", {
+                                        identity: t(entry.labelKey),
+                                      })
+                                }
+                                className={`tab gap-2 ${telegramIdentity === entry.key ? "tab-active" : ""}`}
+                                onClick={() => {
+                                  setTelegramIdentity(entry.key);
+                                  setTelegramChatId("");
+                                }}
+                              >
+                                <i className={`fa-solid ${entry.icon}`} />
+                                {t(entry.labelKey)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1 text-xs text-base-content/50">
+                          {t(
+                            TELEGRAM_IDENTITIES.find(
+                              (entry) => entry.key === telegramIdentity,
+                            )?.hintKey ?? "compose.botHint",
+                          )}
+                        </p>
+                      </div>
+
                       <div className="form-control">
                         <label htmlFor="telegram-chat" className="label">
                           <span className="font-medium flex items-center gap-2">
                             <i className="fa-brands fa-telegram text-primary" />
-                            Telegram Chat
+                            {t("compose.telegramChat")}
                           </span>
                         </label>
                         <SearchableSelect
                           id="telegram-chat"
                           value={telegramChatId}
                           onChange={(value) => setTelegramChatId(value)}
-                          placeholder="Search Telegram chats…"
-                          emptyText="No Telegram chats yet"
-                          options={telegramChats
-                            .filter((chat) => chat.canPost)
-                            .map((chat) => ({
-                              value: chat.chatId,
-                              label: chat.label,
-                            }))}
+                          placeholder={t("compose.searchTelegramChats")}
+                          emptyText={t("telegram.noChats")}
+                          options={telegramChatOptions}
                         />
-                        {telegramChats.length === 0 && (
+                        {telegramChatOptions.length === 0 && (
                           <div className="label">
                             <span className="text-sm opacity-70">
-                              No Telegram chats yet.{" "}
+                              {t("compose.noChatsForIdentity")}{" "}
                               <Link
                                 to="/telegram"
                                 className="link link-primary"
                               >
-                                Sync or add one
+                                {t("compose.syncOrAdd")}
                               </Link>
-                              .
                             </span>
                           </div>
                         )}
@@ -1055,10 +1171,10 @@ export default function Compose() {
                   <div className="flex flex-col sm:flex-row justify-between items-center mb-4">
                     <h2 className="card-title text-sm uppercase tracking-wide opacity-70 flex items-center gap-2">
                       <i className="fa-solid fa-message text-primary" />
-                      2. Message Content
+                      {t("compose.step2")}
                     </h2>
                     <ActionMenu
-                      label="Load template"
+                      label={t("compose.loadTemplate")}
                       icon="fa-file-lines"
                       buttonClassName="btn btn-sm btn-ghost gap-2"
                       menuClassName="w-48 sm:w-64 max-h-60 overflow-y-auto"
@@ -1066,7 +1182,7 @@ export default function Compose() {
                       {templates.length === 0 ? (
                         <li>
                           <span className="disabled opacity-50">
-                            No templates found
+                            {t("compose.noTemplates")}
                           </span>
                         </li>
                       ) : (
@@ -1086,11 +1202,11 @@ export default function Compose() {
                       <div className="divider my-1" />
                       <li>
                         <Link
-                          to="/templates"
+                          to="/templates/quick"
                           className="text-primary text-xs justify-center gap-1"
                         >
                           <i className="fa-solid fa-gear" />
-                          Manage Templates
+                          {t("compose.manageSnippets")}
                         </Link>
                       </li>
                     </ActionMenu>
@@ -1107,7 +1223,7 @@ export default function Compose() {
                       onClick={() => setMsgType("text")}
                     >
                       <i className="fa-solid fa-font" />
-                      Text
+                      {t("messageType.text")}
                     </button>
                     <button
                       type="button"
@@ -1116,7 +1232,7 @@ export default function Compose() {
                       onClick={() => setMsgType("image")}
                     >
                       <i className="fa-solid fa-photo-film" />
-                      Media
+                      {t("compose.media")}
                     </button>
                   </div>
 
@@ -1133,7 +1249,7 @@ export default function Compose() {
                         }}
                       >
                         <i className="fa-solid fa-image" />
-                        Image
+                        {t("messageType.image")}
                       </button>
                       <button
                         type="button"
@@ -1144,7 +1260,7 @@ export default function Compose() {
                         }}
                       >
                         <i className="fa-solid fa-video" />
-                        Video
+                        {t("messageType.video")}
                       </button>
                       <button
                         type="button"
@@ -1155,7 +1271,7 @@ export default function Compose() {
                         }}
                       >
                         <i className="fa-solid fa-music" />
-                        Audio
+                        {t("messageType.audio")}
                       </button>
                       {targetType !== "status" && targetType !== "channel" && (
                         <button
@@ -1167,7 +1283,7 @@ export default function Compose() {
                           }}
                         >
                           <i className="fa-solid fa-file-alt" />
-                          Document
+                          {t("messageType.document")}
                         </button>
                       )}
                       {targetType !== "status" && (
@@ -1180,7 +1296,7 @@ export default function Compose() {
                           }}
                         >
                           <i className="fa-solid fa-images" />
-                          Album
+                          {t("messageType.album")}
                         </button>
                       )}
                     </div>
@@ -1192,14 +1308,14 @@ export default function Compose() {
                         <MarkdownEditor
                           value={text}
                           onChange={setText}
-                          label="Message"
-                          placeholder="Type your message here..."
+                          label={t("common.message")}
+                          placeholder={t("compose.messagePlaceholder")}
                           rows={7}
                           platform="whatsapp"
                         />
                         <div className="flex justify-end mt-1 px-1">
                           <span className="text-xs opacity-50">
-                            {text.length} chars
+                            {t("compose.charCount", { count: text.length })}
                           </span>
                         </div>
                       </div>
@@ -1210,7 +1326,9 @@ export default function Compose() {
                             <div className="flex items-center justify-between">
                               <span className="text-sm font-medium flex items-center gap-2">
                                 <i className="fa-solid fa-paperclip text-primary" />
-                                Attached Files ({mediaFiles.length})
+                                {t("compose.attachedFiles", {
+                                  count: mediaFiles.length,
+                                })}
                               </span>
                               <button
                                 type="button"
@@ -1218,7 +1336,7 @@ export default function Compose() {
                                 className="btn btn-ghost btn-xs text-error gap-1"
                               >
                                 <i className="fa-solid fa-trash" />
-                                Clear All
+                                {t("compose.clearAll")}
                               </button>
                             </div>
                             <div
@@ -1289,7 +1407,7 @@ export default function Compose() {
                                       event.stopPropagation();
                                       removeMedia(index);
                                     }}
-                                    className="absolute top-1 right-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+                                    className="absolute top-1 end-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
                                   >
                                     <i className="fa-solid fa-xmark" />
                                   </button>
@@ -1313,12 +1431,19 @@ export default function Compose() {
                             </div>
                             <p className="font-medium">
                               {mediaFiles.length === 0
-                                ? "Click to upload"
-                                : "Add more"}{" "}
-                              {messageType}s
+                                ? t("compose.clickToUpload", {
+                                    type: t(`messageType.${messageType}`, {
+                                      defaultValue: messageType,
+                                    }),
+                                  })
+                                : t("compose.addMore", {
+                                    type: t(`messageType.${messageType}`, {
+                                      defaultValue: messageType,
+                                    }),
+                                  })}
                             </p>
                             <p className="text-xs opacity-50">
-                              You can select multiple files
+                              {t("compose.multipleFiles")}
                             </p>
                           </div>
                         </div>
@@ -1330,7 +1455,7 @@ export default function Compose() {
                             onClick={() => galleryModal.current?.showModal()}
                           >
                             <i className="fa-solid fa-images" />
-                            Choose from gallery
+                            {t("compose.chooseFromGallery")}
                           </button>
                           <label className="label cursor-pointer justify-start gap-2">
                             <input
@@ -1343,7 +1468,7 @@ export default function Compose() {
                               }
                             />
                             <span className="text-sm">
-                              Save uploads to gallery
+                              {t("compose.saveToGallery")}
                             </span>
                           </label>
                         </div>
@@ -1351,7 +1476,9 @@ export default function Compose() {
                         {galleryPicks.length > 0 && (
                           <div className="mt-3 rounded-box border border-base-200 p-3">
                             <p className="mb-2 text-xs font-medium opacity-70">
-                              From gallery ({galleryPicks.length})
+                              {t("compose.fromGallery", {
+                                count: galleryPicks.length,
+                              })}
                             </p>
                             <div className="flex flex-wrap gap-2">
                               {galleryPicks.map((item) => (
@@ -1365,7 +1492,9 @@ export default function Compose() {
                                   </span>
                                   <button
                                     type="button"
-                                    aria-label={`Remove ${item.title}`}
+                                    aria-label={t("compose.removeItem", {
+                                      title: item.title,
+                                    })}
                                     onClick={() =>
                                       setGalleryPicks((current) =>
                                         current.filter(
@@ -1389,8 +1518,8 @@ export default function Compose() {
                             <MarkdownEditor
                               value={caption}
                               onChange={setCaption}
-                              label="Caption"
-                              placeholder="Add a caption..."
+                              label={t("quickTemplates.caption")}
+                              placeholder={t("compose.captionPlaceholder")}
                               rows={3}
                               platform="whatsapp"
                             />
@@ -1410,7 +1539,7 @@ export default function Compose() {
                               />
                               <span className=" flex items-center gap-2">
                                 <i className="fa-solid fa-microphone" />
-                                Send as Voice Note
+                                {t("compose.sendAsVoiceNote")}
                               </span>
                             </label>
                           </div>
@@ -1421,12 +1550,9 @@ export default function Compose() {
                             <i className="fa-solid fa-microphone" />
                             <div>
                               <span className="font-semibold">
-                                Status Audio Restrictions:
+                                {t("compose.statusAudioTitle")}
                               </span>{" "}
-                              <span>
-                                Audio will be sent as voice note. Maximum
-                                duration: 60 seconds.
-                              </span>
+                              <span>{t("compose.statusAudioHint")}</span>
                             </div>
                           </div>
                         )}
@@ -1452,7 +1578,7 @@ export default function Compose() {
                       />
                       <span className="font-semibold flex items-center gap-2">
                         <i className="fa-solid fa-clock" />
-                        Schedule Later
+                        {t("compose.scheduleLater")}
                       </span>
                     </label>
                   </div>
@@ -1463,7 +1589,7 @@ export default function Compose() {
                         <label htmlFor="field-2" className="label">
                           <span className=" text-xs uppercase font-bold opacity-70 flex items-center gap-2">
                             <i className="fa-solid fa-calendar-day" />
-                            Start Time
+                            {t("compose.startTime")}
                           </span>
                         </label>
                         <input
@@ -1481,7 +1607,7 @@ export default function Compose() {
                         <label htmlFor="field" className="label">
                           <span className=" text-xs uppercase font-bold opacity-70 flex items-center gap-2">
                             <i className="fa-solid fa-repeat" />
-                            Recurrence
+                            {t("compose.recurrence")}
                           </span>
                         </label>
                         <select
@@ -1493,18 +1619,23 @@ export default function Compose() {
                             setRecurrence(event.target.value)
                           }
                         >
-                          <option value="">One-time only</option>
-                          <option value="daily">Daily</option>
-                          <option value="weekly">Weekly</option>
-                          <option value="monthly">Monthly</option>
-                          <option value="yearly">Yearly</option>
+                          <option value="">{t("recurrence.none")}</option>
+                          <option value="daily">{t("recurrence.daily")}</option>
+                          <option value="weekly">
+                            {t("recurrence.weekly")}
+                          </option>
+                          <option value="monthly">
+                            {t("recurrence.monthly")}
+                          </option>
+                          <option value="yearly">
+                            {t("recurrence.yearly")}
+                          </option>
                         </select>
                         {recurringCampaignTarget && (
                           <div className="label">
                             <span className="text-sm text-warning flex items-center gap-1">
                               <i className="fa-solid fa-circle-info" />
-                              Recurrence is currently available for single
-                              targets, WhatsApp groups, channels, and status.
+                              {t("compose.recurrenceLimited")}
                             </span>
                           </div>
                         )}
@@ -1512,7 +1643,7 @@ export default function Compose() {
                           <div className="label">
                             <span className="text-sm text-info flex items-center gap-1">
                               <i className="fa-solid fa-circle-info" />
-                              Next run will be based on the start time interval.
+                              {t("compose.recurrenceNextRun")}
                             </span>
                           </div>
                         )}
@@ -1531,10 +1662,10 @@ export default function Compose() {
                       <span className="flex items-center gap-2">
                         <span>
                           {isScheduled
-                            ? "Schedule Message"
+                            ? t("compose.scheduleMessage")
                             : willQueueOffline
-                              ? "Queue — WhatsApp Offline"
-                              : "Send Now"}
+                              ? t("compose.queueOffline")
+                              : t("compose.sendNow")}
                         </span>
                         <i className="fa-solid fa-paper-plane" />
                       </span>
@@ -1548,15 +1679,15 @@ export default function Compose() {
           </div>
 
           <div className="lg:col-span-5 xl:col-span-4 sticky top-24 hidden lg:block">
-            <h2 className="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ml-1 flex items-center gap-2">
+            <h2 className="text-sm uppercase tracking-wide opacity-70 mb-4 font-bold ms-1 flex items-center gap-2">
               <i className="fa-solid fa-eye text-primary" />
-              Live Preview
+              {t("compose.livePreview")}
             </h2>
             <div className="mockup-phone rounded-xl! border-primary shadow-2xl">
               <div className="display h-full w-full">
                 <div className="artboard h-full artboard-demo phone-1 whatsapp-bg justify-start pt-12 px-2 relative overflow-hidden">
                   {targetType !== "status" && (
-                    <div className="whatsapp-preview-header absolute top-0 left-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md">
+                    <div className="whatsapp-preview-header absolute top-0 start-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md">
                       <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs">
                         <i
                           className={`fa-solid ${["group", "contact_group"].includes(targetType) ? "fa-users" : targetType === "channel" ? "fa-bullhorn" : "fa-user"}`}
@@ -1568,8 +1699,8 @@ export default function Compose() {
                         </div>
                         <div className="text-[10px] opacity-80">
                           {targetType === "channel"
-                            ? "12.5K followers"
-                            : "Online"}
+                            ? t("compose.mockFollowers")
+                            : t("compose.online")}
                         </div>
                       </div>
                       <div className="flex gap-2 opacity-60 text-sm">
@@ -1584,7 +1715,7 @@ export default function Compose() {
                       {messageType === "text" && (
                         <div className="w-full h-full flex items-center justify-center p-8 text-center bg-black">
                           <div className="font-sans text-xl font-bold text-white break-words">
-                            {previewText || "Type a status..."}
+                            {previewText || t("compose.statusPlaceholder")}
                           </div>
                         </div>
                       )}
@@ -1593,7 +1724,7 @@ export default function Compose() {
                           {messageType === "image" && (
                             <img
                               src={mediaFiles[0].preview}
-                              alt="Status preview"
+                              alt={t("compose.statusPreviewAlt")}
                               className="w-full h-full object-contain"
                             />
                           )}
@@ -1604,7 +1735,7 @@ export default function Compose() {
                             />
                           )}
                           {caption && (
-                            <div className="absolute bottom-10 left-0 w-full p-2 text-center">
+                            <div className="absolute bottom-10 start-0 w-full p-2 text-center">
                               <span className="bg-black/50 text-white px-2 py-1 rounded text-sm">
                                 {previewCaption}
                               </span>
@@ -1615,7 +1746,7 @@ export default function Compose() {
                       {messageType !== "text" && mediaFiles.length === 0 && (
                         <div className="text-white/50 flex flex-col items-center">
                           <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-2" />
-                          <span>Waiting for media...</span>
+                          <span>{t("compose.waitingForMedia")}</span>
                         </div>
                       )}
                     </div>
@@ -1637,7 +1768,7 @@ export default function Compose() {
                                 <div className="whitespace-pre-wrap">
                                   {previewText}
                                 </div>
-                                <div className="text-[9px] text-right mt-0.5 opacity-60 flex justify-end gap-1 items-center">
+                                <div className="text-[9px] text-end mt-0.5 opacity-60 flex justify-end gap-1 items-center">
                                   <span>
                                     {new Date().toLocaleTimeString([], {
                                       hour: "2-digit",
@@ -1730,7 +1861,7 @@ export default function Compose() {
                                       <div className="flex-1">
                                         <div className="relative h-1 bg-gray-400/30 rounded-full w-full mb-1">
                                           <div
-                                            className="absolute top-0 left-0 h-full bg-[#25D366] rounded-full transition-all"
+                                            className="absolute top-0 start-0 h-full bg-[#25D366] rounded-full transition-all"
                                             style={{
                                               width: `${audioProgress[idx] || 0}%`,
                                             }}
@@ -1755,7 +1886,9 @@ export default function Compose() {
                                         </div>
                                         <span className="text-[10px] opacity-60 flex justify-between">
                                           <span>
-                                            {ptt ? "Voice Note" : f.file.name}
+                                            {ptt
+                                              ? t("compose.voiceNote")
+                                              : f.file.name}
                                           </span>
                                           <span>
                                             {audioPlaying === idx
@@ -1802,7 +1935,7 @@ export default function Compose() {
                                       </div>
                                     )}
                                   <div
-                                    className={`text-[9px] text-right opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 right-2 text-white drop-shadow-md" : ""}`}
+                                    className={`text-[9px] text-end opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 end-2 text-white drop-shadow-md" : ""}`}
                                   >
                                     <span>
                                       {new Date().toLocaleTimeString([], {
@@ -1830,7 +1963,7 @@ export default function Compose() {
                         <div className="whatsapp-preview-muted flex-1 flex items-center justify-center text-sm">
                           <div className="text-center opacity-50">
                             <i className="fa-solid fa-message text-2xl mb-2" />
-                            <p>Start typing to preview</p>
+                            <p>{t("compose.startTyping")}</p>
                           </div>
                         </div>
                       )}
@@ -1846,7 +1979,7 @@ export default function Compose() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Media preview"
+            aria-label={t("compose.mediaPreview")}
             tabIndex={-1}
             onKeyDown={(event) =>
               event.key === "Escape" && setViewingMedia(null)
@@ -1913,7 +2046,7 @@ export default function Compose() {
               {viewingMedia.type === "image" && (
                 <img
                   src={viewingMedia.src}
-                  alt="Full size preview"
+                  alt={t("compose.fullSizePreview")}
                   style={{
                     maxWidth: "100%",
                     maxHeight: "100%",

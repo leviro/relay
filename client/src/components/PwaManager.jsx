@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useTranslation } from "../lib/i18n.jsx";
 import { isStandalonePwa, PWA_INSTALL_EVENT } from "../lib/pwa.js";
 
 const INSTALL_DISMISSED_KEY = "wa:pwa-install-dismissed";
@@ -9,6 +10,7 @@ function isAppleMobile() {
 }
 
 export default function PwaManager() {
+  const { t } = useTranslation();
   const [online, setOnline] = useState(() => window.navigator.onLine);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installDismissed, setInstallDismissed] = useState(
@@ -16,7 +18,10 @@ export default function PwaManager() {
   );
   const [installed, setInstalled] = useState(isStandalonePwa);
   const [manualInstall, setManualInstall] = useState(false);
-  const [notice, setNotice] = useState("");
+  // A catalogue *key*, not a sentence: a notice raised before a language
+  // switch has to re-render in the new language, and a string captured in
+  // state cannot.
+  const [noticeKey, setNoticeKey] = useState("");
   const [updateWorker, setUpdateWorker] = useState(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const reloadForUpdate = useRef(false);
@@ -59,12 +64,12 @@ export default function PwaManager() {
       setInstalled(true);
       setInstallPrompt(null);
       setManualInstall(false);
-      setNotice("WA Scheduler was installed successfully.");
+      setNoticeKey("pwa.installed");
     };
     const handleInstallRequest = () => {
       setInstallDismissed(false);
       if (installed) {
-        setNotice("WA Scheduler is already installed on this device.");
+        setNoticeKey("pwa.alreadyInstalled");
       } else if (installPrompt) {
         installApp();
       } else {
@@ -143,7 +148,7 @@ export default function PwaManager() {
     (!updateDismissed && updateWorker) ||
     showInstall ||
     manualInstall ||
-    notice;
+    noticeKey;
 
   return (
     <>
@@ -154,14 +159,13 @@ export default function PwaManager() {
           aria-live="polite"
         >
           <i className="fa-solid fa-cloud-arrow-down" />
-          You are offline. Cached screens remain available; live data and
-          changes need a connection.
+          {t("pwa.offline")}
         </div>
       )}
 
       {showCard && (
         <aside
-          className="pwa-notice fixed inset-x-3 z-[60] rounded-2xl border border-base-300 bg-base-100 p-4 text-base-content shadow-2xl lg:inset-x-auto lg:right-4 lg:w-96"
+          className="pwa-notice fixed inset-x-3 z-[60] rounded-2xl border border-base-300 bg-base-100 p-4 text-base-content shadow-2xl lg:inset-x-auto lg:end-4 lg:w-96"
           aria-live="polite"
         >
           {!updateDismissed && updateWorker ? (
@@ -170,9 +174,9 @@ export default function PwaManager() {
                 <i className="fa-solid fa-arrows-rotate" />
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">Update ready</h2>
+                <h2 className="font-semibold">{t("pwa.updateReady")}</h2>
                 <p className="mt-1 text-sm text-base-content/65">
-                  A newer WA Scheduler version is ready to use.
+                  {t("pwa.updateBody")}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -180,14 +184,14 @@ export default function PwaManager() {
                     className="btn btn-primary btn-sm"
                     onClick={applyUpdate}
                   >
-                    Update now
+                    {t("pwa.updateNow")}
                   </button>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={() => setUpdateDismissed(true)}
                   >
-                    Later
+                    {t("pwa.later")}
                   </button>
                 </div>
               </div>
@@ -200,34 +204,34 @@ export default function PwaManager() {
                 className="h-10 w-10 shrink-0 rounded-xl"
               />
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">Install WA Scheduler</h2>
+                <h2 className="font-semibold">{t("pwa.installTitle")}</h2>
                 <p className="mt-1 text-sm text-base-content/65">
                   {isAppleMobile()
-                    ? "In Safari, tap Share, then choose Add to Home Screen."
-                    : "Open your browser menu and choose Install app or Add to Home screen. HTTPS or localhost is required."}
+                    ? t("pwa.installStepsApple")
+                    : t("pwa.installSteps")}
                 </p>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm mt-2"
                   onClick={dismissInstall}
                 >
-                  Got it
+                  {t("pwa.gotIt")}
                 </button>
               </div>
             </div>
-          ) : notice ? (
+          ) : noticeKey ? (
             <div className="flex items-start gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-success/10 text-success">
                 <i className="fa-solid fa-circle-check" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{notice}</p>
+                <p className="text-sm font-medium">{t(noticeKey)}</p>
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs mt-2"
-                  onClick={() => setNotice("")}
+                  onClick={() => setNoticeKey("")}
                 >
-                  Dismiss
+                  {t("common.dismiss")}
                 </button>
               </div>
             </div>
@@ -239,10 +243,9 @@ export default function PwaManager() {
                 className="h-10 w-10 shrink-0 rounded-xl"
               />
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">Install WA Scheduler</h2>
+                <h2 className="font-semibold">{t("pwa.installTitle")}</h2>
                 <p className="mt-1 text-sm text-base-content/65">
-                  Add it to this device for a standalone, offline-ready app
-                  shell.
+                  {t("pwa.installBody")}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -251,14 +254,14 @@ export default function PwaManager() {
                     onClick={installApp}
                   >
                     <i className="fa-solid fa-download" />
-                    Install
+                    {t("pwa.install")}
                   </button>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={dismissInstall}
                   >
-                    Not now
+                    {t("pwa.notNow")}
                   </button>
                 </div>
               </div>

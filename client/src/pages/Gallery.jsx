@@ -3,15 +3,16 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
-import { api, apiJson } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { api, apiJson, isAbortError } from "../lib/api.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const MEDIA_FILTERS = [
-  { key: "all", label: "All", icon: "fa-layer-group" },
-  { key: "image", label: "Images", icon: "fa-image" },
-  { key: "video", label: "Video", icon: "fa-video" },
-  { key: "audio", label: "Audio", icon: "fa-music" },
-  { key: "document", label: "Files", icon: "fa-file" },
+  { key: "all", labelKey: "common.all", icon: "fa-layer-group" },
+  { key: "image", labelKey: "media.images", icon: "fa-image" },
+  { key: "video", labelKey: "media.video", icon: "fa-video" },
+  { key: "audio", labelKey: "media.audio", icon: "fa-music" },
+  { key: "document", labelKey: "media.files", icon: "fa-file" },
 ];
 
 const TYPE_ICONS = {
@@ -36,6 +37,7 @@ function quotaTone(percent) {
 }
 
 export default function Gallery() {
+  const { t } = useTranslation();
   const uploadInput = useRef(null);
   const detailModal = useRef(null);
   const { confirm } = useAppDialog();
@@ -55,22 +57,26 @@ export default function Gallery() {
   const [error, setError] = useState(null);
   const searchTimer = useRef(null);
 
-  const loadGallery = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams();
-      if (filter !== "all") query.set("mediaType", filter);
-      if (search) query.set("search", search);
-      const data = await apiJson(`/gallery?${query}`);
-      setItems(data.items || []);
-      setUsage(data.usage || null);
-      setError(null);
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, search]);
+  const loadGallery = useCallback(
+    async (signal) => {
+      setLoading(true);
+      try {
+        const query = new URLSearchParams();
+        if (filter !== "all") query.set("mediaType", filter);
+        if (search) query.set("search", search);
+        const data = await apiJson(`/gallery?${query}`, { signal });
+        setItems(data.items || []);
+        setUsage(data.usage || null);
+        setError(null);
+      } catch (loadError) {
+        if (isAbortError(loadError)) return;
+        setError(loadError.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [filter, search],
+  );
 
   const loadStorage = useCallback(async () => {
     try {
@@ -84,11 +90,21 @@ export default function Gallery() {
     }
   }, []);
 
-  // Debounced so typing in the search box doesn't fire a request per keystroke.
+  // Debounced so typing in the search box doesn't fire a request per keystroke,
+  // and aborted on cleanup: debouncing thins the requests but does not order
+  // them, so without the abort a slow "ab" can land after a fast "abc" and
+  // overwrite the newer results.
   useEffect(() => {
+    const controller = new AbortController();
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(loadGallery, search ? 300 : 0);
-    return () => clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(
+      () => loadGallery(controller.signal),
+      search ? 300 : 0,
+    );
+    return () => {
+      clearTimeout(searchTimer.current);
+      controller.abort();
+    };
   }, [loadGallery, search]);
 
   useEffect(() => {
@@ -112,13 +128,15 @@ export default function Gallery() {
       const deduped = (result.data.items || []).filter((i) => i.deduplicated);
       notify(
         deduped.length > 0
-          ? `${result.message}. ${deduped.length} already existed and were reused.`
+          ? `${result.message}. ${t("gallery.deduplicated", {
+              count: deduped.length,
+            })}`
           : result.message,
         result.data.errors?.length > 0 ? "warning" : "success",
       );
       await Promise.all([loadGallery(), loadStorage()]);
     } catch (uploadError) {
-      notify(uploadError.message || "Upload failed", "error");
+      notify(uploadError.message || t("gallery.uploadFailed"), "error");
     } finally {
       setUploading(false);
       // Reset so re-picking the same file fires a change event again.
@@ -128,9 +146,9 @@ export default function Gallery() {
 
   async function removeItem(item) {
     const accepted = await confirm({
-      title: "Delete from gallery?",
-      message: `"${item.title}" will be permanently removed. Messages already queued with it are unaffected.`,
-      confirmLabel: "Delete",
+      title: t("gallery.deleteTitle"),
+      message: t("gallery.deleteBody", { title: item.title }),
+      confirmLabel: t("common.delete"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -140,7 +158,7 @@ export default function Gallery() {
       if (!result.success) throw new Error(result.error);
       setItems((current) => current.filter((entry) => entry.id !== item.id));
       setUsage(result.data.usage);
-      notify("Deleted from gallery", "success");
+      notify(t("gallery.deleted"), "success");
       await loadStorage();
     } catch (deleteError) {
       notify(deleteError.message, "error");
@@ -163,7 +181,7 @@ export default function Gallery() {
         ),
       );
       detailModal.current?.close();
-      notify("Gallery item updated", "success");
+      notify(t("gallery.updated"), "success");
     } catch (saveError) {
       notify(saveError.message, "error");
     }
@@ -189,12 +207,9 @@ export default function Gallery() {
 
   async function reclaimSpace() {
     const accepted = await confirm({
-      title: "Reclaim orphaned uploads?",
-      message:
-        "Deletes uploaded media that no queued message, campaign, template or " +
-        "gallery item refers to and that is more than six hours old. Nothing " +
-        "in use is touched.",
-      confirmLabel: "Reclaim space",
+      title: t("gallery.reclaimTitle"),
+      message: t("gallery.reclaimBody"),
+      confirmLabel: t("gallery.reclaim"),
     });
     if (!accepted) return;
     try {
@@ -225,12 +240,9 @@ export default function Gallery() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-images text-primary" />
-              Gallery
+              {t("nav.gallery")}
             </h1>
-            <p className="mt-1 text-base-content/60">
-              Media you have saved for reuse, plus what the app is using on
-              disk.
-            </p>
+            <p className="mt-1 text-base-content/60">{t("gallery.subtitle")}</p>
           </div>
           <div className="flex w-full gap-2 sm:w-auto">
             <input
@@ -251,7 +263,7 @@ export default function Gallery() {
               ) : (
                 <i className="fa-solid fa-upload" />
               )}
-              {usage?.isFull ? "Gallery full" : "Upload media"}
+              {usage?.isFull ? t("gallery.full") : t("gallery.upload")}
             </button>
           </div>
         </div>
@@ -269,11 +281,14 @@ export default function Gallery() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide opacity-70">
                   <i className="fa-solid fa-hard-drive text-primary" />
-                  Gallery space
+                  {t("gallery.space")}
                 </h2>
                 <span className="text-sm">
-                  <strong>{usage.usedLabel}</strong> of {usage.quotaLabel} used
-                  · {usage.remainingLabel} free
+                  <strong>{usage.usedLabel}</strong>{" "}
+                  {t("gallery.spaceSummary", {
+                    quota: usage.quotaLabel,
+                    remaining: usage.remainingLabel,
+                  })}
                 </span>
               </div>
               <progress
@@ -282,10 +297,7 @@ export default function Gallery() {
                 max="100"
               />
               {usage.isFull && (
-                <p className="text-sm text-error">
-                  The gallery is full. Delete some media or raise the limit
-                  below.
-                </p>
+                <p className="text-sm text-error">{t("gallery.fullHint")}</p>
               )}
             </div>
           </div>
@@ -293,11 +305,11 @@ export default function Gallery() {
 
         <div className="mb-4 flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-base-content/50" />
+            <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
             <input
               type="text"
-              className="input w-full pl-10"
-              placeholder="Search by name or tag..."
+              className="input w-full ps-10"
+              placeholder={t("gallery.searchByNameOrTag")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -311,7 +323,7 @@ export default function Gallery() {
                 onClick={() => setFilter(entry.key)}
               >
                 <i className={`fa-solid ${entry.icon}`} />
-                <span className="hidden sm:inline">{entry.label}</span>
+                <span className="hidden sm:inline">{t(entry.labelKey)}</span>
               </button>
             ))}
           </div>
@@ -324,8 +336,7 @@ export default function Gallery() {
         ) : items.length === 0 ? (
           <div className="py-16 text-center text-base-content/40">
             <i className="fa-solid fa-photo-film mb-3 block text-5xl" />
-            Nothing here yet. Upload media, or tick “Save to gallery” when
-            sending a message.
+            {t("gallery.empty")}
           </div>
         ) : (
           <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -362,7 +373,7 @@ export default function Gallery() {
                       {item.title}
                     </p>
                     <ActionMenu
-                      label={`Actions for ${item.title}`}
+                      label={t("gallery.itemActions", { title: item.title })}
                       buttonClassName="btn btn-ghost btn-xs btn-square"
                       menuClassName="w-40"
                     >
@@ -373,13 +384,13 @@ export default function Gallery() {
                           onClick={() => openDetails(item)}
                         >
                           <i className="fa-solid fa-pen" />
-                          Details
+                          {t("gallery.details")}
                         </button>
                       </li>
                       <li>
                         <a href={item.url} download className="gap-2">
                           <i className="fa-solid fa-download" />
-                          Download
+                          {t("gallery.download")}
                         </a>
                       </li>
                       <li>
@@ -389,14 +400,16 @@ export default function Gallery() {
                           onClick={() => removeItem(item)}
                         >
                           <i className="fa-solid fa-trash" />
-                          Delete
+                          {t("common.delete")}
                         </button>
                       </li>
                     </ActionMenu>
                   </div>
                   <p className="text-[0.65rem] text-base-content/60">
                     {item.sizeLabel}
-                    {item.usageCount > 0 ? ` · used ${item.usageCount}×` : ""}
+                    {item.usageCount > 0
+                      ? ` · ${t("gallery.usedTimes", { count: item.usageCount })}`
+                      : ""}
                   </p>
                 </div>
               </div>
@@ -408,7 +421,7 @@ export default function Gallery() {
           <div className="card-body">
             <h2 className="card-title flex items-center gap-2 text-lg">
               <i className="fa-solid fa-server text-secondary" />
-              Space manager
+              {t("gallery.spaceManager")}
             </h2>
 
             {storage ? (
@@ -424,17 +437,21 @@ export default function Gallery() {
                           <i
                             className={`fa-solid ${AREA_ICONS[area.key] || "fa-folder"} text-primary`}
                           />
-                          {area.label}
+                          {t(`storageArea.${area.key}.label`, {
+                            defaultValue: area.label,
+                          })}
                         </span>
                         <span className="badge badge-ghost">
                           {area.sizeLabel}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-base-content/60">
-                        {area.description}
+                        {t(`storageArea.${area.key}.description`, {
+                          defaultValue: area.description,
+                        })}
                       </p>
                       <p className="mt-1 text-xs text-base-content/50">
-                        {area.fileCount} file(s)
+                        {t("gallery.fileCount", { count: area.fileCount })}
                       </p>
                     </div>
                   ))}
@@ -444,12 +461,13 @@ export default function Gallery() {
                   <div className="flex-1">
                     <p className="text-sm font-medium">
                       {storage.reclaimable.orphanUploads > 0
-                        ? `${storage.reclaimable.orphanUploads} orphaned upload(s) can be reclaimed`
-                        : "No orphaned uploads to reclaim"}
+                        ? t("gallery.orphanCount", {
+                            count: storage.reclaimable.orphanUploads,
+                          })
+                        : t("gallery.noOrphans")}
                     </p>
                     <p className="text-xs text-base-content/60">
-                      Uploads left behind by a failed request, older than six
-                      hours and referenced by nothing.
+                      {t("gallery.orphanHint")}
                     </p>
                   </div>
                   <button
@@ -459,7 +477,7 @@ export default function Gallery() {
                     onClick={reclaimSpace}
                   >
                     <i className="fa-solid fa-broom" />
-                    Reclaim space
+                    {t("gallery.reclaim")}
                   </button>
                 </div>
 
@@ -469,9 +487,7 @@ export default function Gallery() {
                 >
                   <div className="form-control">
                     <label htmlFor="gallery-limit" className="label py-0">
-                      <span className="text-xs">
-                        Maximum gallery space (MB)
-                      </span>
+                      <span className="text-xs">{t("gallery.maxSpace")}</span>
                     </label>
                     <input
                       id="gallery-limit"
@@ -487,7 +503,7 @@ export default function Gallery() {
                     className="btn btn-primary btn-sm gap-2"
                   >
                     <i className="fa-solid fa-floppy-disk" />
-                    Save limit
+                    {t("gallery.saveLimit")}
                   </button>
                 </form>
               </>
@@ -505,7 +521,9 @@ export default function Gallery() {
         >
           <div className="modal-box">
             <form onSubmit={saveDetails}>
-              <h3 className="mb-3 text-lg font-bold">Media details</h3>
+              <h3 className="mb-3 text-lg font-bold">
+                {t("gallery.mediaDetails")}
+              </h3>
               {selectedItem?.thumbnailUrl && (
                 <img
                   src={selectedItem.thumbnailUrl}
@@ -515,33 +533,33 @@ export default function Gallery() {
               )}
               <input
                 className="input mb-3 w-full"
-                placeholder="Title"
+                placeholder={t("gallery.titleField")}
                 value={editTitle}
                 onChange={(event) => setEditTitle(event.target.value)}
               />
               <input
                 className="input w-full"
-                placeholder="Tags (comma separated)"
+                placeholder={t("gallery.tagsField")}
                 value={editTags}
                 onChange={(event) => setEditTags(event.target.value)}
               />
               {selectedItem && (
                 <dl className="mt-4 grid grid-cols-2 gap-2 text-xs text-base-content/70">
                   <div>
-                    <dt className="opacity-60">File</dt>
+                    <dt className="opacity-60">{t("gallery.file")}</dt>
                     <dd className="truncate">{selectedItem.originalName}</dd>
                   </div>
                   <div>
-                    <dt className="opacity-60">Size</dt>
+                    <dt className="opacity-60">{t("gallery.size")}</dt>
                     <dd>{selectedItem.sizeLabel}</dd>
                   </div>
                   <div>
-                    <dt className="opacity-60">Added</dt>
+                    <dt className="opacity-60">{t("gallery.added")}</dt>
                     <dd>{formatDateTime(selectedItem.createdAt)}</dd>
                   </div>
                   <div>
-                    <dt className="opacity-60">Times used</dt>
-                    <dd>{selectedItem.usageCount}</dd>
+                    <dt className="opacity-60">{t("gallery.timesUsed")}</dt>
+                    <dd>{formatCount(selectedItem.usageCount)}</dd>
                   </div>
                 </dl>
               )}
@@ -551,10 +569,10 @@ export default function Gallery() {
                   className="btn"
                   onClick={() => detailModal.current?.close()}
                 >
-                  Close
+                  {t("common.close")}
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  Save
+                  {t("common.save")}
                 </button>
               </div>
             </form>
@@ -562,7 +580,7 @@ export default function Gallery() {
           <button
             type="button"
             className="modal-backdrop"
-            aria-label="Close details"
+            aria-label={t("gallery.closeDetails")}
             onClick={() => detailModal.current?.close()}
           />
         </dialog>

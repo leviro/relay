@@ -9,6 +9,7 @@ import {
 import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
+import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
 import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
 import {
   markBullJobCompleted,
@@ -19,6 +20,7 @@ import {
   markTelegramJobCompleted,
   markTelegramJobFailed,
 } from "../services/telegramMessages.js";
+import { processBackupJob } from "./backupProcessor.js";
 import { processContactValidationJob } from "./contactValidationProcessor.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
@@ -26,6 +28,22 @@ import { processTelegramJob } from "./telegramProcessor.js";
 const logger = createLogger("worker-runtime");
 const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
 const VALIDATION_COMMAND_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A BullMQ worker's `error` event carries connection-level problems — Redis
+ * dropped, auth rejected, a Lua script failing — as opposed to `failed`, which
+ * is one job throwing. A worker with no `error` listener emits an unhandled
+ * `error` event, which on an EventEmitter is a process-level throw: the worker
+ * dies and the queue silently stops draining.
+ *
+ * @param {import("bullmq").Worker} worker
+ * @param {string} queue
+ */
+function attachErrorLogger(worker, queue) {
+  worker.on("error", (err) => {
+    logger.error({ err, queue }, "Worker connection error");
+  });
+}
 
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
@@ -45,6 +63,7 @@ export async function startWorkerRuntime() {
   let validationWorker = null;
   let messageWorker = null;
   let telegramWorker = null;
+  let backupWorker = null;
   let lastMessageStartedAt = 0;
   let closing = false;
 
@@ -264,6 +283,8 @@ export async function startWorkerRuntime() {
   };
   commandWorker.on("failed", onCommandFailed);
   validationWorker.on("failed", onCommandFailed);
+  attachErrorLogger(commandWorker, "commands");
+  attachErrorLogger(validationWorker, "contact-validation");
   track(backgroundTasks, commandWorker.run());
   track(backgroundTasks, validationWorker.run());
 
@@ -372,6 +393,7 @@ export async function startWorkerRuntime() {
       }),
     );
   });
+  attachErrorLogger(messageWorker, "messages");
   track(backgroundTasks, messageWorker.run());
 
   // Telegram runs on its own worker and its own queue. The message worker is
@@ -449,7 +471,35 @@ export async function startWorkerRuntime() {
       }),
     );
   });
+  attachErrorLogger(telegramWorker, "telegram");
   track(backgroundTasks, telegramWorker.run());
+
+  // Backups get their own worker for the same reason Telegram does: the
+  // message worker is throttled for WhatsApp ban-safety and stalls whenever the
+  // Baileys socket is down, and a nightly archive must do neither.
+  backupWorker = new Worker(
+    BACKUP_QUEUE_NAME,
+    (job) => processBackupJob(job, publisher),
+    {
+      ...bullMqConnectionOptions(),
+      autorun: false,
+      concurrency: config.backups.concurrency,
+    },
+  );
+  backupWorker.on("failed", (job, error) => {
+    logger.error(
+      { err: error, jobId: job?.id, destinationId: job?.data?.destinationId },
+      "Backup job failed",
+    );
+  });
+  attachErrorLogger(backupWorker, "backups");
+  track(backgroundTasks, backupWorker.run());
+
+  // Job schedulers live in Redis. A Redis that was flushed or replaced loses
+  // them silently, and a backup that stops firing is the failure nobody
+  // notices — so MongoDB is re-read as the source of truth on every start.
+  const { resyncAllSchedules } = await import("../services/backups.js");
+  track(backgroundTasks, resyncAllSchedules());
 
   logger.info("Worker runtime started");
 
@@ -457,6 +507,7 @@ export async function startWorkerRuntime() {
     async close() {
       if (closing) return;
       closing = true;
+      await backupWorker?.close();
       await telegramWorker?.close();
       await messageWorker?.close();
       await validationWorker?.close();

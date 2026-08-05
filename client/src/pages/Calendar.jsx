@@ -2,6 +2,7 @@ import { Calendar as FullCalendar } from "fullcalendar";
 import dayGridPlugin from "fullcalendar/daygrid";
 import interactionPlugin from "fullcalendar/interaction";
 import listPlugin from "fullcalendar/list";
+import arLocale from "fullcalendar/locales/ar";
 import breezyThemePlugin from "fullcalendar/themes/breezy";
 import timeGridPlugin from "fullcalendar/timegrid";
 import "fullcalendar/skeleton.css";
@@ -13,40 +14,30 @@ import { Link } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { apiJson } from "../lib/api.js";
-import { formatDayHeading, formatTime, toDayKey } from "../lib/date.js";
+import {
+  formatCount,
+  formatDayHeading,
+  formatTime,
+  toDayKey,
+} from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const STATUS_META = {
-  scheduled: {
-    label: "Scheduled",
-    badge: "badge-primary",
-    icon: "fa-clock",
-  },
-  pending: {
-    label: "Pending",
-    badge: "badge-info",
-    icon: "fa-hourglass-half",
-  },
-  processing: {
-    label: "Processing",
-    badge: "badge-warning",
-    icon: "fa-spinner",
-  },
-  completed: {
-    label: "Completed",
-    badge: "badge-success",
-    icon: "fa-circle-check",
-  },
-  failed: {
-    label: "Failed",
-    badge: "badge-error",
-    icon: "fa-circle-xmark",
-  },
-  cancelled: {
-    label: "Cancelled",
-    badge: "badge-neutral",
-    icon: "fa-ban",
-  },
+  scheduled: { badge: "badge-primary", icon: "fa-clock" },
+  pending: { badge: "badge-info", icon: "fa-hourglass-half" },
+  processing: { badge: "badge-warning", icon: "fa-spinner" },
+  completed: { badge: "badge-success", icon: "fa-circle-check" },
+  failed: { badge: "badge-error", icon: "fa-circle-xmark" },
+  cancelled: { badge: "badge-neutral", icon: "fa-ban" },
 };
+
+/**
+ * FullCalendar ships its own translated locale bundles, including the RTL flag
+ * and the Saturday-first week Arabic calendars use. Only the two the app ships
+ * are imported — the `locales-all` bundle is far larger than this whole page.
+ * English is FullCalendar's built-in default, so it needs no import.
+ */
+const CALENDAR_LOCALES = { ar: arLocale };
 
 // Date parsing and formatting live in ../lib/date.js so a missing or
 // malformed value renders an em dash everywhere instead of "Invalid Date".
@@ -96,6 +87,7 @@ function CalendarStat({ icon, label, value, tone = "text-primary" }) {
 }
 
 export default function Calendar() {
+  const { t, locale } = useTranslation();
   const calendarElement = useRef(null);
   const calendarInstance = useRef(null);
   const modal = useRef(null);
@@ -120,11 +112,11 @@ export default function Calendar() {
       eventsRef.current = nextEvents;
       setEvents(nextEvents);
     } catch (loadError) {
-      setError(loadError.message || "Failed to load calendar events");
+      setError(loadError.message || t("calendar.loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     loadEvents();
@@ -167,12 +159,17 @@ export default function Calendar() {
           center: "title",
           right: "dayGridMonth,timeGridWeek,listWeek",
         },
+        // The toolbar labels are the app's own copy, not FullCalendar's, so
+        // they come from the catalogue; everything else the locale bundle
+        // provides (month and weekday names, the RTL flag, the first day of the
+        // week) is left to FullCalendar.
         buttons: {
-          today: { text: "Today" },
-          dayGridMonth: { text: "Month" },
-          timeGridWeek: { text: "Week" },
-          listWeek: { text: "Agenda" },
+          today: { text: t("calendar.today") },
+          dayGridMonth: { text: t("calendar.month") },
+          timeGridWeek: { text: t("calendar.week") },
+          listWeek: { text: t("calendar.agenda") },
         },
+        locale: CALENDAR_LOCALES[locale],
         colorScheme:
           document.documentElement.dataset.theme === "night" ? "dark" : "light",
         events: [],
@@ -222,10 +219,14 @@ export default function Calendar() {
           openDay(info.date);
         },
         eventDidMount(info) {
-          const recipient = info.event.extendedProps.recipient || "Unknown";
+          const recipient =
+            info.event.extendedProps.recipient || t("common.unknown");
           info.el.setAttribute(
             "aria-label",
-            `${formatTime(info.event.start)} message to ${recipient}`,
+            t("calendar.eventLabel", {
+              time: formatTime(info.event.start),
+              recipient,
+            }),
           );
         },
       });
@@ -244,7 +245,7 @@ export default function Calendar() {
       });
       setCalendarReady(true);
     } catch (loadError) {
-      setError(loadError.message || "Could not initialize the calendar");
+      setError(loadError.message || t("calendar.initFailed"));
     }
 
     return () => {
@@ -253,7 +254,10 @@ export default function Calendar() {
       calendarInstance.current = null;
       stylesheet.remove();
     };
-  }, []);
+    // Re-created on a language switch: FullCalendar's locale drives its
+    // direction and first-day-of-week, and those are cheaper to get right by
+    // rebuilding the instance than by patching options one at a time.
+  }, [t, locale]);
 
   const filteredEvents = useMemo(
     () =>
@@ -314,15 +318,14 @@ export default function Calendar() {
           <div>
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
               <span className="h-px w-8 bg-primary" />
-              Scheduling overview
+              {t("calendar.eyebrow")}
             </div>
             <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-calendar-days text-primary" />
-              Schedule Calendar
+              {t("calendar.title")}
             </h1>
             <p className="mt-1 text-base-content/60">
-              See every delivery at a glance and inspect a day without leaving
-              the page.
+              {t("calendar.subtitle")}
             </p>
           </div>
           <div className="flex w-full gap-2 sm:w-auto">
@@ -335,14 +338,14 @@ export default function Calendar() {
               <i
                 className={`fa-solid fa-arrows-rotate ${loading ? "fa-spin" : ""}`}
               />
-              Refresh
+              {t("common.refresh")}
             </button>
             <Link
               to="/compose"
               className="btn btn-primary flex-1 gap-2 sm:flex-none"
             >
               <i className="fa-solid fa-plus" />
-              Schedule New
+              {t("scheduled.scheduleNew")}
             </Link>
           </div>
         </header>
@@ -350,25 +353,27 @@ export default function Calendar() {
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <CalendarStat
             icon="fa-layer-group"
-            label="All messages"
-            value={events.length}
+            label={t("calendar.allMessages")}
+            value={formatCount(events.length)}
           />
           <CalendarStat
             icon="fa-calendar-check"
-            label="This month"
-            value={monthCount}
+            label={t("calendar.thisMonth")}
+            value={formatCount(monthCount)}
             tone="text-info"
           />
           <CalendarStat
             icon="fa-forward"
-            label="Next delivery"
-            value={upcoming[0] ? formatTime(upcoming[0].start) : "None"}
+            label={t("calendar.nextDelivery")}
+            value={
+              upcoming[0] ? formatTime(upcoming[0].start) : t("common.none")
+            }
             tone="text-success"
           />
           <CalendarStat
             icon="fa-triangle-exclamation"
-            label="Failed"
-            value={failedCount}
+            label={t("jobStatus.failed")}
+            value={formatCount(failedCount)}
             tone={failedCount ? "text-error" : "text-base-content/45"}
           />
         </section>
@@ -382,7 +387,7 @@ export default function Calendar() {
               className="btn btn-sm btn-ghost"
               onClick={loadEvents}
             >
-              Try again
+              {t("common.retry")}
             </button>
           </div>
         )}
@@ -390,9 +395,9 @@ export default function Calendar() {
         <section className="overflow-hidden rounded-2xl border border-base-200 bg-base-100 shadow-xl">
           <div className="flex flex-col gap-3 border-b border-base-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
-              <h2 className="font-semibold">Delivery timeline</h2>
+              <h2 className="font-semibold">{t("calendar.timeline")}</h2>
               <p className="text-xs text-base-content/50">
-                Select a date or message to inspect its schedule.
+                {t("calendar.timelineHint")}
               </p>
             </div>
             <div className="flex max-w-full gap-2 overflow-x-auto pb-1 sm:pb-0">
@@ -401,8 +406,10 @@ export default function Calendar() {
                 className={`btn btn-sm whitespace-nowrap ${activeStatus === "all" ? "btn-primary" : "btn-ghost"}`}
                 onClick={() => setActiveStatus("all")}
               >
-                All
-                <span className="badge badge-sm">{events.length}</span>
+                {t("common.all")}
+                <span className="badge badge-sm">
+                  {formatCount(events.length)}
+                </span>
               </button>
               {presentStatuses.map((status) => {
                 const meta = STATUS_META[status];
@@ -417,8 +424,8 @@ export default function Calendar() {
                     onClick={() => setActiveStatus(status)}
                   >
                     <i className={`fa-solid ${meta.icon}`} />
-                    {meta.label}
-                    <span className="badge badge-sm">{count}</span>
+                    {t(`jobStatus.${status}`, { defaultValue: status })}
+                    <span className="badge badge-sm">{formatCount(count)}</span>
                   </button>
                 );
               })}
@@ -427,7 +434,11 @@ export default function Calendar() {
 
           <div className="flex flex-wrap gap-2 border-b border-base-200 px-4 py-3 sm:px-6">
             {[
-              { key: "all", label: "All platforms", icon: "fa-layer-group" },
+              {
+                key: "all",
+                label: t("calendar.allPlatforms"),
+                icon: "fa-layer-group",
+              },
               {
                 key: "whatsapp",
                 label: "WhatsApp",
@@ -460,7 +471,7 @@ export default function Calendar() {
               <div className="absolute inset-0 z-10 flex min-h-96 items-center justify-center rounded-b-2xl bg-base-100/80 backdrop-blur-sm">
                 <div className="flex items-center gap-3 text-base-content/60">
                   <span className="loading loading-spinner loading-md text-primary" />
-                  Loading schedule…
+                  {t("calendar.loading")}
                 </div>
               </div>
             )}
@@ -477,21 +488,20 @@ export default function Calendar() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-primary">
-                    Daily schedule
+                    {t("calendar.dailySchedule")}
                   </p>
                   <h3 className="text-xl font-bold">
                     {formatDayHeading(selectedDate)}
                   </h3>
                   <p className="mt-1 text-sm text-base-content/55">
-                    {dayEvents.length}{" "}
-                    {dayEvents.length === 1 ? "message" : "messages"}
+                    {t("session.messageCount", { count: dayEvents.length })}
                   </p>
                 </div>
                 <button
                   type="button"
                   className="btn btn-ghost btn-circle btn-sm"
                   onClick={() => modal.current?.close()}
-                  aria-label="Close daily schedule"
+                  aria-label={t("calendar.closeDay")}
                 >
                   <i className="fa-solid fa-xmark" />
                 </button>
@@ -514,7 +524,7 @@ export default function Calendar() {
                           className={`fa-solid ${props.isGroup ? "fa-users" : "fa-user"}`}
                         />
                         <i
-                          className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
+                          className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -end-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
                           title={
                             props.platform === "telegram"
                               ? "Telegram"
@@ -525,29 +535,39 @@ export default function Calendar() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="truncate font-semibold">
-                            {props.recipient || "Unknown recipient"}
+                            {props.recipient || t("calendar.unknownRecipient")}
                           </h4>
                           <span className={`badge badge-sm ${meta.badge}`}>
-                            {meta.label}
+                            {t(`jobStatus.${status}`, { defaultValue: status })}
                           </span>
                           {props.recurrence && (
                             <span className="badge badge-primary badge-sm gap-1 capitalize">
                               <i className="fa-solid fa-repeat" />
-                              {props.recurrence}
+                              {t(`recurrence.${props.recurrence}`, {
+                                defaultValue: props.recurrence,
+                              })}
                             </span>
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/55">
                           <span>
-                            <i className="fa-regular fa-clock mr-1" />
+                            <i className="fa-regular fa-clock me-1" />
                             {formatTime(event.start)}
                           </span>
                           <span>
-                            <i className="fa-regular fa-message mr-1" />
-                            {props.messageType || "text"}
+                            <i className="fa-regular fa-message me-1" />
+                            {t(`messageType.${props.messageType || "text"}`, {
+                              defaultValue: props.messageType || "text",
+                            })}
                           </span>
-                          <span>{props.isGroup ? "Group" : "Contact"}</span>
-                          {props.projected && <span>Recurring occurrence</span>}
+                          <span>
+                            {props.isGroup
+                              ? t("calendar.group")
+                              : t("calendar.contact")}
+                          </span>
+                          {props.projected && (
+                            <span>{t("calendar.recurringOccurrence")}</span>
+                          )}
                         </div>
                         {props.messageText && (
                           <p className="mt-3 line-clamp-2 rounded-lg bg-base-200/60 p-3 text-sm text-base-content/70">
@@ -563,10 +583,8 @@ export default function Calendar() {
               {dayEvents.length === 0 && (
                 <div className="py-10 text-center text-base-content/45">
                   <i className="fa-regular fa-calendar-xmark mb-3 text-4xl" />
-                  <p className="font-medium">Nothing scheduled for this day</p>
-                  <p className="mt-1 text-sm">
-                    Choose another date or create a new schedule.
-                  </p>
+                  <p className="font-medium">{t("calendar.dayEmpty")}</p>
+                  <p className="mt-1 text-sm">{t("calendar.dayEmptyHint")}</p>
                 </div>
               )}
             </div>
@@ -577,7 +595,7 @@ export default function Calendar() {
                 className="btn btn-ghost"
                 onClick={() => modal.current?.close()}
               >
-                Close
+                {t("common.close")}
               </button>
               <Link
                 to="/scheduled"
@@ -585,11 +603,11 @@ export default function Calendar() {
                 onClick={() => modal.current?.close()}
               >
                 <i className="fa-solid fa-list-check" />
-                Manage schedules
+                {t("calendar.manageSchedules")}
               </Link>
             </div>
           </div>
-          <ModalBackdrop modalRef={modal} label="Close daily schedule" />
+          <ModalBackdrop modalRef={modal} label={t("calendar.closeDay")} />
         </dialog>
       </div>
     </DashboardLayout>

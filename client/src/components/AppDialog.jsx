@@ -3,9 +3,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const AppDialogContext = createContext(null);
 
@@ -33,19 +35,18 @@ export function AppDialogProvider({ children }) {
   const modal = useRef(null);
   const resolver = useRef(null);
   const [request, setRequest] = useState(null);
+  const { t } = useTranslation();
 
+  // Labels are defaulted at render, not here: `confirm` has to keep a stable
+  // identity (every consumer depends on it), and baking `t` into it would
+  // either make it change on every language switch or freeze the dialog in the
+  // language that was active when the provider mounted.
   const confirm = useCallback((options) => {
     const next = normalizeOptions(options);
     return new Promise((resolve) => {
       resolver.current?.(false);
       resolver.current = resolve;
-      setRequest({
-        title: "Please confirm",
-        confirmLabel: "Confirm",
-        cancelLabel: "Cancel",
-        tone: "primary",
-        ...next,
-      });
+      setRequest({ tone: "primary", ...next });
     });
   }, []);
 
@@ -71,8 +72,13 @@ export function AppDialogProvider({ children }) {
 
   const tone = TONE[request?.tone] || TONE.primary;
 
+  // An inline object here would be a new reference on every render of the
+  // provider, re-rendering every consumer in the app each time a dialog opens
+  // or closes. `confirm` is already stable, so the wrapper should be too.
+  const contextValue = useMemo(() => ({ confirm }), [confirm]);
+
   return (
-    <AppDialogContext.Provider value={{ confirm }}>
+    <AppDialogContext value={contextValue}>
       {children}
       <dialog
         ref={modal}
@@ -92,7 +98,9 @@ export function AppDialogProvider({ children }) {
                 <i className={`fa-solid text-xl ${tone.icon}`} />
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-lg font-bold">{request.title}</h2>
+                <h2 className="text-lg font-bold">
+                  {request.title ?? t("dialog.confirmTitle")}
+                </h2>
                 <p className="mt-2 whitespace-pre-line text-sm leading-6 text-base-content/70">
                   {request.message}
                 </p>
@@ -104,14 +112,14 @@ export function AppDialogProvider({ children }) {
                 className="btn btn-ghost"
                 onClick={() => settle(false)}
               >
-                {request.cancelLabel}
+                {request.cancelLabel ?? t("common.cancel")}
               </button>
               <button
                 type="button"
                 className={`btn ${tone.button}`}
                 onClick={() => settle(true)}
               >
-                {request.confirmLabel}
+                {request.confirmLabel ?? t("common.confirm")}
               </button>
             </div>
           </div>
@@ -119,11 +127,11 @@ export function AppDialogProvider({ children }) {
         <button
           type="button"
           className="modal-backdrop border-0 p-0"
-          aria-label="Cancel and close dialog"
+          aria-label={t("dialog.cancelAndClose")}
           onClick={() => settle(false)}
         />
       </dialog>
-    </AppDialogContext.Provider>
+    </AppDialogContext>
   );
 }
 

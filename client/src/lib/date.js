@@ -6,7 +6,17 @@
  * `null`, an epoch-seconds number, or named differently than the page expected
  * (`created_at` vs `createdAt`). These helpers parse defensively and fall back
  * to an em dash so a missing date never looks like a bug.
+ *
+ * They are also the app's only `Intl` call sites for dates and numbers, so the
+ * active locale is read here rather than passed down through every component:
+ * `Intl` is given an explicit tag and numbering system from `locale.js` instead
+ * of `undefined`, which would otherwise resolve to the browser's language and
+ * render an Arabic UI with English month names (or Eastern Arabic digits in a
+ * column of phone numbers).
  */
+
+import { translate } from "./i18n.jsx";
+import { intlSettings } from "./locale.js";
 
 /** Rendered in place of a date that is missing or unparseable. */
 export const EMPTY_DATE = "—";
@@ -59,8 +69,11 @@ export function isValidDate(value) {
 function format(value, options, fallback) {
   const parsed = parseDate(value);
   if (!parsed) return fallback;
+  const { tag, numberingSystem } = intlSettings();
   try {
-    return new Intl.DateTimeFormat(undefined, options).format(parsed);
+    return new Intl.DateTimeFormat(tag, { ...options, numberingSystem }).format(
+      parsed,
+    );
   } catch {
     return parsed.toISOString();
   }
@@ -135,11 +148,13 @@ export function formatRelative(value, fallback = EMPTY_DATE) {
   if (!parsed) return fallback;
 
   const deltaMs = parsed.getTime() - Date.now();
-  if (Math.abs(deltaMs) < 30_000) return "just now";
+  if (Math.abs(deltaMs) < 30_000) return translate("common.justNow");
 
+  const { tag, numberingSystem } = intlSettings();
   try {
-    const formatter = new Intl.RelativeTimeFormat(undefined, {
+    const formatter = new Intl.RelativeTimeFormat(tag, {
       numeric: "auto",
+      numberingSystem,
     });
     for (const [unit, unitMs] of RELATIVE_UNITS) {
       if (Math.abs(deltaMs) >= unitMs || unit === "second") {
@@ -189,5 +204,6 @@ export function toDayKey(value) {
 export function formatCount(value, fallback = "0") {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return fallback;
-  return new Intl.NumberFormat().format(numeric);
+  const { tag, numberingSystem } = intlSettings();
+  return new Intl.NumberFormat(tag, { numberingSystem }).format(numeric);
 }

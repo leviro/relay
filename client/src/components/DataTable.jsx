@@ -1,4 +1,5 @@
 import { Children } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 
 function header(column, index) {
   if (typeof column === "string") {
@@ -32,10 +33,11 @@ export default function DataTable({
   children,
   empty,
   emptyIcon = "fa-inbox",
-  emptyText = "Nothing to display",
+  emptyText,
   containerClassName = "overflow-x-auto",
   tableClassName = "table",
 }) {
+  const { t } = useTranslation();
   const normalizedColumns = columns.map(header);
   const isEmpty = empty ?? Children.count(children) === 0;
 
@@ -59,7 +61,7 @@ export default function DataTable({
             <EmptyTableRow
               colSpan={normalizedColumns.length}
               icon={emptyIcon}
-              text={emptyText}
+              text={emptyText ?? t("common.nothingToShow")}
             />
           ) : (
             children

@@ -5,6 +5,7 @@ import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const LEVELS = ["all", "trace", "debug", "info", "warn", "error", "fatal"];
 const LEVEL_ICONS = {
@@ -23,6 +24,18 @@ const LEVEL_BADGE = {
   warn: "badge-warning",
   error: "badge-error",
   fatal: "badge-error",
+};
+/** Icon tint per level, so a filter tab still reads as its severity when it
+ *  is not the selected one (the selected tab takes the shared tab-active
+ *  treatment, which is a solid primary fill). */
+const LEVEL_TINT = {
+  all: "",
+  trace: "text-base-content/60",
+  debug: "text-secondary",
+  info: "text-info",
+  warn: "text-warning",
+  error: "text-error",
+  fatal: "text-error",
 };
 const AUDIT_CATEGORIES = [
   "auth",
@@ -53,6 +66,7 @@ function auditStatusClass(statusCode) {
 }
 
 function SystemLogsTab() {
+  const { t } = useTranslation();
   const { confirm } = useAppDialog();
   const [search, setSearch] = useSearchParams();
   const [data, setData] = useState({
@@ -73,13 +87,13 @@ function SystemLogsTab() {
       const response = await api(`/logs${query ? `?${query}` : ""}`);
       const result = await response.json();
       if (!result.success)
-        throw new Error(result.error || "Failed to load logs");
+        throw new Error(result.error || t("logs.loadFailed"));
       setData(result.data);
       setError(null);
     } catch (err) {
       setError(err.message);
     }
-  }, [query]);
+  }, [query, t]);
 
   useEffect(() => {
     load();
@@ -107,9 +121,9 @@ function SystemLogsTab() {
 
   async function remove(name) {
     const accepted = await confirm({
-      title: "Delete log file?",
-      message: `"${name}" will be permanently deleted.`,
-      confirmLabel: "Delete log",
+      title: t("logs.deleteTitle"),
+      message: t("logs.deleteBody", { name }),
+      confirmLabel: t("logs.deleteConfirm"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -119,7 +133,7 @@ function SystemLogsTab() {
       });
       const result = await response.json();
       if (!result.success)
-        throw new Error(result.error || "Failed to delete file");
+        throw new Error(result.error || t("logs.deleteFailed"));
       await load();
     } catch (err) {
       setError(err.message);
@@ -134,7 +148,7 @@ function SystemLogsTab() {
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
-        throw new Error(result?.error || "Failed to download log file");
+        throw new Error(result?.error || t("logs.downloadFailed"));
       }
 
       const blobUrl = URL.createObjectURL(await response.blob());
@@ -168,18 +182,21 @@ function SystemLogsTab() {
         <div className="card-body">
           <h2 className="card-title text-lg mb-4">
             <i className="fa-solid fa-folder-open text-primary" />
-            Log Files
+            {t("logs.logFiles")}
           </h2>
           <DataTable
             columns={[
-              "File",
-              "Size",
-              { label: "Last Modified", className: "hidden sm:table-cell" },
-              "Actions",
+              t("gallery.file"),
+              t("gallery.size"),
+              {
+                label: t("logs.lastModified"),
+                className: "hidden sm:table-cell",
+              },
+              t("common.actions"),
             ]}
             empty={data.logFiles.length === 0}
             emptyIcon="fa-file-circle-xmark"
-            emptyText="No log files found"
+            emptyText={t("logs.noFiles")}
             tableClassName="table table-sm"
           >
             {data.logFiles.map((file) => (
@@ -190,10 +207,15 @@ function SystemLogsTab() {
                 <td className="font-mono max-w-[140px] sm:max-w-[180px] truncate">
                   <button
                     type="button"
-                    className="link link-primary"
+                    aria-current={
+                      file.name === data.currentFile ? "true" : undefined
+                    }
+                    className={`link ${file.name === data.currentFile ? "link-primary font-semibold no-underline" : "link-hover"}`}
                     onClick={() => update({ file: file.name, page: "1" })}
                   >
-                    <i className="fa-solid fa-file-lines mr-2" />
+                    <i
+                      className={`fa-solid me-2 ${file.name === data.currentFile ? "fa-circle-dot text-primary" : "fa-file-lines"}`}
+                    />
                     {file.name}
                   </button>
                 </td>
@@ -205,8 +227,8 @@ function SystemLogsTab() {
                   <button
                     type="button"
                     className="btn btn-xs btn-ghost"
-                    title="Download"
-                    aria-label={`Download ${file.name}`}
+                    title={t("gallery.download")}
+                    aria-label={t("logs.downloadFile", { name: file.name })}
                     disabled={downloading === file.name}
                     onClick={() => download(file.name)}
                   >
@@ -221,7 +243,7 @@ function SystemLogsTab() {
                   <button
                     type="button"
                     className="btn btn-xs btn-ghost text-error"
-                    title="Delete"
+                    title={t("common.delete")}
                     onClick={() => remove(file.name)}
                   >
                     <i className="fa-solid fa-trash" />
@@ -233,31 +255,49 @@ function SystemLogsTab() {
         </div>
       </section>
 
-      <div className="flex flex-col gap-2 mb-6">
-        <div className="flex w-full overflow-x-auto py-1 justify-start items-center gap-2">
-          {LEVELS.map((level) => (
-            <button
-              type="button"
-              key={level}
-              className={`btn btn-sm gap-2 shrink-0 ${data.currentLevel === level ? (level === "all" ? "btn-primary" : level === "fatal" ? "btn-error btn-outline" : LEVEL_BADGE[level]) : "btn-ghost"}`}
-              onClick={() => update({ level, page: "1" })}
-            >
-              <i className={`fa-solid ${LEVEL_ICONS[level]}`} />
-              {level[0].toUpperCase() + level.slice(1)}
-            </button>
-          ))}
+      <div className="flex flex-col gap-3 mb-6">
+        {/* Severity filter. Previously these were `btn`s whose "selected" class
+            was a `badge-*` colour, which does nothing to a button — so every
+            level except All and Fatal looked identical whether or not it was
+            the active filter. They are a tab bar, so they render as one. */}
+        <div
+          role="tablist"
+          aria-label={t("logs.filterByLevel")}
+          className="tabs tabs-box w-full overflow-x-auto"
+        >
+          {LEVELS.map((level) => {
+            const active = data.currentLevel === level;
+            return (
+              <button
+                type="button"
+                role="tab"
+                key={level}
+                aria-selected={active}
+                className={`tab gap-2 shrink-0 ${active ? "tab-active" : ""}`}
+                onClick={() => update({ level, page: "1" })}
+              >
+                <i
+                  className={`fa-solid ${LEVEL_ICONS[level]} ${active ? "" : LEVEL_TINT[level]}`}
+                />
+                {level === "all" ? t("common.all") : t(`logLevel.${level}`)}
+              </button>
+            );
+          })}
         </div>
         <div className="flex w-full flex-wrap justify-start items-center gap-2">
-          <span className="text-sm text-base-content/60">Per page:</span>
+          <span className="text-sm text-base-content/60">
+            {t("common.perPage")}
+          </span>
           <div className="join">
             {[100, 250, 500].map((limit) => (
               <button
                 type="button"
                 key={limit}
-                className={`join-item btn btn-xs ${data.currentLimit === limit ? "btn-active" : ""}`}
+                aria-pressed={data.currentLimit === limit}
+                className={`join-item btn btn-xs ${data.currentLimit === limit ? "btn-primary" : ""}`}
                 onClick={() => update({ limit: String(limit), page: "1" })}
               >
-                {limit}
+                {formatCount(limit)}
               </button>
             ))}
           </div>
@@ -266,12 +306,12 @@ function SystemLogsTab() {
 
       <div className="mb-4 flex w-full flex-col items-start justify-center gap-1 text-sm text-base-content/70">
         <span>
-          <i className="fa-solid fa-file-lines mr-1" />
-          Viewing: <strong>{data.currentFile}</strong>
+          <i className="fa-solid fa-file-lines me-1" />
+          {t("logs.viewing")} <strong>{data.currentFile}</strong>
         </span>
         <span>
-          <i className="fa-solid fa-hashtag mr-1" />
-          Total: <strong>{data.totalLogs}</strong> entries
+          <i className="fa-solid fa-hashtag me-1" />
+          {t("logs.totalEntries", { count: data.totalLogs })}
         </span>
       </div>
 
@@ -279,17 +319,21 @@ function SystemLogsTab() {
         <div className="card-body p-0 sm:p-6">
           <DataTable
             columns={[
-              "Time",
-              "Level",
-              { label: "Module", className: "hidden md:table-cell" },
-              "Message",
+              t("logs.time"),
+              t("logs.level"),
+              { label: t("logs.module"), className: "hidden md:table-cell" },
+              t("common.message"),
             ]}
             empty={data.logs.length === 0}
             emptyIcon="fa-scroll"
             emptyText={
               data.currentLevel !== "all"
-                ? `No ${data.currentLevel} level logs in this file`
-                : "No logs found"
+                ? t("logs.noLogsAtLevel", {
+                    level: t(`logLevel.${data.currentLevel}`, {
+                      defaultValue: data.currentLevel,
+                    }),
+                  })
+                : t("logs.noLogs")
             }
             tableClassName="table table-zebra table-sm"
           >
@@ -299,7 +343,7 @@ function SystemLogsTab() {
                 className="hover"
               >
                 <td className="text-xs font-mono whitespace-nowrap">
-                  <i className="fa-regular fa-clock mr-1 text-base-content/50" />
+                  <i className="fa-regular fa-clock me-1 text-base-content/50" />
                   {formatDateTime(log.time)}
                 </td>
                 <td>
@@ -309,7 +353,9 @@ function SystemLogsTab() {
                     <i
                       className={`fa-solid ${LEVEL_ICONS[log.levelLabel] || "fa-circle-info"}`}
                     />
-                    {log.levelLabel}
+                    {t(`logLevel.${log.levelLabel}`, {
+                      defaultValue: log.levelLabel,
+                    })}
                   </span>
                 </td>
                 <td className="hidden md:table-cell font-medium text-sm">
@@ -352,7 +398,10 @@ function SystemLogsTab() {
                   </button>
                 )}
                 <button type="button" className="join-item btn btn-disabled">
-                  Page {data.currentPage} of {pages}
+                  {t("common.page", {
+                    page: formatCount(data.currentPage),
+                    pages: formatCount(pages),
+                  })}
                 </button>
                 {data.currentPage < pages && (
                   <button
@@ -375,6 +424,7 @@ function SystemLogsTab() {
 }
 
 function AuditLogTab() {
+  const { t } = useTranslation();
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
@@ -393,22 +443,25 @@ function AuditLogTab() {
   });
   const [error, setError] = useState(null);
 
-  const load = useCallback(async (page, appliedFilters) => {
-    try {
-      const params = new URLSearchParams({
-        ...appliedFilters,
-        page,
-      }).toString();
-      const data = await apiJson(`/audit?${params}`);
-      setLogs(data.logs || []);
-      setTotal(data.total || 0);
-      setPages(data.pages || 1);
-      setCurrentPage(data.currentPage || 1);
-      setFilters(data.filters || appliedFilters);
-    } catch (err) {
-      setError(err.message || "Failed to load audit log");
-    }
-  }, []);
+  const load = useCallback(
+    async (page, appliedFilters) => {
+      try {
+        const params = new URLSearchParams({
+          ...appliedFilters,
+          page,
+        }).toString();
+        const data = await apiJson(`/audit?${params}`);
+        setLogs(data.logs || []);
+        setTotal(data.total || 0);
+        setPages(data.pages || 1);
+        setCurrentPage(data.currentPage || 1);
+        setFilters(data.filters || appliedFilters);
+      } catch (err) {
+        setError(err.message || t("logs.auditLoadFailed"));
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     load(1, { q: "", category: "", result: "", user: "" });
@@ -429,15 +482,14 @@ function AuditLogTab() {
     <>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
         <p className="text-base-content/60 text-sm">
-          Every action, who did it, when, and how it went. Total:{" "}
-          <strong>{formatCount(total)}</strong> entries.
+          {t("logs.auditIntro")} {t("logs.totalEntries", { count: total })}
         </p>
         <button
           type="button"
           className="btn btn-ghost btn-sm gap-1 shrink-0"
           onClick={() => load(currentPage, filters)}
         >
-          <i className="fa-solid fa-arrows-rotate" /> Refresh
+          <i className="fa-solid fa-arrows-rotate" /> {t("common.refresh")}
         </button>
       </div>
 
@@ -455,7 +507,7 @@ function AuditLogTab() {
           <div className="flex flex-wrap gap-3 items-end">
             <div className="form-control flex-1 min-w-[160px]">
               <label htmlFor="search" className="label py-0">
-                <span className=" text-xs">Search</span>
+                <span className=" text-xs">{t("common.search")}</span>
               </label>
               <input
                 id="search"
@@ -465,12 +517,12 @@ function AuditLogTab() {
                   setForm({ ...form, q: event.target.value })
                 }
                 className="input input-sm "
-                placeholder="URL, action..."
+                placeholder={t("logs.searchPlaceholder")}
               />
             </div>
             <div className="form-control">
               <label htmlFor="category" className="label py-0">
-                <span className=" text-xs">Category</span>
+                <span className=" text-xs">{t("logs.category")}</span>
               </label>
               <select
                 id="category"
@@ -480,17 +532,17 @@ function AuditLogTab() {
                 }
                 className="select select-sm "
               >
-                <option value="">All</option>
+                <option value="">{t("common.all")}</option>
                 {AUDIT_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {t(`auditCategory.${c}`, { defaultValue: c })}
                   </option>
                 ))}
               </select>
             </div>
             <div className="form-control">
               <label htmlFor="result" className="label py-0">
-                <span className=" text-xs">Result</span>
+                <span className=" text-xs">{t("logs.result")}</span>
               </label>
               <select
                 id="result"
@@ -500,15 +552,15 @@ function AuditLogTab() {
                 }
                 className="select select-sm "
               >
-                <option value="">All</option>
-                <option value="success">✅ Success</option>
-                <option value="warning">⚠️ Warning</option>
-                <option value="failure">❌ Failure</option>
+                <option value="">{t("common.all")}</option>
+                <option value="success">✅ {t("auditResult.success")}</option>
+                <option value="warning">⚠️ {t("auditResult.warning")}</option>
+                <option value="failure">❌ {t("auditResult.failure")}</option>
               </select>
             </div>
             <div className="form-control">
               <label htmlFor="user" className="label py-0">
-                <span className=" text-xs">User</span>
+                <span className=" text-xs">{t("logs.user")}</span>
               </label>
               <input
                 id="user"
@@ -518,21 +570,21 @@ function AuditLogTab() {
                   setForm({ ...form, user: event.target.value })
                 }
                 className="input input-sm  w-28"
-                placeholder="username"
+                placeholder={t("login.username")}
               />
             </div>
             <button
               type="submit"
               className="btn btn-sm btn-primary gap-1 self-end"
             >
-              <i className="fa-solid fa-filter" /> Filter
+              <i className="fa-solid fa-filter" /> {t("common.filter")}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-ghost self-end"
               onClick={clearFilters}
             >
-              Clear
+              {t("common.clear")}
             </button>
           </div>
         </div>
@@ -542,20 +594,20 @@ function AuditLogTab() {
         <div className="card-body p-0">
           <DataTable
             columns={[
-              "Time",
-              "User",
-              "Action",
-              { label: "Category", className: "hidden sm:table-cell" },
-              "Result",
-              { label: "Method", className: "hidden md:table-cell" },
+              t("logs.time"),
+              t("logs.user"),
+              t("logs.action"),
+              { label: t("logs.category"), className: "hidden sm:table-cell" },
+              t("logs.result"),
+              { label: t("logs.method"), className: "hidden md:table-cell" },
               { label: "URL", className: "hidden lg:table-cell" },
-              { label: "Status", className: "hidden md:table-cell" },
+              { label: t("common.status"), className: "hidden md:table-cell" },
               { label: "IP", className: "hidden lg:table-cell" },
-              { label: "Duration", className: "hidden lg:table-cell" },
+              { label: t("logs.duration"), className: "hidden lg:table-cell" },
             ]}
             empty={logs.length === 0}
             emptyIcon="fa-clipboard-list"
-            emptyText="No audit logs found"
+            emptyText={t("logs.noAuditLogs")}
             tableClassName="table table-sm table-zebra"
           >
             {logs.map((log) => (
@@ -569,7 +621,7 @@ function AuditLogTab() {
                       <i className="fa-solid fa-user" style={{ fontSize: 8 }} />
                     </div>
                     <span className="text-xs font-mono">
-                      {log.user || "anon"}
+                      {log.user || t("logs.anonymous")}
                     </span>
                   </div>
                 </td>
@@ -590,14 +642,18 @@ function AuditLogTab() {
                 </td>
                 <td className="hidden sm:table-cell">
                   <span className="badge badge-xs badge-ghost">
-                    {log.category}
+                    {t(`auditCategory.${log.category}`, {
+                      defaultValue: log.category,
+                    })}
                   </span>
                 </td>
                 <td>
                   <span
                     className={`badge badge-xs ${auditResultBadgeClass(log.result)}`}
                   >
-                    {log.result}
+                    {t(`auditResult.${log.result}`, {
+                      defaultValue: log.result,
+                    })}
                   </span>
                 </td>
                 <td className="hidden md:table-cell">
@@ -620,7 +676,11 @@ function AuditLogTab() {
                   {log.ip || ""}
                 </td>
                 <td className="hidden lg:table-cell text-xs text-base-content/50">
-                  {log.duration ? `${log.duration}ms` : ""}
+                  {log.duration
+                    ? t("logs.milliseconds", {
+                        value: formatCount(log.duration),
+                      })
+                    : ""}
                 </td>
               </tr>
             ))}
@@ -635,7 +695,7 @@ function AuditLogTab() {
                   className={`btn btn-xs ${currentPage === p ? "btn-primary" : "btn-ghost"}`}
                   onClick={() => load(p, filters)}
                 >
-                  {p}
+                  {formatCount(p)}
                 </button>
               ))}
             </div>
@@ -647,6 +707,7 @@ function AuditLogTab() {
 }
 
 export default function Logs() {
+  const { t } = useTranslation();
   const [tab, setTab] = useState("system");
 
   return (
@@ -656,11 +717,9 @@ export default function Logs() {
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-scroll text-primary" />
-              Logs
+              {t("nav.logs")}
             </h1>
-            <p className="text-base-content/60 mt-1">
-              System events and the user-action audit trail
-            </p>
+            <p className="text-base-content/60 mt-1">{t("logs.subtitle")}</p>
           </div>
           <div role="tablist" className="tabs tabs-box w-full sm:w-fit">
             <button
@@ -670,7 +729,7 @@ export default function Logs() {
               className={`tab gap-2 ${tab === "system" ? "tab-active" : ""}`}
               onClick={() => setTab("system")}
             >
-              <i className="fa-solid fa-server" /> System
+              <i className="fa-solid fa-server" /> {t("logs.system")}
             </button>
             <button
               type="button"
@@ -679,7 +738,7 @@ export default function Logs() {
               className={`tab gap-2 ${tab === "audit" ? "tab-active" : ""}`}
               onClick={() => setTab("audit")}
             >
-              <i className="fa-solid fa-clipboard-list" /> Audit
+              <i className="fa-solid fa-clipboard-list" /> {t("logs.audit")}
             </button>
           </div>
         </div>

@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import TelegramConnection from "../components/TelegramConnection.jsx";
 import ToastHost, { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
-import { formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import socket from "../lib/socket.js";
 
 const defaultSync = {
@@ -35,6 +38,7 @@ function statusIcon(status) {
 }
 
 export default function Session() {
+  const { t } = useTranslation();
   const [state, setState] = useState({ status: "disconnected" });
   const [sync, setSync] = useState(defaultSync);
   const [qrCode, setQrCode] = useState(null);
@@ -52,7 +56,7 @@ export default function Session() {
           setSync(data.data.sync || defaultSync);
         }
       } catch {
-        notify("Failed to load session status", "error");
+        notify(t("session.loadFailed"), "error");
       }
     }
     const onSession = (data) => {
@@ -79,7 +83,7 @@ export default function Session() {
       socket.off("wa:qr", onQr);
       socket.off("wa:sync:progress", onSync);
     };
-  }, [notify]);
+  }, [notify, t]);
 
   async function perform(action, failure) {
     setLoading(true);
@@ -89,7 +93,10 @@ export default function Session() {
       if (data.success) {
         notify(
           action === "/session/refresh" && data.data
-            ? `Data refreshed: ${data.data.contacts} contacts, ${data.data.groups} groups`
+            ? t("session.refreshed", {
+                contacts: formatCount(data.data.contacts),
+                groups: formatCount(data.data.groups),
+              })
             : data.message,
           "success",
         );
@@ -106,13 +113,12 @@ export default function Session() {
 
   async function logout() {
     const accepted = await confirm({
-      title: "Log out of WhatsApp?",
-      message:
-        "The current WhatsApp session will be removed. You will need to scan a new QR code to reconnect.",
-      confirmLabel: "Log out",
+      title: t("session.logoutTitle"),
+      message: t("session.logoutBody"),
+      confirmLabel: t("nav.logout"),
       tone: "danger",
     });
-    if (accepted) await perform("/session/logout", "Failed to logout");
+    if (accepted) await perform("/session/logout", t("session.logoutFailed"));
   }
 
   return (
@@ -120,32 +126,41 @@ export default function Session() {
       <div className="w-full py-2 sm:py-4">
         <div className="mb-6 sm:mb-8">
           <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
-            <i className="fa-solid fa-mobile-screen text-primary" />
-            Session Management
+            <i className="fa-solid fa-plug text-primary" />
+            {t("nav.connections")}
           </h1>
-          <p className="text-base-content/60 mt-1">
-            Connect and manage your WhatsApp session
-          </p>
+          <p className="text-base-content/60 mt-1">{t("session.subtitle")}</p>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-base-content/60">
+          <i className="fa-brands fa-whatsapp text-success" />
+          WhatsApp
+        </h2>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
           <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
             <div className="card-body">
               <h2 className="card-title gap-2">
                 <i className="fa-solid fa-signal text-info" />
-                Connection Status
+                {t("session.connectionStatus")}
               </h2>
               <div className="flex items-center gap-4 mt-4">
                 <div
                   className={`badge badge-lg gap-2 ${statusBadgeClass(state.status)}`}
                 >
                   <i className={`fa-solid ${statusIcon(state.status)}`} />
-                  <span>{state.status}</span>
+                  <span>
+                    {t(`connection.${state.status}`, {
+                      defaultValue: state.status,
+                    })}
+                  </span>
                 </div>
                 {state.retry?.isRetrying && (
                   <div className="text-sm text-warning flex items-center gap-2">
                     <i className="fa-solid fa-rotate fa-spin" />
-                    Retry attempt {state.retry.attempts}/
-                    {state.retry.maxAttempts}
+                    {t("session.retryAttempt", {
+                      attempt: state.retry.attempts,
+                      max: state.retry.maxAttempts,
+                    })}
                   </div>
                 )}
               </div>
@@ -154,23 +169,29 @@ export default function Session() {
                   <div className="mt-6 space-y-3 bg-base-200/50 rounded-lg p-4">
                     <div className="flex items-center gap-3">
                       <i className="fa-solid fa-phone text-primary" />
-                      <span className="font-semibold">Phone:</span>
+                      <span className="font-semibold">
+                        {t("session.phone")}
+                      </span>
                       <span className="font-mono">
-                        {state.phoneNumber || "Unknown"}
+                        {state.phoneNumber || t("common.unknown")}
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
                       <i className="fa-solid fa-user text-primary" />
-                      <span className="font-semibold">Name:</span>
-                      <span>{state.name || "Unknown"}</span>
+                      <span className="font-semibold">
+                        {t("session.nameLabel")}
+                      </span>
+                      <span>{state.name || t("common.unknown")}</span>
                     </div>
                     <div className="flex items-center gap-3">
                       <i className="fa-solid fa-clock text-primary" />
-                      <span className="font-semibold">Connected:</span>
+                      <span className="font-semibold">
+                        {t("session.connectedAt")}
+                      </span>
                       <span className="text-sm">
                         {state.lastConnected
                           ? formatDateTime(state.lastConnected)
-                          : "Unknown"}
+                          : t("common.unknown")}
                       </span>
                     </div>
                   </div>
@@ -184,12 +205,14 @@ export default function Session() {
                           />
                           <span className="font-semibold">
                             {sync.isSyncing
-                              ? "Syncing Data..."
-                              : "Sync Complete"}
+                              ? t("session.syncing")
+                              : t("session.syncComplete")}
                           </span>
                         </div>
                         <span className="text-sm font-mono">
-                          {sync.progress}%
+                          {t("session.percent", {
+                            value: formatCount(sync.progress),
+                          })}
                         </span>
                       </div>
                       <div className="w-full bg-base-300 rounded-full h-2.5 mb-3">
@@ -201,16 +224,20 @@ export default function Session() {
                       <div className="flex items-center justify-center gap-4 text-sm text-base-content/70">
                         <div className="flex items-center gap-1">
                           <i className="fa-solid fa-address-book text-xs" />
-                          {sync.contactsCount} contacts
+                          {t("session.contactCount", {
+                            count: sync.contactsCount,
+                          })}
                         </div>
                         <div className="flex items-center gap-1">
                           <i className="fa-solid fa-comments text-xs" />
-                          {sync.chatsCount} chats
+                          {t("session.chatCount", { count: sync.chatsCount })}
                         </div>
                         {sync.messagesCount > 0 && (
                           <div className="flex items-center gap-1">
                             <i className="fa-solid fa-envelope text-xs" />
-                            {sync.messagesCount} messages
+                            {t("session.messageCount", {
+                              count: sync.messagesCount,
+                            })}
                           </div>
                         )}
                       </div>
@@ -224,7 +251,7 @@ export default function Session() {
                     type="button"
                     className="btn btn-primary gap-2"
                     onClick={() =>
-                      perform("/session/connect", "Failed to connect")
+                      perform("/session/connect", t("session.connectFailed"))
                     }
                     disabled={loading}
                   >
@@ -233,7 +260,7 @@ export default function Session() {
                     ) : (
                       <>
                         <i className="fa-solid fa-plug" />
-                        Connect
+                        {t("common.connect")}
                       </>
                     )}
                   </button>
@@ -250,7 +277,7 @@ export default function Session() {
                     ) : (
                       <>
                         <i className="fa-solid fa-right-from-bracket" />
-                        Logout
+                        {t("nav.logout")}
                       </>
                     )}
                   </button>
@@ -259,12 +286,12 @@ export default function Session() {
                   type="button"
                   className="btn btn-ghost gap-2"
                   onClick={() =>
-                    perform("/session/refresh", "Failed to refresh data")
+                    perform("/session/refresh", t("session.refreshFailed"))
                   }
                   disabled={loading || state.status !== "connected"}
                 >
                   <i className="fa-solid fa-arrows-rotate" />
-                  Refresh Data
+                  {t("session.refreshData")}
                 </button>
               </div>
             </div>
@@ -273,18 +300,18 @@ export default function Session() {
             <div className="card-body items-center text-center">
               <h2 className="card-title gap-2">
                 <i className="fa-solid fa-qrcode text-info" />
-                QR Code
+                {t("session.qrCode")}
               </h2>
               {state.status === "qr" && qrCode && (
                 <div className="mt-4 animate-scale-up">
                   <img
                     src={qrCode}
-                    alt="WhatsApp QR Code"
+                    alt={t("session.qrAlt")}
                     className="max-w-70 mx-auto border-4 border-primary/20 rounded-xl shadow-lg"
                   />
                   <p className="text-sm text-base-content/60 mt-4 flex items-center justify-center gap-2">
                     <i className="fa-brands fa-whatsapp text-success" />
-                    Scan this QR code with WhatsApp on your phone
+                    {t("session.qrHint")}
                   </p>
                 </div>
               )}
@@ -293,33 +320,50 @@ export default function Session() {
                   <div className="text-success mb-4">
                     <i className="fa-solid fa-circle-check text-7xl animate-bounce-in" />
                   </div>
-                  <p className="text-lg font-semibold">Session is active</p>
+                  <p className="text-lg font-semibold">{t("session.active")}</p>
                   <p className="text-sm text-base-content/60 mt-2">
-                    You're connected and ready to send messages
+                    {t("session.activeHint")}
                   </p>
                 </div>
               )}
               {state.status === "connecting" && (
                 <div className="py-8">
                   <span className="loading loading-spinner loading-lg text-primary" />
-                  <p className="mt-4 font-medium">Connecting to WhatsApp...</p>
+                  <p className="mt-4 font-medium">
+                    {t("session.connectingTitle")}
+                  </p>
                   <p className="text-sm text-base-content/60 mt-2">
-                    Please wait while we establish a connection
+                    {t("session.connectingHint")}
                   </p>
                 </div>
               )}
               {["disconnected", "logged_out"].includes(state.status) && (
                 <div className="py-8 text-base-content/60">
                   <i className="fa-solid fa-plug-circle-xmark text-6xl opacity-30 mb-4" />
-                  <p className="font-medium">No active session</p>
-                  <p className="text-sm mt-2">
-                    Click &quot;Connect&quot; to start a new session
-                  </p>
+                  <p className="font-medium">{t("session.noSession")}</p>
+                  <p className="text-sm mt-2">{t("session.noSessionHint")}</p>
                 </div>
               )}
             </div>
           </div>
         </div>
+
+        <h2 className="mt-10 mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-base-content/60">
+          <i className="fa-brands fa-telegram text-info" />
+          Telegram
+        </h2>
+        <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+          <div className="card-body">
+            <p className="mb-2 text-sm text-base-content/60">
+              {t("session.telegramIntro")}{" "}
+              <Link to="/telegram" className="link link-primary">
+                {t("session.telegramPageLink")}
+              </Link>
+            </p>
+            <TelegramConnection />
+          </div>
+        </div>
+
         <ToastHost toasts={toasts} onDismiss={dismiss} />
       </div>
     </DashboardLayout>

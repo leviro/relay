@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiJson } from "../lib/api.js";
+import { apiJson, isAbortError } from "../lib/api.js";
+import { useTranslation } from "../lib/i18n.jsx";
 
 const MEDIA_FILTERS = [
-  { key: "all", label: "All" },
-  { key: "image", label: "Images" },
-  { key: "video", label: "Video" },
-  { key: "audio", label: "Audio" },
-  { key: "document", label: "Files" },
+  { key: "all", labelKey: "common.all" },
+  { key: "image", labelKey: "media.images" },
+  { key: "video", labelKey: "media.video" },
+  { key: "audio", labelKey: "media.audio" },
+  { key: "document", labelKey: "media.files" },
 ];
 
 const TYPE_ICONS = {
@@ -32,6 +33,7 @@ export default function GalleryPicker({
   multiple = true,
   mediaType,
 }) {
+  const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [usage, setUsage] = useState(null);
   const [filter, setFilter] = useState(mediaType || "all");
@@ -41,28 +43,42 @@ export default function GalleryPicker({
   const [error, setError] = useState(null);
   const searchTimer = useRef(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams();
-      if (filter !== "all") query.set("mediaType", filter);
-      if (search) query.set("search", search);
-      const data = await apiJson(`/gallery?${query}`);
-      setItems(data.items || []);
-      setUsage(data.usage || null);
-      setError(null);
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, search]);
+  const load = useCallback(
+    async (signal) => {
+      setLoading(true);
+      try {
+        const query = new URLSearchParams();
+        if (filter !== "all") query.set("mediaType", filter);
+        if (search) query.set("search", search);
+        const data = await apiJson(`/gallery?${query}`, { signal });
+        setItems(data.items || []);
+        setUsage(data.usage || null);
+        setError(null);
+      } catch (loadError) {
+        if (isAbortError(loadError)) return;
+        setError(loadError.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [filter, search],
+  );
 
-  // Debounced so typing in the search box doesn't fire a request per keystroke.
+  // Debounced so typing in the search box doesn't fire a request per keystroke,
+  // and aborted on cleanup: debouncing thins the requests but does not order
+  // them, so without the abort a slow "ab" can land after a fast "abc" and
+  // overwrite the newer results.
   useEffect(() => {
+    const controller = new AbortController();
     clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(load, search ? 300 : 0);
-    return () => clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(
+      () => load(controller.signal),
+      search ? 300 : 0,
+    );
+    return () => {
+      clearTimeout(searchTimer.current);
+      controller.abort();
+    };
   }, [load, search]);
 
   function toggle(item) {
@@ -84,22 +100,25 @@ export default function GalleryPicker({
       <div className="modal-box max-w-4xl">
         <h3 className="flex items-center gap-2 text-lg font-bold">
           <i className="fa-solid fa-images text-primary" />
-          Choose from gallery
+          {t("gallery.pickerTitle")}
         </h3>
         {usage && (
           <p className="mt-1 text-xs text-base-content/60">
-            {usage.itemCount} item(s) · {usage.usedLabel} of {usage.quotaLabel}{" "}
-            used
+            {t("gallery.usage", {
+              count: usage.itemCount,
+              used: usage.usedLabel,
+              quota: usage.quotaLabel,
+            })}
           </p>
         )}
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-base-content/50" />
+            <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
             <input
               type="text"
-              className="input w-full pl-10"
-              placeholder="Search saved media..."
+              className="input w-full ps-10"
+              placeholder={t("gallery.searchPlaceholder")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -113,7 +132,7 @@ export default function GalleryPicker({
                   className={`tab ${filter === entry.key ? "tab-active" : ""}`}
                   onClick={() => setFilter(entry.key)}
                 >
-                  {entry.label}
+                  {t(entry.labelKey)}
                 </button>
               ))}
             </div>
@@ -135,8 +154,7 @@ export default function GalleryPicker({
           ) : items.length === 0 ? (
             <div className="py-10 text-center text-base-content/50">
               <i className="fa-solid fa-photo-film mb-3 block text-4xl opacity-30" />
-              Nothing saved yet. Tick “Save to gallery” when you send media, or
-              upload from the Gallery page.
+              {t("gallery.pickerEmpty")}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
@@ -150,7 +168,7 @@ export default function GalleryPicker({
                     type="button"
                     onClick={() => toggle(item)}
                     aria-pressed={isSelected}
-                    className={`overflow-hidden rounded-box border text-left transition-colors ${
+                    className={`overflow-hidden rounded-box border text-start transition-colors ${
                       isSelected
                         ? "border-primary ring-2 ring-primary/40"
                         : "border-base-200 hover:border-base-300"
@@ -187,8 +205,10 @@ export default function GalleryPicker({
         </div>
 
         <div className="modal-action">
-          <span className="mr-auto self-center text-sm text-base-content/60">
-            {selected.length > 0 ? `${selected.length} selected` : ""}
+          <span className="me-auto self-center text-sm text-base-content/60">
+            {selected.length > 0
+              ? t("common.selectedCount", { count: selected.length })
+              : ""}
           </span>
           <button
             type="button"
@@ -198,7 +218,7 @@ export default function GalleryPicker({
               modalRef.current?.close();
             }}
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -206,14 +226,16 @@ export default function GalleryPicker({
             disabled={selected.length === 0}
             onClick={confirm}
           >
-            Use {selected.length > 0 ? `(${selected.length})` : ""}
+            {selected.length > 0
+              ? t("gallery.useCount", { count: selected.length })
+              : t("gallery.use")}
           </button>
         </div>
       </div>
       <button
         type="button"
         className="modal-backdrop"
-        aria-label="Close gallery"
+        aria-label={t("gallery.closePicker")}
         onClick={() => modalRef.current?.close()}
       />
     </dialog>

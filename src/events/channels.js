@@ -42,6 +42,9 @@ export const CHANNELS = {
 
   // Worker → API: Telegram campaign recipient progress update (bot or personal)
   TELEGRAM_CAMPAIGN_PROGRESS: "tg:campaign:progress",
+
+  // Worker → API: a scheduled or manual backup started, finished or failed
+  BACKUP_PROGRESS: "backup:progress",
 };
 
 /**

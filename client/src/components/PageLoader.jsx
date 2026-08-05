@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "../lib/i18n.jsx";
 
 export default function PageLoader() {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -18,7 +20,7 @@ export default function PageLoader() {
           <div className="absolute inset-0 w-16 h-16 rounded-full border-4 border-primary border-t-transparent animate-spin" />
         </div>
         <div className="flex items-center gap-2 text-base-content/70">
-          <span className="text-lg font-medium">Loading</span>
+          <span className="text-lg font-medium">{t("common.loadingWord")}</span>
           <span className="flex gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
             <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:150ms]" />

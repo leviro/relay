@@ -5,8 +5,10 @@
  */
 
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
+import { createRateLimitStore } from "./rateLimitStore.js";
 
 const logger = createLogger("auth-middleware");
 
@@ -26,7 +28,7 @@ export function loginRateLimitKey(req) {
  */
 export function requireAuth(req, res, next) {
   // Try to get token from cookie first, then from header
-  let token = req.cookies?.auth_token;
+  let token = req.cookies?.[AUTH_COOKIE_NAME];
 
   if (!token) {
     const authHeader = req.headers.authorization;
@@ -45,7 +47,7 @@ export function requireAuth(req, res, next) {
   const decoded = verifyToken(token);
 
   if (!decoded) {
-    res.clearCookie("auth_token");
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
     return res.status(401).json({
       success: false,
       error: "Invalid or expired token",
@@ -60,7 +62,7 @@ export function requireAuth(req, res, next) {
  * Middleware for optional authentication (sets req.user if authenticated)
  */
 export function optionalAuth(req, _res, next) {
-  let token = req.cookies?.auth_token;
+  let token = req.cookies?.[AUTH_COOKIE_NAME];
 
   if (!token) {
     const authHeader = req.headers.authorization;
@@ -80,9 +82,14 @@ export function optionalAuth(req, _res, next) {
 }
 
 /**
- * Login rate limiter - 5 attempts per 15 minutes
+ * Login rate limiter - 5 attempts per 15 minutes.
+ *
+ * Counted in Redis: an in-process counter hands every attacker a fresh budget
+ * on each deploy, which is the one window where a brute-force run must not be
+ * reset.
  */
 export const loginRateLimiter = rateLimit({
+  store: createRateLimitStore("login"),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // 5 attempts
   message: {
@@ -104,6 +111,7 @@ export const loginRateLimiter = rateLimit({
  * API rate limiter - 100 requests per minute
  */
 export const apiRateLimiter = rateLimit({
+  store: createRateLimitStore("api"),
   windowMs: 60 * 1000, // 1 minute
   max: 100, // 100 requests per minute
   message: {
@@ -122,6 +130,7 @@ export const apiRateLimiter = rateLimit({
  * Strict rate limiter for sensitive operations - 5 per minute
  */
 export const strictRateLimiter = rateLimit({
+  store: createRateLimitStore("strict"),
   windowMs: 60 * 1000, // 1 minute
   max: 5, // 5 requests per minute
   message: {
