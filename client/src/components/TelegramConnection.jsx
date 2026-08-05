@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiJson } from "../lib/api.js";
+import { useTranslation } from "../lib/i18n.jsx";
 import socket from "../lib/socket.js";
 import { useAppDialog } from "./AppDialog.jsx";
 import ModalBackdrop from "./ModalBackdrop.jsx";
@@ -22,6 +23,7 @@ import ModalBackdrop from "./ModalBackdrop.jsx";
  * well as in the POST responses.
  */
 export default function TelegramConnection() {
+  const { t } = useTranslation();
   const { confirm } = useAppDialog();
   const connectModal = useRef(null);
 
@@ -99,11 +101,9 @@ export default function TelegramConnection() {
 
   async function disconnectBot() {
     const accepted = await confirm({
-      title: "Disconnect the Telegram bot?",
-      message:
-        "The stored bot token is deleted. Chats and link rules are kept, and " +
-        "queued Telegram messages will retry once a bot is connected again.",
-      confirmLabel: "Disconnect",
+      title: t("telegramConnect.disconnectBotTitle"),
+      message: t("telegramConnect.disconnectBotBody"),
+      confirmLabel: t("common.disconnect"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -179,11 +179,9 @@ export default function TelegramConnection() {
 
   async function logoutUserSession() {
     const accepted = await confirm({
-      title: "Disconnect your Telegram account?",
-      message:
-        "The saved session is revoked and deleted. You'll need to log in with " +
-        "the phone number and code again to reconnect.",
-      confirmLabel: "Disconnect",
+      title: t("telegramConnect.disconnectAccountTitle"),
+      message: t("telegramConnect.disconnectAccountBody"),
+      confirmLabel: t("common.disconnect"),
       tone: "danger",
     });
     if (!accepted) return;
@@ -204,7 +202,7 @@ export default function TelegramConnection() {
           <button
             type="button"
             className="btn btn-ghost btn-xs"
-            aria-label="Dismiss error"
+            aria-label={t("common.dismissError")}
             onClick={() => setError(null)}
           >
             <i className="fa-solid fa-xmark" />
@@ -218,11 +216,13 @@ export default function TelegramConnection() {
           <div className="flex items-center gap-3">
             <i className="fa-brands fa-telegram text-2xl text-info" />
             <div>
-              <p className="font-semibold">Telegram bot</p>
+              <p className="font-semibold">{t("telegramConnect.bot")}</p>
               <p className="text-xs text-base-content/60">
                 {botConnected
-                  ? `Connected as @${account.botUsername}`
-                  : "A bot account, controlled by token — good for queued, unattended sends."}
+                  ? t("telegramConnect.connectedAs", {
+                      handle: `@${account.botUsername}`,
+                    })
+                  : t("telegramConnect.botHint")}
               </p>
             </div>
           </div>
@@ -230,7 +230,7 @@ export default function TelegramConnection() {
             <div className="flex items-center gap-2">
               <span className="badge badge-success gap-1">
                 <i className="fa-solid fa-circle-check" />
-                Connected
+                {t("common.connected")}
               </span>
               <button
                 type="button"
@@ -238,7 +238,7 @@ export default function TelegramConnection() {
                 onClick={disconnectBot}
                 disabled={botBusy}
               >
-                Disconnect
+                {t("common.disconnect")}
               </button>
             </div>
           ) : (
@@ -248,7 +248,7 @@ export default function TelegramConnection() {
               onClick={() => connectModal.current?.showModal()}
             >
               <i className="fa-brands fa-telegram" />
-              Connect bot
+              {t("telegramConnect.connectBot")}
             </button>
           )}
         </div>
@@ -260,13 +260,17 @@ export default function TelegramConnection() {
           <div className="flex items-center gap-3">
             <i className="fa-solid fa-user-shield text-2xl text-info" />
             <div>
-              <p className="font-semibold">Telegram personal account</p>
+              <p className="font-semibold">{t("telegramConnect.personal")}</p>
               <p className="text-xs text-base-content/60">
                 {!personalAvailable
-                  ? "Requires TELEGRAM_API_ID and TELEGRAM_API_HASH on the server (from my.telegram.org/apps)."
+                  ? t("telegramConnect.personalUnavailable")
                   : userStatus.connected
-                    ? `Connected as ${userStatus.username ? `@${userStatus.username}` : userStatus.phoneNumber}`
-                    : "Log in with a real phone number — sees and sends to the account's actual chats and channels."}
+                    ? t("telegramConnect.connectedAs", {
+                        handle: userStatus.username
+                          ? `@${userStatus.username}`
+                          : userStatus.phoneNumber,
+                      })
+                    : t("telegramConnect.personalHint")}
               </p>
             </div>
           </div>
@@ -274,7 +278,7 @@ export default function TelegramConnection() {
             <div className="flex items-center gap-2">
               <span className="badge badge-success gap-1">
                 <i className="fa-solid fa-circle-check" />
-                Connected
+                {t("common.connected")}
               </span>
               <button
                 type="button"
@@ -282,7 +286,7 @@ export default function TelegramConnection() {
                 onClick={logoutUserSession}
                 disabled={personalBusy}
               >
-                Disconnect
+                {t("common.disconnect")}
               </button>
             </div>
           )}
@@ -308,7 +312,7 @@ export default function TelegramConnection() {
                   {personalBusy && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Send code
+                  {t("telegramConnect.sendCode")}
                 </button>
               </form>
             )}
@@ -316,8 +320,10 @@ export default function TelegramConnection() {
             {userStatus.pending && passwordHint === null && (
               <form onSubmit={submitUserCode} className="space-y-3">
                 <p className="text-sm text-base-content/70">
-                  Enter the code Telegram sent to{" "}
-                  <span className="font-medium">{userStatus.phoneNumber}</span>.
+                  {t("telegramConnect.codeSentTo")}{" "}
+                  <span className="font-medium" dir="ltr">
+                    {userStatus.phoneNumber}
+                  </span>
                 </p>
                 <input
                   type="text"
@@ -337,7 +343,7 @@ export default function TelegramConnection() {
                     {personalBusy && (
                       <span className="loading loading-spinner loading-xs" />
                     )}
-                    Verify code
+                    {t("telegramConnect.verifyCode")}
                   </button>
                   <button
                     type="button"
@@ -347,7 +353,7 @@ export default function TelegramConnection() {
                       setLoginCode("");
                     }}
                   >
-                    Start over
+                    {t("telegramConnect.startOver")}
                   </button>
                 </div>
               </form>
@@ -356,13 +362,15 @@ export default function TelegramConnection() {
             {passwordHint !== null && (
               <form onSubmit={submitUserPassword} className="space-y-3">
                 <p className="text-sm text-base-content/70">
-                  This account has two-factor authentication enabled.
-                  {passwordHint ? ` Hint: ${passwordHint}` : ""}
+                  {t("telegramConnect.twoFactor")}
+                  {passwordHint
+                    ? ` ${t("telegramConnect.passwordHint", { hint: passwordHint })}`
+                    : ""}
                 </p>
                 <input
                   type="password"
                   className="input w-full"
-                  placeholder="2FA password"
+                  placeholder={t("telegramConnect.twoFactorPassword")}
                   value={loginPassword}
                   onChange={(event) => setLoginPassword(event.target.value)}
                   required
@@ -375,7 +383,7 @@ export default function TelegramConnection() {
                   {personalBusy && (
                     <span className="loading loading-spinner loading-xs" />
                   )}
-                  Verify password
+                  {t("telegramConnect.verifyPassword")}
                 </button>
               </form>
             )}
@@ -386,9 +394,11 @@ export default function TelegramConnection() {
       <dialog ref={connectModal} className="modal modal-bottom sm:modal-middle">
         <div className="modal-box">
           <form onSubmit={connectBot}>
-            <h3 className="mb-2 text-lg font-bold">Connect a Telegram bot</h3>
+            <h3 className="mb-2 text-lg font-bold">
+              {t("telegramConnect.dialogTitle")}
+            </h3>
             <p className="mb-4 text-sm text-base-content/60">
-              Message{" "}
+              {t("telegramConnect.dialogBodyBefore")}{" "}
               <a
                 href="https://t.me/BotFather"
                 target="_blank"
@@ -396,10 +406,8 @@ export default function TelegramConnection() {
                 className="link"
               >
                 @BotFather
-              </a>
-              , run <code>/newbot</code>, and paste the token it gives you. The
-              token is verified before it is stored, and is never shown again
-              afterwards.
+              </a>{" "}
+              {t("telegramConnect.dialogBodyAfter")}
             </p>
             <input
               type="password"
@@ -415,18 +423,21 @@ export default function TelegramConnection() {
                 className="btn"
                 onClick={() => connectModal.current?.close()}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button type="submit" className="btn btn-info" disabled={botBusy}>
                 {botBusy && (
                   <span className="loading loading-spinner loading-xs" />
                 )}
-                Connect
+                {t("common.connect")}
               </button>
             </div>
           </form>
         </div>
-        <ModalBackdrop modalRef={connectModal} label="Close connect form" />
+        <ModalBackdrop
+          modalRef={connectModal}
+          label={t("telegramConnect.closeDialog")}
+        />
       </dialog>
     </div>
   );

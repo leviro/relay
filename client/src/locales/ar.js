@@ -197,6 +197,8 @@ export default {
   },
 
   connection: {
+    qr: "في انتظار مسح رمز QR",
+    logged_out: "تم تسجيل الخروج",
     connected: "متصل",
     connecting: "جارٍ الاتصال…",
     waitingForScan: "في انتظار مسح رمز QR",
@@ -222,6 +224,96 @@ export default {
     columnTo: "إلى",
     noScheduled: "لا توجد رسائل مجدولة",
     viewAll: "عرض الكل",
+  },
+
+  telegramConnect: {
+    bot: "بوت Telegram",
+    botHint:
+      "حساب بوت يُتحكَّم فيه عبر رمز \u2014 مناسب لعمليات الإرسال المُدرَجة في القائمة دون إشراف.",
+    connectBot: "ربط البوت",
+    connectedAs: "متصل باسم {handle}",
+    personal: "حساب Telegram الشخصي",
+    personalHint:
+      "سجّل الدخول برقم هاتف حقيقي \u2014 يرى محادثات الحساب وقنواته الفعلية ويرسل إليها.",
+    personalUnavailable:
+      "يتطلب ضبط TELEGRAM_API_ID و TELEGRAM_API_HASH على الخادم (من my.telegram.org/apps).",
+    sendCode: "إرسال الرمز",
+    codeSentTo: "أدخل الرمز الذي أرسله Telegram إلى",
+    verifyCode: "تأكيد الرمز",
+    startOver: "البدء من جديد",
+    twoFactor: "هذا الحساب مُفعَّل عليه التحقق بخطوتين.",
+    passwordHint: "تلميح: {hint}",
+    twoFactorPassword: "كلمة مرور التحقق بخطوتين",
+    verifyPassword: "تأكيد كلمة المرور",
+    dialogTitle: "ربط بوت Telegram",
+    dialogBodyBefore: "راسِل",
+    dialogBodyAfter:
+      "ثم نفّذ الأمر /newbot، والصِق الرمز الذي يعطيك إياه. يُتحقق من الرمز قبل حفظه، ولا يُعرض مرة أخرى بعد ذلك.",
+    closeDialog: "إغلاق نموذج الربط",
+    disconnectBotTitle: "قطع الاتصال ببوت Telegram؟",
+    disconnectBotBody:
+      "سيُحذف رمز البوت المحفوظ. تبقى المحادثات وقواعد الربط كما هي، وستُعاد محاولة إرسال رسائل Telegram المُدرَجة في القائمة بمجرد ربط بوت من جديد.",
+    disconnectAccountTitle: "قطع الاتصال بحساب Telegram الخاص بك؟",
+    disconnectAccountBody:
+      "ستُلغى الجلسة المحفوظة وتُحذف، وستحتاج إلى تسجيل الدخول برقم الهاتف والرمز مرة أخرى لإعادة الاتصال.",
+  },
+
+  session: {
+    subtitle:
+      "كل حساب يمكن للتطبيق الإرسال منه \u2014 حساب WhatsApp وهويّتا Telegram \u2014 مُتصلة ومُدارة في مكان واحد.",
+    connectionStatus: "حالة الاتصال",
+    retryAttempt: "محاولة إعادة الاتصال {attempt}/{max}",
+    phone: "الهاتف:",
+    nameLabel: "الاسم:",
+    connectedAt: "وقت الاتصال:",
+    syncing: "جارٍ مزامنة البيانات…",
+    syncComplete: "اكتملت المزامنة",
+    percent: "{value}٪",
+    contactCount: {
+      zero: "لا توجد جهات اتصال",
+      one: "جهة اتصال واحدة",
+      two: "جهتا اتصال",
+      few: "{count} جهات اتصال",
+      many: "{count} جهة اتصال",
+      other: "{count} جهة اتصال",
+    },
+    chatCount: {
+      zero: "لا توجد محادثات",
+      one: "محادثة واحدة",
+      two: "محادثتان",
+      few: "{count} محادثات",
+      many: "{count} محادثة",
+      other: "{count} محادثة",
+    },
+    messageCount: {
+      zero: "لا توجد رسائل",
+      one: "رسالة واحدة",
+      two: "رسالتان",
+      few: "{count} رسائل",
+      many: "{count} رسالة",
+      other: "{count} رسالة",
+    },
+    refreshData: "تحديث البيانات",
+    refreshed: "تم تحديث البيانات: {contacts} جهة اتصال، {groups} مجموعة",
+    qrCode: "رمز QR",
+    qrAlt: "رمز QR الخاص بـWhatsApp",
+    qrHint: "امسح رمز QR هذا من تطبيق WhatsApp على هاتفك",
+    active: "الجلسة نشطة",
+    activeHint: "أنت متصل وجاهز لإرسال الرسائل",
+    connectingTitle: "جارٍ الاتصال بـWhatsApp…",
+    connectingHint: "يُرجى الانتظار ريثما يتم إنشاء الاتصال",
+    noSession: "لا توجد جلسة نشطة",
+    noSessionHint: "اضغط \u201Cاتصال\u201D لبدء جلسة جديدة",
+    logoutTitle: "تسجيل الخروج من WhatsApp؟",
+    logoutBody:
+      "ستُزال جلسة WhatsApp الحالية، وستحتاج إلى مسح رمز QR جديد لإعادة الاتصال.",
+    telegramIntro:
+      "البوت والحساب الشخصي بيانات اعتماد منفصلة ولكلٍّ منهما نطاق وصول مختلف \u2014 اربط أيًّا منهما أو كليهما. بعد الربط يمكنك الإنشاء والمزامنة من",
+    telegramPageLink: "صفحة Telegram.",
+    loadFailed: "تعذّر تحميل حالة الجلسة",
+    connectFailed: "تعذّر الاتصال",
+    logoutFailed: "تعذّر تسجيل الخروج",
+    refreshFailed: "تعذّر تحديث البيانات",
   },
 
   jobStatus: {

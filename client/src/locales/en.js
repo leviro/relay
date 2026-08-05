@@ -193,6 +193,8 @@ export default {
   },
 
   connection: {
+    qr: "Waiting for QR scan",
+    logged_out: "Logged out",
     connected: "Connected",
     connecting: "Connecting…",
     waitingForScan: "Waiting for QR scan",
@@ -218,6 +220,84 @@ export default {
     columnTo: "To",
     noScheduled: "No scheduled messages",
     viewAll: "View All",
+  },
+
+  telegramConnect: {
+    bot: "Telegram bot",
+    botHint:
+      "A bot account, controlled by token \u2014 good for queued, unattended sends.",
+    connectBot: "Connect bot",
+    connectedAs: "Connected as {handle}",
+    personal: "Telegram personal account",
+    personalHint:
+      "Log in with a real phone number \u2014 sees and sends to the account\u2019s actual chats and channels.",
+    personalUnavailable:
+      "Requires TELEGRAM_API_ID and TELEGRAM_API_HASH on the server (from my.telegram.org/apps).",
+    sendCode: "Send code",
+    codeSentTo: "Enter the code Telegram sent to",
+    verifyCode: "Verify code",
+    startOver: "Start over",
+    twoFactor: "This account has two-factor authentication enabled.",
+    passwordHint: "Hint: {hint}",
+    twoFactorPassword: "2FA password",
+    verifyPassword: "Verify password",
+    dialogTitle: "Connect a Telegram bot",
+    dialogBodyBefore: "Message",
+    dialogBodyAfter:
+      "run /newbot, and paste the token it gives you. The token is verified before it is stored, and is never shown again afterwards.",
+    closeDialog: "Close connect form",
+    disconnectBotTitle: "Disconnect the Telegram bot?",
+    disconnectBotBody:
+      "The stored bot token is deleted. Chats and link rules are kept, and queued Telegram messages will retry once a bot is connected again.",
+    disconnectAccountTitle: "Disconnect your Telegram account?",
+    disconnectAccountBody:
+      "The saved session is revoked and deleted. You\u2019ll need to log in with the phone number and code again to reconnect.",
+  },
+
+  session: {
+    subtitle:
+      "Every account this app can send from \u2014 WhatsApp, and both Telegram identities \u2014 connected and managed in one place.",
+    connectionStatus: "Connection Status",
+    retryAttempt: "Retry attempt {attempt}/{max}",
+    phone: "Phone:",
+    nameLabel: "Name:",
+    connectedAt: "Connected:",
+    syncing: "Syncing Data\u2026",
+    syncComplete: "Sync Complete",
+    percent: "{value}%",
+    contactCount: {
+      one: "1 contact",
+      other: "{count} contacts",
+    },
+    chatCount: {
+      one: "1 chat",
+      other: "{count} chats",
+    },
+    messageCount: {
+      one: "1 message",
+      other: "{count} messages",
+    },
+    refreshData: "Refresh Data",
+    refreshed: "Data refreshed: {contacts} contacts, {groups} groups",
+    qrCode: "QR Code",
+    qrAlt: "WhatsApp QR Code",
+    qrHint: "Scan this QR code with WhatsApp on your phone",
+    active: "Session is active",
+    activeHint: "You\u2019re connected and ready to send messages",
+    connectingTitle: "Connecting to WhatsApp\u2026",
+    connectingHint: "Please wait while we establish a connection",
+    noSession: "No active session",
+    noSessionHint: "Click \u201CConnect\u201D to start a new session",
+    logoutTitle: "Log out of WhatsApp?",
+    logoutBody:
+      "The current WhatsApp session will be removed. You will need to scan a new QR code to reconnect.",
+    telegramIntro:
+      "A bot and a personal account are separate credentials with separate reach \u2014 connect either, or both. Once connected, compose and mirror from",
+    telegramPageLink: "the Telegram page.",
+    loadFailed: "Failed to load session status",
+    connectFailed: "Failed to connect",
+    logoutFailed: "Failed to log out",
+    refreshFailed: "Failed to refresh data",
   },
 
   jobStatus: {
