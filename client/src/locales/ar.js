@@ -229,6 +229,10 @@ export default {
     copied: "تم نسخ «{value}»",
     replyTapped: "«{label}» يرسل ردّ المستلم إليك",
     badUrl: "هذا الرابط ليس عنوان http أو https صالحًا",
+    tgPollAnonymous: "استطلاع مجهول",
+    tgPollMultiple: "استطلاع مجهول · إجابات متعددة",
+    tgVote: "تصويت",
+    tgReplyKeyboard: "يستبدل لوحة المفاتيح — الضغط يرسل النص إليك",
     listFallback: "فتح القائمة",
     telegramFlattened:
       "الاستطلاعات والأزرار على WhatsApp فقط هنا — أما Telegram فيصله المحتوى كنص عادي.",

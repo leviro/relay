@@ -192,8 +192,11 @@ export function WhatsAppButtonsCard({ payload, time }) {
       <div className="border-t whatsapp-interactive-divider">
         {buttons.map((button, index) => {
           const kind = button.type ?? "reply";
+          // The key is passed explicitly at each call site rather than through
+          // the spread — a key inside a spread object is invisible to the lint
+          // rule that checks for it, and to anyone reading the JSX.
+          const key = `${kind}-${index}`;
           const common = {
-            key: `${kind}-${index}`,
             icon: ACTION_ICONS[kind],
             label: button.text,
             first: index === 0,
@@ -203,9 +206,10 @@ export function WhatsAppButtonsCard({ payload, time }) {
             // A non-http value never became a link — the server would have
             // refused it, so the preview must not offer it either.
             return isHttpUrl(button.url) ? (
-              <ActionRow {...common} href={button.url} external />
+              <ActionRow key={key} {...common} href={button.url} external />
             ) : (
               <ActionRow
+                key={key}
                 {...common}
                 onClick={() => notify(t("preview.badUrl"), "error")}
               />
@@ -214,6 +218,7 @@ export function WhatsAppButtonsCard({ payload, time }) {
           if (kind === "call") {
             return (
               <ActionRow
+                key={key}
                 {...common}
                 href={`tel:${String(button.phoneNumber ?? "").replace(/[^\d+]/g, "")}`}
               />
@@ -222,6 +227,7 @@ export function WhatsAppButtonsCard({ payload, time }) {
           if (kind === "copy") {
             return (
               <ActionRow
+                key={key}
                 {...common}
                 onClick={() => copyCode(button.copyCode ?? "")}
               />
@@ -229,6 +235,7 @@ export function WhatsAppButtonsCard({ payload, time }) {
           }
           return (
             <ActionRow
+              key={key}
               {...common}
               onClick={() =>
                 notify(t("preview.replyTapped", { label: button.text }), "info")

@@ -57,6 +57,18 @@ When adding a new realtime event:
 Telegram runs on its **own** BullMQ queue and worker ([src/queues/telegramQueue.js](src/queues/telegramQueue.js), wired up in `workers/runtime.js`). The `messages` queue is throttled for WhatsApp ban-safety and stalls whenever the Baileys socket is down; Telegram has neither constraint, so sharing that queue would make Telegram sends wait on an offline WhatsApp session.
 
 - The bot token lives in [src/models/TelegramAccount.js](src/models/TelegramAccount.js). It is never projected into a DTO and never returned by an endpoint — only a masked hint is. All API calls go through [src/services/telegramApi.js](src/services/telegramApi.js), the only place the token is interpolated into a URL.
+- **Interactive messages work on Telegram too**, through
+  [src/lib/telegramInteractive.js](src/lib/telegramInteractive.js): a poll is
+  `sendPoll`, link/copy buttons are an inline keyboard, and quick replies and
+  list rows become a **reply keyboard**. That last choice is deliberate — a
+  `callback_data` button needs the bot to answer a `callback_query`, and this
+  app has no inbound receiver, so the recipient would tap and watch a spinner
+  forever. A reply keyboard sends the text back as an ordinary message, which
+  is what a WhatsApp quick reply does. One `reply_markup` per message means
+  quick replies and call-to-action buttons cannot be combined; that is refused
+  at compose time rather than silently dropping half of them. A call button
+  becomes copy-the-number, because Telegram rejects `tel:` in an inline URL.
+  Only the bot can send these — MTProto has no equivalent.
 - **A bot cannot list its own chats** — the Bot API has no such method. Chats are discovered from `getUpdates` (which is destructive, so the sync runs as a durable worker command, never inline in the API process) or added manually by id/`@username`.
 - Mirroring rules live in [src/models/ChannelLink.js](src/models/ChannelLink.js), one document per WhatsApp/Telegram pair. Fan-out is several rules, not an array. Two invariants in [src/services/messageMirror.js](src/services/messageMirror.js): a send whose source is already `mirror` is never mirrored again (otherwise a two-way link ping-pongs forever), and a mirroring failure never fails the original send.
 

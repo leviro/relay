@@ -291,15 +291,14 @@ export default function Compose() {
     if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
   }, [messageType, wantsTelegram]);
 
-  // Polls, buttons and list menus are WhatsApp-only in this app. Dropping back
-  // rather than letting the form hold a combination the server rejects — and,
-  // before this guard existed, "both" quietly sent the WhatsApp half and threw
-  // the Telegram half away while reporting success.
+  // Telegram's polls and keyboards are Bot API features; the personal account
+  // speaks MTProto and has no equivalent. Falling back to the bot rather than
+  // letting the form hold a combination the server rejects.
   useEffect(() => {
-    if (INTERACTIVE_TYPES.includes(messageType) && wantsTelegram) {
-      setSendPlatforms("whatsapp");
+    if (INTERACTIVE_TYPES.includes(messageType) && telegramIdentity !== "bot") {
+      setTelegramIdentity("bot");
     }
-  }, [messageType, wantsTelegram]);
+  }, [messageType, telegramIdentity]);
 
   // Land on whichever Telegram identity is actually connected. Defaulting to
   // "Bot" when only the personal account is linked leaves the form pointing at
@@ -610,18 +609,15 @@ export default function Compose() {
 
   const anyTelegramConnected = telegramConnected || telegramPersonalConnected;
 
-  // Why the Telegram platform tabs are unavailable, if they are. Ordered by
-  // what the operator can act on: connect an account first, then the two
-  // message types this app cannot send there.
-  const telegramBlocked =
-    !anyTelegramConnected || messageType === "album" || isInteractive;
+  // Why the Telegram platform tabs are unavailable, if they are. Interactive
+  // types are *not* a reason: Telegram sends polls with `sendPoll` and buttons
+  // with a keyboard — only albums and a missing connection block it.
+  const telegramBlocked = !anyTelegramConnected || messageType === "album";
   const telegramBlockedReason = !anyTelegramConnected
     ? t("compose.connectTelegramFirst")
     : messageType === "album"
       ? t("compose.albumsWhatsAppOnly")
-      : isInteractive
-        ? t("compose.interactiveWhatsAppOnly")
-        : undefined;
+      : undefined;
   const telegramChatOptions =
     telegramIdentity === "personal"
       ? telegramUserChats.map((chat) => ({

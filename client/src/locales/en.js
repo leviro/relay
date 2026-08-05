@@ -233,6 +233,10 @@ export default {
     replyTapped:
       "\u201c{label}\u201d sends the recipient\u2019s reply back to you",
     badUrl: "This link is not a valid http or https URL",
+    tgPollAnonymous: "Anonymous poll",
+    tgPollMultiple: "Anonymous poll \u00b7 multiple answers",
+    tgVote: "Vote",
+    tgReplyKeyboard: "Replaces the keyboard \u2014 tapping sends the text back",
     listFallback: "Open menu",
     telegramFlattened:
       "Polls and buttons are WhatsApp-only here \u2014 Telegram receives this as plain text.",

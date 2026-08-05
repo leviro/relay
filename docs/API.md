@@ -329,6 +329,10 @@ endpoint validates the shape before queuing and rejects it with
 
 Interactive messages cannot be sent to a WhatsApp channel (`@newsletter`).
 
+These endpoints target WhatsApp. The dashboard can also send all three formats
+to Telegram, where a poll becomes `sendPoll`, link and copy buttons become an
+inline keyboard, and quick replies and list rows become a reply keyboard.
+
 ## Editing and recalling
 
 WhatsApp allows both, inside its own windows. Past the window the server

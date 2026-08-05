@@ -716,12 +716,12 @@ function JobRow({
             )}
           </div>
         </td>
-        <td className="hidden lg:table-cell">
+        <td className="hidden lg:table-cell whitespace-nowrap">
           {job.status === "completed"
             ? t("queue.attemptCount", { count: job.attempts })
             : `${formatCount(job.attempts)}/${formatCount(job.max_attempts)}`}
         </td>
-        <td className="hidden md:table-cell text-sm max-w-[200px] truncate">
+        <td className="hidden md:table-cell text-sm max-w-[200px] truncate whitespace-nowrap">
           {formatDateTime(job.created_at)}
         </td>
         <td className="text-end">

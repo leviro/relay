@@ -468,6 +468,36 @@ label,
   background-size: 140px 140px;
 }
 
+.tg-inline-button {
+  background: rgb(0 0 0 / 6%);
+  color: #3390ec;
+}
+
+.tg-reply-keyboard {
+  background: rgb(0 0 0 / 8%);
+}
+
+.tg-reply-key {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+[data-theme="night"] .tg-inline-button {
+  background: rgb(255 255 255 / 8%);
+  color: #7dbcff;
+}
+
+[data-theme="night"] .tg-reply-keyboard {
+  background: rgb(255 255 255 / 6%);
+}
+
+[data-theme="night"] .tg-reply-key {
+  background: #2b3641;
+  color: #f5f5f5;
+  box-shadow: none;
+}
+
 [data-theme="night"] .tg-outgoing-bubble {
   background: #2b5278;
   border-color: rgb(255 255 255 / 6%);
@@ -908,6 +938,23 @@ label,
 }
 
 /* ===== Badge Animations ===== */
+/*
+ * A badge is a pill, so its label must never wrap.
+ *
+ * DaisyUI gives `.badge` a fixed height and rounds it to that height. Text that
+ * wraps to a second line therefore overflows the pill and renders *outside* the
+ * border. English labels are short enough to hide this; Arabic ones are not —
+ * "\u0642\u0627\u0626\u0645\u0629 \u062e\u064a\u0627\u0631\u0627\u062a" (list menu) broke out of its own outline in every
+ * queue row. Global rather than per-page because the bug is a property of the
+ * component, not of one table.
+ *
+ * The table wrappers are already `overflow-x-auto`, so a badge that is now
+ * wider than its column scrolls rather than being clipped.
+ */
+.badge {
+  white-space: nowrap;
+}
+
 .badge-pulse {
   animation: pulseSubtle 2s ease-in-out infinite;
 }

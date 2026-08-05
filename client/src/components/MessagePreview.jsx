@@ -1,8 +1,12 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "../lib/i18n.jsx";
-import { interactivePreviewText } from "../lib/interactive.js";
 import { PreviewOverlayContext } from "../lib/previewOverlay.js";
 import { toPreviewHtml } from "../lib/richText.js";
+import {
+  TelegramInlineKeyboard,
+  TelegramPollCard,
+  TelegramReplyKeyboard,
+} from "./TelegramInteractive.jsx";
 import {
   WhatsAppButtonsCard,
   WhatsAppListCard,
@@ -50,15 +54,38 @@ export default function MessagePreview({
     [],
   );
 
-  // Telegram receives the flattened rendering, so that is what it previews.
-  const body =
-    isInteractive && isTelegram
-      ? interactivePreviewText(type, interactive)
-      : isInteractive
-        ? interactive?.body || interactive?.name || ""
-        : type === "text"
-          ? text
-          : caption;
+  // Telegram has no footer concept, so a footer is sent as part of the body —
+  // and the preview has to show it in the same place, or the operator is
+  // reading a message that is missing a line.
+  const body = isInteractive
+    ? isTelegram
+      ? [interactive?.body, interactive?.footer]
+          .map((part) => String(part ?? "").trim())
+          .filter(Boolean)
+          .join("\n\n")
+      : interactive?.body || interactive?.name || ""
+    : type === "text"
+      ? text
+      : caption;
+
+  // Which Telegram keyboard this payload becomes. A quick reply is a reply
+  // keyboard (tapping sends the text back, needing no callback receiver);
+  // link/call/copy are an inline keyboard. A list menu is a reply keyboard of
+  // its rows, since Telegram has no selection sheet.
+  const telegramButtons =
+    type === "buttons" ? (interactive?.buttons ?? []) : [];
+  const telegramReplies = telegramButtons.filter(
+    (button) => (button?.type ?? "reply") === "reply",
+  );
+  const telegramCtas = telegramButtons.filter(
+    (button) => (button?.type ?? "reply") !== "reply",
+  );
+  const telegramListRows =
+    type === "list"
+      ? (interactive?.sections ?? [])
+          .flatMap((section) => section?.rows ?? [])
+          .map((row) => row?.title)
+      : [];
 
   const bubble = isTelegram
     ? "tg-outgoing-bubble rounded-xl rounded-ee-sm"
@@ -67,6 +94,14 @@ export default function MessagePreview({
   // WhatsApp draws an interactive message as a wide card on the *recipient's*
   // side, not as an outgoing bubble — so the preview aligns it to the start and
   // hands off to the components that reproduce the real card.
+  if (isInteractive && isTelegram && type === "poll") {
+    return (
+      <div className="flex w-full flex-col items-end gap-1">
+        <TelegramPollCard poll={interactive} time={time} />
+      </div>
+    );
+  }
+
   if (isInteractive && !isTelegram) {
     return (
       <div className="flex w-full flex-col items-start gap-1">
@@ -101,11 +136,16 @@ export default function MessagePreview({
         <Meta isTelegram={isTelegram} time={time} />
       </div>
 
-      {isTelegram && isInteractive && (
-        <p className="max-w-[88%] text-end text-[11px] text-base-content/60">
-          <i className="fa-solid fa-circle-info me-1" />
-          {t("preview.telegramFlattened")}
-        </p>
+      {isTelegram && telegramCtas.length > 0 && (
+        <TelegramInlineKeyboard buttons={telegramCtas} />
+      )}
+      {isTelegram && telegramReplies.length > 0 && (
+        <TelegramReplyKeyboard
+          labels={telegramReplies.map((button) => button.text)}
+        />
+      )}
+      {isTelegram && telegramListRows.length > 0 && (
+        <TelegramReplyKeyboard labels={telegramListRows} />
       )}
     </div>
   );

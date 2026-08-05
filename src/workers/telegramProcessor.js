@@ -9,6 +9,10 @@
 import { CHANNELS } from "../events/channels.js";
 import { createLogger } from "../lib/logger.js";
 import { toTelegram } from "../lib/richText.js";
+import {
+  buildTelegramPoll,
+  buildTelegramReplyMarkup,
+} from "../lib/telegramInteractive.js";
 import { JobNames } from "../queues/telegramQueue.js";
 import { updateRecipientStatus } from "../services/campaign.js";
 import {
@@ -35,12 +39,45 @@ const MEDIA_METHODS = {
  * @param {{chatId: string, type: string, text?: string, caption?: string, mediaPath?: string}} params
  * @returns {Promise<{message_id?: number}>}
  */
-async function _sendAsBot({ chatId, type, text, caption, mediaPath }) {
+async function _sendAsBot({
+  chatId,
+  type,
+  text,
+  caption,
+  mediaPath,
+  interactive,
+}) {
   const token = await getActiveToken();
   if (!token) {
     // Thrown, not swallowed: BullMQ retries once Telegram is configured, the
     // same way the WhatsApp side waits for a reconnect.
     throw new Error("Telegram is not connected");
+  }
+
+  // A poll is its own Bot API method, not a message with a keyboard.
+  if (type === "poll") {
+    return callApi(token, "sendPoll", buildTelegramPoll(interactive, chatId));
+  }
+
+  // Buttons and list menus are an ordinary message carrying a `reply_markup`.
+  if (type === "buttons" || type === "list") {
+    const { replyMarkup } = buildTelegramReplyMarkup(type, interactive);
+    // The body is built from the payload, *not* from the stored `text`. That
+    // field holds the flattened rendering ("Confirm?\n[Yes] [No]") which the
+    // queue row and the WhatsApp fallback need — sending it here would print
+    // the button labels above the real buttons.
+    const body = [interactive?.body, interactive?.footer]
+      .map((part) => String(part ?? "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+
+    return callApi(token, "sendMessage", {
+      chat_id: chatId,
+      text: toTelegram(body || text || ""),
+      parse_mode: "MarkdownV2",
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup,
+    });
   }
 
   if (type === "text") {
@@ -98,15 +135,39 @@ export async function processTelegramJob(job, publisher) {
     return _processTelegramCampaignBatch(job, publisher);
   }
 
-  const { mongoJobId, chatId, identity, type, text, caption, mediaPath } =
-    job.data || {};
+  const {
+    mongoJobId,
+    chatId,
+    identity,
+    type,
+    text,
+    caption,
+    mediaPath,
+    interactive,
+  } = job.data || {};
 
   await markTelegramJobActive(mongoJobId || job.id, job.attemptsMade + 1);
+
+  // Polls and keyboards are Bot API features. The personal account speaks
+  // MTProto, where they are a different construct entirely — refused here
+  // rather than silently sent as bare text the recipient cannot act on.
+  if (identity === "personal" && ["poll", "buttons", "list"].includes(type)) {
+    throw new Error(
+      "Polls and interactive buttons can only be sent from the Telegram bot, not the personal account",
+    );
+  }
 
   const result =
     identity === "personal"
       ? await _sendAsUser({ chatId, type, text, caption, mediaPath })
-      : await _sendAsBot({ chatId, type, text, caption, mediaPath });
+      : await _sendAsBot({
+          chatId,
+          type,
+          text,
+          caption,
+          mediaPath,
+          interactive,
+        });
 
   logger.info(
     { jobId: mongoJobId, chatId, messageId: result?.message_id },
