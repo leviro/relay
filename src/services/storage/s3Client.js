@@ -23,6 +23,18 @@ const ALGORITHM = "AWS4-HMAC-SHA256";
 const SERVICE = "s3";
 
 /**
+ * Every outbound call needs a deadline, or a storage provider that stops
+ * answering holds a worker slot open indefinitely — and BullMQ then declares
+ * the job stalled and hands the same backup to a second worker while the first
+ * is still waiting.
+ *
+ * Metadata calls get a short one; an upload's ceiling has to accommodate a
+ * multi-gigabyte archive on a slow link, so it is generous rather than absent.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 60 * 60_000;
+
+/**
  * @param {Buffer|string} key
  * @param {string} data
  * @returns {Buffer}
@@ -229,6 +241,7 @@ export async function uploadObject({
     body: fs.createReadStream(filePath),
     // Node's fetch needs to be told a stream body is not being duplexed.
     duplex: "half",
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
   await ensureOk(response, "Upload to object storage");
 
@@ -261,7 +274,11 @@ export async function listObjects({ credentials, prefix }) {
   });
 
   const body = await ensureOk(
-    await fetch(url, { method: "GET", headers }),
+    await fetch(url, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }),
     "List objects",
   );
 
@@ -300,7 +317,11 @@ export async function deleteObject({ credentials, key }) {
   });
 
   await ensureOk(
-    await fetch(url, { method: "DELETE", headers }),
+    await fetch(url, {
+      method: "DELETE",
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }),
     "Delete object",
   );
 }
@@ -329,7 +350,14 @@ export async function testConnection(credentials) {
     now: new Date(),
   });
 
-  await ensureOk(await fetch(url, { method: "GET", headers }), "Bucket check");
+  await ensureOk(
+    await fetch(url, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }),
+    "Bucket check",
+  );
   return { ok: true, detail: `Bucket "${credentials.bucket}" is reachable` };
 }
 

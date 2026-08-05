@@ -4,6 +4,7 @@
  * Handles authentication-related HTTP requests
  */
 
+import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import {
   sendError,
@@ -24,7 +25,7 @@ const logger = createLogger("auth-controller");
 export function showLoginPage(req, res) {
   return res.json({
     success: true,
-    data: { authenticated: Boolean(req.cookies?.auth_token) },
+    data: { authenticated: Boolean(req.cookies?.[AUTH_COOKIE_NAME]) },
   });
 }
 
@@ -42,10 +43,8 @@ export async function processLogin(req, res) {
     }
 
     // Set HTTP-only cookie with security options
-    res.cookie("auth_token", result.token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
+    res.cookie(AUTH_COOKIE_NAME, result.token, {
+      ...AUTH_COOKIE_OPTIONS,
       maxAge: 24 * 60 * 60 * 1000, // 24 hours
     });
 
@@ -62,7 +61,10 @@ export async function processLogin(req, res) {
  * POST /auth/logout - Clear the session cookie
  */
 export function logoutAndRedirect(_req, res) {
-  res.clearCookie("auth_token");
+  // The browser only removes a cookie when the clearing response repeats the
+  // attributes it was set with. Clearing without them leaves the session
+  // cookie in place on HTTPS, so "log out" logs nobody out.
+  res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
   return sendSuccess(res, null, "Logged out successfully");
 }
 
@@ -83,7 +85,7 @@ export async function handleChangePassword(req, res) {
     await changePassword(req.user.userId, currentPassword, newPassword);
 
     // Clear the cookie to force re-login
-    res.clearCookie("auth_token");
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
 
     return sendSuccess(
       res,
@@ -110,7 +112,7 @@ export async function handleChangeUsername(req, res) {
     await changeUsername(req.user.userId, currentPassword, newUsername);
 
     // Clear the cookie to force re-login
-    res.clearCookie("auth_token");
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
 
     return sendSuccess(
       res,

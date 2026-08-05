@@ -23,7 +23,10 @@ const BackupRunSchema = new Schema(
       type: Types.ObjectId,
       ref: "BackupDestination",
       required: true,
-      index: true,
+      // No `index: true` here: the compound index below starts with this
+      // field, and a compound index already serves every prefix of itself.
+      // Declaring both builds two indexes — double the write cost and double
+      // the RAM — for one query pattern.
     },
     destinationName: { type: String },
     provider: { type: String },

@@ -5,6 +5,7 @@
  */
 
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
 
@@ -26,7 +27,7 @@ export function loginRateLimitKey(req) {
  */
 export function requireAuth(req, res, next) {
   // Try to get token from cookie first, then from header
-  let token = req.cookies?.auth_token;
+  let token = req.cookies?.[AUTH_COOKIE_NAME];
 
   if (!token) {
     const authHeader = req.headers.authorization;
@@ -45,7 +46,7 @@ export function requireAuth(req, res, next) {
   const decoded = verifyToken(token);
 
   if (!decoded) {
-    res.clearCookie("auth_token");
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
     return res.status(401).json({
       success: false,
       error: "Invalid or expired token",
@@ -60,7 +61,7 @@ export function requireAuth(req, res, next) {
  * Middleware for optional authentication (sets req.user if authenticated)
  */
 export function optionalAuth(req, _res, next) {
-  let token = req.cookies?.auth_token;
+  let token = req.cookies?.[AUTH_COOKIE_NAME];
 
   if (!token) {
     const authHeader = req.headers.authorization;

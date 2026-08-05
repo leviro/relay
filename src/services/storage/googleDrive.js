@@ -24,6 +24,14 @@ import { createLogger } from "../../lib/logger.js";
 
 const logger = createLogger("google-drive");
 
+/**
+ * Deadlines for every outbound call. Without one, a Drive endpoint that stops
+ * answering pins a worker slot until BullMQ declares the job stalled and runs
+ * the whole backup a second time.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 60 * 60_000;
+
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FILES_URL = "https://www.googleapis.com/drive/v3/files";
@@ -104,6 +112,7 @@ export async function exchangeCode({ clientId, clientSecret, code, baseUrl }) {
     await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       body: new URLSearchParams({
         client_id: clientId,
         client_secret: clientSecret,
@@ -132,6 +141,7 @@ async function accessToken(credentials) {
     await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       body: new URLSearchParams({
         client_id: credentials.clientId,
         client_secret: credentials.clientSecret,
@@ -173,7 +183,10 @@ async function ensureFolderPath(token, folderPath, rootId) {
     url.searchParams.set("pageSize", "1");
 
     const found = await json(
-      await fetch(url, { headers: { Authorization: `Bearer ${token}` } }),
+      await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }),
       "Google Drive folder lookup",
     );
 
@@ -189,6 +202,7 @@ async function ensureFolderPath(token, folderPath, rootId) {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         body: JSON.stringify({
           name: segment,
           mimeType: FOLDER_MIME,
@@ -241,6 +255,7 @@ export async function uploadFile({
       "X-Upload-Content-Type": contentType,
       "X-Upload-Content-Length": String(sizeBytes),
     },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     body: JSON.stringify({ name: fileName, parents: [parentId] }),
   });
   if (!init.ok) await json(init, "Google Drive upload start");
@@ -259,6 +274,7 @@ export async function uploadFile({
       },
       body: fs.createReadStream(filePath),
       duplex: "half",
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     }),
     "Google Drive upload",
   );
@@ -303,7 +319,10 @@ export async function listFiles({ credentials, folderPath }) {
   url.searchParams.set("pageSize", "200");
 
   const body = await json(
-    await fetch(url, { headers: { Authorization: `Bearer ${token}` } }),
+    await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }),
     "Google Drive listing",
   );
   return (body.files || []).map((file) => ({
@@ -324,6 +343,7 @@ export async function deleteFile({ credentials, key }) {
   const response = await fetch(`${FILES_URL}/${encodeURIComponent(key)}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   // 404 means it is already gone, which is the state we wanted anyway.
   if (!response.ok && response.status !== 404) {
@@ -340,6 +360,7 @@ export async function testConnection(credentials) {
   const body = await json(
     await fetch("https://www.googleapis.com/drive/v3/about?fields=user", {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
     "Google Drive check",
   );

@@ -49,6 +49,8 @@ export async function sendTelegramNotification(message, type = "info") {
         headers: {
           "Content-Type": "application/json",
         },
+        // An alert that never returns must not hold up whatever raised it.
+        signal: AbortSignal.timeout(15_000),
         body: JSON.stringify({
           chat_id: config.telegram.chatId,
           text: fullMessage,

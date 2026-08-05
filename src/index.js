@@ -26,7 +26,9 @@ import { internalOnly } from "./middleware/internalOnly.js";
 import { responseEnvelope } from "./middleware/responseEnvelope.js";
 // Security middleware
 import { sanitizeBody } from "./middleware/sanitize.js";
+import { originGuard, requireSocketAuth } from "./middleware/socketAuth.js";
 import { WaSession } from "./models/WaSession.js";
+import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeCommandQueue } from "./queues/commandQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { closeTelegramQueue } from "./queues/telegramQueue.js";
@@ -87,17 +89,26 @@ app.use(
 );
 app.use(compression());
 
+/**
+ * Exact origins allowed to make credentialed cross-origin requests, HTTP and
+ * WebSocket alike.
+ *
+ * `config.host` used to be listed here, but it is a hostname ("localhost",
+ * "0.0.0.0") — never a full origin — so in production the allowlist could
+ * only ever fail closed. `appBaseUrl` is the real externally reachable origin
+ * and is already configured for the Google OAuth redirect.
+ *
+ * In development the list is empty, which both `cors` and the socket origin
+ * guard read as "allow any" — a Vite dev server on an arbitrary port has to
+ * be able to connect.
+ */
+const socketOrigins = config.isProd
+  ? [config.appBaseUrl, process.env.EXTRA_ALLOWED_ORIGIN].filter(Boolean)
+  : [];
+
 app.use(
   cors({
-    origin:
-      config.nodeEnv === "production"
-        ? [
-            config.host,
-            "http://localhost:3000",
-            "http://localhost:5000",
-            "http://localhost:5001",
-          ]
-        : true,
+    origin: socketOrigins.length ? socketOrigins : true,
     credentials: true,
   }),
 );
@@ -258,14 +269,36 @@ async function start() {
     // Ensure admin user exists
     await ensureAdminExists();
 
-    // Set up Socket.io on the HTTP server
+    // Set up Socket.io on the HTTP server.
+    //
+    // Every Redis event is re-broadcast to connected sockets below, and that
+    // includes `wa:qr` — the WhatsApp pairing code. An unauthenticated socket
+    // receiving it can pair its own device to the operator's account, so the
+    // handshake is gated the same way the REST surface is.
+    //
+    // `cors` here only governs the HTTP long-polling transport; browsers do
+    // not apply CORS to WebSocket connections at all. `allowRequest` is where
+    // the origin is actually enforced.
     io = new SocketIO(server, {
       cors: {
-        origin: config.nodeEnv === "production" ? config.host : true,
+        origin: socketOrigins.length ? socketOrigins : true,
         credentials: true,
       },
+      allowRequest: originGuard(socketOrigins),
+      // The client only ever receives; nothing it sends is acted on. Cap the
+      // inbound frame so a connected client can't push large payloads.
+      maxHttpBufferSize: 64 * 1024,
     });
-    logger.info("Socket.io initialized");
+    io.use(requireSocketAuth);
+    io.on("connection", (socket) => {
+      socket.on("error", (err) =>
+        logger.warn({ err, socketId: socket.id }, "Socket error"),
+      );
+    });
+    logger.info(
+      { origins: socketOrigins.length ? socketOrigins : "any" },
+      "Socket.io initialized with handshake authentication",
+    );
 
     // Seed the API's in-memory status from the state owned by the worker.
     try {
@@ -380,6 +413,7 @@ async function shutdown(signal) {
     closeCommandQueue(),
     closeMessageQueue(),
     closeTelegramQueue(),
+    closeBackupQueue(),
   ]);
   await Promise.allSettled([
     redisConnection.quit(),

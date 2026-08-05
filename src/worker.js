@@ -13,7 +13,9 @@ import "dotenv/config";
 import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
 import { ensureRedisCompatibility, redisConnection } from "./config/redis.js";
 import { createLogger } from "./lib/logger.js";
+import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
+import { closeTelegramQueue } from "./queues/telegramQueue.js";
 import { startWorkerRuntime } from "./workers/runtime.js";
 
 const workerLogger = createLogger("worker");
@@ -52,7 +54,11 @@ async function shutdown(signal) {
 
   try {
     await runtime?.close();
-    await closeMessageQueue();
+    await Promise.allSettled([
+      closeMessageQueue(),
+      closeTelegramQueue(),
+      closeBackupQueue(),
+    ]);
     await Promise.allSettled([
       redisConnection.quit(),
       getMongooseConnection().close(),

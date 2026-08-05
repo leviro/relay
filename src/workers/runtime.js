@@ -29,6 +29,22 @@ const logger = createLogger("worker-runtime");
 const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
 const VALIDATION_COMMAND_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * A BullMQ worker's `error` event carries connection-level problems — Redis
+ * dropped, auth rejected, a Lua script failing — as opposed to `failed`, which
+ * is one job throwing. A worker with no `error` listener emits an unhandled
+ * `error` event, which on an EventEmitter is a process-level throw: the worker
+ * dies and the queue silently stops draining.
+ *
+ * @param {import("bullmq").Worker} worker
+ * @param {string} queue
+ */
+function attachErrorLogger(worker, queue) {
+  worker.on("error", (err) => {
+    logger.error({ err, queue }, "Worker connection error");
+  });
+}
+
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
     .catch((error) => {
@@ -267,6 +283,8 @@ export async function startWorkerRuntime() {
   };
   commandWorker.on("failed", onCommandFailed);
   validationWorker.on("failed", onCommandFailed);
+  attachErrorLogger(commandWorker, "commands");
+  attachErrorLogger(validationWorker, "contact-validation");
   track(backgroundTasks, commandWorker.run());
   track(backgroundTasks, validationWorker.run());
 
@@ -375,6 +393,7 @@ export async function startWorkerRuntime() {
       }),
     );
   });
+  attachErrorLogger(messageWorker, "messages");
   track(backgroundTasks, messageWorker.run());
 
   // Telegram runs on its own worker and its own queue. The message worker is
@@ -452,6 +471,7 @@ export async function startWorkerRuntime() {
       }),
     );
   });
+  attachErrorLogger(telegramWorker, "telegram");
   track(backgroundTasks, telegramWorker.run());
 
   // Backups get their own worker for the same reason Telegram does: the
@@ -472,6 +492,7 @@ export async function startWorkerRuntime() {
       "Backup job failed",
     );
   });
+  attachErrorLogger(backupWorker, "backups");
   track(backgroundTasks, backupWorker.run());
 
   // Job schedulers live in Redis. A Redis that was flushed or replaced loses
