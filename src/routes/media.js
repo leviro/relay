@@ -15,6 +15,7 @@ import { Router } from "express";
 import { createLogger } from "../lib/logger.js";
 import { requireAuth } from "../middleware/auth.js";
 import { galleryFilePath, getGalleryRecord } from "../services/gallery.js";
+import { getProfileImage } from "../services/recipientProfile.js";
 import { getChannelAvatar } from "../services/waDirectory.js";
 
 const router = Router();
@@ -63,6 +64,41 @@ router.get("/channel/:jid/avatar", requireAuth, async (req, res) => {
     return res.status(404).end();
   }
 });
+
+/**
+ * GET /api/media/profile/:platform/:peerId/avatar
+ *
+ * The recipient's real chat photo, for the compose preview header. Served the
+ * same way channel avatars are, and for the same reason: base64 inside a JSON
+ * response is uncacheable and repeats on every render.
+ */
+router.get(
+  "/profile/:platform/:peerId/avatar",
+  requireAuth,
+  async (req, res) => {
+    try {
+      const profile = await getProfileImage({
+        platform: req.params.platform,
+        peerId: req.params.peerId,
+      });
+      const decoded = profile && decodeDataUri(profile.image);
+      if (!decoded) return res.status(404).end();
+
+      const etag = `"${profile.imageId || profile.updatedAt?.getTime() || decoded.body.length}"`;
+      res.set({
+        "Content-Type": decoded.contentType,
+        "Cache-Control": CACHE_CONTROL,
+        ETag: etag,
+        Vary: "Cookie",
+      });
+      if (req.headers["if-none-match"] === etag) return res.status(304).end();
+      return res.send(decoded.body);
+    } catch (error) {
+      logger.warn({ err: error }, "Failed to serve a recipient avatar");
+      return res.status(404).end();
+    }
+  },
+);
 
 /**
  * GET /api/media/gallery/:id/file

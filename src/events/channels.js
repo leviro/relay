@@ -61,6 +61,9 @@ export const COMMANDS = {
   CHECK_JID: "wa:cmd:check-jid",
   DELETE_MESSAGE: "wa:cmd:delete-message",
   EDIT_MESSAGE: "wa:cmd:edit-message",
+  // One command for all three platforms: the clients that can answer it all
+  // live in the worker, and the caller only knows which platform it wants.
+  FETCH_PROFILE: "cmd:fetch-profile",
 
   // Telegram personal-account (MTProto) login and use
   TELEGRAM_USER_START_LOGIN: "tgu:cmd:start-login",

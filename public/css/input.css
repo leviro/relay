@@ -459,6 +459,40 @@ label,
   color: #000;
 }
 
+/*
+ * Chat headers.
+ *
+ * Each app's own bar, per theme, because the header is what the operator
+ * recognises first — a generic coloured strip reads as "a mockup" while these
+ * read as "WhatsApp" and "Telegram". Light values are each app's day theme;
+ * the night values are taken from the real dark-theme app bars, where both go
+ * near-black rather than keeping their brand colour.
+ */
+.wa-topbar {
+  background: #008069;
+  color: #fff;
+}
+
+[data-theme="night"] .wa-topbar {
+  background: #1f2c34;
+  color: #e9edef;
+}
+
+.tg-topbar {
+  background: #3390ec;
+  color: #fff;
+}
+
+[data-theme="night"] .tg-topbar {
+  background: #212121;
+  color: #fff;
+}
+
+/* Presence is the one subtitle both apps brighten instead of greying out. */
+.preview-presence-online {
+  opacity: 1;
+}
+
 .tg-chat-bg {
   background-color: #d3dfe8;
   background-image:

@@ -218,6 +218,41 @@ navigation and cannot send `X-Requested-With`.
 Retention deletes by **recorded `remoteKey`**, never by listing the destination
 and matching names, so a shared bucket can't lose a file to a pattern match.
 
+### The compose preview's chat header
+
+The preview answers "what will they actually see?", and half of that answer is
+the header. It shows the recipient's **real** photo, name and counts, fetched
+per platform and cached in [src/models/RecipientProfile.js](src/models/RecipientProfile.js) —
+the image is `select: false` and reaches the browser through
+`/api/media/profile/:platform/:peerId/avatar`, the same arrangement channel
+avatars use and for the same reason.
+
+All three clients live in the worker, so a refresh is a durable
+`FETCH_PROFILE` command; [src/services/recipientProfile.js](src/services/recipientProfile.js)
+serves the cached row immediately and lets the refresh run behind it, because a
+preview must not block on a WhatsApp round trip while the operator is still
+typing.
+
+**Presence is only ever real on one path**, and that asymmetry is the whole
+design ([src/lib/presence.js](src/lib/presence.js) documents it):
+
+- The **Telegram Bot API has no presence at all** — no field on `ChatFullInfo`,
+  no method — because Telegram withholds it from bots deliberately.
+- The **Telegram personal account (MTProto)** has `UserStatus`, the same six
+  constructors the official apps render, so that path shows genuine
+  online/last-seen.
+- **WhatsApp** reports presence only after an explicit `presenceSubscribe`, only
+  for individual chats, and only when the other account's privacy allows it.
+  This app does not subscribe: that is an action taken against the account for a
+  cosmetic gain.
+
+So when nothing is known the header renders **no second line**, which is what
+WhatsApp itself does. Do not "fix" that by restoring a default "online" — an
+operator cannot tell a plausible guess from a fact, and an hour-old "online" is
+not a stale detail but a false statement about a person. `presenceAt` exists so
+a precise reading expires (`isPresenceFresh`) while the fuzzy buckets, which
+describe a window rather than an instant, do not.
+
 ### Media: transient uploads vs. the gallery
 
 `uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.

@@ -12,6 +12,7 @@ import {
   LABEL_PROJECTION,
   TELEGRAM_USER_CHAT_PROJECTION,
   toLabelDtoList,
+  toRecipientProfileDto,
   toTelegramUserChatDtoList,
   toUserDto,
 } from "../dto/index.js";
@@ -54,6 +55,7 @@ import {
   getUnifiedQueueStats,
   markStatusDeleted,
 } from "../services/queue.js";
+import { getRecipientProfile } from "../services/recipientProfile.js";
 import {
   getScheduledCountByDate,
   getUpcomingScheduled,
@@ -902,6 +904,31 @@ async function saveUploadsToGallery(req) {
 /**
  * GET /compose/validate - Validate a phone number or JID
  */
+/**
+ * GET /compose/recipient-profile — the header data for the preview.
+ *
+ * Cheap by construction: it answers from the cache and lets the refresh run
+ * behind the response, so a preview that re-renders on every keystroke costs
+ * one indexed MongoDB read rather than a round trip to WhatsApp or Telegram.
+ */
+export async function getRecipientPreviewProfile(req, res) {
+  try {
+    const { platform, target } = req.query;
+    if (!target) return sendValidationError(res, ["Target is required"]);
+
+    const profile = await getRecipientProfile({
+      platform: String(platform ?? "whatsapp"),
+      peerId: String(target),
+    });
+    return sendSuccess(res, { profile: toRecipientProfileDto(profile) });
+  } catch (err) {
+    logger.warn({ err }, "getRecipientPreviewProfile error");
+    // A header without a photo is a working preview, so this never fails the
+    // request — the client falls back to the letter avatar.
+    return sendSuccess(res, { profile: null });
+  }
+}
+
 export async function validateRecipient(req, res) {
   try {
     const { target, type } = req.query;
@@ -1305,6 +1332,7 @@ export default {
   showCompose,
   handleCompose,
   validateRecipient,
+  getRecipientPreviewProfile,
   showQueue,
   handleCancelJob,
   handleDeleteJob,

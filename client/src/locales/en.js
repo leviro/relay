@@ -222,6 +222,22 @@ export default {
   preview: {
     today: "Today",
     online: "online",
+    // Telegram's own wording for each UserStatus, so an operator comparing the
+    // preview with their phone reads the same line.
+    presenceOnline: "online",
+    presenceRecently: "last seen recently",
+    presenceWithinWeek: "last seen within a week",
+    presenceWithinMonth: "last seen within a month",
+    presenceLongAgo: "last seen a long time ago",
+    presenceLastSeen: "last seen {when}",
+    memberCount: {
+      one: "1 member",
+      other: "{count} members",
+    },
+    subscriberCount: {
+      one: "1 subscriber",
+      other: "{count} subscribers",
+    },
     // WhatsApp's own wording on the card, reproduced rather than paraphrased —
     // an operator comparing the preview with their phone should see the same
     // sentence.
@@ -1071,6 +1087,8 @@ export default {
     subtitle:
       "Reusable messages with dynamic variables, versioned edits and Excel bulk send. Every edit becomes a numbered version a campaign can be pinned to.",
     empty: "No templates yet. Create your first one!",
+    allCategories: "All",
+    emptyCategory: "No templates in {category} yet",
     noText: "(no text)",
     versionShort: "v{version}",
     versionTooltip: "Version {version} \u2014 open history",
