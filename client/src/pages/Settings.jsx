@@ -3,12 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
-import { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
-import { installPack, isPackInstalled, removePack } from "../lib/emojiPack.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
@@ -249,225 +247,6 @@ function ConnectedAccounts({ whatsAppSession }) {
         </div>
       </div>
     </section>
-  );
-}
-
-/**
- * The optional full emoji pack.
- *
- * Off by default, and the file is genuinely not requested until this button is
- * pressed — it is a static asset nothing in the bundle imports, so opening the
- * dashboard never pays for it. Once installed it lives in IndexedDB, so it
- * costs one download rather than one per visit, and removing it is a real
- * delete rather than a flag that leaves the data behind.
- */
-function EmojiPackCard() {
-  const { t } = useTranslation();
-  const { notify } = useToast();
-  const [installed, setInstalled] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
-
-  useEffect(() => {
-    isPackInstalled().then(setInstalled);
-  }, []);
-
-  async function toggle() {
-    setBusy(true);
-    try {
-      if (installed) {
-        await removePack();
-        setInstalled(false);
-        notify(t("settings.emojiPackRemoved"), "success");
-      } else {
-        setProgress(0);
-        const { bytes } = await installPack((loaded, total) => {
-          if (total) setProgress(Math.round((loaded / total) * 100));
-        });
-        setInstalled(true);
-        notify(
-          t("settings.emojiPackInstalled", {
-            size: `${Math.max(1, Math.round(bytes / 1024))} KB`,
-          }),
-          "success",
-        );
-      }
-    } catch (error) {
-      notify(error.message, "error");
-    } finally {
-      setBusy(false);
-      setProgress(0);
-    }
-  }
-
-  return (
-    <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
-      <div className="card-body">
-        <h2 className="card-title gap-2">
-          <i className="fa-regular fa-face-smile text-warning" />
-          {t("settings.emojiPack")}
-        </h2>
-        <p className="text-sm text-base-content/60">
-          {t("settings.emojiPackHint")}
-        </p>
-
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={`btn btn-sm gap-2 ${installed ? "btn-outline btn-error" : "btn-primary"}`}
-            disabled={busy}
-            onClick={toggle}
-          >
-            {busy ? (
-              <span className="loading loading-spinner loading-xs" />
-            ) : (
-              <i
-                className={`fa-solid ${installed ? "fa-trash" : "fa-download"}`}
-              />
-            )}
-            {installed
-              ? t("settings.emojiPackRemove")
-              : t("settings.emojiPackDownload")}
-          </button>
-
-          {busy && progress > 0 && (
-            <progress
-              className="progress progress-primary w-40"
-              value={progress}
-              max="100"
-            />
-          )}
-
-          <span
-            className={`badge badge-sm ${installed ? "badge-success" : "badge-ghost"}`}
-          >
-            {installed
-              ? t("settings.emojiPackActive")
-              : t("settings.emojiPackBuiltIn")}
-          </span>
-        </div>
-
-        <EmojiFontPicker />
-      </div>
-    </section>
-  );
-}
-
-/**
- * Which emoji set the interface draws with.
- *
- * Separate from the emoji *pack* above: that decides how many emoji exist,
- * this decides what they look like. Only sets this installation actually ships
- * are offered, and each carries its licence and credit — Twemoji and OpenMoji
- * are CC-BY and CC BY-SA, which require attribution wherever they are used.
- */
-function EmojiFontPicker() {
-  const { t } = useTranslation();
-  const { notify } = useToast();
-  const [fonts, setFonts] = useState([]);
-  const [active, setActive] = useState(null);
-  const [busy, setBusy] = useState(null);
-  const [progress, setProgress] = useState(0);
-
-  useEffect(() => {
-    availableFonts().then(setFonts);
-    installedFontKey().then(setActive);
-  }, []);
-
-  async function choose(font) {
-    setBusy(font?.key ?? SYSTEM_FONT);
-    try {
-      if (!font) {
-        await removeFont();
-        setActive(null);
-        notify(t("settings.emojiStyleSystemSet"), "success");
-      } else {
-        setProgress(0);
-        await installFont(font, (loaded, total) => {
-          if (total) setProgress(Math.round((loaded / total) * 100));
-        });
-        setActive(font.key);
-        notify(t("settings.emojiStyleSet", { style: font.name }), "success");
-      }
-    } catch (error) {
-      notify(error.message, "error");
-    } finally {
-      setBusy(null);
-      setProgress(0);
-    }
-  }
-
-  if (fonts.length === 0) return null;
-  const activeFont = fonts.find((font) => font.key === active) ?? null;
-
-  return (
-    <div className="mt-6 border-t border-base-200 pt-4">
-      <p className="text-sm font-medium">{t("settings.emojiStyle")}</p>
-      <p className="mt-1 text-sm text-base-content/60">
-        {t("settings.emojiStyleHint")}
-      </p>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={`btn btn-sm ${active === null ? "btn-primary" : "btn-outline"}`}
-          disabled={Boolean(busy)}
-          onClick={() => choose(null)}
-        >
-          {busy === SYSTEM_FONT && (
-            <span className="loading loading-spinner loading-xs" />
-          )}
-          {t("settings.emojiStyleName.system")}
-        </button>
-
-        {fonts.map((font) => (
-          <button
-            key={font.key}
-            type="button"
-            className={`btn btn-sm gap-2 ${active === font.key ? "btn-primary" : "btn-outline"}`}
-            disabled={Boolean(busy)}
-            onClick={() => choose(font)}
-          >
-            {busy === font.key && (
-              <span className="loading loading-spinner loading-xs" />
-            )}
-            {font.name}
-            <span className="badge badge-xs">
-              {Math.round(font.bytes / (1024 * 1024))} MB
-            </span>
-          </button>
-        ))}
-
-        {busy && progress > 0 && (
-          <progress
-            className="progress progress-primary w-40"
-            value={progress}
-            max="100"
-          />
-        )}
-      </div>
-
-      {/* Attribution is a licence condition for Twemoji (CC-BY) and OpenMoji
-          (CC BY-SA), not a nicety — it has to be visible wherever the artwork
-          is, which for a resold product means in the product. */}
-      {activeFont && (
-        <p className="mt-3 text-xs text-base-content/50">
-          {activeFont.name} — {activeFont.licence}, {activeFont.credit}{" "}
-          <a
-            href={activeFont.url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="link"
-          >
-            {activeFont.url}
-          </a>
-        </p>
-      )}
-
-      <p className="mt-2 text-xs text-base-content/50">
-        {t("settings.emojiStyleScope")}
-      </p>
-    </div>
   );
 }
 
@@ -730,8 +509,6 @@ export default function Settings() {
               </div>
             </div>
           </section>
-
-          <EmojiPackCard />
 
           <ConnectedAccounts whatsAppSession={whatsAppSession} />
 

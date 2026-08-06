@@ -1126,24 +1126,23 @@ label,
    in their geometry rather than in a property. */
 
 /*
- * The chosen emoji set.
+ * Emoji fall back to whichever colour emoji font the machine already has.
  *
- * `WAEmoji` is registered at runtime from IndexedDB (client/src/lib/emojiFont.js)
- * and is absent until the operator picks a set, at which point every emoji in
- * the interface switches — including inside the textarea, which no image-based
- * approach can reach.
+ * These are *names of locally installed fonts*, not files this app ships —
+ * nothing is downloaded and no artwork is redistributed, which is the point:
+ * every emoji set that exists is under a licence, and most require attribution
+ * wherever the artwork appears. Naming the platform fonts sidesteps that
+ * entirely and gives each operator the set their own device already draws
+ * everywhere else.
  *
- * It goes *after* the text fonts on purpose. Font fallback is per character:
- * the UI font has no emoji glyphs, so Latin and Arabic resolve to it and only
- * emoji fall through to `WAEmoji`. Putting it first would hand it every
- * character it happens to cover, including digits and punctuation.
- *
- * The system emoji fonts stay at the end as the fallback for a machine with no
- * set installed, and for any emoji a set does not draw.
+ * They go *after* the text fonts because font fallback is per character: the
+ * UI font has no emoji glyphs, so Latin and Arabic resolve to it and only
+ * emoji fall through. Listing an emoji font first would hand it digits and
+ * punctuation too.
  */
 :root {
-  --wa-emoji-fallback: "WAEmoji", "Apple Color Emoji", "Segoe UI Emoji",
-    "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+  --wa-emoji-fallback: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
+    "Twemoji Mozilla", "EmojiOne Color", "Android Emoji", sans-serif;
 }
 
 body,

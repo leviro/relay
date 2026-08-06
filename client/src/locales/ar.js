@@ -1001,28 +1001,6 @@ export default {
   },
 
   settings: {
-    emojiPack: "مجموعة الرموز الكاملة",
-    emojiPackHint:
-      "يأتي المحرّر بمئات قليلة من الرموز الشائعة. تضيف المجموعة الكاملة نحو ١٩٠٠ رمز مع بحث أفضل. لا يجري تنزيلها إلا إذا طلبتها، ثم تُحفظ في هذا المتصفّح.",
-    emojiPackDownload: "تنزيل المجموعة الكاملة",
-    emojiPackRemove: "إزالة المجموعة الكاملة",
-    emojiPackInstalled: "تم تثبيت مجموعة الرموز الكاملة ({size})",
-    emojiPackRemoved: "العودة إلى الرموز المدمجة",
-    emojiPackActive: "المجموعة الكاملة مفعّلة",
-    emojiPackBuiltIn: "تُستخدم المجموعة المدمجة",
-    emojiStyle: "نمط الرموز",
-    emojiStyleHint:
-      "لا تحمل نقطة الترميز صورة خاصة بها \u2014 بدون مجموعة محدّدة يرسم متصفّحك كل رمز بالخط المتوفّر على جهازك. اختيار مجموعة يُنزّلها مرة واحدة ويحفظها في هذا المتصفّح.",
-    emojiStyleName: {
-      system: "النظام",
-      twemoji: "Twemoji",
-      noto: "Noto",
-      openmoji: "OpenMoji",
-    },
-    emojiStyleSet: "تُستخدم الآن رموز {style}",
-    emojiStyleSystemSet: "العودة إلى خط الرموز في نظامك",
-    emojiStyleScope:
-      "ينطبق في كل مكان \u2014 المنتقي، والرسالة التي تكتبها، والمعاينة.",
     subtitle: "أدِر حسابك وتفضيلاتك",
     accountInformation: "معلومات الحساب",
     securityStatus: "حالة الأمان",

@@ -1,26 +1,32 @@
 /**
- * A curated emoji set for the message editor.
+ * The emoji set for the message editor.
  *
- * Bundled rather than fetched. Every other asset in this app is
- * self-contained — there is no CDN in the CSP and the dashboard is expected to
- * work on a LAN with no outbound internet — so an emoji picker that reaches
- * for `cdn.jsdelivr.net/emoji-mart` would simply render empty in the
- * deployment that needs it most.
+ * **Written here rather than sourced from a package, and that is deliberate.**
+ * This project is resold, and every third-party emoji dataset carries a licence
+ * with it — emoji-mart's is MIT, Unicode's CLDR has its own, and every set of
+ * *artwork* (Apple, Twemoji, Noto, OpenMoji) is licensed too, most requiring
+ * attribution wherever it appears. A hand-written list has no such obligation
+ * attached, so nothing has to be reproduced, credited or tracked downstream.
  *
- * Curated rather than complete for the same reason from the other side: the
- * full Unicode set with names and keywords is well over a megabyte, and this
- * is a scheduler, not a chat client. These are the ones that actually get
- * typed, at roughly 20 KB, loaded on demand.
+ * **No artwork ships at all.** These are Unicode codepoints, which nobody owns;
+ * the picture each one becomes is drawn by whatever emoji font the viewer's own
+ * device has, exactly as it is in every other app on that machine. That is the
+ * one arrangement with no licence surface whatsoever.
+ *
+ * Bundled rather than fetched, for the second reason that mattered before: the
+ * CSP has no CDN in it and the dashboard is expected to work on a LAN with no
+ * outbound internet, so anything remote would render empty in the deployment
+ * that needs it most.
  *
  * Format is one string per emoji: the character, then the words it should be
  * findable by. Cheaper to write and to ship than an object per entry, and the
  * parse happens once.
  *
  * **Nothing here is platform-specific.** An emoji is ordinary UTF-8 text on
- * both WhatsApp and Telegram; the glyph the recipient sees is their own
- * device's font. The one place it could have gone wrong is Telegram's MTProto
- * entity offsets, which are UTF-16 code units — the same thing a JavaScript
- * string index already is, so `toEntitySpans` needs no surrogate bookkeeping.
+ * both WhatsApp and Telegram. The one place it could have gone wrong is
+ * Telegram's MTProto entity offsets, which are UTF-16 code units — the same
+ * thing a JavaScript string index already is, so `toEntitySpans` needs no
+ * surrogate bookkeeping.
  */
 
 /** @type {{key: string, icon: string, items: string[]}[]} */

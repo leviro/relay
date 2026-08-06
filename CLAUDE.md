@@ -253,41 +253,26 @@ not a stale detail but a false statement about a person. `presenceAt` exists so
 a precise reading expires (`isPresenceFresh`) while the fuzzy buckets, which
 describe a window rather than an instant, do not.
 
-### Emoji, and the optional pack
+### Emoji: codepoints only, no artwork
 
-Emoji need no platform handling: they are ordinary UTF-8 on both sides, and
-Telegram's MTProto entity offsets are UTF-16 code units — the same thing a JS
-string index is — so `toEntitySpans` needs no surrogate bookkeeping. There is a
+Emoji need no platform handling — they are ordinary UTF-8 on both sides, and
+Telegram's MTProto entity offsets are UTF-16 code units, the same thing a JS
+string index is, so `toEntitySpans` needs no surrogate bookkeeping. There is a
 test pinning that.
 
-Two datasets, one shape (groups of `"<char> <keywords>"` strings), so the picker
-swaps an array instead of branching:
+**This app ships no emoji artwork, and must not start.** The project is resold,
+and every emoji set that exists is under a licence: Apple's is restricted to
+Apple platforms, Twemoji is CC-BY, OpenMoji CC BY-SA, Noto OFL — the middle two
+require visible attribution wherever the artwork appears, and all of them are
+an obligation that travels to every customer. Codepoints are not owned by
+anyone, so the picker inserts characters and the viewer's own device draws them,
+which is what every other app on that machine already does. The CSS names the
+platform emoji fonts (`Apple Color Emoji`, `Segoe UI Emoji`, …) — those are
+references to locally-installed fonts, not files served from here.
 
-- **Built-in** ([client/src/lib/emojiData.js](client/src/lib/emojiData.js)) — a
-  few hundred, compiled into the MarkdownEditor chunk. What everyone gets.
-- **Optional pack** — emoji-mart's native set repacked by
-  `npm run build:emoji` into `public/emoji/full.json` (~90 KB, ~1,870 emoji).
-**Style (the artwork) is a separate choice from the set (which emoji exist).**
-A codepoint has no appearance — the browser draws it with whatever emoji font
-the machine has, which is why the same message looks like Noto on Linux and
-Apple's set on a Mac. `npm run build:emoji-fonts` fetches three **colour
-fonts**; the client downloads the chosen one into IndexedDB, registers it as
-`WAEmoji` via the `FontFace` API, and the global stack lists it *after* the
-text fonts.
-
-- **A font, not a sprite sheet, and that is the point.** The message is typed
-  into a `<textarea>`, which renders text and nothing else — no image-based
-  approach can reach it. Font fallback is per character, so Latin and Arabic
-  resolve to the UI font and only emoji fall through to `WAEmoji`. Listing it
-  *first* would hand it digits and punctuation too.
-- **Only redistributable artwork.** This project is resold. Twemoji (CC-BY
-  4.0), Noto (OFL-1.1) and OpenMoji (CC BY-SA 4.0) can ship; **Apple's cannot**
-  — it is licensed for Apple platforms, and the MIT licence on
-  `emoji-datasource-apple` covers the *data*, not the images. CC-BY and CC BY-SA
-  require attribution, which is why `index.json` carries it, the Settings page
-  displays it for the active set, and `ATTRIBUTION.txt` sits beside the files.
-- **OpenMoji ships the CBDT build, not `picosvgz`.** The COLRv1 one is half the
-  size and drew 2 of 9 test emoji in current Chromium, leaving the rest blank.
+[client/src/lib/emojiData.js](client/src/lib/emojiData.js) is hand-written for
+the same reason: a third-party dataset, even MIT, carries a notice requirement.
+Extend it in place rather than pulling in a package.
 
 ### Recurring schedules: one row, not fifty
 

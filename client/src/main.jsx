@@ -13,21 +13,6 @@ initializeTheme();
 // blocked or the app is mounted somewhere without it.
 initializeLocale();
 
-// The emoji set the operator chose, if any. Reads IndexedDB rather than the
-// network, so an installation with no set picked costs nothing — and one with
-// a set picked costs no request. Deliberately after first paint: emoji are the
-// last thing that should hold up the shell.
-window.requestIdleCallback?.(() => {
-  import("./lib/emojiFont.js")
-    .then((module) => module.applyInstalledFont())
-    .catch(() => {});
-}) ??
-  setTimeout(() => {
-    import("./lib/emojiFont.js")
-      .then((module) => module.applyInstalledFont())
-      .catch(() => {});
-  }, 1000);
-
 function loadIconStyles() {
   import("./icons.css").catch(() => {});
 }

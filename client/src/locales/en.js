@@ -953,28 +953,6 @@ export default {
   },
 
   settings: {
-    emojiPack: "Full emoji set",
-    emojiPackHint:
-      "The editor ships with a few hundred common emoji. The full set adds about 1,900 with better search. It is downloaded only if you ask for it, and then kept in this browser.",
-    emojiPackDownload: "Download full set",
-    emojiPackRemove: "Remove full set",
-    emojiPackInstalled: "Full emoji set installed ({size})",
-    emojiPackRemoved: "Back to the built-in emoji",
-    emojiPackActive: "Full set active",
-    emojiPackBuiltIn: "Using the built-in set",
-    emojiStyle: "Emoji style",
-    emojiStyleHint:
-      "A codepoint has no picture of its own \u2014 without a set, your browser draws each emoji with whatever font your machine happens to have. Choosing one downloads that set once and keeps it in this browser.",
-    emojiStyleName: {
-      system: "System",
-      twemoji: "Twemoji",
-      noto: "Noto",
-      openmoji: "OpenMoji",
-    },
-    emojiStyleSet: "Now using {style} emoji",
-    emojiStyleSystemSet: "Back to your system emoji font",
-    emojiStyleScope:
-      "Applies everywhere \u2014 the picker, the message you type, and the preview.",
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",
