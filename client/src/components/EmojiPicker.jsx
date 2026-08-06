@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EMOJI_GROUPS } from "../lib/emojiData.js";
 import { EMOJI_PACK_EVENT, readInstalledPack } from "../lib/emojiPack.js";
+import {
+  EMOJI_STYLE_EVENT,
+  readInstalledSheet,
+  spriteStyle,
+} from "../lib/emojiSheet.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
 /**
@@ -26,6 +31,9 @@ export default function EmojiPicker({ onPick }) {
   // from IndexedDB rather than the network, and only when a picker is first
   // rendered — the dashboard must not pay for emoji it may never open.
   const [groups, setGroups] = useState(EMOJI_GROUPS);
+  // The chosen artwork, if any. Null means the system font, which is the
+  // default and needs no download.
+  const [sheet, setSheet] = useState(null);
   const containerRef = useRef(null);
   const searchRef = useRef(null);
 
@@ -43,6 +51,21 @@ export default function EmojiPicker({ onPick }) {
     return () => {
       cancelled = true;
       window.removeEventListener(EMOJI_PACK_EVENT, load);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      readInstalledSheet().then((installed) => {
+        if (!cancelled) setSheet(installed);
+      });
+    };
+    load();
+    window.addEventListener(EMOJI_STYLE_EVENT, load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(EMOJI_STYLE_EVENT, load);
     };
   }, []);
 
@@ -146,14 +169,14 @@ export default function EmojiPicker({ onPick }) {
               <button
                 key={`${entry.group}-${entry.char}`}
                 type="button"
-                className="rounded p-1 text-xl leading-none transition-colors hover:bg-base-200"
+                className="flex items-center justify-center rounded p-1 text-xl leading-none transition-colors hover:bg-base-200"
                 // The name, so a screen reader announces "thumbs up" rather
                 // than the raw character.
                 aria-label={entry.terms || entry.char}
                 title={entry.terms}
                 onClick={() => pick(entry.char)}
               >
-                {entry.char}
+                <EmojiGlyph char={entry.char} sheet={sheet} />
               </button>
             ))}
           </div>
@@ -183,6 +206,29 @@ function parseEntry(entry, key) {
     terms: space === -1 ? "" : entry.slice(space + 1),
     group: key,
   };
+}
+
+/**
+ * One emoji, drawn from the chosen sheet when it has art for it.
+ *
+ * The character stays in the accessible name and in `alt`, so copying, reading
+ * aloud and searching all still see the real thing — the sprite is presentation
+ * only. Falls through to the character itself whenever no style is installed or
+ * the sheet does not cover it, which is what keeps a partial set usable.
+ *
+ * @param {{char: string, sheet: object|null}} props
+ */
+function EmojiGlyph({ char, sheet }) {
+  const sprite = sheet ? spriteStyle(sheet, char) : null;
+  if (!sprite) return char;
+  return (
+    <span
+      role="img"
+      aria-label={char}
+      className="block h-[1.15em] w-[1.15em]"
+      style={sprite}
+    />
+  );
 }
 
 const RECENT_KEY = "wa:emoji:recent";

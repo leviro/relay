@@ -267,6 +267,35 @@ swaps an array instead of branching:
   few hundred, compiled into the MarkdownEditor chunk. What everyone gets.
 - **Optional pack** — emoji-mart's native set repacked by
   `npm run build:emoji` into `public/emoji/full.json` (~90 KB, ~1,870 emoji).
+**Style (the artwork) is a separate choice from the set (which emoji exist).**
+A codepoint has no appearance — the browser draws it with whatever emoji font
+the machine has, which is why the same picker looks different on Linux, Windows
+and macOS, and shows empty boxes on an image with no emoji font at all.
+`npm run build:emoji-sheets` packs a sprite sheet from an `emoji-datasource-*`
+package into `public/emoji/sheets/`; the client downloads the chosen one into
+IndexedDB and draws each emoji as a `background-position`.
+
+Three things that were learned the hard way and should not be re-derived:
+
+- **Use the 32px sheet, not the 64px one.** A 62×62 grid is drawn at
+  `background-size: 6200%`, so the browser holds a bitmap 62× the element on
+  each axis. At 64px (4092²) that is ~67 MB of RGBA and paint silently drops
+  cells; at 32px it renders reliably and is still sharp at picker size.
+- **The lookup key is the unified codepoints with `U+FE0F` stripped**, computed
+  identically in the build script and `client/src/lib/emojiSheet.js`. The
+  datasets disagree about the variation selector, and a drift shows up only as
+  artwork quietly falling back to the system font — `tests/emojiSheet.test.js`
+  checks the packed map against the built-in set for exactly this reason.
+- **It cannot reach the `<textarea>`.** That element renders text and nothing
+  else, so the box being typed into always uses the system font. Picker and
+  preview only.
+
+The `emoji-datasource-*` packages are **not dependencies** — over 100 MB for a
+1.4 MB sheet. Install one with `--no-save`, run the build, commit the output.
+The Apple artwork is Apple's, licensed for Apple platforms; the npm package's
+MIT licence covers the *data*, not the images. Twemoji (CC-BY) and Noto (OFL)
+are the redistributable ones.
+
   **Nothing imports it.** It is a static asset fetched only when the operator
   turns it on in Settings, then kept in IndexedDB
   ([client/src/lib/emojiPack.js](client/src/lib/emojiPack.js)) so it costs one

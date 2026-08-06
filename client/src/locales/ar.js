@@ -1010,6 +1010,20 @@ export default {
     emojiPackRemoved: "العودة إلى الرموز المدمجة",
     emojiPackActive: "المجموعة الكاملة مفعّلة",
     emojiPackBuiltIn: "تُستخدم المجموعة المدمجة",
+    emojiStyle: "نمط الرموز",
+    emojiStyleHint:
+      "لا تحمل نقطة الترميز صورة خاصة بها \u2014 بدون نمط محدّد يرسم متصفّحك كل رمز بالخط المتوفّر على جهازك. اختيار نمط يُنزّل رسومه (نحو ٤ ميغابايت) ويحفظها في هذا المتصفّح.",
+    emojiStyleName: {
+      system: "النظام",
+      apple: "Apple",
+      twitter: "Twitter",
+      google: "Google",
+      facebook: "Facebook",
+    },
+    emojiStyleSet: "تم تثبيت رموز {style} ({size})",
+    emojiStyleSystemSet: "العودة إلى خط الرموز في نظامك",
+    emojiStyleTextareaNote:
+      "ينطبق على المنتقي والمعاينة. أما مربّع الكتابة فهو textarea عادي يرسمه المتصفّح دائمًا بخط النظام.",
     subtitle: "أدِر حسابك وتفضيلاتك",
     accountInformation: "معلومات الحساب",
     securityStatus: "حالة الأمان",

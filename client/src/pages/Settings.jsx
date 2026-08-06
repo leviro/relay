@@ -346,8 +346,108 @@ function EmojiPackCard() {
               : t("settings.emojiPackBuiltIn")}
           </span>
         </div>
+
+        <EmojiStylePicker />
       </div>
     </section>
+  );
+}
+
+/**
+ * Which artwork the picker draws with.
+ *
+ * Separate from the emoji *set* above: that one decides how many emoji exist,
+ * this decides what they look like. Only the styles this installation actually
+ * packed are offered, so an option can never 404.
+ */
+function EmojiStylePicker() {
+  const { t } = useTranslation();
+  const { notify } = useToast();
+  const [styles, setStyles] = useState([]);
+  const [active, setActive] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    availableStyles().then(setStyles);
+    readInstalledSheet().then((sheet) => setActive(sheet?.style ?? null));
+  }, []);
+
+  async function choose(style) {
+    setBusy(style);
+    try {
+      if (style === SYSTEM_STYLE) {
+        await removeSheet();
+        setActive(null);
+        notify(t("settings.emojiStyleSystemSet"), "success");
+      } else {
+        setProgress(0);
+        const { bytes } = await installSheet(style, (loaded, total) => {
+          if (total) setProgress(Math.round((loaded / total) * 100));
+        });
+        setActive(style);
+        notify(
+          t("settings.emojiStyleSet", {
+            style: t(`settings.emojiStyleName.${style}`, {
+              defaultValue: style,
+            }),
+            size: `${Math.round(bytes / (1024 * 1024))} MB`,
+          }),
+          "success",
+        );
+      }
+    } catch (error) {
+      notify(error.message, "error");
+    } finally {
+      setBusy(null);
+      setProgress(0);
+    }
+  }
+
+  // Nothing was packed, so there is no choice to offer.
+  if (styles.length === 0) return null;
+
+  return (
+    <div className="mt-6 border-t border-base-200 pt-4">
+      <p className="text-sm font-medium">{t("settings.emojiStyle")}</p>
+      <p className="mt-1 text-sm text-base-content/60">
+        {t("settings.emojiStyleHint")}
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {[SYSTEM_STYLE, ...styles].map((style) => {
+          const selected =
+            style === SYSTEM_STYLE ? active === null : active === style;
+          return (
+            <button
+              key={style}
+              type="button"
+              className={`btn btn-sm ${selected ? "btn-primary" : "btn-outline"}`}
+              disabled={Boolean(busy)}
+              onClick={() => choose(style)}
+            >
+              {busy === style && (
+                <span className="loading loading-spinner loading-xs" />
+              )}
+              {t(`settings.emojiStyleName.${style}`, { defaultValue: style })}
+            </button>
+          );
+        })}
+        {busy && progress > 0 && (
+          <progress
+            className="progress progress-primary w-40"
+            value={progress}
+            max="100"
+          />
+        )}
+      </div>
+
+      {/* Said plainly because it is the first thing anyone notices: the box you
+          type into is a <textarea>, which renders text and nothing else. */}
+      <p className="mt-3 text-xs text-base-content/50">
+        {t("settings.emojiStyleTextareaNote")}
+      </p>
+    </div>
   );
 }
 
