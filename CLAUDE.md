@@ -253,26 +253,44 @@ not a stale detail but a false statement about a person. `presenceAt` exists so
 a precise reading expires (`isPresenceFresh`) while the fuzzy buckets, which
 describe a window rather than an instant, do not.
 
-### Emoji: codepoints only, no artwork
+### Emoji: `emoji-picker-element`, no artwork
 
-Emoji need no platform handling — they are ordinary UTF-8 on both sides, and
-Telegram's MTProto entity offsets are UTF-16 code units, the same thing a JS
-string index is, so `toEntitySpans` needs no surrogate bookkeeping. There is a
-test pinning that.
+The picker is [emoji-picker-element](https://github.com/nolanlawson/emoji-picker-element)
+wrapped by [client/src/components/EmojiPicker.jsx](client/src/components/EmojiPicker.jsx) —
+Emoji 17 data, skin tones, ZWJ sequences, search, categories and
+frequently-used, with the database kept in IndexedDB so the 430 KB of names and
+tags is parsed once rather than on every open.
 
-**This app ships no emoji artwork, and must not start.** The project is resold,
-and every emoji set that exists is under a licence: Apple's is restricted to
-Apple platforms, Twemoji is CC-BY, OpenMoji CC BY-SA, Noto OFL — the middle two
-require visible attribution wherever the artwork appears, and all of them are
-an obligation that travels to every customer. Codepoints are not owned by
-anyone, so the picker inserts characters and the viewer's own device draws them,
-which is what every other app on that machine already does. The CSS names the
-platform emoji fonts (`Apple Color Emoji`, `Segoe UI Emoji`, …) — those are
-references to locally-installed fonts, not files served from here.
+**No emoji artwork ships, and none should.** The project is resold, and every
+image set is licensed: Apple's is restricted to Apple platforms, Twemoji is
+CC-BY and OpenMoji CC BY-SA — both requiring visible attribution wherever the
+artwork appears, in every customer's copy. Codepoints are not owned by anyone,
+so emoji render in the font the viewer's device already has, which is what
+every other app on that machine does. The element also hides emoji it detects
+the device cannot draw, so nothing is offered that would arrive as a box.
 
-[client/src/lib/emojiData.js](client/src/lib/emojiData.js) is hand-written for
-the same reason: a third-party dataset, even MIT, carries a notice requirement.
-Extend it in place rather than pulling in a package.
+The licence surface is now two Apache-2.0 notices reproduced in the
+distribution — `THIRD_PARTY_NOTICES.txt` and `LICENSES/`, both written by
+`npm run build:emoji-data` — with nothing shown to the end user. The data is
+**self-hosted** at `public/emoji/en.json` rather than the library's default CDN,
+because there is no CDN in the CSP and the dashboard is expected to work on a
+LAN with no outbound internet.
+
+Three things about wrapping a web component in React that are easy to get
+wrong, all of which were:
+
+- **`i18n` must always be a real object.** Clearing it to fall back to the
+  built-in default throws `undefined.regionLabel` mid-render and leaves a
+  picker whose search box works and whose grid is permanently empty — which
+  reads as a data problem and is not one. English gets `i18n/en.js` explicitly.
+- **`dataSource` and `i18n` are properties, not attributes**, so they are
+  assigned to the node in a ref callback rather than passed as JSX props.
+- **Outside-click detection needs `composedPath()`.** A click inside the shadow
+  root reports the host as its `target`, so a `contains` check closes the
+  popover on every pick.
+
+The module is imported on first open, so it lands in its own ~13 KB gzipped
+chunk that an operator who never opens the picker never downloads.
 
 ### Recurring schedules: one row, not fifty
 

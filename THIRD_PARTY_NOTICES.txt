@@ -1,0 +1,12 @@
+This product includes third-party software.
+
+emoji-picker-element — Apache-2.0
+  The picker component itself.
+  Licence text: LICENSES/emoji-picker-element-LICENSE.txt
+
+emoji-picker-element-data — Apache-2.0
+  The emoji database, derived from Emojibase (MIT). Names, tags and codepoints only — no artwork.
+  Licence text: LICENSES/emoji-picker-element-data-LICENSE.txt
+
+No emoji artwork is bundled. Emoji are rendered by the font already
+installed on the viewer's own device.

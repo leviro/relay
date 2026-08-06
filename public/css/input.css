@@ -1126,6 +1126,33 @@ label,
    in their geometry rather than in a property. */
 
 /*
+ * `emoji-picker-element`, matched to the app's theme.
+ *
+ * The component is styled through custom properties rather than a stylesheet,
+ * because its markup lives in a shadow root that ordinary selectors cannot
+ * reach. These map DaisyUI's palette onto the names it exposes, so the picker
+ * follows the theme instead of sitting in it as a foreign white rectangle.
+ */
+.wa-emoji-picker {
+  --background: var(--color-base-100);
+  --border-color: var(--color-base-300);
+  --indicator-color: var(--color-primary);
+  --input-border-color: var(--color-base-300);
+  --input-font-color: var(--color-base-content);
+  --input-placeholder-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  --button-active-background: color-mix(in oklab, var(--color-primary) 18%, transparent);
+  --button-hover-background: var(--color-base-200);
+  --outline-color: var(--color-primary);
+  --num-columns: 8;
+
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-box, 0.75rem);
+  box-shadow: 0 10px 25px rgb(0 0 0 / 25%);
+  height: 22rem;
+  width: 20rem;
+}
+
+/*
  * Emoji fall back to whichever colour emoji font the machine already has.
  *
  * These are *names of locally installed fonts*, not files this app ships —
