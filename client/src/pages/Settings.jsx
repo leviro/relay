@@ -347,54 +347,47 @@ function EmojiPackCard() {
           </span>
         </div>
 
-        <EmojiStylePicker />
+        <EmojiFontPicker />
       </div>
     </section>
   );
 }
 
 /**
- * Which artwork the picker draws with.
+ * Which emoji set the interface draws with.
  *
- * Separate from the emoji *set* above: that one decides how many emoji exist,
- * this decides what they look like. Only the styles this installation actually
- * packed are offered, so an option can never 404.
+ * Separate from the emoji *pack* above: that decides how many emoji exist,
+ * this decides what they look like. Only sets this installation actually ships
+ * are offered, and each carries its licence and credit — Twemoji and OpenMoji
+ * are CC-BY and CC BY-SA, which require attribution wherever they are used.
  */
-function EmojiStylePicker() {
+function EmojiFontPicker() {
   const { t } = useTranslation();
   const { notify } = useToast();
-  const [styles, setStyles] = useState([]);
+  const [fonts, setFonts] = useState([]);
   const [active, setActive] = useState(null);
   const [busy, setBusy] = useState(null);
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    availableStyles().then(setStyles);
-    readInstalledSheet().then((sheet) => setActive(sheet?.style ?? null));
+    availableFonts().then(setFonts);
+    installedFontKey().then(setActive);
   }, []);
 
-  async function choose(style) {
-    setBusy(style);
+  async function choose(font) {
+    setBusy(font?.key ?? SYSTEM_FONT);
     try {
-      if (style === SYSTEM_STYLE) {
-        await removeSheet();
+      if (!font) {
+        await removeFont();
         setActive(null);
         notify(t("settings.emojiStyleSystemSet"), "success");
       } else {
         setProgress(0);
-        const { bytes } = await installSheet(style, (loaded, total) => {
+        await installFont(font, (loaded, total) => {
           if (total) setProgress(Math.round((loaded / total) * 100));
         });
-        setActive(style);
-        notify(
-          t("settings.emojiStyleSet", {
-            style: t(`settings.emojiStyleName.${style}`, {
-              defaultValue: style,
-            }),
-            size: `${Math.round(bytes / (1024 * 1024))} MB`,
-          }),
-          "success",
-        );
+        setActive(font.key);
+        notify(t("settings.emojiStyleSet", { style: font.name }), "success");
       }
     } catch (error) {
       notify(error.message, "error");
@@ -404,8 +397,8 @@ function EmojiStylePicker() {
     }
   }
 
-  // Nothing was packed, so there is no choice to offer.
-  if (styles.length === 0) return null;
+  if (fonts.length === 0) return null;
+  const activeFont = fonts.find((font) => font.key === active) ?? null;
 
   return (
     <div className="mt-6 border-t border-base-200 pt-4">
@@ -415,24 +408,36 @@ function EmojiStylePicker() {
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {[SYSTEM_STYLE, ...styles].map((style) => {
-          const selected =
-            style === SYSTEM_STYLE ? active === null : active === style;
-          return (
-            <button
-              key={style}
-              type="button"
-              className={`btn btn-sm ${selected ? "btn-primary" : "btn-outline"}`}
-              disabled={Boolean(busy)}
-              onClick={() => choose(style)}
-            >
-              {busy === style && (
-                <span className="loading loading-spinner loading-xs" />
-              )}
-              {t(`settings.emojiStyleName.${style}`, { defaultValue: style })}
-            </button>
-          );
-        })}
+        <button
+          type="button"
+          className={`btn btn-sm ${active === null ? "btn-primary" : "btn-outline"}`}
+          disabled={Boolean(busy)}
+          onClick={() => choose(null)}
+        >
+          {busy === SYSTEM_FONT && (
+            <span className="loading loading-spinner loading-xs" />
+          )}
+          {t("settings.emojiStyleName.system")}
+        </button>
+
+        {fonts.map((font) => (
+          <button
+            key={font.key}
+            type="button"
+            className={`btn btn-sm gap-2 ${active === font.key ? "btn-primary" : "btn-outline"}`}
+            disabled={Boolean(busy)}
+            onClick={() => choose(font)}
+          >
+            {busy === font.key && (
+              <span className="loading loading-spinner loading-xs" />
+            )}
+            {font.name}
+            <span className="badge badge-xs">
+              {Math.round(font.bytes / (1024 * 1024))} MB
+            </span>
+          </button>
+        ))}
+
         {busy && progress > 0 && (
           <progress
             className="progress progress-primary w-40"
@@ -442,10 +447,25 @@ function EmojiStylePicker() {
         )}
       </div>
 
-      {/* Said plainly because it is the first thing anyone notices: the box you
-          type into is a <textarea>, which renders text and nothing else. */}
-      <p className="mt-3 text-xs text-base-content/50">
-        {t("settings.emojiStyleTextareaNote")}
+      {/* Attribution is a licence condition for Twemoji (CC-BY) and OpenMoji
+          (CC BY-SA), not a nicety — it has to be visible wherever the artwork
+          is, which for a resold product means in the product. */}
+      {activeFont && (
+        <p className="mt-3 text-xs text-base-content/50">
+          {activeFont.name} — {activeFont.licence}, {activeFont.credit}{" "}
+          <a
+            href={activeFont.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="link"
+          >
+            {activeFont.url}
+          </a>
+        </p>
+      )}
+
+      <p className="mt-2 text-xs text-base-content/50">
+        {t("settings.emojiStyleScope")}
       </p>
     </div>
   );

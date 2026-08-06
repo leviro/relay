@@ -964,18 +964,17 @@ export default {
     emojiPackBuiltIn: "Using the built-in set",
     emojiStyle: "Emoji style",
     emojiStyleHint:
-      "A codepoint has no picture of its own \u2014 without a style, your browser draws each emoji with the font your machine happens to have. Choosing one downloads that artwork (~4 MB) and keeps it in this browser.",
+      "A codepoint has no picture of its own \u2014 without a set, your browser draws each emoji with whatever font your machine happens to have. Choosing one downloads that set once and keeps it in this browser.",
     emojiStyleName: {
       system: "System",
-      apple: "Apple",
-      twitter: "Twitter",
-      google: "Google",
-      facebook: "Facebook",
+      twemoji: "Twemoji",
+      noto: "Noto",
+      openmoji: "OpenMoji",
     },
-    emojiStyleSet: "{style} emoji installed ({size})",
+    emojiStyleSet: "Now using {style} emoji",
     emojiStyleSystemSet: "Back to your system emoji font",
-    emojiStyleTextareaNote:
-      "Applies to the picker and the preview. The box you type in is a plain textarea, which the browser always draws with the system font.",
+    emojiStyleScope:
+      "Applies everywhere \u2014 the picker, the message you type, and the preview.",
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",

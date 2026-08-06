@@ -23,7 +23,7 @@
     "docs:build": "cd docs && npm run build",
     "build:css": "tailwindcss -i ./public/css/input.css -o ./public/css/output.css --minify",
     "build:emoji": "node scripts/build-emoji.js",
-    "build:emoji-sheets": "node scripts/build-emoji-sheets.js",
+    "build:emoji-fonts": "node scripts/build-emoji-fonts.js",
     "build:client": "vite build",
     "dev:css": "tailwindcss -i ./public/css/input.css -o ./public/css/output.css --watch",
     "audit": "npm audit --audit-level=moderate",

@@ -1012,18 +1012,17 @@ export default {
     emojiPackBuiltIn: "تُستخدم المجموعة المدمجة",
     emojiStyle: "نمط الرموز",
     emojiStyleHint:
-      "لا تحمل نقطة الترميز صورة خاصة بها \u2014 بدون نمط محدّد يرسم متصفّحك كل رمز بالخط المتوفّر على جهازك. اختيار نمط يُنزّل رسومه (نحو ٤ ميغابايت) ويحفظها في هذا المتصفّح.",
+      "لا تحمل نقطة الترميز صورة خاصة بها \u2014 بدون مجموعة محدّدة يرسم متصفّحك كل رمز بالخط المتوفّر على جهازك. اختيار مجموعة يُنزّلها مرة واحدة ويحفظها في هذا المتصفّح.",
     emojiStyleName: {
       system: "النظام",
-      apple: "Apple",
-      twitter: "Twitter",
-      google: "Google",
-      facebook: "Facebook",
+      twemoji: "Twemoji",
+      noto: "Noto",
+      openmoji: "OpenMoji",
     },
-    emojiStyleSet: "تم تثبيت رموز {style} ({size})",
+    emojiStyleSet: "تُستخدم الآن رموز {style}",
     emojiStyleSystemSet: "العودة إلى خط الرموز في نظامك",
-    emojiStyleTextareaNote:
-      "ينطبق على المنتقي والمعاينة. أما مربّع الكتابة فهو textarea عادي يرسمه المتصفّح دائمًا بخط النظام.",
+    emojiStyleScope:
+      "ينطبق في كل مكان \u2014 المنتقي، والرسالة التي تكتبها، والمعاينة.",
     subtitle: "أدِر حسابك وتفضيلاتك",
     accountInformation: "معلومات الحساب",
     securityStatus: "حالة الأمان",

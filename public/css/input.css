@@ -1125,13 +1125,44 @@ label,
    on its own is typography and the handful of things that encode a direction
    in their geometry rather than in a property. */
 
+/*
+ * The chosen emoji set.
+ *
+ * `WAEmoji` is registered at runtime from IndexedDB (client/src/lib/emojiFont.js)
+ * and is absent until the operator picks a set, at which point every emoji in
+ * the interface switches — including inside the textarea, which no image-based
+ * approach can reach.
+ *
+ * It goes *after* the text fonts on purpose. Font fallback is per character:
+ * the UI font has no emoji glyphs, so Latin and Arabic resolve to it and only
+ * emoji fall through to `WAEmoji`. Putting it first would hand it every
+ * character it happens to cover, including digits and punctuation.
+ *
+ * The system emoji fonts stay at the end as the fallback for a machine with no
+ * set installed, and for any emoji a set does not draw.
+ */
+:root {
+  --wa-emoji-fallback: "WAEmoji", "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+}
+
+body,
+input,
+textarea,
+select,
+button {
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif,
+    var(--wa-emoji-fallback);
+}
+
 /* Arabic needs more leading than Latin: ascenders and diacritics collide at
    the line-height that reads comfortably in English, and the same font-size
    reads optically smaller, so it is nudged up. */
 [lang="ar"] {
   font-family:
     "Noto Sans Arabic", "IBM Plex Sans Arabic", "Cairo", "Tajawal",
-    ui-sans-serif, system-ui, sans-serif;
+    ui-sans-serif, system-ui, var(--wa-emoji-fallback);
   line-height: 1.8;
   letter-spacing: 0;
 }
