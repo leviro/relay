@@ -33,6 +33,12 @@ public/css/output.css
 .mcp.json
 *.txt
 !public/robots.txt
+# Licence notices are a distribution obligation, not a stray text file: the
+# blanket rule above silently excluded them, which would have shipped the
+# product without the Apache-2.0 texts it is required to reproduce.
+!THIRD_PARTY_NOTICES.txt
+!LICENSES/
+!LICENSES/*.txt
 
 # Redis snapshot, written into the cwd by a locally-run redis-server
 dump.rdb

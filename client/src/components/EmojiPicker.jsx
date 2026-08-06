@@ -1,19 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { EMOJI_GROUPS } from "../lib/emojiData.js";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "../lib/i18n.jsx";
+import { currentLocale, LOCALE_CHANGE_EVENT } from "../lib/locale.js";
+import { currentTheme, DARK_THEME, THEME_CHANGE_EVENT } from "../lib/theme.js";
 
 /**
  * The emoji popover for the message editor.
  *
- * Emoji are ordinary text on both platforms — the recipient's own device
- * decides what the glyph looks like, and so does the operator's: the grid
- * below renders in whatever emoji font the machine has, exactly as the editor
- * and the preview do. No artwork ships with this app, so there is nothing to
- * load and nothing to keep in step.
+ * `emoji-picker-element` does the work: Emoji 17 data, skin tones, ZWJ
+ * sequences (families, professions, flags), search, categories and a
+ * frequently-used list, and it keeps the database in IndexedDB so the 430 KB
+ * of names and tags is parsed once rather than on every open.
  *
- * What the picker owes the operator is that inserting one does not disturb
- * what they were typing: the character lands at the caret, not at the end, and
- * focus goes back to the textarea afterwards.
+ * **It renders with the device's own emoji font, and ships no artwork.** That
+ * is the property that matters for a resold product: every emoji image set is
+ * licensed, and Twemoji and OpenMoji require visible attribution wherever the
+ * artwork appears. Here the only obligations are Apache-2.0 notices in the
+ * distribution — see THIRD_PARTY_NOTICES.txt — and nothing is shown to the end
+ * user. The library also hides emoji it detects the device cannot draw, so an
+ * operator never picks something that arrives as an empty box.
+ *
+ * A web component in a React tree needs two things done by hand, and both are
+ * why this wrapper exists rather than the element being dropped in inline:
+ * `dataSource` and `i18n` are *properties*, not attributes, so they have to be
+ * assigned to the node; and the module is imported on first open so its
+ * definition and the database do not load for an operator who never opens it.
  *
  * @param {object} props
  * @param {(emoji: string) => void} props.onPick
@@ -21,55 +31,84 @@ import { useTranslation } from "../lib/i18n.jsx";
 export default function EmojiPicker({ onPick }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [group, setGroup] = useState(EMOJI_GROUPS[0].key);
-  const [recent, setRecent] = useState(() => readRecent());
+  const [ready, setReady] = useState(false);
   const containerRef = useRef(null);
-  const searchRef = useRef(null);
+  const pickerRef = useRef(null);
+  // Read on each render so a click always calls the current handler, without
+  // the effect that wires the listener having to re-run.
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+
+  // Defined once per document, but `customElements.define` throws on a second
+  // call, so the module guards itself — this only awaits the same promise.
+  useEffect(() => {
+    if (!open || ready) return;
+    let cancelled = false;
+    import("emoji-picker-element/picker.js")
+      .then(() => {
+        if (!cancelled) setReady(true);
+      })
+      .catch(() => {
+        // The editor keeps working without a picker; a failed chunk must not
+        // take the compose form down with it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, ready]);
+
+  const attach = useCallback((node) => {
+    pickerRef.current = node;
+    if (!node) return;
+
+    // Self-hosted: there is no CDN in the CSP, and the dashboard is expected to
+    // work on a LAN with no outbound internet.
+    node.dataSource = "/emoji/en.json";
+    node.skinToneEmoji = "\u{1F44D}";
+    applyLocale(node);
+    applyTheme(node);
+
+    node.addEventListener("emoji-click", (event) => {
+      const character = event.detail?.unicode;
+      if (character) onPickRef.current?.(character);
+    });
+  }, []);
+
+  // The picker carries its own translated chrome and its own light/dark
+  // palette, neither of which follows the app on its own.
+  useEffect(() => {
+    const sync = () => {
+      if (!pickerRef.current) return;
+      applyLocale(pickerRef.current);
+      applyTheme(pickerRef.current);
+    };
+    window.addEventListener(LOCALE_CHANGE_EVENT, sync);
+    window.addEventListener(THEME_CHANGE_EVENT, sync);
+    return () => {
+      window.removeEventListener(LOCALE_CHANGE_EVENT, sync);
+      window.removeEventListener(THEME_CHANGE_EVENT, sync);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event) => {
-      if (!containerRef.current?.contains(event.target)) setOpen(false);
+      // `composedPath` rather than `contains`: a click inside the picker's
+      // shadow root reports the host as its target, and anything relying on
+      // the event's `target` alone would close the popover on every pick.
+      if (event.composedPath().includes(containerRef.current)) return;
+      setOpen(false);
     };
     const onKeyDown = (event) => {
       if (event.key === "Escape") setOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
-    searchRef.current?.focus();
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
-
-  const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle) {
-      // Every word has to match, so "red heart" finds ❤️ rather than every
-      // red thing plus every heart.
-      const words = needle.split(/\s+/);
-      return EMOJI_GROUPS.flatMap((entry) =>
-        entry.items
-          .map((item) => parseEntry(item, entry.key))
-          .filter((item) => words.every((word) => item.terms.includes(word))),
-      );
-    }
-    if (group === "recent") {
-      return recent.map((char) => ({ char, terms: "", group: "recent" }));
-    }
-    const found =
-      EMOJI_GROUPS.find((entry) => entry.key === group) ?? EMOJI_GROUPS[0];
-    return (found?.items ?? []).map((item) => parseEntry(item, found.key));
-  }, [query, group, recent]);
-
-  function pick(char) {
-    onPick(char);
-    setRecent(rememberRecent(char));
-    // The popover stays open: picking two or three in a row is the common
-    // case, and closing after each one turns that into three round trips.
-  }
 
   return (
     <div ref={containerRef} className="relative">
@@ -85,65 +124,13 @@ export default function EmojiPicker({ onPick }) {
       </button>
 
       {open && (
-        <div className="absolute end-0 top-full z-50 mt-1 w-72 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl">
-          <input
-            ref={searchRef}
-            type="search"
-            className="input input-sm mb-2 w-full"
-            placeholder={t("editor.emojiSearch")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-
-          {!query.trim() && (
-            <div className="mb-2 flex items-center gap-0.5 border-b border-base-200 pb-1">
-              {recent.length > 0 && (
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-xs btn-square ${group === "recent" ? "text-primary" : "opacity-60"}`}
-                  aria-label={t("editor.emojiRecent")}
-                  title={t("editor.emojiRecent")}
-                  onClick={() => setGroup("recent")}
-                >
-                  <i className="fa-solid fa-clock-rotate-left" />
-                </button>
-              )}
-              {EMOJI_GROUPS.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  className={`btn btn-ghost btn-xs btn-square ${group === entry.key ? "text-primary" : "opacity-60"}`}
-                  aria-label={t(`editor.emojiGroup.${entry.key}`)}
-                  title={t(`editor.emojiGroup.${entry.key}`)}
-                  onClick={() => setGroup(entry.key)}
-                >
-                  <i className={`fa-solid ${entry.icon}`} />
-                </button>
-              ))}
+        <div className="absolute end-0 top-full z-50 mt-1">
+          {ready ? (
+            <emoji-picker ref={attach} class="wa-emoji-picker" />
+          ) : (
+            <div className="flex h-64 w-72 items-center justify-center rounded-box border border-base-300 bg-base-100 shadow-xl">
+              <span className="loading loading-spinner" />
             </div>
-          )}
-
-          <div className="grid max-h-56 grid-cols-8 gap-0.5 overflow-y-auto">
-            {shown.map((entry) => (
-              <button
-                key={`${entry.group}-${entry.char}`}
-                type="button"
-                className="flex items-center justify-center rounded p-1 text-xl leading-none transition-colors hover:bg-base-200"
-                // The name, so a screen reader announces "thumbs up" rather
-                // than the raw character.
-                aria-label={entry.terms || entry.char}
-                title={entry.terms}
-                onClick={() => pick(entry.char)}
-              >
-                {entry.char}
-              </button>
-            ))}
-          </div>
-
-          {shown.length === 0 && (
-            <p className="px-2 py-6 text-center text-sm text-base-content/50">
-              {t("select.noMatches")}
-            </p>
           )}
         </div>
       )}
@@ -152,48 +139,44 @@ export default function EmojiPicker({ onPick }) {
 }
 
 /**
- * One parsed entry per `"<char> <keywords>"` string. Module scope, so it is
- * not a new function on every render for the memo to depend on.
+ * The picker's own chrome, in the operator's language.
  *
- * @param {string} entry
- * @param {string} key the group it came from
+ * `emoji-picker-element-data` has no Arabic build, so the *search terms* stay
+ * English even here — the library ships translations for its labels but not for
+ * 1,900 emoji names. Translating the buttons and leaving the search English is
+ * the honest half: an Arabic operator can still read every control.
+ *
+ * @param {HTMLElement} node
  */
-function parseEntry(entry, key) {
-  const space = entry.indexOf(" ");
-  return {
-    char: space === -1 ? entry : entry.slice(0, space),
-    terms: space === -1 ? "" : entry.slice(space + 1),
-    group: key,
-  };
-}
+async function applyLocale(node) {
+  const locale = currentLocale();
+  const arabic = locale === "ar";
+  node.setAttribute("dir", arabic ? "rtl" : "ltr");
+  node.setAttribute("locale", arabic ? "ar" : "en");
 
-const RECENT_KEY = "wa:emoji:recent";
-const RECENT_MAX = 24;
-
-/** @returns {string[]} */
-function readRecent() {
   try {
-    const stored = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(stored) ? stored.slice(0, RECENT_MAX) : [];
+    // Always a real object, never `undefined`. The element reads
+    // `i18n.regionLabel` while rendering, so clearing the property to fall back
+    // to the default throws and leaves an empty picker with a working search
+    // box — which looks like a data problem and is not one.
+    const { default: strings } = arabic
+      ? await import("emoji-picker-element/i18n/ar.js")
+      : await import("emoji-picker-element/i18n/en.js");
+    node.i18n = strings;
   } catch {
-    // A corrupt or unavailable localStorage must not take the editor with it.
-    return [];
+    // A missing translation chunk leaves whatever the element already had,
+    // which is its built-in English — still a working picker.
   }
 }
 
 /**
- * @param {string} char
- * @returns {string[]} the new list
+ * @param {HTMLElement} node
  */
-function rememberRecent(char) {
-  const next = [char, ...readRecent().filter((entry) => entry !== char)].slice(
-    0,
-    RECENT_MAX,
-  );
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // Private browsing, or a full quota. The list still works for this session.
-  }
-  return next;
+function applyTheme(node) {
+  // The element follows `prefers-color-scheme` unless told otherwise, which is
+  // the OS preference — not this app's theme toggle, which is what the operator
+  // actually chose.
+  const dark = currentTheme() === DARK_THEME;
+  node.classList.toggle("dark", dark);
+  node.classList.toggle("light", !dark);
 }
