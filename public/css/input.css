@@ -460,6 +460,31 @@ label,
 }
 
 /*
+ * The compose preview's frame, which announces where the message is going.
+ *
+ * A wrapper's background rather than a `border-image`: border-image ignores
+ * `border-radius`, so the split would square off the phone's rounded corners.
+ * The phone sits on top and covers the middle, leaving only the 3px rim.
+ */
+.preview-frame-whatsapp {
+  background: #25d366;
+}
+
+.preview-frame-telegram {
+  background: #3390ec;
+}
+
+/* Sending to both: half and half, with a hard stop rather than a blend so it
+   reads as two platforms and not as a decorative gradient. */
+.preview-frame-both {
+  background: linear-gradient(90deg, #25d366 0 50%, #3390ec 50% 100%);
+}
+
+[dir="rtl"] .preview-frame-both {
+  background: linear-gradient(270deg, #25d366 0 50%, #3390ec 50% 100%);
+}
+
+/*
  * Chat headers.
  *
  * Each app's own bar, per theme, because the header is what the operator
@@ -1100,13 +1125,43 @@ label,
    on its own is typography and the handful of things that encode a direction
    in their geometry rather than in a property. */
 
+/*
+ * Emoji fall back to whichever colour emoji font the machine already has.
+ *
+ * These are *names of locally installed fonts*, not files this app ships —
+ * nothing is downloaded and no artwork is redistributed, which is the point:
+ * every emoji set that exists is under a licence, and most require attribution
+ * wherever the artwork appears. Naming the platform fonts sidesteps that
+ * entirely and gives each operator the set their own device already draws
+ * everywhere else.
+ *
+ * They go *after* the text fonts because font fallback is per character: the
+ * UI font has no emoji glyphs, so Latin and Arabic resolve to it and only
+ * emoji fall through. Listing an emoji font first would hand it digits and
+ * punctuation too.
+ */
+:root {
+  --wa-emoji-fallback: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
+    "Twemoji Mozilla", "EmojiOne Color", "Android Emoji", sans-serif;
+}
+
+body,
+input,
+textarea,
+select,
+button {
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif,
+    var(--wa-emoji-fallback);
+}
+
 /* Arabic needs more leading than Latin: ascenders and diacritics collide at
    the line-height that reads comfortably in English, and the same font-size
    reads optically smaller, so it is nudged up. */
 [lang="ar"] {
   font-family:
     "Noto Sans Arabic", "IBM Plex Sans Arabic", "Cairo", "Tajawal",
-    ui-sans-serif, system-ui, sans-serif;
+    ui-sans-serif, system-ui, var(--wa-emoji-fallback);
   line-height: 1.8;
   letter-spacing: 0;
 }

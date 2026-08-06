@@ -13,6 +13,7 @@ import {
   buildTelegramPoll,
   buildTelegramReplyMarkup,
 } from "../lib/telegramInteractive.js";
+import { readVideoMeta } from "../lib/videoMeta.js";
 import { JobNames } from "../queues/telegramQueue.js";
 import { updateRecipientStatus } from "../services/campaign.js";
 import {
@@ -90,11 +91,39 @@ async function _sendAsBot({
   }
 
   const media = MEDIA_METHODS[type] || MEDIA_METHODS.document;
+  // Telegram generates the preview itself for a video it can seek, which it
+  // will only do when told the clip supports streaming.
+  const videoFields = type === "video" ? await videoFieldsFor(mediaPath) : {};
   return callApiWithFile(token, media.method, media.field, mediaPath, {
+    ...videoFields,
     chat_id: chatId,
     caption: caption ? toTelegram(caption) : undefined,
     parse_mode: caption ? "MarkdownV2" : undefined,
   });
+}
+
+/**
+ * Duration and dimensions for `sendVideo`, when the container yields them.
+ *
+ * Optional on the Bot API — but supplying them is what turns "a file Telegram
+ * has to probe" into "a video it can render a poster frame for", and a wrong
+ * or missing size is the difference between a thumbnail and a grey box.
+ *
+ * @param {string} mediaPath
+ * @returns {Promise<object>}
+ */
+async function videoFieldsFor(mediaPath) {
+  const fields = { supports_streaming: true };
+  const meta = mediaPath ? await readVideoMeta(mediaPath) : null;
+  if (!meta) return fields;
+  if (meta.durationSeconds) {
+    fields.duration = Math.round(meta.durationSeconds);
+  }
+  if (meta.width && meta.height) {
+    fields.width = meta.width;
+    fields.height = meta.height;
+  }
+  return fields;
 }
 
 /**
@@ -116,6 +145,9 @@ async function _sendAsUser({ chatId, type, text, caption, mediaPath }) {
     chatId,
     text: type === "text" ? text || "" : caption || "",
     mediaPath: type === "text" ? null : mediaPath,
+    // MTProto infers nothing from the bytes: without the type a video is
+    // uploaded as a plain file and arrives with no thumbnail.
+    mediaType: type,
   });
   return { message_id: result?.messageId };
 }

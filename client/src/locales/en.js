@@ -156,6 +156,25 @@ export default {
 
   editor: {
     label: "Message",
+    emoji: "Emoji",
+    emojiSearch: "Search emoji…",
+    emojiRecent: "Recently used",
+    emojiGroup: {
+      smileys: "Smileys",
+      // The optional pack uses emoji-mart's own category ids.
+      people: "Smileys and people",
+      nature: "Animals and nature",
+      foods: "Food and drink",
+      places: "Travel and places",
+      flags: "Flags",
+      gestures: "People and gestures",
+      hearts: "Hearts and symbols",
+      animals: "Animals and nature",
+      food: "Food and drink",
+      activity: "Activities and travel",
+      objects: "Objects",
+      symbols: "Symbols",
+    },
     placeholder: "Write your message… **bold**, __italic__, ~~strike~~, `code`",
     preview: "Preview",
     hidePreview: "Hide preview",
@@ -719,6 +738,17 @@ export default {
     saveToGallery: "Save uploads to gallery",
     fromGallery: "From gallery ({count})",
     removeItem: "Remove {title}",
+    viewMedia: "View {title}",
+    unsupportedOnChannel: "WhatsApp channels do not accept this type",
+    unsupportedOnStatus: "A status update cannot carry this type",
+    unsupportedTelegramAlbum:
+      "Telegram sends media one file at a time here, so an album would arrive as its first file only",
+    unsupportedTelegramPersonal:
+      "Polls and buttons are Bot API features \u2014 switch \u201cSend from\u201d to Bot",
+    moreFiles: {
+      one: "+1 more file",
+      other: "+{count} more files",
+    },
     captionPlaceholder: "Add a caption\u2026",
     sendAsVoiceNote: "Send as Voice Note",
     statusAudioTitle: "Status Audio Restrictions:",
@@ -742,6 +772,7 @@ export default {
     startTyping: "Start typing to preview",
     mediaPreview: "Media preview",
     fullSizePreview: "Full size preview",
+    pressEscToClose: "Press Esc to close",
     scheduled: "Message scheduled successfully.",
     queued: "Message queued successfully.",
     sendFailed: "Failed to send message",
@@ -1429,6 +1460,11 @@ export default {
       other: "in {count} minutes",
     },
     projected: "Upcoming recurring occurrence",
+    thenOn: "then {when}",
+    moreDates: {
+      one: "1 more date \u2014 see the calendar",
+      other: "{count} more dates \u2014 see the calendar",
+    },
     emptyHint: "Schedule your first message to get started",
     loadFailed: "Failed to load scheduled messages",
   },

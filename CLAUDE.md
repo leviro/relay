@@ -253,6 +253,46 @@ not a stale detail but a false statement about a person. `presenceAt` exists so
 a precise reading expires (`isPresenceFresh`) while the fuzzy buckets, which
 describe a window rather than an instant, do not.
 
+### Emoji: codepoints only, no artwork
+
+Emoji need no platform handling — they are ordinary UTF-8 on both sides, and
+Telegram's MTProto entity offsets are UTF-16 code units, the same thing a JS
+string index is, so `toEntitySpans` needs no surrogate bookkeeping. There is a
+test pinning that.
+
+**This app ships no emoji artwork, and must not start.** The project is resold,
+and every emoji set that exists is under a licence: Apple's is restricted to
+Apple platforms, Twemoji is CC-BY, OpenMoji CC BY-SA, Noto OFL — the middle two
+require visible attribution wherever the artwork appears, and all of them are
+an obligation that travels to every customer. Codepoints are not owned by
+anyone, so the picker inserts characters and the viewer's own device draws them,
+which is what every other app on that machine already does. The CSS names the
+platform emoji fonts (`Apple Color Emoji`, `Segoe UI Emoji`, …) — those are
+references to locally-installed fonts, not files served from here.
+
+[client/src/lib/emojiData.js](client/src/lib/emojiData.js) is hand-written for
+the same reason: a third-party dataset, even MIT, carries a notice requirement.
+Extend it in place rather than pulling in a package.
+
+### Recurring schedules: one row, not fifty
+
+`getUpcomingScheduled()` returns **one row per schedule** and attaches
+`nextOccurrenceAt`. A recurring job has exactly one pending send; projecting
+the rest produced a year of identical rows that buried every other schedule.
+`getUpcomingScheduled(limit, {expandRecurring: true})` is for the calendar and
+the heat map, where a dot on every Friday is the point.
+
+### Telegram video needs its own measurements
+
+Sent as a bare file, a video reaches Telegram as `duration: 0, w: 1, h: 1` and
+the recipient sees a grey box with a download arrow — Telegram will not generate
+a preview for something declared one pixel wide. ffmpeg is not installed, so
+[src/lib/videoMeta.js](src/lib/videoMeta.js) reads `mvhd` and `tkhd` out of the
+MP4 container directly. Both send paths pass the result through, and both mark
+the clip streamable. Note the spelling trap: `sendMessage` takes
+**`supportStreaming`** and forwards it to `sendFile`'s `supportsStreaming`; the
+extra "s" is a silent no-op.
+
 ### Media: transient uploads vs. the gallery
 
 `uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.
