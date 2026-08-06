@@ -23,6 +23,11 @@ router.get("/runs", ctrl.handleListRuns);
 router.get("/", ctrl.showBackups);
 router.post("/", ctrl.handleCreateDestination);
 
+// Checks credentials that have not been saved yet, so it deliberately carries
+// no id — the destination it describes may not exist. `/:id/test` below is the
+// saved-destination equivalent.
+router.post("/test", ctrl.handleTestCredentials);
+
 router.post("/:id/test", ctrl.handleTestDestination);
 router.post("/:id/run", ctrl.handleRunBackup);
 router.post("/:id/oauth/google", ctrl.handleStartGoogleAuth);

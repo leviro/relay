@@ -238,6 +238,110 @@ export async function getUpdates(token, { offset = 0, limit = 100 } = {}) {
   );
 }
 
+/** A chat photo above this size is skipped rather than cached in MongoDB. */
+const PROFILE_IMAGE_MAX_BYTES = 512 * 1024;
+
+/**
+ * The chat photo and header metadata a bot can see.
+ *
+ * Two round trips, which is why the caller caches the result: `getChat`
+ * returns a `ChatPhoto` holding only file *ids*, and a file id has to be
+ * exchanged for a path through `getFile` before the CDN will serve it.
+ *
+ * Note what is deliberately absent: presence. The Bot API exposes no online
+ * status or last-seen for any chat — see lib/presence.js — so this returns
+ * none and the preview shows no second line for a private chat.
+ *
+ * @param {string} token
+ * @param {string|number} chatId
+ * @returns {Promise<{kind: string, name: string|null, username: string|null,
+ *   memberCount: number|null, image: string|null, imageId: string|null}>}
+ */
+export async function fetchChatProfile(token, chatId) {
+  const chat = await getChat(token, chatId);
+
+  const kind =
+    chat.type === "private"
+      ? "person"
+      : chat.type === "channel"
+        ? "channel"
+        : "group";
+
+  const name =
+    chat.title ||
+    [chat.first_name, chat.last_name].filter(Boolean).join(" ") ||
+    (chat.username ? `@${chat.username}` : null);
+
+  // Only groups and channels have a count worth showing; a private chat's is
+  // always two and Telegram does not render it.
+  const memberCount =
+    kind === "person" ? null : await getChatMemberCount(token, chatId);
+
+  // `small_file_id` is the 160px variant — the header renders it at 36px, so
+  // the big one would be bytes spent on nothing.
+  const fileId = chat.photo?.small_file_id ?? null;
+  const image = fileId ? await downloadFile(token, fileId) : null;
+
+  return {
+    kind,
+    name,
+    username: chat.username ? String(chat.username) : null,
+    memberCount: memberCount || null,
+    image,
+    // `small_file_unique_id` is stable per photo and changes when the chat
+    // photo does, which is exactly what a cache-buster needs.
+    imageId: chat.photo?.small_file_unique_id ?? null,
+  };
+}
+
+/**
+ * Resolve a file id and download it as a base64 data URI.
+ *
+ * @param {string} token
+ * @param {string} fileId
+ * @returns {Promise<string|null>} null whenever the file cannot be had, since
+ *   a missing avatar is a fallback letter, never an error
+ */
+async function downloadFile(token, fileId) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const file = await callApi(token, "getFile", { file_id: fileId });
+    if (!file?.file_path) return null;
+    if (Number(file.file_size) > PROFILE_IMAGE_MAX_BYTES) return null;
+
+    // The file endpoint is /file/bot<token>/<path>, a different prefix from
+    // the method endpoint. Built inline so no variable holds the token.
+    const response = await fetch(
+      `${API_BASE}/file/bot${token}/${file.file_path}`,
+      { signal: controller.signal },
+    );
+    if (!response.ok) return null;
+
+    const contentType =
+      response.headers.get("content-type")?.split(";", 1)[0]?.toLowerCase() ||
+      "image/jpeg";
+    if (!contentType.startsWith("image/") || contentType === "image/svg+xml") {
+      return null;
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length === 0 || buffer.length > PROFILE_IMAGE_MAX_BYTES) {
+      return null;
+    }
+    return `data:${contentType};base64,${buffer.toString("base64")}`;
+  } catch (error) {
+    // Never the token: a fetch error's message can carry the request URL.
+    logger.warn(
+      { name: error?.name },
+      "Could not download a Telegram chat photo",
+    );
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export default {
   callApi,
   callApiWithFile,
@@ -246,6 +350,7 @@ export default {
   getChat,
   getChatMemberCount,
   getUpdates,
+  fetchChatProfile,
   tokenHintOf,
   TelegramApiError,
 };

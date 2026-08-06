@@ -22,6 +22,7 @@ import { Api, Logger, sessions, TelegramClient } from "teleproto";
 import { LogLevel } from "teleproto/extensions/Logger.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
+import { telegramPresence } from "../lib/presence.js";
 import { toEntitySpans } from "../lib/richText.js";
 import {
   decryptSessionString,
@@ -37,6 +38,8 @@ import {
 const logger = createLogger("telegram-user-client");
 
 const PENDING_LOGIN_TTL_MS = 5 * 60 * 1000;
+/** A profile photo above this size is skipped rather than cached in MongoDB. */
+const PROFILE_PHOTO_MAX_BYTES = 512 * 1024;
 const ENTITY_CLASS_BY_TYPE = {
   bold: "MessageEntityBold",
   italic: "MessageEntityItalic",
@@ -443,6 +446,77 @@ export async function listUserChats() {
     isBot: Boolean(doc.isBot),
     unreadCount: doc.unreadCount,
   }));
+}
+
+/**
+ * The chat photo, metadata and — uniquely on this path — real presence.
+ *
+ * This is the only source in the app that can answer "are they online?". The
+ * Bot API has no presence field at all; MTProto carries `UserStatus`, which is
+ * the same thing the official clients render, so a personal-account preview
+ * can show what Telegram itself would show.
+ *
+ * @param {string} chatId
+ * @returns {Promise<{kind: string, name: string|null, username: string|null,
+ *   memberCount: number|null, image: string|null, imageId: string|null,
+ *   presence: string|null, presenceSeenAt: Date|null}>}
+ */
+export async function fetchUserChatProfile(chatId) {
+  const activeClient = requireActiveClient();
+  const entity = await activeClient.getEntity(await resolvePeer(chatId));
+
+  const kind =
+    entity.className === "User"
+      ? entity.bot
+        ? "bot"
+        : "person"
+      : entity.className === "Channel" && entity.broadcast
+        ? "channel"
+        : "group";
+
+  // A bot's status is always `UserStatusEmpty`, and a group has none at all —
+  // telegramPresence() returns null for both, which is what keeps the header
+  // quiet rather than confidently wrong.
+  const presence = kind === "person" ? telegramPresence(entity.status) : null;
+
+  return {
+    kind,
+    name:
+      entity.title ||
+      [entity.firstName, entity.lastName].filter(Boolean).join(" ") ||
+      (entity.username ? `@${entity.username}` : null),
+    username: entity.username ? String(entity.username) : null,
+    memberCount: Number(entity.participantsCount) || null,
+    image: await downloadEntityPhoto(activeClient, entity),
+    // `photoId` changes when the user changes their picture; a chat with no
+    // photo has none, and the header falls back to the letter circle.
+    imageId: entity.photo?.photoId?.toString?.() ?? null,
+    presence: presence?.presence ?? null,
+    presenceSeenAt: presence?.seenAt ?? null,
+  };
+}
+
+/**
+ * @param {object} activeClient
+ * @param {object} entity
+ * @returns {Promise<string|null>} a base64 data URI, or null
+ */
+async function downloadEntityPhoto(activeClient, entity) {
+  if (!entity?.photo) return null;
+  try {
+    // `isBig: false` is the 160px thumbnail. The header draws it at 36px, so
+    // the full-size photo would be bytes cached for nothing.
+    const buffer = await activeClient.downloadProfilePhoto(entity, {
+      isBig: false,
+    });
+    if (!buffer || buffer.length === 0) return null;
+    if (buffer.length > PROFILE_PHOTO_MAX_BYTES) return null;
+    // MTProto profile photos are always JPEG.
+    return `data:image/jpeg;base64,${Buffer.from(buffer).toString("base64")}`;
+  } catch (error) {
+    logger.warn({ err: error }, "Could not download a Telegram profile photo");
+    return null;
+  }
 }
 
 async function resolvePeer(chatId) {

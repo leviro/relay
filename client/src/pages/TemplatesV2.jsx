@@ -71,6 +71,7 @@ export default function TemplatesV2() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("");
 
   // Categories are whatever the existing templates use — there is no separate
   // list to manage, so the picker offers what is already in play and lets a new
@@ -86,6 +87,13 @@ export default function TemplatesV2() {
       .sort((a, b) => a.localeCompare(b))
       .map((name) => ({ value: name, label: name }));
   }, [templates]);
+
+  const visibleTemplates = useMemo(() => {
+    if (!categoryFilter) return templates;
+    return templates.filter(
+      (template) => (template.category || "general") === categoryFilter,
+    );
+  }, [templates, categoryFilter]);
 
   const load = useCallback(async () => {
     try {
@@ -355,14 +363,55 @@ export default function TemplatesV2() {
           </div>
         )}
 
+        {/* Chips rather than a select: the set is small and the counts are the
+            useful part — an operator scanning for "which categories exist and
+            how full are they" reads them at a glance instead of opening a
+            dropdown to find out. */}
+        {categoryOptions.length > 1 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={`btn btn-xs ${categoryFilter === "" ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => setCategoryFilter("")}
+            >
+              {t("templates.allCategories")}
+              <span className="badge badge-xs">
+                {formatCount(templates.length)}
+              </span>
+            </button>
+            {categoryOptions.map((option) => {
+              const count = templates.filter(
+                (template) => (template.category || "general") === option.value,
+              ).length;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`btn btn-xs ${categoryFilter === option.value ? "btn-primary" : "btn-ghost"}`}
+                  onClick={() =>
+                    setCategoryFilter(
+                      categoryFilter === option.value ? "" : option.value,
+                    )
+                  }
+                >
+                  {option.label}
+                  <span className="badge badge-xs">{formatCount(count)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-          {templates.length === 0 && (
+          {visibleTemplates.length === 0 && (
             <div className="col-span-full text-center py-16 text-base-content/40">
               <i className="fa-solid fa-file-circle-plus text-5xl mb-3 block" />
-              {t("templates.empty")}
+              {categoryFilter
+                ? t("templates.emptyCategory", { category: categoryFilter })
+                : t("templates.empty")}
             </div>
           )}
-          {templates.map((template) => (
+          {visibleTemplates.map((template) => (
             <div
               key={template.id}
               className="card bg-base-100 border border-base-200 shadow hover:shadow-md"

@@ -18,15 +18,13 @@ import {
  *
  * Two platforms, and they are not skins of one another. WhatsApp draws a poll
  * inside the bubble with its own vote rows, and hangs native-flow buttons under
- * it as separate tappable strips.
+ * it as separate tappable strips. Telegram sends the same poll through
+ * `sendPoll` — its own message type, with square checkboxes and a Vote footer —
+ * and turns buttons into either an inline keyboard under the bubble or a reply
+ * keyboard over the input area, which are different places on the screen.
  *
- * The Telegram side deliberately shows the *flattened text* instead, because
- * that is what this app actually sends: interactive messages are WhatsApp-only
- * here, and a mirrored one goes out as its plain-text rendering. Telegram
- * itself is not the limitation — the Bot API has `sendPoll` and inline
- * keyboards — but drawing an inline keyboard this app will never send would be
- * the worst possible outcome for a preview whose entire job is to answer
- * "what will they see?".
+ * Drawing either platform's shape for the other would defeat the only job this
+ * component has: answering "what will they actually see?".
  *
  * @param {object} props
  * @param {"whatsapp"|"telegram"} props.platform
@@ -171,6 +169,123 @@ function Meta({ isTelegram, time }) {
 }
 
 /**
+ * Colours WhatsApp and Telegram pick for a letter avatar when a chat has no
+ * photo. Neither palette is ours to invent: the point of the fallback is that
+ * it looks like the thing it is imitating.
+ */
+const AVATAR_COLORS = {
+  whatsapp: ["#6b7d8c", "#a0714f", "#5b7c99", "#8d6e8e", "#4f8a70", "#96695a"],
+  telegram: ["#e17076", "#7bc862", "#65aadd", "#a695e7", "#ee7aae", "#faa774"],
+};
+
+/**
+ * A stable index into a palette, so the same contact keeps the same colour
+ * between renders instead of flickering a new one on every keystroke.
+ *
+ * @param {string} value
+ * @param {number} size
+ * @returns {number}
+ */
+function paletteIndex(value, size) {
+  let hash = 0;
+  for (const char of String(value))
+    hash = (hash * 31 + char.codePointAt(0)) | 0;
+  return Math.abs(hash) % size;
+}
+
+/**
+ * The chat photo, or the letter circle both apps fall back to.
+ *
+ * @param {{platform: string, name: string, image: string|null}} props
+ */
+function PreviewAvatar({ platform, name, image }) {
+  const [failed, setFailed] = useState(false);
+  const label = String(name ?? "").trim();
+  const palette = AVATAR_COLORS[platform] ?? AVATAR_COLORS.whatsapp;
+
+  if (image && !failed) {
+    return (
+      <img
+        src={image}
+        alt=""
+        className="h-9 w-9 shrink-0 rounded-full object-cover"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <span
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-medium text-white"
+      style={{
+        background: palette[paletteIndex(label || "?", palette.length)],
+      }}
+      aria-hidden="true"
+    >
+      {/* `codePointAt`-safe: `[...str][0]` keeps an emoji or a surrogate pair
+          whole, where `str[0]` would render half a character. */}
+      {[...label][0]?.toUpperCase() ?? "?"}
+    </span>
+  );
+}
+
+/**
+ * The chat header, drawn the way each app actually draws it.
+ *
+ * The two differ in more than colour, and the differences are the recognisable
+ * part: WhatsApp puts a video and a voice-call button before the overflow menu
+ * and shows **no second line at all** unless it has presence to show, while
+ * Telegram carries a permanent subtitle (members, subscribers, or last-seen)
+ * and only an overflow menu. Both sit behind a back arrow, which is why the
+ * icon is one of the allowlisted mirrored glyphs — it has to point back toward
+ * the start edge in Arabic too.
+ *
+ * @param {object} props
+ * @param {"whatsapp"|"telegram"} props.platform
+ * @param {string} props.name
+ * @param {string} [props.subtitle]
+ * @param {string|null} [props.image]
+ * @param {boolean} [props.online] render the subtitle as live presence
+ */
+export function PreviewHeader({ platform, name, subtitle, image, online }) {
+  const isTelegram = platform === "telegram";
+
+  return (
+    <div
+      className={`flex shrink-0 items-center gap-3 px-3 py-2 ${
+        isTelegram ? "tg-topbar" : "wa-topbar"
+      }`}
+    >
+      <i className="fa-solid fa-arrow-left shrink-0 text-base opacity-90" />
+      <PreviewAvatar platform={platform} name={name} image={image} />
+
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="truncate text-[15px] font-semibold">{name}</p>
+        {subtitle && (
+          <p
+            className={`truncate text-[11.5px] ${
+              online ? "preview-presence-online" : "opacity-60"
+            }`}
+          >
+            {subtitle}
+          </p>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-4 text-[15px] opacity-90">
+        {!isTelegram && (
+          <>
+            <i className="fa-solid fa-video" />
+            <i className="fa-solid fa-phone" />
+          </>
+        )}
+        <i className="fa-solid fa-ellipsis-vertical" />
+      </div>
+    </div>
+  );
+}
+
+/**
  * The phone chrome around a preview: header, wallpaper and the day divider.
  *
  * Split out so both compose and the queue's edit dialog show the same frame,
@@ -180,10 +295,20 @@ function Meta({ isTelegram, time }) {
  * @param {object} props
  * @param {"whatsapp"|"telegram"} props.platform
  * @param {string} props.title contact or chat name
- * @param {string} [props.subtitle]
+ * @param {string} [props.subtitle] second header line; omitted entirely when
+ *   there is nothing true to say, rather than filled with a plausible guess
+ * @param {string|null} [props.image] chat photo URL
+ * @param {boolean} [props.online]
  * @param {import("react").ReactNode} props.children
  */
-export function PreviewFrame({ platform, title, subtitle, children }) {
+export function PreviewFrame({
+  platform,
+  title,
+  subtitle,
+  image = null,
+  online = false,
+  children,
+}) {
   const { t } = useTranslation();
   const isTelegram = platform === "telegram";
 
@@ -199,24 +324,13 @@ export function PreviewFrame({ platform, title, subtitle, children }) {
           isTelegram ? "border-[#5288c1]/40" : "border-[#128c7e]/40"
         }`}
       >
-        <div
-          className={`flex shrink-0 items-center gap-3 px-3 py-2 text-white ${
-            isTelegram ? "bg-[#527da3]" : "bg-[#128c7e]"
-          }`}
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/25">
-            <i className="fa-solid fa-user text-sm" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{title}</p>
-            <p className="truncate text-[11px] opacity-80">
-              {subtitle ?? t("preview.online")}
-            </p>
-          </div>
-          <i
-            className={`fa-solid ${isTelegram ? "fa-ellipsis-vertical" : "fa-video"} text-sm opacity-80`}
-          />
-        </div>
+        <PreviewHeader
+          platform={platform}
+          name={title}
+          subtitle={subtitle}
+          image={image}
+          online={online}
+        />
 
         <div
           className={`flex-1 overflow-y-auto p-3 ${

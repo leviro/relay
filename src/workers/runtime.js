@@ -227,6 +227,16 @@ export async function startWorkerRuntime() {
         await editMessage(jid, messageKey, text);
         return { edited: true };
       }
+      case COMMANDS.FETCH_PROFILE: {
+        const { platform, peerId } = verified.data || {};
+        if (typeof platform !== "string" || typeof peerId !== "string") {
+          throw new Error("Invalid profile request");
+        }
+        const { fetchAndStoreProfile } = await import(
+          "../services/recipientProfile.js"
+        );
+        return fetchAndStoreProfile({ platform, peerId });
+      }
       case COMMANDS.TELEGRAM_USER_START_LOGIN: {
         const { phoneNumber } = verified.data || {};
         const { startLogin } = await import(

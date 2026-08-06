@@ -28,6 +28,13 @@ router.get(
   dashboardController.validateRecipient,
 );
 
+// GET /compose/recipient-profile - real photo + metadata for the preview header
+router.get(
+  "/compose/recipient-profile",
+  requireAuth,
+  dashboardController.getRecipientPreviewProfile,
+);
+
 // POST /compose - Send/schedule message
 router.post(
   "/compose",

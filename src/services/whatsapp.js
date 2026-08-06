@@ -25,6 +25,7 @@ import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
 import pino from "pino";
 import QRCode from "qrcode";
 import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
+import { waChatKind } from "../lib/chatKind.js";
 import {
   buildInteractiveProto,
   buildPollContent,
@@ -2107,6 +2108,77 @@ export async function sendMediaFromUrl(jid, type, url, caption = "") {
  * Normalize JID to proper format
  */
 export { normalizeJid } from "../lib/jid.js";
+
+/**
+ * The profile picture and header metadata for one chat.
+ *
+ * Goes through `runDirectoryRequest` like every other lookup here: a profile
+ * query is a real request to WhatsApp, and the pacing that keeps the directory
+ * sync from looking like a scraper applies to a preview just as much.
+ *
+ * Presence is deliberately not fetched. WhatsApp only reports it after an
+ * explicit `presenceSubscribe`, only for individual chats, and only when the
+ * other account's privacy settings permit — see lib/presence.js. Subscribing
+ * on every preview would be an action taken against the account for a cosmetic
+ * gain, so the header shows the counts we already hold instead.
+ *
+ * @param {string} jid
+ * @returns {Promise<{kind: string, name: string|null, memberCount: number|null,
+ *   image: string|null, imageId: string|null}>}
+ */
+export async function fetchChatProfile(jid) {
+  if (!isConnected()) throw new Error("WhatsApp is not connected");
+
+  const normalized = normalizeJid(jid);
+  if (!normalized) throw new Error("Invalid target");
+
+  const generation = sessionGeneration;
+  const kind = waChatKind(normalized);
+
+  let image = null;
+  try {
+    const url = await runDirectoryRequest(() => {
+      if (generation !== sessionGeneration || !isConnected()) return null;
+      return sock.profilePictureUrl(normalized, "preview", 10_000);
+    });
+    image = await downloadProfileImage(url);
+  } catch (error) {
+    // 404 is "no profile picture", which is a letter avatar and not a failure.
+    if (disconnectStatusCode(error) !== 404) {
+      logger.debug(
+        { err: error, jid: normalized },
+        "No WhatsApp profile image",
+      );
+    }
+  }
+
+  let name = null;
+  let memberCount = null;
+  if (kind === "group") {
+    try {
+      const metadata = await runDirectoryRequest(() => {
+        if (generation !== sessionGeneration || !isConnected()) return null;
+        return sock.groupMetadata(normalized);
+      });
+      name = metadata?.subject || null;
+      memberCount = metadata?.participants?.length || null;
+    } catch (error) {
+      logger.debug(
+        { err: error, jid: normalized },
+        "No WhatsApp group metadata",
+      );
+    }
+  }
+
+  return {
+    kind: kind === "status" || kind === "unknown" ? "unknown" : kind,
+    name,
+    memberCount,
+    image,
+    // WhatsApp exposes no photo id here, so the image itself dates the cache.
+    imageId: image ? String(image.length) : null,
+  };
+}
 
 /**
  * Check if JID exists on WhatsApp

@@ -12,18 +12,22 @@ import InteractiveBuilder, {
 } from "../components/InteractiveBuilder.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import MessagePreview, {
+  PreviewHeader,
   PreviewPlatformToggle,
 } from "../components/MessagePreview.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
+import { formatTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import {
   INTERACTIVE_TYPES,
   interactivePreviewText,
   isInteractiveComplete,
 } from "../lib/interactive.js";
+import { headerSubtitle } from "../lib/recipientHeader.js";
 import { toWhatsApp } from "../lib/richText.js";
+import { useRecipientProfile } from "../lib/useRecipientProfile.js";
 
 const TARGET_OPTIONS = [
   {
@@ -437,6 +441,24 @@ export default function Compose() {
   // phone mockup shows the literal text WhatsApp will receive and format.
   const previewText = toWhatsApp(text);
   const previewCaption = toWhatsApp(caption);
+  // The header data for whichever platform the preview is currently showing.
+  // Telegram's two identities are separate sources — the bot and the personal
+  // account see different things about the same chat — so the platform key
+  // carries the identity, not just "telegram".
+  const previewProfilePlatform = isTelegramPreview
+    ? telegramIdentity === "personal"
+      ? "telegram_user"
+      : "telegram"
+    : "whatsapp";
+  const previewProfileTarget = isTelegramPreview ? telegramChatId : target;
+  const { profile: recipientProfile } = useRecipientProfile({
+    platform: previewProfilePlatform,
+    target: previewProfileTarget,
+    enabled: targetType !== "status",
+  });
+  const { subtitle: recipientSubtitle, online: recipientOnline } =
+    headerSubtitle(recipientProfile, { t, formatTime });
+
   const acceptTypes = ACCEPT_TYPES[messageType] || "";
   // One source for "which formats can this target take", so the type buttons
   // and the effect that clears an invalid selection cannot drift apart.
@@ -1792,32 +1814,17 @@ export default function Compose() {
                   }`}
                 >
                   {targetType !== "status" && (
-                    <div
-                      className={`absolute top-0 start-0 w-full h-14 flex items-center px-3 gap-2 z-10 shadow-md ${
-                        isTelegramPreview
-                          ? "bg-[#527da3] text-white"
-                          : "whatsapp-preview-header"
-                      }`}
-                    >
-                      <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs">
-                        <i
-                          className={`fa-solid ${["group", "contact_group"].includes(targetType) ? "fa-users" : targetType === "channel" ? "fa-bullhorn" : "fa-user"}`}
-                        />
-                      </div>
-                      <div className="flex-1">
-                        <div className="font-bold text-sm">
-                          {displayTargetName}
-                        </div>
-                        <div className="text-[10px] opacity-80">
-                          {targetType === "channel"
-                            ? t("compose.mockFollowers")
-                            : t("compose.online")}
-                        </div>
-                      </div>
-                      <div className="flex gap-2 opacity-60 text-sm">
-                        <i className="fa-solid fa-video" />
-                        <i className="fa-solid fa-phone" />
-                      </div>
+                    <div className="absolute top-0 start-0 z-10 w-full shadow-md">
+                      <PreviewHeader
+                        platform={previewPlatform}
+                        // The fetched name wins over the picker's label: it is
+                        // what the recipient's own app shows, which is the
+                        // whole point of asking for it.
+                        name={recipientProfile?.name || displayTargetName}
+                        subtitle={recipientSubtitle}
+                        image={recipientProfile?.avatarUrl ?? null}
+                        online={recipientOnline}
+                      />
                     </div>
                   )}
 
