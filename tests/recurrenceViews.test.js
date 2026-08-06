@@ -74,9 +74,29 @@ describe("recurrence projections in schedule views", () => {
     telegramFind.mockReturnValue(queryResult([]));
   });
 
-  test("scheduled view includes future monthly occurrences", async () => {
+  test("scheduled view shows one row per schedule, not one per occurrence", async () => {
+    // A recurring job has exactly one pending send. Projecting the rest filled
+    // the list with fifty identical rows and buried every other schedule under
+    // one of them.
     const jobs = await getUpcomingScheduled(3);
 
+    expect(jobs.map((job) => new Date(job.schedule_at).toISOString())).toEqual([
+      "2026-01-31T10:30:00.000Z",
+    ]);
+    expect(jobs[0]).toEqual(
+      expect.objectContaining({ recurrence: "monthly", projected: false }),
+    );
+  });
+
+  test("the single row carries the occurrence after it", async () => {
+    // What the fifty rows were standing in for: proof that "monthly" means a
+    // date, without listing a year of them.
+    const [job] = await getUpcomingScheduled(3);
+    expect(job.nextOccurrenceAt).toBe("2026-02-28T10:30:00.000Z");
+  });
+
+  test("the calendar still expands, because a heat map needs every date", async () => {
+    const jobs = await getUpcomingScheduled(3, { expandRecurring: true });
     expect(jobs.map((job) => new Date(job.schedule_at).toISOString())).toEqual([
       "2026-01-31T10:30:00.000Z",
       "2026-02-28T10:30:00.000Z",

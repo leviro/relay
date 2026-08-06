@@ -190,6 +190,9 @@ describe("send identity routing", () => {
       chatId: "-100",
       text: "**hi**",
       mediaPath: null,
+      // MTProto infers nothing from the bytes: without the type, a video is
+      // uploaded as a plain file and arrives with no thumbnail.
+      mediaType: "text",
     });
     expect(result).toEqual({ messageId: 9, chatId: "-100" });
   });

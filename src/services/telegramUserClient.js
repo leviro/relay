@@ -28,6 +28,7 @@ import {
   decryptSessionString,
   encryptSessionString,
 } from "../lib/telegramSessionCrypto.js";
+import { readVideoMeta } from "../lib/videoMeta.js";
 import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import {
   clearTelegramUserSession,
@@ -535,13 +536,24 @@ async function resolvePeer(chatId) {
  * (toTelegram()/toEntitySpans() in richText.js), so formatting stays in sync
  * across both send paths without re-deriving Telegram's markdown rules here.
  *
+ * Media carries its type because MTProto will not infer it. Sent as a bare
+ * file, a video goes out with `duration: 0, w: 1, h: 1` — the client draws a
+ * grey box with a download arrow instead of a thumbnail, and Telegram's
+ * servers will not generate a preview for something declared one pixel wide.
+ *
  * @param {object} params
  * @param {string} params.chatId
  * @param {string} [params.text] canonical markdown
  * @param {string} [params.mediaPath]
+ * @param {string} [params.mediaType] image | video | audio | document
  * @returns {Promise<{messageId: number}>}
  */
-export async function sendUserMessage({ chatId, text, mediaPath }) {
+export async function sendUserMessage({
+  chatId,
+  text,
+  mediaPath,
+  mediaType = "document",
+}) {
   const activeClient = requireActiveClient();
   const peer = await resolvePeer(chatId);
   const { text: plain, spans } = toEntitySpans(text || "");
@@ -558,8 +570,47 @@ export async function sendUserMessage({ chatId, text, mediaPath }) {
     message: plain,
     formattingEntities,
     ...(mediaPath ? { file: mediaPath } : {}),
+    ...(mediaPath ? await mediaOptions(mediaType, mediaPath) : {}),
   });
   return { messageId: message.id };
+}
+
+/**
+ * How one media file should be presented, in `sendMessage`'s vocabulary.
+ *
+ * Note the spelling: `sendMessage` takes **`supportStreaming`** and forwards it
+ * to `sendFile`'s `supportsStreaming`. The extra "s" is a silent no-op, and the
+ * symptom is a video that plays only after a full download.
+ *
+ * @param {string} mediaType
+ * @param {string} mediaPath
+ * @returns {Promise<object>}
+ */
+async function mediaOptions(mediaType, mediaPath) {
+  if (mediaType === "document") return { forceDocument: true };
+  if (mediaType !== "video") return { forceDocument: false };
+
+  const meta = await readVideoMeta(mediaPath);
+  return {
+    forceDocument: false,
+    supportStreaming: true,
+    // Supplied explicitly because the library's own probe reads neither from
+    // an arbitrary MP4. Omitted when the file could not be parsed, so a format
+    // we do not understand degrades to the previous behaviour rather than
+    // going out with a zeroed attribute that is worse than none.
+    ...(meta
+      ? {
+          attributes: [
+            new Api.DocumentAttributeVideo({
+              duration: Math.round(meta.durationSeconds) || 0,
+              w: meta.width || 1,
+              h: meta.height || 1,
+              supportsStreaming: true,
+            }),
+          ],
+        }
+      : {}),
+  };
 }
 
 export default {

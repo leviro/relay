@@ -104,6 +104,9 @@ export function toJobDto(doc, extra = {}) {
     lastError: doc.lastError ?? null,
     last_error: doc.lastError ?? null,
     recurrence: doc.recurrence ?? null,
+    // The send after this one. Attached by the scheduler for recurring rows so
+    // "Weekly" can be shown as a date rather than as a promise.
+    nextOccurrenceAt: iso(doc.nextOccurrenceAt),
     recurrenceAnchor: iso(doc.recurrenceAnchor),
     recurrence_anchor: iso(doc.recurrenceAnchor),
     seriesId: doc.seriesId ?? null,
@@ -199,6 +202,7 @@ export function toTelegramJobDto(doc) {
     lastError: doc.lastError ?? null,
     last_error: doc.lastError ?? null,
     recurrence: null,
+    nextOccurrenceAt: null,
     recurrenceAnchor: null,
     recurrence_anchor: null,
     seriesId: null,

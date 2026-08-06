@@ -161,6 +161,12 @@ export default {
     emojiRecent: "Recently used",
     emojiGroup: {
       smileys: "Smileys",
+      // The optional pack uses emoji-mart's own category ids.
+      people: "Smileys and people",
+      nature: "Animals and nature",
+      foods: "Food and drink",
+      places: "Travel and places",
+      flags: "Flags",
       gestures: "People and gestures",
       hearts: "Hearts and symbols",
       animals: "Animals and nature",
@@ -947,6 +953,15 @@ export default {
   },
 
   settings: {
+    emojiPack: "Full emoji set",
+    emojiPackHint:
+      "The editor ships with a few hundred common emoji. The full set adds about 1,900 with better search. It is downloaded only if you ask for it, and then kept in this browser.",
+    emojiPackDownload: "Download full set",
+    emojiPackRemove: "Remove full set",
+    emojiPackInstalled: "Full emoji set installed ({size})",
+    emojiPackRemoved: "Back to the built-in emoji",
+    emojiPackActive: "Full set active",
+    emojiPackBuiltIn: "Using the built-in set",
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",
@@ -1454,6 +1469,11 @@ export default {
       other: "in {count} minutes",
     },
     projected: "Upcoming recurring occurrence",
+    thenOn: "then {when}",
+    moreDates: {
+      one: "1 more date \u2014 see the calendar",
+      other: "{count} more dates \u2014 see the calendar",
+    },
     emptyHint: "Schedule your first message to get started",
     loadFailed: "Failed to load scheduled messages",
   },

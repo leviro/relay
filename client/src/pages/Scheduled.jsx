@@ -49,6 +49,9 @@ function CountdownBadge({ scheduleAt }) {
   );
 }
 
+/** How many upcoming dates the overview lists before deferring to the calendar. */
+const OVERVIEW_DAYS = 10;
+
 export default function Scheduled() {
   const { t } = useTranslation();
   const [upcoming, setUpcoming] = useState([]);
@@ -105,8 +108,11 @@ export default function Scheduled() {
               </h2>
               {countByDate.length > 0 ? (
                 <>
+                  {/* A summary, not an index: a weekly schedule produces a
+                      year of dates, and the calendar link below is where the
+                      rest belongs. */}
                   <ul className="menu mt-4 bg-base-200/50 rounded-lg">
-                    {countByDate.map((item) => (
+                    {countByDate.slice(0, OVERVIEW_DAYS).map((item) => (
                       <li key={item.date}>
                         <div className="flex justify-between items-center">
                           <span className="flex items-center gap-2">
@@ -120,6 +126,13 @@ export default function Scheduled() {
                       </li>
                     ))}
                   </ul>
+                  {countByDate.length > OVERVIEW_DAYS && (
+                    <p className="mt-2 text-xs text-base-content/50">
+                      {t("scheduled.moreDates", {
+                        count: countByDate.length - OVERVIEW_DAYS,
+                      })}
+                    </p>
+                  )}
                   <div className="card-actions justify-end mt-4">
                     <Link to="/calendar" className="btn btn-ghost btn-sm gap-2">
                       <i className="fa-solid fa-calendar" />
@@ -190,6 +203,16 @@ export default function Scheduled() {
                               <p className="text-xs text-base-content/60 mt-1">
                                 <CountdownBadge scheduleAt={job.schedule_at} />
                               </p>
+                              {/* One row per schedule, so the row itself has
+                                  to say when it repeats. The date above is the
+                                  next send; this is the one after it. */}
+                              {job.nextOccurrenceAt && (
+                                <p className="mt-1 text-xs text-primary">
+                                  {t("scheduled.thenOn", {
+                                    when: formatDateTime(job.nextOccurrenceAt),
+                                  })}
+                                </p>
+                              )}
                               {job.projected && (
                                 <p className="mt-1 text-xs text-primary">
                                   {t("scheduled.projected")}

@@ -63,12 +63,41 @@ function expandUpcomingJobs(jobs, limit, now = new Date()) {
 }
 
 /**
- * Get upcoming scheduled messages (with recipient name enrichment)
+ * The occurrence after this one, so a recurring row can say what "weekly"
+ * actually means without listing a year of them.
+ *
+ * @param {object} job
+ * @returns {Date|null}
+ */
+function followingOccurrence(job) {
+  if (!job?.recurrence || !job?.scheduleAt) return null;
+  const anchor = job.recurrenceAnchor || job.scheduleAt;
+  const [next] = getOccurrencesInRange(job.recurrence, anchor, {
+    start: new Date(toDate(job.scheduleAt).getTime() + 1),
+    end: new Date(Date.now() + PROJECTION_HORIZON_MS),
+    limit: 1,
+    includeAnchor: false,
+  });
+  return next ?? null;
+}
+
+/**
+ * Get upcoming scheduled messages (with recipient name enrichment).
+ *
+ * **Recurring jobs are one row by default.** A weekly reminder has exactly one
+ * pending job — the next send — and projecting the rest produced fifty rows
+ * saying the same thing, which buried every other schedule under one. The row
+ * carries its recurrence and the occurrence after it instead, which is the
+ * information those fifty rows were standing in for.
+ *
+ * `expandRecurring` is for the calendar, where a dot on every Friday is the
+ * whole point.
  *
  * @param {number} [limit]
+ * @param {{expandRecurring?: boolean}} [options]
  * @returns {Promise<object[]>}
  */
-export async function getUpcomingScheduled(limit = 10) {
+export async function getUpcomingScheduled(limit = 10, options = {}) {
   const safeLimit = Math.max(1, Math.min(Number(limit) || 10, 1000));
   const jobs = await MessageQueue.find(
     { status: "scheduled", scheduleAt: { $gt: new Date() } },
@@ -78,13 +107,17 @@ export async function getUpcomingScheduled(limit = 10) {
     .limit(safeLimit)
     .lean();
 
-  // Recurring rows are expanded before name resolution so each projected
-  // occurrence carries the same recipient name as its parent.
-  const expanded = expandUpcomingJobs(jobs, safeLimit);
-  const recipientNames = await getRecipientNameMap(
-    expanded.map((job) => job.jid),
-  );
-  return toJobDtoList(expanded, recipientNames, recipientPhone);
+  // Expanded before name resolution so each projected occurrence carries the
+  // same recipient name as its parent.
+  const rows = options.expandRecurring
+    ? expandUpcomingJobs(jobs, safeLimit)
+    : jobs.map((job) => ({
+        ...job,
+        nextOccurrenceAt: followingOccurrence(job),
+      }));
+
+  const recipientNames = await getRecipientNameMap(rows.map((job) => job.jid));
+  return toJobDtoList(rows, recipientNames, recipientPhone);
 }
 
 /**
@@ -110,7 +143,9 @@ export async function rescheduleMessage(jobId, newScheduleAt) {
  * @returns {Promise<{date: string, count: number}[]>}
  */
 export async function getScheduledCountByDate() {
-  const jobs = await getUpcomingScheduled(1000);
+  // Expanded on purpose: a heat map that skipped the repeats would show a
+  // weekly reminder as a single day.
+  const jobs = await getUpcomingScheduled(1000, { expandRecurring: true });
   const counts = new Map();
   for (const job of jobs) {
     const date = toIsoDay(job.scheduleAt);

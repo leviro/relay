@@ -3,10 +3,12 @@ import { Link, useNavigate } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
+import { installPack, isPackInstalled, removePack } from "../lib/emojiPack.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
 function PasswordInput({ label, value, onChange, minLength, placeholder }) {
@@ -244,6 +246,105 @@ function ConnectedAccounts({ whatsAppSession }) {
                 : t("settings.telegramPersonalHint")
             }
           />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The optional full emoji pack.
+ *
+ * Off by default, and the file is genuinely not requested until this button is
+ * pressed — it is a static asset nothing in the bundle imports, so opening the
+ * dashboard never pays for it. Once installed it lives in IndexedDB, so it
+ * costs one download rather than one per visit, and removing it is a real
+ * delete rather than a flag that leaves the data behind.
+ */
+function EmojiPackCard() {
+  const { t } = useTranslation();
+  const { notify } = useToast();
+  const [installed, setInstalled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    isPackInstalled().then(setInstalled);
+  }, []);
+
+  async function toggle() {
+    setBusy(true);
+    try {
+      if (installed) {
+        await removePack();
+        setInstalled(false);
+        notify(t("settings.emojiPackRemoved"), "success");
+      } else {
+        setProgress(0);
+        const { bytes } = await installPack((loaded, total) => {
+          if (total) setProgress(Math.round((loaded / total) * 100));
+        });
+        setInstalled(true);
+        notify(
+          t("settings.emojiPackInstalled", {
+            size: `${Math.max(1, Math.round(bytes / 1024))} KB`,
+          }),
+          "success",
+        );
+      }
+    } catch (error) {
+      notify(error.message, "error");
+    } finally {
+      setBusy(false);
+      setProgress(0);
+    }
+  }
+
+  return (
+    <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div className="card-body">
+        <h2 className="card-title gap-2">
+          <i className="fa-regular fa-face-smile text-warning" />
+          {t("settings.emojiPack")}
+        </h2>
+        <p className="text-sm text-base-content/60">
+          {t("settings.emojiPackHint")}
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className={`btn btn-sm gap-2 ${installed ? "btn-outline btn-error" : "btn-primary"}`}
+            disabled={busy}
+            onClick={toggle}
+          >
+            {busy ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : (
+              <i
+                className={`fa-solid ${installed ? "fa-trash" : "fa-download"}`}
+              />
+            )}
+            {installed
+              ? t("settings.emojiPackRemove")
+              : t("settings.emojiPackDownload")}
+          </button>
+
+          {busy && progress > 0 && (
+            <progress
+              className="progress progress-primary w-40"
+              value={progress}
+              max="100"
+            />
+          )}
+
+          <span
+            className={`badge badge-sm ${installed ? "badge-success" : "badge-ghost"}`}
+          >
+            {installed
+              ? t("settings.emojiPackActive")
+              : t("settings.emojiPackBuiltIn")}
+          </span>
         </div>
       </div>
     </section>
@@ -509,6 +610,8 @@ export default function Settings() {
               </div>
             </div>
           </section>
+
+          <EmojiPackCard />
 
           <ConnectedAccounts whatsAppSession={whatsAppSession} />
 

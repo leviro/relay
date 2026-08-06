@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EMOJI_GROUPS, searchEmoji } from "../lib/emojiData.js";
+import { EMOJI_GROUPS } from "../lib/emojiData.js";
+import { EMOJI_PACK_EVENT, readInstalledPack } from "../lib/emojiPack.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
 /**
@@ -21,8 +22,29 @@ export default function EmojiPicker({ onPick }) {
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState(EMOJI_GROUPS[0].key);
   const [recent, setRecent] = useState(() => readRecent());
+  // The built-in set until the optional pack turns out to be installed. Read
+  // from IndexedDB rather than the network, and only when a picker is first
+  // rendered — the dashboard must not pay for emoji it may never open.
+  const [groups, setGroups] = useState(EMOJI_GROUPS);
   const containerRef = useRef(null);
   const searchRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      readInstalledPack().then((pack) => {
+        if (!cancelled) setGroups(pack ?? EMOJI_GROUPS);
+      });
+    };
+    load();
+    // Installing or removing the pack in Settings takes effect without a
+    // reload, in whatever editors happen to be mounted.
+    window.addEventListener(EMOJI_PACK_EVENT, load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(EMOJI_PACK_EVENT, load);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -42,20 +64,23 @@ export default function EmojiPicker({ onPick }) {
   }, [open]);
 
   const shown = useMemo(() => {
-    if (query.trim()) return searchEmoji(query);
+    const needle = query.trim().toLowerCase();
+    if (needle) {
+      // Every word has to match, so "red heart" finds ❤️ rather than every
+      // red thing plus every heart.
+      const words = needle.split(/\s+/);
+      return groups.flatMap((entry) =>
+        entry.items
+          .map((item) => parseEntry(item, entry.key))
+          .filter((item) => words.every((word) => item.terms.includes(word))),
+      );
+    }
     if (group === "recent") {
       return recent.map((char) => ({ char, terms: "", group: "recent" }));
     }
-    const found = EMOJI_GROUPS.find((entry) => entry.key === group);
-    return (found?.items ?? []).map((entry) => {
-      const space = entry.indexOf(" ");
-      return {
-        char: space === -1 ? entry : entry.slice(0, space),
-        terms: space === -1 ? "" : entry.slice(space + 1),
-        group,
-      };
-    });
-  }, [query, group, recent]);
+    const found = groups.find((entry) => entry.key === group) ?? groups[0];
+    return (found?.items ?? []).map((item) => parseEntry(item, found.key));
+  }, [query, group, recent, groups]);
 
   function pick(char) {
     onPick(char);
@@ -101,7 +126,7 @@ export default function EmojiPicker({ onPick }) {
                   <i className="fa-solid fa-clock-rotate-left" />
                 </button>
               )}
-              {EMOJI_GROUPS.map((entry) => (
+              {groups.map((entry) => (
                 <button
                   key={entry.key}
                   type="button"
@@ -142,6 +167,22 @@ export default function EmojiPicker({ onPick }) {
       )}
     </div>
   );
+}
+
+/**
+ * One parsed entry per `"<char> <keywords>"` string. Module scope, so it is
+ * not a new function on every render for the memo to depend on.
+ *
+ * @param {string} entry
+ * @param {string} key the group it came from
+ */
+function parseEntry(entry, key) {
+  const space = entry.indexOf(" ");
+  return {
+    char: space === -1 ? entry : entry.slice(0, space),
+    terms: space === -1 ? "" : entry.slice(space + 1),
+    group: key,
+  };
 }
 
 const RECENT_KEY = "wa:emoji:recent";
