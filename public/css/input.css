@@ -460,6 +460,31 @@ label,
 }
 
 /*
+ * The compose preview's frame, which announces where the message is going.
+ *
+ * A wrapper's background rather than a `border-image`: border-image ignores
+ * `border-radius`, so the split would square off the phone's rounded corners.
+ * The phone sits on top and covers the middle, leaving only the 3px rim.
+ */
+.preview-frame-whatsapp {
+  background: #25d366;
+}
+
+.preview-frame-telegram {
+  background: #3390ec;
+}
+
+/* Sending to both: half and half, with a hard stop rather than a blend so it
+   reads as two platforms and not as a decorative gradient. */
+.preview-frame-both {
+  background: linear-gradient(90deg, #25d366 0 50%, #3390ec 50% 100%);
+}
+
+[dir="rtl"] .preview-frame-both {
+  background: linear-gradient(270deg, #25d366 0 50%, #3390ec 50% 100%);
+}
+
+/*
  * Chat headers.
  *
  * Each app's own bar, per theme, because the header is what the operator

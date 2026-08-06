@@ -16,6 +16,7 @@ import {
   toTelegram,
   toWhatsApp,
 } from "../lib/richText.js";
+import EmojiPicker from "./EmojiPicker.jsx";
 
 const BUBBLE_PLATFORMS = [
   { key: "whatsapp", label: "WhatsApp", icon: "fa-whatsapp" },
@@ -163,6 +164,31 @@ export default function MarkdownEditor({
     });
   }
 
+  /**
+   * Drop text in at the caret and leave the cursor after it.
+   *
+   * Appending to the end would be simpler and wrong: an operator who moves the
+   * caret into the middle of a sentence to add an emoji expects it there.
+   *
+   * @param {string} snippet
+   */
+  function insertAtCursor(snippet) {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      onChange(`${value}${snippet}`);
+      return;
+    }
+    const { selectionStart, selectionEnd } = textarea;
+    onChange(
+      value.slice(0, selectionStart) + snippet + value.slice(selectionEnd),
+    );
+    const caret = selectionStart + snippet.length;
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(caret, caret);
+    });
+  }
+
   function handleKeyDown(event) {
     const modifier = event.metaKey || event.ctrlKey;
     if (!modifier) return;
@@ -210,6 +236,7 @@ export default function MarkdownEditor({
               </button>
             );
           })}
+          <EmojiPicker onPick={insertAtCursor} />
           <button
             type="button"
             className="btn btn-ghost btn-xs gap-1"

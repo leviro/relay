@@ -11,6 +11,7 @@ import InteractiveBuilder, {
   emptyInteractive,
 } from "../components/InteractiveBuilder.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
+import MediaLightbox from "../components/MediaLightbox.jsx";
 import MessagePreview, {
   PreviewHeader,
   PreviewPlatformToggle,
@@ -25,6 +26,7 @@ import {
   interactivePreviewText,
   isInteractiveComplete,
 } from "../lib/interactive.js";
+import { unsupportedReason } from "../lib/messageCapabilities.js";
 import { headerSubtitle } from "../lib/recipientHeader.js";
 import { toWhatsApp } from "../lib/richText.js";
 import { useRecipientProfile } from "../lib/useRecipientProfile.js";
@@ -77,15 +79,6 @@ const TELEGRAM_IDENTITIES = [
   },
 ];
 
-/**
- * Message types WhatsApp refuses for a given target. A channel takes no
- * documents; a status update takes neither documents nor albums.
- */
-const UNSUPPORTED_TYPES_BY_TARGET = {
-  channel: ["document"],
-  status: ["document", "album"],
-};
-
 const ACCEPT_TYPES = {
   image: "image/jpeg,image/png,image/gif,image/webp",
   video: "video/mp4,video/webm,video/quicktime",
@@ -97,6 +90,27 @@ const ACCEPT_TYPES = {
   album:
     "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime",
 };
+
+/** The media sub-type tabs, in the order they are offered. */
+const MEDIA_TYPE_TABS = [
+  { key: "image", icon: "fa-image" },
+  { key: "video", icon: "fa-video" },
+  { key: "audio", icon: "fa-music" },
+  { key: "document", icon: "fa-file-alt" },
+  { key: "album", icon: "fa-images" },
+];
+
+/** Gallery icons for the kinds that have no thumbnail of their own. */
+const GALLERY_TYPE_ICONS = {
+  video: "fa-film",
+  audio: "fa-music",
+  document: "fa-file-lines",
+};
+
+/** Only these render in a lightbox; a document opens nothing. */
+function isViewable(mediaType) {
+  return mediaType === "image" || mediaType === "video";
+}
 
 function formatFileSize(bytes) {
   if (bytes === 0) return "0 B";
@@ -215,12 +229,19 @@ export default function Compose() {
   // values is what covers the second path — keyed on `targetType` alone (as it
   // was) a document template loaded onto a channel stayed selected, invisibly,
   // until the server rejected the send.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clearAllMedia is re-created each render; the two state values are the real trigger
+  // Everything a message type has to be compatible with, in one object, so the
+  // tabs and the effect that clears an invalid selection read the same rules.
+  const capability = useMemo(
+    () => ({ sendPlatforms, telegramIdentity, targetType }),
+    [sendPlatforms, telegramIdentity, targetType],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clearAllMedia is re-created each render; the capability object is the real trigger
   useEffect(() => {
-    if (!UNSUPPORTED_TYPES_BY_TARGET[targetType]?.includes(messageType)) return;
+    if (!unsupportedReason(messageType, capability)) return;
     setMessageType("text");
     clearAllMedia();
-  }, [targetType, messageType]);
+  }, [capability, messageType]);
 
   function initPhoneInput() {
     if (phoneInputInstanceRef.current || !phoneInputRef.current) return;
@@ -293,18 +314,12 @@ export default function Compose() {
     if (wantsTelegram && recurrence) setRecurrence("");
   }, [wantsTelegram, recurrence]);
 
-  useEffect(() => {
-    if (messageType === "album" && wantsTelegram) setSendPlatforms("whatsapp");
-  }, [messageType, wantsTelegram]);
-
-  // Telegram's polls and keyboards are Bot API features; the personal account
-  // speaks MTProto and has no equivalent. Falling back to the bot rather than
-  // letting the form hold a combination the server rejects.
-  useEffect(() => {
-    if (INTERACTIVE_TYPES.includes(messageType) && telegramIdentity !== "bot") {
-      setTelegramIdentity("bot");
-    }
-  }, [messageType, telegramIdentity]);
+  // An album and an interactive message used to silently rewrite the
+  // *destination* instead — switching you back to WhatsApp-only, or back to
+  // the bot — which undid a choice you had just made by hand. The effect above
+  // clears the message type instead, and the tab stays visible-but-disabled
+  // with a tooltip saying why, so the reason is on screen rather than inferred
+  // from a control that moved on its own.
 
   // Land on whichever Telegram identity is actually connected. Defaulting to
   // "Bot" when only the personal account is linked leaves the form pointing at
@@ -437,6 +452,37 @@ export default function Compose() {
     : messageType === "text"
       ? text.length > 0
       : attachmentCount > 0;
+  // Which platforms this message is actually going to, which is what the
+  // preview frame announces. Driven by the send selection, not the preview
+  // toggle: "both" only exists on the former, and it is the fact worth
+  // signalling.
+  const destinationFrameClass =
+    sendPlatforms === "both"
+      ? "preview-frame-both"
+      : sendPlatforms === "telegram"
+        ? "preview-frame-telegram"
+        : "preview-frame-whatsapp";
+
+  // Uploads and gallery picks are the same attachment as far as the recipient
+  // is concerned — a gallery send copies the file into uploads/ and queues the
+  // copy — so the preview draws them from one list. Gallery items are shaped
+  // like an upload rather than the preview learning a second shape.
+  const previewAttachments = useMemo(
+    () => [
+      ...mediaFiles,
+      ...galleryPicks.map((item) => ({
+        uid: `gallery-${item.id}`,
+        preview: item.url,
+        file: {
+          name: item.title,
+          size: item.size ?? 0,
+          type: item.mimeType ?? "",
+        },
+      })),
+    ],
+    [mediaFiles, galleryPicks],
+  );
+
   // Canonical markdown rendered to WhatsApp's own single-marker syntax, so the
   // phone mockup shows the literal text WhatsApp will receive and format.
   const previewText = toWhatsApp(text);
@@ -460,10 +506,6 @@ export default function Compose() {
     headerSubtitle(recipientProfile, { t, formatTime });
 
   const acceptTypes = ACCEPT_TYPES[messageType] || "";
-  // One source for "which formats can this target take", so the type buttons
-  // and the effect that clears an invalid selection cannot drift apart.
-  const blockedTypes = UNSUPPORTED_TYPES_BY_TARGET[targetType] ?? [];
-
   const displayTargetName = (() => {
     if (targetName)
       return targetName.length > 20
@@ -1317,25 +1359,34 @@ export default function Compose() {
 
                   {INTERACTIVE_TYPES.includes(messageType) && (
                     <div className="mb-4 flex flex-wrap gap-2">
-                      {INTERACTIVE_TYPES.map((kind) => (
-                        <button
-                          key={kind}
-                          type="button"
-                          className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === kind ? "btn-neutral" : "btn-ghost"}`}
-                          onClick={() => setMsgType(kind)}
-                        >
-                          <i
-                            className={`fa-solid ${
-                              kind === "poll"
-                                ? "fa-square-poll-vertical"
-                                : kind === "buttons"
-                                  ? "fa-hand-pointer"
-                                  : "fa-list-ul"
-                            }`}
-                          />
-                          {t(`messageType.${kind}`)}
-                        </button>
-                      ))}
+                      {INTERACTIVE_TYPES.map((kind) => {
+                        const reason = unsupportedReason(kind, capability);
+                        return (
+                          <span
+                            key={kind}
+                            className={reason ? "tooltip" : undefined}
+                            data-tip={reason ? t(reason.key) : undefined}
+                          >
+                            <button
+                              type="button"
+                              disabled={Boolean(reason)}
+                              className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === kind ? "btn-neutral" : "btn-ghost"} ${reason ? "btn-disabled opacity-40" : ""}`}
+                              onClick={() => setMsgType(kind)}
+                            >
+                              <i
+                                className={`fa-solid ${
+                                  kind === "poll"
+                                    ? "fa-square-poll-vertical"
+                                    : kind === "buttons"
+                                      ? "fa-hand-pointer"
+                                      : "fa-list-ul"
+                                }`}
+                              />
+                              {t(`messageType.${kind}`)}
+                            </button>
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1343,65 +1394,32 @@ export default function Compose() {
                     messageType,
                   ) && (
                     <div className="flex gap-2 mb-4 flex-wrap">
-                      <button
-                        type="button"
-                        className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "image" ? "btn-neutral" : "btn-ghost"}`}
-                        onClick={() => {
-                          setMessageType("image");
-                          clearAllMedia();
-                        }}
-                      >
-                        <i className="fa-solid fa-image" />
-                        {t("messageType.image")}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "video" ? "btn-neutral" : "btn-ghost"}`}
-                        onClick={() => {
-                          setMessageType("video");
-                          clearAllMedia();
-                        }}
-                      >
-                        <i className="fa-solid fa-video" />
-                        {t("messageType.video")}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "audio" ? "btn-neutral" : "btn-ghost"}`}
-                        onClick={() => {
-                          setMessageType("audio");
-                          clearAllMedia();
-                        }}
-                      >
-                        <i className="fa-solid fa-music" />
-                        {t("messageType.audio")}
-                      </button>
-                      {!blockedTypes.includes("document") && (
-                        <button
-                          type="button"
-                          className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "document" ? "btn-neutral" : "btn-ghost"}`}
-                          onClick={() => {
-                            setMessageType("document");
-                            clearAllMedia();
-                          }}
-                        >
-                          <i className="fa-solid fa-file-alt" />
-                          {t("messageType.document")}
-                        </button>
-                      )}
-                      {!blockedTypes.includes("album") && (
-                        <button
-                          type="button"
-                          className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === "album" ? "btn-neutral" : "btn-ghost"}`}
-                          onClick={() => {
-                            setMessageType("album");
-                            clearAllMedia();
-                          }}
-                        >
-                          <i className="fa-solid fa-images" />
-                          {t("messageType.album")}
-                        </button>
-                      )}
+                      {MEDIA_TYPE_TABS.map((entry) => {
+                        const reason = unsupportedReason(entry.key, capability);
+                        return (
+                          <span
+                            key={entry.key}
+                            // The tooltip lives on a wrapper because a disabled
+                            // button fires no pointer events, so a title on the
+                            // button itself would never show.
+                            className={reason ? "tooltip" : undefined}
+                            data-tip={reason ? t(reason.key) : undefined}
+                          >
+                            <button
+                              type="button"
+                              disabled={Boolean(reason)}
+                              className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === entry.key ? "btn-neutral" : "btn-ghost"} ${reason ? "btn-disabled opacity-40" : ""}`}
+                              onClick={() => {
+                                setMessageType(entry.key);
+                                clearAllMedia();
+                              }}
+                            >
+                              <i className={`fa-solid ${entry.icon}`} />
+                              {t(`messageType.${entry.key}`)}
+                            </button>
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1595,18 +1613,51 @@ export default function Compose() {
                                 count: galleryPicks.length,
                               })}
                             </p>
+                            {/* Thumbnails, not filename chips: a gallery pick
+                                is the same attachment as an upload, and
+                                "2026-08-04_20-33-…" tells the operator nothing
+                                about which picture they chose. */}
                             <div className="flex flex-wrap gap-2">
                               {galleryPicks.map((item) => (
-                                <span
+                                <div
                                   key={item.id}
-                                  className="badge badge-outline gap-2 py-3"
+                                  className="group relative h-20 w-20 overflow-hidden rounded-lg border border-base-300 bg-base-200"
                                 >
-                                  <i className="fa-solid fa-image text-xs" />
-                                  <span className="max-w-32 truncate">
-                                    {item.title}
-                                  </span>
                                   <button
                                     type="button"
+                                    className="h-full w-full"
+                                    aria-label={t("compose.viewMedia", {
+                                      title: item.title,
+                                    })}
+                                    disabled={!isViewable(item.mediaType)}
+                                    onClick={() =>
+                                      setViewingMedia({
+                                        type: item.mediaType,
+                                        src: item.url,
+                                        title: item.title,
+                                      })
+                                    }
+                                  >
+                                    {item.thumbnailUrl ? (
+                                      <img
+                                        src={item.thumbnailUrl}
+                                        alt={item.title}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <span className="flex h-full w-full flex-col items-center justify-center gap-1 p-1">
+                                        <i
+                                          className={`fa-solid ${GALLERY_TYPE_ICONS[item.mediaType] || "fa-file"} text-xl opacity-50`}
+                                        />
+                                        <span className="w-full truncate px-1 text-[9px] opacity-70">
+                                          {item.title}
+                                        </span>
+                                      </span>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-circle btn-xs absolute end-1 top-1 border-none bg-base-100/80"
                                     aria-label={t("compose.removeItem", {
                                       title: item.title,
                                     })}
@@ -1618,9 +1669,9 @@ export default function Compose() {
                                       )
                                     }
                                   >
-                                    <i className="fa-solid fa-xmark" />
+                                    <i className="fa-solid fa-xmark text-[10px]" />
                                   </button>
-                                </span>
+                                </div>
                               ))}
                             </div>
                           </div>
@@ -1806,393 +1857,310 @@ export default function Compose() {
                 />
               )}
             </div>
-            <div className="mockup-phone rounded-xl! border-primary shadow-2xl">
-              <div className="display h-full w-full">
-                <div
-                  className={`artboard h-full artboard-demo phone-1 justify-start pt-12 px-2 relative overflow-hidden ${
-                    isTelegramPreview ? "tg-chat-bg" : "whatsapp-bg"
-                  }`}
-                >
-                  {targetType !== "status" && (
-                    <div className="absolute top-0 start-0 z-10 w-full shadow-md">
-                      <PreviewHeader
-                        platform={previewPlatform}
-                        // The fetched name wins over the picker's label: it is
-                        // what the recipient's own app shows, which is the
-                        // whole point of asking for it.
-                        name={recipientProfile?.name || displayTargetName}
-                        subtitle={recipientSubtitle}
-                        image={recipientProfile?.avatarUrl ?? null}
-                        online={recipientOnline}
-                      />
-                    </div>
-                  )}
-
-                  {targetType === "status" && (
-                    <div className="absolute inset-0 z-20 bg-black flex flex-col items-center justify-center">
-                      {messageType === "text" && (
-                        <div className="w-full h-full flex items-center justify-center p-8 text-center bg-black">
-                          <div className="font-sans text-xl font-bold text-white break-words">
-                            {previewText || t("compose.statusPlaceholder")}
-                          </div>
-                        </div>
-                      )}
-                      {messageType !== "text" && mediaFiles[0] && (
-                        <div className="w-full h-full relative flex items-center justify-center bg-black">
-                          {messageType === "image" && (
-                            <img
-                              src={mediaFiles[0].preview}
-                              alt={t("compose.statusPreviewAlt")}
-                              className="w-full h-full object-contain"
-                            />
-                          )}
-                          {messageType === "video" && (
-                            <video
-                              src={mediaFiles[0].preview}
-                              className="w-full h-full object-contain"
-                            />
-                          )}
-                          {caption && (
-                            <div className="absolute bottom-10 start-0 w-full p-2 text-center">
-                              <span className="bg-black/50 text-white px-2 py-1 rounded text-sm">
-                                {previewCaption}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      {messageType !== "text" && mediaFiles.length === 0 && (
-                        <div className="text-white/50 flex flex-col items-center">
-                          <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-2" />
-                          <span>{t("compose.waitingForMedia")}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {targetType !== "status" && (
-                    <div className="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
-                      <div className="flex justify-center my-2">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded shadow-sm ${
-                            isTelegramPreview
-                              ? "bg-black/20 text-white"
-                              : "whatsapp-date-chip"
-                          }`}
-                        >
-                          {t("preview.today")}
-                        </span>
+            {/* The frame says where this message is going, before reading a
+                word of it: WhatsApp green, Telegram blue, or split down the
+                middle when it goes to both. A wrapper rather than a
+                `border-image`, which does not follow a border radius. */}
+            <div
+              className={`rounded-[1.05rem] p-[3px] ${destinationFrameClass}`}
+            >
+              <div className="mockup-phone rounded-xl! border-transparent shadow-2xl">
+                <div className="display h-full w-full">
+                  <div
+                    className={`artboard h-full artboard-demo phone-1 justify-start pt-12 px-2 relative overflow-hidden ${
+                      isTelegramPreview ? "tg-chat-bg" : "whatsapp-bg"
+                    }`}
+                  >
+                    {targetType !== "status" && (
+                      <div className="absolute top-0 start-0 z-10 w-full shadow-md">
+                        <PreviewHeader
+                          platform={previewPlatform}
+                          // The fetched name wins over the picker's label: it is
+                          // what the recipient's own app shows, which is the
+                          // whole point of asking for it.
+                          name={recipientProfile?.name || displayTargetName}
+                          subtitle={recipientSubtitle}
+                          image={recipientProfile?.avatarUrl ?? null}
+                          online={recipientOnline}
+                        />
                       </div>
+                    )}
 
-                      {hasContent ? (
-                        <div className="space-y-1">
-                          {(isInteractive || messageType === "text") && (
-                            <MessagePreview
-                              platform={previewPlatform}
-                              type={messageType}
-                              text={text}
-                              interactive={interactive}
-                            />
-                          )}
+                    {targetType === "status" && (
+                      <div className="absolute inset-0 z-20 bg-black flex flex-col items-center justify-center">
+                        {messageType === "text" && (
+                          <div className="w-full h-full flex items-center justify-center p-8 text-center bg-black">
+                            <div className="font-sans text-xl font-bold text-white break-words">
+                              {previewText || t("compose.statusPlaceholder")}
+                            </div>
+                          </div>
+                        )}
+                        {messageType !== "text" && mediaFiles[0] && (
+                          <div className="w-full h-full relative flex items-center justify-center bg-black">
+                            {messageType === "image" && (
+                              <img
+                                src={mediaFiles[0].preview}
+                                alt={t("compose.statusPreviewAlt")}
+                                className="w-full h-full object-contain"
+                              />
+                            )}
+                            {messageType === "video" && (
+                              <video
+                                src={mediaFiles[0].preview}
+                                className="w-full h-full object-contain"
+                              />
+                            )}
+                            {caption && (
+                              <div className="absolute bottom-10 start-0 w-full p-2 text-center">
+                                <span className="bg-black/50 text-white px-2 py-1 rounded text-sm">
+                                  {previewCaption}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {messageType !== "text" && attachmentCount === 0 && (
+                          <div className="text-white/50 flex flex-col items-center">
+                            <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-2" />
+                            <span>{t("compose.waitingForMedia")}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                          {messageType !== "text" &&
-                            mediaFiles.slice(0, 4).map((f, idx) => (
-                              <div key={f.uid} className="chat chat-end w-full">
+                    {targetType !== "status" && (
+                      <div className="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
+                        <div className="flex justify-center my-2">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded shadow-sm ${
+                              isTelegramPreview
+                                ? "bg-black/20 text-white"
+                                : "whatsapp-date-chip"
+                            }`}
+                          >
+                            {t("preview.today")}
+                          </span>
+                        </div>
+
+                        {hasContent ? (
+                          <div className="space-y-1">
+                            {(isInteractive || messageType === "text") && (
+                              <MessagePreview
+                                platform={previewPlatform}
+                                type={messageType}
+                                text={text}
+                                interactive={interactive}
+                              />
+                            )}
+
+                            {messageType !== "text" &&
+                              previewAttachments.slice(0, 4).map((f, idx) => (
                                 <div
-                                  className={`chat-bubble chat-bubble-success p-1 shadow-sm max-w-[75%] flex flex-col gap-1 ${
-                                    isTelegramPreview
-                                      ? "tg-outgoing-bubble rounded-xl"
-                                      : "whatsapp-outgoing-bubble"
-                                  } ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
+                                  key={f.uid}
+                                  className="chat chat-end w-full"
                                 >
-                                  {messageType === "image" && (
-                                    <div
-                                      className="relative cursor-pointer group"
-                                      onClick={() => viewMedia(f, "image")}
-                                      role="button"
-                                      tabIndex={0}
-                                      onKeyDown={(event) => {
-                                        if (
-                                          event.key === "Enter" ||
-                                          event.key === " "
-                                        ) {
-                                          event.preventDefault();
-                                          event.currentTarget.click();
-                                        }
-                                      }}
-                                    >
-                                      <img
-                                        src={f.preview}
-                                        alt={f.file.name}
-                                        className="rounded max-h-48 w-full object-cover border border-black/5"
-                                      />
-                                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded" />
-                                    </div>
-                                  )}
-                                  {messageType === "video" && (
-                                    <div
-                                      className="relative rounded overflow-hidden bg-black cursor-pointer group"
-                                      onClick={() => viewMedia(f, "video")}
-                                      role="button"
-                                      tabIndex={0}
-                                      onKeyDown={(event) => {
-                                        if (
-                                          event.key === "Enter" ||
-                                          event.key === " "
-                                        ) {
-                                          event.preventDefault();
-                                          event.currentTarget.click();
-                                        }
-                                      }}
-                                    >
-                                      <div className="w-full h-32 flex items-center justify-center bg-black/20">
-                                        <video
+                                  <div
+                                    className={`chat-bubble chat-bubble-success p-1 shadow-sm max-w-[75%] flex flex-col gap-1 ${
+                                      isTelegramPreview
+                                        ? "tg-outgoing-bubble rounded-xl"
+                                        : "whatsapp-outgoing-bubble"
+                                    } ${["image", "video"].includes(messageType) ? "w-full" : ""}`}
+                                  >
+                                    {messageType === "image" && (
+                                      <div
+                                        className="relative cursor-pointer group"
+                                        onClick={() => viewMedia(f, "image")}
+                                        role="button"
+                                        tabIndex={0}
+                                        onKeyDown={(event) => {
+                                          if (
+                                            event.key === "Enter" ||
+                                            event.key === " "
+                                          ) {
+                                            event.preventDefault();
+                                            event.currentTarget.click();
+                                          }
+                                        }}
+                                      >
+                                        <img
                                           src={f.preview}
-                                          className="w-full h-full object-cover"
+                                          alt={f.file.name}
+                                          className="rounded max-h-48 w-full object-cover border border-black/5"
                                         />
+                                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded" />
                                       </div>
-                                      <div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/40 transition-colors">
-                                        <i className="fa-solid fa-play text-white/80 text-xl" />
-                                      </div>
-                                    </div>
-                                  )}
-                                  {messageType === "audio" && (
-                                    <div className="flex items-center gap-2 px-2 py-2 min-w-[200px]">
-                                      {ptt ? (
-                                        <div className="w-10 h-10 rounded-full bg-[#25D366]/20 flex items-center justify-center text-[#25D366]">
-                                          <i className="fa-solid fa-microphone" />
-                                        </div>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            toggleAudioPreview(f, idx);
-                                          }}
-                                          className="w-10 h-10 rounded-full bg-[#fbbc05]/20 flex items-center justify-center text-[#dfa500] hover:bg-[#fbbc05]/30 transition-colors cursor-pointer border-none"
-                                        >
-                                          <i
-                                            className={`fa-solid ${audioPlaying === idx ? "fa-pause" : "fa-play"}`}
+                                    )}
+                                    {messageType === "video" && (
+                                      <div
+                                        className="relative rounded overflow-hidden bg-black cursor-pointer group"
+                                        onClick={() => viewMedia(f, "video")}
+                                        role="button"
+                                        tabIndex={0}
+                                        onKeyDown={(event) => {
+                                          if (
+                                            event.key === "Enter" ||
+                                            event.key === " "
+                                          ) {
+                                            event.preventDefault();
+                                            event.currentTarget.click();
+                                          }
+                                        }}
+                                      >
+                                        <div className="w-full h-32 flex items-center justify-center bg-black/20">
+                                          <video
+                                            src={f.preview}
+                                            className="w-full h-full object-cover"
                                           />
-                                        </button>
-                                      )}
-                                      <div className="flex-1">
-                                        <div className="relative h-1 bg-gray-400/30 rounded-full w-full mb-1">
-                                          <div
-                                            className="absolute top-0 start-0 h-full bg-[#25D366] rounded-full transition-all"
-                                            style={{
-                                              width: `${audioProgress[idx] || 0}%`,
-                                            }}
-                                          />
-                                          {ptt && (
-                                            <button
-                                              type="button"
-                                              onClick={(event) => {
-                                                event.stopPropagation();
-                                                toggleAudioPreview(f, idx);
-                                              }}
-                                              className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#25D366] flex items-center justify-center cursor-pointer border-none shadow-sm"
-                                              style={{
-                                                left: `${audioProgress[idx] || 0}%`,
-                                              }}
-                                            >
-                                              <i
-                                                className={`fa-solid text-white text-[8px] ${audioPlaying === idx ? "fa-pause" : "fa-play"}`}
-                                              />
-                                            </button>
-                                          )}
                                         </div>
-                                        <span className="text-[10px] opacity-60 flex justify-between">
-                                          <span>
-                                            {ptt
-                                              ? t("compose.voiceNote")
-                                              : f.file.name}
-                                          </span>
-                                          <span>
-                                            {audioPlaying === idx
-                                              ? formatDuration(
-                                                  audioDuration[idx] || 0,
-                                                )
-                                              : formatFileSize(f.file.size)}
-                                          </span>
-                                        </span>
-                                      </div>
-                                    </div>
-                                  )}
-                                  {messageType === "document" && (
-                                    <div className="whatsapp-document-card p-3 rounded-lg flex items-center gap-3 min-w-[220px]">
-                                      <div className="whatsapp-document-icon w-10 h-10 flex items-center justify-center rounded-lg shadow-sm">
-                                        <i
-                                          className={`fa-solid ${f.file.type.includes("pdf") ? "fa-file-pdf text-red-500" : "fa-file-word text-blue-500"} text-xl`}
-                                        />
-                                      </div>
-                                      <div className="flex-1 min-w-0">
-                                        <div className="text-sm font-medium truncate">
-                                          {f.file.name}
-                                        </div>
-                                        <div className="text-[10px] opacity-60 flex items-center gap-1">
-                                          <span>
-                                            {formatFileSize(f.file.size)}
-                                          </span>
-                                          <span>•</span>
-                                          <span className="uppercase">
-                                            {f.file.name.split(".").pop()}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  )}
-                                  {caption &&
-                                    ["image", "video", "document"].includes(
-                                      messageType,
-                                    ) && (
-                                      <div className="px-1 pb-1 pt-1">
-                                        <div className="text-sm whitespace-pre-wrap break-words">
-                                          {previewCaption}
+                                        <div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/40 transition-colors">
+                                          <i className="fa-solid fa-play text-white/80 text-xl" />
                                         </div>
                                       </div>
                                     )}
-                                  <div
-                                    className={`text-[9px] text-end opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 end-2 text-white drop-shadow-md" : ""}`}
-                                  >
-                                    <span>
-                                      {new Date().toLocaleTimeString([], {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      })}
-                                    </span>
-                                    <i
-                                      className={`fa-solid fa-check-double text-blue-500 ${["image", "video"].includes(messageType) && !caption ? "text-white" : ""}`}
-                                    />
+                                    {messageType === "audio" && (
+                                      <div className="flex items-center gap-2 px-2 py-2 min-w-[200px]">
+                                        {ptt ? (
+                                          <div className="w-10 h-10 rounded-full bg-[#25D366]/20 flex items-center justify-center text-[#25D366]">
+                                            <i className="fa-solid fa-microphone" />
+                                          </div>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              toggleAudioPreview(f, idx);
+                                            }}
+                                            className="w-10 h-10 rounded-full bg-[#fbbc05]/20 flex items-center justify-center text-[#dfa500] hover:bg-[#fbbc05]/30 transition-colors cursor-pointer border-none"
+                                          >
+                                            <i
+                                              className={`fa-solid ${audioPlaying === idx ? "fa-pause" : "fa-play"}`}
+                                            />
+                                          </button>
+                                        )}
+                                        <div className="flex-1">
+                                          <div className="relative h-1 bg-gray-400/30 rounded-full w-full mb-1">
+                                            <div
+                                              className="absolute top-0 start-0 h-full bg-[#25D366] rounded-full transition-all"
+                                              style={{
+                                                width: `${audioProgress[idx] || 0}%`,
+                                              }}
+                                            />
+                                            {ptt && (
+                                              <button
+                                                type="button"
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  toggleAudioPreview(f, idx);
+                                                }}
+                                                className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#25D366] flex items-center justify-center cursor-pointer border-none shadow-sm"
+                                                style={{
+                                                  left: `${audioProgress[idx] || 0}%`,
+                                                }}
+                                              >
+                                                <i
+                                                  className={`fa-solid text-white text-[8px] ${audioPlaying === idx ? "fa-pause" : "fa-play"}`}
+                                                />
+                                              </button>
+                                            )}
+                                          </div>
+                                          <span className="text-[10px] opacity-60 flex justify-between">
+                                            <span>
+                                              {ptt
+                                                ? t("compose.voiceNote")
+                                                : f.file.name}
+                                            </span>
+                                            <span>
+                                              {audioPlaying === idx
+                                                ? formatDuration(
+                                                    audioDuration[idx] || 0,
+                                                  )
+                                                : formatFileSize(f.file.size)}
+                                            </span>
+                                          </span>
+                                        </div>
+                                      </div>
+                                    )}
+                                    {messageType === "document" && (
+                                      <div className="whatsapp-document-card p-3 rounded-lg flex items-center gap-3 min-w-[220px]">
+                                        <div className="whatsapp-document-icon w-10 h-10 flex items-center justify-center rounded-lg shadow-sm">
+                                          <i
+                                            className={`fa-solid ${f.file.type.includes("pdf") ? "fa-file-pdf text-red-500" : "fa-file-word text-blue-500"} text-xl`}
+                                          />
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="text-sm font-medium truncate">
+                                            {f.file.name}
+                                          </div>
+                                          <div className="text-[10px] opacity-60 flex items-center gap-1">
+                                            <span>
+                                              {formatFileSize(f.file.size)}
+                                            </span>
+                                            <span>•</span>
+                                            <span className="uppercase">
+                                              {f.file.name.split(".").pop()}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )}
+                                    {caption &&
+                                      ["image", "video", "document"].includes(
+                                        messageType,
+                                      ) && (
+                                        <div className="px-1 pb-1 pt-1">
+                                          <div className="text-sm whitespace-pre-wrap break-words">
+                                            {previewCaption}
+                                          </div>
+                                        </div>
+                                      )}
+                                    <div
+                                      className={`text-[9px] text-end opacity-60 flex justify-end gap-1 items-center px-1 ${["image", "video"].includes(messageType) && !caption ? "absolute bottom-2 end-2 text-white drop-shadow-md" : ""}`}
+                                    >
+                                      <span>
+                                        {new Date().toLocaleTimeString([], {
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                        })}
+                                      </span>
+                                      <i
+                                        className={`fa-solid fa-check-double text-blue-500 ${["image", "video"].includes(messageType) && !caption ? "text-white" : ""}`}
+                                      />
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                            ))}
+                              ))}
 
-                          {mediaFiles.length > 4 && (
-                            <div className="chat chat-end w-full">
-                              <div className="chat-bubble bg-base-300 text-base-content/60 text-xs">
-                                +{mediaFiles.length - 4} more files
+                            {previewAttachments.length > 4 && (
+                              <div className="chat chat-end w-full">
+                                <div className="chat-bubble bg-base-300 text-base-content/60 text-xs">
+                                  {t("compose.moreFiles", {
+                                    count: previewAttachments.length - 4,
+                                  })}
+                                </div>
                               </div>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="whatsapp-preview-muted flex-1 flex items-center justify-center text-sm">
-                          <div className="text-center opacity-50">
-                            <i className="fa-solid fa-message text-2xl mb-2" />
-                            <p>{t("compose.startTyping")}</p>
+                            )}
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        ) : (
+                          <div className="whatsapp-preview-muted flex-1 flex items-center justify-center text-sm">
+                            <div className="text-center opacity-50">
+                              <i className="fa-solid fa-message text-2xl mb-2" />
+                              <p>{t("compose.startTyping")}</p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {viewingMedia && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("compose.mediaPreview")}
-            tabIndex={-1}
-            onKeyDown={(event) =>
-              event.key === "Escape" && setViewingMedia(null)
-            }
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 9999,
-              background: "#000",
-              overflow: "hidden",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setViewingMedia(null)}
-              style={{
-                position: "absolute",
-                top: 16,
-                right: 16,
-                zIndex: 10000,
-                width: 40,
-                height: 40,
-                borderRadius: "50%",
-                background: "rgba(255,255,255,0.1)",
-                border: "none",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <i
-                className="fa-solid fa-xmark"
-                style={{ color: "#fff", fontSize: 20 }}
-              />
-            </button>
-            <div
-              role="button"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  event.currentTarget.click();
-                }
-              }}
-              onClick={(event) =>
-                event.target === event.currentTarget && setViewingMedia(null)
-              }
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: 20,
-              }}
-            >
-              {viewingMedia.type === "image" && (
-                <img
-                  src={viewingMedia.src}
-                  alt={t("compose.fullSizePreview")}
-                  style={{
-                    maxWidth: "100%",
-                    maxHeight: "100%",
-                    width: "auto",
-                    height: "auto",
-                    objectFit: "contain",
-                    display: "block",
-                  }}
-                />
-              )}
-              {viewingMedia.type === "video" && (
-                <video
-                  src={viewingMedia.src}
-                  controls
-                  autoPlay
-                  style={{
-                    maxWidth: "100%",
-                    maxHeight: "100%",
-                    width: "auto",
-                    height: "auto",
-                    objectFit: "contain",
-                    display: "block",
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        )}
+        <MediaLightbox
+          media={viewingMedia}
+          onClose={() => setViewingMedia(null)}
+        />
 
         <GalleryPicker
           modalRef={galleryModal}
