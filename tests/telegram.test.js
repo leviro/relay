@@ -105,7 +105,7 @@ describe("Telegram DTOs", () => {
 });
 
 describe("send identity routing", () => {
-  const loadProcessor = async ({ sendUserMessage, callApi }) => {
+  const loadProcessor = async ({ sendUserMessage, callApi, mirrorToWhatsApp }) => {
     jest.resetModules();
     jest.unstable_mockModule("../src/lib/logger.js", () => ({
       createLogger: () => ({
@@ -130,6 +130,11 @@ describe("send identity routing", () => {
     jest.unstable_mockModule("../src/services/campaign.js", () => ({
       updateRecipientStatus: jest.fn(),
     }));
+    jest.unstable_mockModule("../src/services/messageMirror.js", () => ({
+      mirrorToWhatsApp: mirrorToWhatsApp ?? jest.fn(),
+      mirrorToTelegram: jest.fn(),
+      MIRROR_SOURCE: "mirror",
+    }));
     // The real module constructs a BullMQ Queue at import time, which opens a
     // Redis connection and never lets the test process exit.
     jest.unstable_mockModule("../src/queues/telegramQueue.js", () => ({
@@ -153,6 +158,39 @@ describe("send identity routing", () => {
       type: "text",
       text: "**hi**",
     },
+  });
+
+  test("every delivered message mirrors, whichever page composed it", async () => {
+    // The bug this pins: mirroring used to live in the Telegram *controller*,
+    // so a message sent from the Telegram page mirrored to WhatsApp and the
+    // identical message sent from Compose did not — which reads as "linking
+    // does not work at all". The WhatsApp direction has always mirrored from
+    // its own processor; doing it here makes the two symmetric.
+    const mirrorToWhatsApp = jest.fn().mockResolvedValue({ mirrored: 1 });
+    const { processTelegramJob } = await loadProcessor({
+      callApi: jest.fn().mockResolvedValue({ message_id: 7 }),
+      sendUserMessage: jest.fn(),
+      mirrorToWhatsApp,
+    });
+
+    await processTelegramJob(job("bot"));
+
+    expect(mirrorToWhatsApp).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: "-100", type: "text", text: "**hi**" }),
+    );
+  });
+
+  test("the personal account mirrors too", async () => {
+    const mirrorToWhatsApp = jest.fn().mockResolvedValue({ mirrored: 0 });
+    const { processTelegramJob } = await loadProcessor({
+      callApi: jest.fn(),
+      sendUserMessage: jest.fn().mockResolvedValue({ messageId: 4 }),
+      mirrorToWhatsApp,
+    });
+
+    await processTelegramJob(job("personal"));
+
+    expect(mirrorToWhatsApp).toHaveBeenCalledTimes(1);
   });
 
   test("a bot job goes out over the Bot API as escaped MarkdownV2", async () => {
@@ -215,6 +253,11 @@ describe("send identity routing", () => {
 describe("mirroring safety", () => {
   const loadMirror = async (overrides = {}) => {
     jest.resetModules();
+    // `unstable_mockModule` registrations outlive `resetModules`, and the
+    // processor suite above mocks this very module — without dropping that
+    // registration these tests would exercise the mock instead of the real
+    // guards they exist to check.
+    jest.unstable_unmockModule("../src/services/messageMirror.js");
     jest.unstable_mockModule("../src/lib/logger.js", () => ({
       createLogger: () => ({
         debug: jest.fn(),

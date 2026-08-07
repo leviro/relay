@@ -36,8 +36,8 @@ import {
   listLinks,
   updateLink,
   upsertLink,
+  whatsappTargetsFor,
 } from "../services/channelLinks.js";
-import { mirrorToWhatsApp } from "../services/messageMirror.js";
 import { tokenHintOf, verifyToken } from "../services/telegramApi.js";
 import {
   addChatManually,
@@ -362,16 +362,11 @@ export async function sendMessage(req, res) {
     });
     claimed = true;
 
-    // Mirror to any linked WhatsApp targets. Non-fatal by design.
-    const { mirrored } = await mirrorToWhatsApp({
-      chatId,
-      type,
-      text,
-      caption,
-      mediaPath: req.file?.path || null,
-      source: "dashboard",
-      scheduleAt: scheduleAt || null,
-    });
+    // Mirroring happens in the worker now (workers/telegramProcessor.js), on
+    // delivery, so it fires for every Telegram send rather than only the ones
+    // composed on this page. Reported as pending here because the job has been
+    // queued, not yet sent.
+    const mirrored = (await whatsappTargetsFor(chatId)).length;
 
     return sendSuccess(
       res,

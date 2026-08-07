@@ -16,6 +16,7 @@ import {
 import { readVideoMeta } from "../lib/videoMeta.js";
 import { JobNames } from "../queues/telegramQueue.js";
 import { updateRecipientStatus } from "../services/campaign.js";
+import { mirrorToWhatsApp } from "../services/messageMirror.js";
 import {
   callApi,
   callApiWithFile,
@@ -220,6 +221,24 @@ export async function processTelegramJob(job, publisher) {
         /* a missed realtime nudge must not fail a delivered message */
       });
   }
+
+  // Mirror to any linked WhatsApp target.
+  //
+  // Here, in the worker, rather than in the controller that queued the job —
+  // which is where it used to be, and why mirroring appeared not to work at
+  // all. Only `telegramController.sendMessage` called it, so a Telegram
+  // message sent from the Telegram page mirrored and the identical message
+  // sent from Compose did not. The WhatsApp direction has always mirrored from
+  // its own processor, so putting this beside it makes the two symmetric: both
+  // fire once, on delivery, wherever the send was composed.
+  await mirrorToWhatsApp({
+    chatId,
+    type,
+    text,
+    caption,
+    mediaPath,
+    source: job.data?.source,
+  });
 
   return { messageId: result?.message_id, chatId };
 }
