@@ -36,6 +36,7 @@ import {
   listLinks,
   updateLink,
   upsertLink,
+  upsertLinks,
   whatsappTargetsFor,
 } from "../services/channelLinks.js";
 import { tokenHintOf, verifyToken } from "../services/telegramApi.js";
@@ -264,6 +265,29 @@ export async function getLinks(req, res) {
 /**
  * POST /api/telegram/links — create or update a mirroring rule
  */
+export async function saveLinks(req, res) {
+  try {
+    const { links, errors } = await upsertLinks({
+      whatsapp: Array.isArray(req.body.whatsapp) ? req.body.whatsapp : [],
+      telegram: Array.isArray(req.body.telegram) ? req.body.telegram : [],
+      direction: req.body.direction,
+      note: req.body.note,
+      enabled: req.body.enabled !== false,
+      createdBy: actorOf(req),
+    });
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.links.save",
+      category: "settings",
+      result: errors.length > 0 ? "partial" : "success",
+      details: { created: links.length, failed: errors.length },
+    });
+    return sendSuccess(res, { links, errors });
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
 export async function saveLink(req, res) {
   try {
     const link = await upsertLink({

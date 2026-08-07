@@ -22,6 +22,7 @@ const Compose = lazy(() => import("./pages/Compose.jsx"));
 const Contacts = lazy(() => import("./pages/Contacts.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Gallery = lazy(() => import("./pages/Gallery.jsx"));
+const Links = lazy(() => import("./pages/Links.jsx"));
 const Logs = lazy(() => import("./pages/Logs.jsx"));
 const Queue = lazy(() => import("./pages/Queue.jsx"));
 const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
@@ -88,6 +89,7 @@ export default function App() {
               <Route path="/contacts" element={<Contacts />} />
               <Route path="/gallery" element={<Gallery />} />
               <Route path="/telegram" element={<Telegram />} />
+              <Route path="/links" element={<Links />} />
               <Route path="/compose" element={<Compose />} />
             </Route>
             <Route path="*" element={<NotFound />} />
