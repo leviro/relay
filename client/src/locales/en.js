@@ -1109,6 +1109,9 @@ export default {
 
   telegram: {
     chatDetailsTitle: "Chat details",
+    mirroringMoved:
+      "Mirroring rules have their own page now, with the full table, filters, and bulk many-to-many creation.",
+    openMirroring: "Open Mirroring",
     messageSent: "Message sent",
     messageScheduled: "Message scheduled",
     subtitle:

@@ -1180,6 +1180,9 @@ export default {
 
   telegram: {
     chatDetailsTitle: "تفاصيل المحادثة",
+    mirroringMoved:
+      "أصبح لقواعد المزامنة صفحتها الخاصة، بجدول كامل وفلاتر وإنشاء جماعي متعدد-إلى-متعدد.",
+    openMirroring: "فتح المزامنة",
     messageSent: "تم إرسال الرسالة",
     messageScheduled: "تمت جدولة الرسالة",
     subtitle: "أرسل رسائل Telegram وجدولها، وزامنها من WhatsApp وإليه.",
