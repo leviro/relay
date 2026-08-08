@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import { rowClickProps } from "../components/DetailsModal.jsx";
+import JobDetails from "../components/JobDetails.jsx";
 import { apiJson } from "../lib/api.js";
 import {
   formatCount,
@@ -54,9 +56,16 @@ const OVERVIEW_DAYS = 10;
 
 export default function Scheduled() {
   const { t } = useTranslation();
+  const detailsModal = useRef(null);
+  const [details, setDetails] = useState(null);
   const [upcoming, setUpcoming] = useState([]);
   const [countByDate, setCountByDate] = useState([]);
   const [error, setError] = useState(null);
+
+  function openDetails(job) {
+    setDetails(job);
+    detailsModal.current?.showModal();
+  }
 
   useEffect(() => {
     async function load() {
@@ -161,7 +170,8 @@ export default function Scheduled() {
                     {upcoming.map((job) => (
                       <div
                         key={job.job_id}
-                        className="card bg-base-200 hover:bg-base-300 transition-colors animate-fade-in-up"
+                        className="card cursor-pointer bg-base-200 hover:bg-base-300 transition-colors animate-fade-in-up"
+                        {...rowClickProps(() => openDetails(job))}
                       >
                         <div className="card-body p-4">
                           <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
@@ -241,6 +251,8 @@ export default function Scheduled() {
             </div>
           </div>
         </div>
+
+        <JobDetails modalRef={detailsModal} job={details} />
       </div>
     </DashboardLayout>
   );

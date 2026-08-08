@@ -155,7 +155,45 @@ export default {
     offlineTitle: "WhatsApp is offline",
   },
 
+  details: {
+    title: "Details",
+    messageTitle: "Message details",
+    copied: "Copied",
+    copyFailed: "Could not copy to the clipboard",
+    technicalId: "Technical ID",
+    recipient: "Recipient",
+    chat: "Chat",
+    phone: "Phone",
+    username: "Username",
+    platform: "Platform",
+    type: "Type",
+    status: "Status",
+    message: "Message",
+    caption: "Caption",
+    description: "Description",
+    template: "Template",
+    error: "Last error",
+    scheduledFor: "Scheduled for",
+    recurrence: "Repeats",
+    nextRun: "Then",
+    attempts: "Attempts",
+    edited: "Edited",
+    recalled: "Recalled",
+    processed: "Processed",
+    created: "Created",
+    updated: "Updated",
+    lastUsed: "Last used",
+    notYet: "Not yet",
+  },
   mirroring: {
+    detailsTitle: "Rule details",
+    stateLabel: "State",
+    phone: "Phone",
+    username: "Username",
+    technicalId: "Technical ID",
+    lastMirrored: "Last mirrored",
+    notYet: "Not yet",
+    created: "Created",
     title: "Mirroring",
     subtitle:
       "Copy messages between WhatsApp and Telegram automatically. One chat can feed several on the other side, in either direction.",
@@ -429,6 +467,10 @@ export default {
   },
 
   backups: {
+    runDetailsTitle: "Backup run details",
+    finished: "Finished",
+    storedAt: "Stored at",
+    checksum: "Checksum",
     subtitle:
       "Scheduled copies of the database and the media gallery, uploaded off-site as a single .tar.gz.",
     newDestination: "New destination",
@@ -582,6 +624,7 @@ export default {
   },
 
   campaign: {
+    detailsTitle: "Campaign details",
     subtitle: "Bulk broadcasts with smart delivery controls.",
     newCampaign: "New Campaign",
     createCampaign: "Create Campaign",
@@ -843,6 +886,7 @@ export default {
   },
 
   contacts: {
+    detailsTitle: "Contact details",
     copyChannelId: "Copy the full channel ID",
     idCopied: "Channel ID copied!",
     all: "All Contacts",
@@ -1064,6 +1108,10 @@ export default {
   },
 
   telegram: {
+    chatDetailsTitle: "Chat details",
+    mirroringMoved:
+      "Mirroring rules have their own page now, with the full table, filters, and bulk many-to-many creation.",
+    openMirroring: "Open Mirroring",
     messageSent: "Message sent",
     messageScheduled: "Message scheduled",
     subtitle:
@@ -1550,6 +1598,7 @@ export default {
   },
 
   apiAccess: {
+    detailsTitle: "Key details",
     subtitle: "Manage API keys for external application access.",
     newKey: "New API Key",
     reference: "API reference",
@@ -1622,6 +1671,8 @@ export default {
   },
 
   logs: {
+    logDetailsTitle: "Log entry",
+    auditDetailsTitle: "Audit entry",
     subtitle: "System events and the user-action audit trail",
     system: "System",
     audit: "Audit",

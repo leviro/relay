@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
+import JobDetails from "../components/JobDetails.jsx";
 import { apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -53,6 +58,13 @@ export default function Dashboard() {
   });
   const [upcoming, setUpcoming] = useState([]);
   const [error, setError] = useState(null);
+  const detailsModal = useRef(null);
+  const [details, setDetails] = useState(null);
+
+  function openDetails(job) {
+    setDetails(job);
+    detailsModal.current?.showModal();
+  }
 
   useEffect(() => {
     async function load() {
@@ -221,21 +233,31 @@ export default function Dashboard() {
                 tableClassName="table table-sm"
               >
                 {upcoming.map((job) => (
-                  <tr key={job.id || job.job_id} className="hover">
-                    <td className="max-w-[150px] truncate font-mono text-sm">
-                      {job.jid}
+                  <tr
+                    key={job.id || job.job_id}
+                    className={`hover ${CLICKABLE_ROW_CLASS}`}
+                    {...rowClickProps(() => openDetails(job))}
+                  >
+                    {/* The name when known; the raw jid stays in the details
+                        dialog with the rest of the technical fields. */}
+                    <td className="max-w-[150px] truncate text-sm">
+                      {job.recipient_name || job.recipient_phone || job.jid}
                     </td>
                     <td>
                       <span className="badge badge-sm badge-outline">
                         <i
                           className={`fa-solid ${typeIcon[job.type] || "fa-message"} me-1`}
                         />
-                        {job.type}
+                        {t(`messageType.${job.type}`, {
+                          defaultValue: job.type,
+                        })}
                       </span>
                       {job.recurrence && (
                         <span className="badge badge-sm badge-primary ms-1 gap-1">
                           <i className="fa-solid fa-repeat" />
-                          {job.recurrence}
+                          {t(`recurrence.${job.recurrence}`, {
+                            defaultValue: job.recurrence,
+                          })}
                         </span>
                       )}
                     </td>
@@ -263,6 +285,8 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
+
+        <JobDetails modalRef={detailsModal} job={details} />
       </div>
     </DashboardLayout>
   );

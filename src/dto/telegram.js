@@ -137,9 +137,22 @@ export function toChannelLinkDto(doc) {
     waJid: doc.waJid ?? null,
     waLabel: doc.waLabel || doc.waJid || null,
     waKind,
+    // The identifier a human can use. A person's JID local part *is* their
+    // phone number; a group's or channel's is an internal id that means
+    // nothing outside the protocol, so those yield null and the UI shows the
+    // label alone.
+    waPhone:
+      waKind === "person" && String(doc.waJid ?? "").endsWith("@s.whatsapp.net")
+        ? `+${String(doc.waJid).split("@")[0]}`
+        : null,
     telegramChatId: String(doc.telegramChatId ?? ""),
     telegramLabel: doc.telegramLabel || String(doc.telegramChatId ?? ""),
     telegramKind,
+    // Attached from the directory by listLinks(); null for a chat the bot has
+    // never seen or one that simply has no public @username.
+    telegramUsername: doc.telegramUsername
+      ? `@${String(doc.telegramUsername).replace(/^@/, "")}`
+      : null,
     shape: linkShape(waKind, telegramKind),
     matchedShape: isMatchedShape(waKind, telegramKind),
     direction,

@@ -158,7 +158,45 @@ export default {
     offlineTitle: "WhatsApp غير متصل",
   },
 
+  details: {
+    title: "التفاصيل",
+    messageTitle: "تفاصيل الرسالة",
+    copied: "تم النسخ",
+    copyFailed: "تعذّر النسخ إلى الحافظة",
+    technicalId: "المعرّف التقني",
+    recipient: "المستلم",
+    chat: "المحادثة",
+    phone: "رقم الهاتف",
+    username: "اسم المستخدم",
+    platform: "المنصة",
+    type: "النوع",
+    status: "الحالة",
+    message: "الرسالة",
+    caption: "التسمية التوضيحية",
+    description: "الوصف",
+    template: "القالب",
+    error: "آخر خطأ",
+    scheduledFor: "مجدولة في",
+    recurrence: "التكرار",
+    nextRun: "ثم",
+    attempts: "المحاولات",
+    edited: "عُدّلت",
+    recalled: "سُحبت",
+    processed: "تمت المعالجة",
+    created: "أُنشئ",
+    updated: "حُدّث",
+    lastUsed: "آخر استخدام",
+    notYet: "ليس بعد",
+  },
   mirroring: {
+    detailsTitle: "تفاصيل القاعدة",
+    stateLabel: "الحالة",
+    phone: "رقم الهاتف",
+    username: "اسم المستخدم",
+    technicalId: "المعرّف التقني",
+    lastMirrored: "آخر نسخ",
+    notYet: "ليس بعد",
+    created: "أُنشئت",
     title: "المزامنة",
     subtitle:
       "انسخ الرسائل بين WhatsApp وTelegram تلقائيًا. يمكن لمحادثة واحدة أن تغذّي عدة محادثات على الجانب الآخر، في أي اتجاه.",
@@ -442,6 +480,10 @@ export default {
   },
 
   backups: {
+    runDetailsTitle: "تفاصيل النسخة الاحتياطية",
+    finished: "انتهت",
+    storedAt: "مكان التخزين",
+    checksum: "بصمة التحقق",
     subtitle:
       "نسخ مجدولة من قاعدة البيانات ومعرض الوسائط، تُرفع خارج الخادم في ملف ‎.tar.gz‎ واحد.",
     newDestination: "وجهة جديدة",
@@ -598,6 +640,7 @@ export default {
   },
 
   campaign: {
+    detailsTitle: "تفاصيل الحملة",
     subtitle: "بث جماعي للرسائل مع أدوات تحكم ذكية في الإرسال.",
     newCampaign: "حملة جديدة",
     createCampaign: "إنشاء الحملة",
@@ -894,6 +937,7 @@ export default {
   },
 
   contacts: {
+    detailsTitle: "تفاصيل جهة الاتصال",
     copyChannelId: "نسخ معرّف القناة كاملًا",
     idCopied: "تم نسخ معرّف القناة!",
     all: "كل جهات الاتصال",
@@ -1135,6 +1179,10 @@ export default {
   },
 
   telegram: {
+    chatDetailsTitle: "تفاصيل المحادثة",
+    mirroringMoved:
+      "أصبح لقواعد المزامنة صفحتها الخاصة، بجدول كامل وفلاتر وإنشاء جماعي متعدد-إلى-متعدد.",
+    openMirroring: "فتح المزامنة",
     messageSent: "تم إرسال الرسالة",
     messageScheduled: "تمت جدولة الرسالة",
     subtitle: "أرسل رسائل Telegram وجدولها، وزامنها من WhatsApp وإليه.",
@@ -1647,6 +1695,7 @@ export default {
   },
 
   apiAccess: {
+    detailsTitle: "تفاصيل المفتاح",
     subtitle: "أدِر مفاتيح الـAPI الخاصة بوصول التطبيقات الخارجية.",
     newKey: "مفتاح API جديد",
     reference: "مرجع الـAPI",
@@ -1716,6 +1765,8 @@ export default {
   },
 
   logs: {
+    logDetailsTitle: "تفاصيل السجل",
+    auditDetailsTitle: "تفاصيل التدقيق",
     subtitle: "أحداث النظام وسجل تدقيق إجراءات المستخدمين",
     system: "النظام",
     audit: "التدقيق",

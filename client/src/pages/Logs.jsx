@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  DetailText,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -80,6 +88,8 @@ function SystemLogsTab() {
   });
   const [error, setError] = useState(null);
   const [downloading, setDownloading] = useState(null);
+  const detailsModal = useRef(null);
+  const [details, setDetails] = useState(null);
   const query = search.toString();
 
   const load = useCallback(async () => {
@@ -340,7 +350,11 @@ function SystemLogsTab() {
             {data.logs.map((log) => (
               <tr
                 key={`${log.time}-${log.level}-${log.module || "app"}-${log.msg || "log"}`}
-                className="hover"
+                className={`hover ${CLICKABLE_ROW_CLASS}`}
+                {...rowClickProps(() => {
+                  setDetails(log);
+                  detailsModal.current?.showModal();
+                })}
               >
                 <td className="text-xs font-mono whitespace-nowrap">
                   <i className="fa-regular fa-clock me-1 text-base-content/50" />
@@ -419,6 +433,53 @@ function SystemLogsTab() {
           )}
         </div>
       </section>
+
+      <DetailsDialog
+        modalRef={detailsModal}
+        title={t("logs.logDetailsTitle")}
+        icon="fa-scroll"
+      >
+        {details && (
+          <>
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <span
+                className={`badge gap-1 ${LEVEL_BADGE[details.levelLabel] || ""}`}
+              >
+                <i
+                  className={`fa-solid ${LEVEL_ICONS[details.levelLabel] || "fa-circle-info"}`}
+                />
+                {t(`logLevel.${details.levelLabel}`, {
+                  defaultValue: details.levelLabel,
+                })}
+              </span>
+              {details.module && (
+                <span className="badge badge-ghost badge-sm">
+                  {details.module}
+                </span>
+              )}
+              <span className="ms-auto text-xs font-normal opacity-60">
+                {formatDateTime(details.time)}
+              </span>
+            </p>
+
+            <DetailText label={t("common.message")} value={details.msg} />
+            {details.err && (
+              <DetailText
+                label={t("details.error")}
+                value={[
+                  [details.err.type, details.err.message]
+                    .filter(Boolean)
+                    .join(": "),
+                  details.err.stack,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n")}
+                tone="text-error"
+              />
+            )}
+          </>
+        )}
+      </DetailsDialog>
     </>
   );
 }
@@ -442,6 +503,8 @@ function AuditLogTab() {
     user: "",
   });
   const [error, setError] = useState(null);
+  const detailsModal = useRef(null);
+  const [details, setDetails] = useState(null);
 
   const load = useCallback(
     async (page, appliedFilters) => {
@@ -611,7 +674,14 @@ function AuditLogTab() {
             tableClassName="table table-sm table-zebra"
           >
             {logs.map((log) => (
-              <tr key={log.id} className="hover">
+              <tr
+                key={log.id}
+                className={`hover ${CLICKABLE_ROW_CLASS}`}
+                {...rowClickProps(() => {
+                  setDetails(log);
+                  detailsModal.current?.showModal();
+                })}
+              >
                 <td className="text-xs whitespace-nowrap text-base-content/60">
                   {formatDateTime(log.timestamp)}
                 </td>
@@ -625,21 +695,10 @@ function AuditLogTab() {
                     </span>
                   </div>
                 </td>
-                <td>
-                  <details className="text-xs">
-                    <summary className="cursor-pointer font-mono text-primary">
-                      {log.action}
-                    </summary>
-                    {log.details && Object.keys(log.details).length > 0 && (
-                      <pre className="text-xs bg-base-200 rounded p-2 mt-1 max-h-40 overflow-auto">
-                        {JSON.stringify(log.details, null, 2)}
-                      </pre>
-                    )}
-                    {log.errorMsg && (
-                      <p className="text-error text-xs mt-1">{log.errorMsg}</p>
-                    )}
-                  </details>
-                </td>
+                {/* The payload and error moved to the row's details dialog —
+                    an inline disclosure could not show them on the small
+                    screens that hide most of these columns anyway. */}
+                <td className="font-mono text-xs text-primary">{log.action}</td>
                 <td className="hidden sm:table-cell">
                   <span className="badge badge-xs badge-ghost">
                     {t(`auditCategory.${log.category}`, {
@@ -702,6 +761,94 @@ function AuditLogTab() {
           )}
         </div>
       </div>
+
+      <DetailsDialog
+        modalRef={detailsModal}
+        title={t("logs.auditDetailsTitle")}
+        icon="fa-clipboard-list"
+      >
+        {details && (
+          <>
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <i className="fa-solid fa-user text-primary" />
+              <span className="min-w-0 truncate font-mono">
+                {details.user || t("logs.anonymous")}
+              </span>
+              <span
+                className={`badge badge-sm ms-auto ${auditResultBadgeClass(details.result)}`}
+              >
+                {t(`auditResult.${details.result}`, {
+                  defaultValue: details.result,
+                })}
+              </span>
+            </p>
+
+            <div>
+              <DetailRow label={t("logs.action")} value={details.action} />
+              <DetailRow
+                label="URL"
+                value={
+                  details.url
+                    ? `${details.method ? `${details.method} ` : ""}${details.url}`
+                    : null
+                }
+              />
+              <DetailRow label="IP" value={details.ip} />
+            </div>
+
+            <DetailText
+              label={t("details.error")}
+              value={details.errorMsg}
+              tone="text-error"
+            />
+            <DetailText
+              label={t("details.title")}
+              value={
+                details.details && Object.keys(details.details).length > 0
+                  ? JSON.stringify(details.details, null, 2)
+                  : null
+              }
+            />
+
+            <DetailFacts
+              items={[
+                {
+                  label: t("logs.time"),
+                  value: details.timestamp
+                    ? formatDateTime(details.timestamp)
+                    : null,
+                },
+                {
+                  label: t("logs.category"),
+                  value: details.category
+                    ? t(`auditCategory.${details.category}`, {
+                        defaultValue: details.category,
+                      })
+                    : null,
+                },
+                {
+                  label: t("common.status"),
+                  value: details.statusCode ? (
+                    <code
+                      className={`text-xs ${auditStatusClass(details.statusCode)}`}
+                    >
+                      {details.statusCode}
+                    </code>
+                  ) : null,
+                },
+                {
+                  label: t("logs.duration"),
+                  value: details.duration
+                    ? t("logs.milliseconds", {
+                        value: formatCount(details.duration),
+                      })
+                    : null,
+                },
+              ]}
+            />
+          </>
+        )}
+      </DetailsDialog>
     </>
   );
 }

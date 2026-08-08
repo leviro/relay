@@ -3,6 +3,13 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
@@ -45,6 +52,8 @@ export default function ApiAccess() {
   const createModal = useRef(null);
   const editModal = useRef(null);
   const successModal = useRef(null);
+  const detailsModal = useRef(null);
+  const [details, setDetails] = useState(null);
   const [tokens, setTokens] = useState([]);
   const [form, setForm] = useState(emptyCreate);
   const [editForm, setEditForm] = useState(emptyEdit);
@@ -378,7 +387,14 @@ export default function ApiAccess() {
               containerClassName="overflow-visible"
             >
               {tokens.map((token) => (
-                <tr key={token.id} className="hover">
+                <tr
+                  key={token.id}
+                  className={`hover ${CLICKABLE_ROW_CLASS}`}
+                  {...rowClickProps(() => {
+                    setDetails(token);
+                    detailsModal.current?.showModal();
+                  })}
+                >
                   <td className="font-bold">{token.name}</td>
                   <td className="font-mono text-xs">
                     {token.key_prefix || t("settings.notAvailable")}
@@ -665,6 +681,87 @@ export default function ApiAccess() {
             onClose={loadTokens}
           />
         </dialog>
+
+        <DetailsDialog
+          modalRef={detailsModal}
+          title={t("apiAccess.detailsTitle")}
+          icon="fa-key"
+        >
+          {details && (
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <span className="min-w-0 truncate">{details.name}</span>
+                <span className="ms-auto">
+                  {details.is_active ? (
+                    <span className="badge badge-success badge-sm gap-1">
+                      <i className="fa-solid fa-check" />
+                      {t("apiAccess.active")}
+                    </span>
+                  ) : (
+                    <span className="badge badge-error badge-sm gap-1">
+                      <i className="fa-solid fa-ban" />
+                      {t("apiAccess.revoked")}
+                    </span>
+                  )}
+                </span>
+              </p>
+
+              <DetailRow
+                label={t("apiAccess.tokenPrefix")}
+                value={details.key_prefix}
+              />
+
+              <DetailFacts
+                items={[
+                  {
+                    label: t("apiAccess.usage"),
+                    value: t("apiAccess.requestCount", {
+                      used: formatCount(details.usage_count),
+                      max: details.max_requests
+                        ? formatCount(details.max_requests)
+                        : "∞",
+                    }),
+                  },
+                  {
+                    label: t("apiAccess.rateLimit"),
+                    value: details.rate_limit
+                      ? t("apiAccess.perMinute", {
+                          value: formatCount(details.rate_limit),
+                        })
+                      : null,
+                  },
+                  {
+                    label: t("apiAccess.allowedIps"),
+                    value:
+                      details.allowedIps?.length > 0 ? (
+                        <span dir="ltr">{details.allowedIps.join(", ")}</span>
+                      ) : null,
+                  },
+                  {
+                    label: t("details.lastUsed"),
+                    value: details.last_used
+                      ? formatDate(details.last_used)
+                      : t("details.notYet"),
+                  },
+                  {
+                    label: t("apiAccess.expires"),
+                    value: details.expires_at
+                      ? formatDate(details.expires_at)
+                      : t("common.never"),
+                  },
+                  {
+                    label: t("details.created"),
+                    value: details.created_at
+                      ? `${formatDate(details.created_at)}${
+                          details.createdBy ? ` — ${details.createdBy}` : ""
+                        }`
+                      : null,
+                  },
+                ]}
+              />
+            </>
+          )}
+        </DetailsDialog>
       </div>
     </DashboardLayout>
   );

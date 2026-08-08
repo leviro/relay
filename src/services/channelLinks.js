@@ -35,11 +35,12 @@ export async function listLinks({
     .sort({ createdAt: -1 })
     .lean();
 
-  // Links created before `telegramType` was stored have none. Rather than
-  // showing them as "unknown" forever, the directory is consulted once for the
-  // whole page — one query, not one per row — and the answer is written back so
-  // the next listing does not need it.
-  await backfillTelegramTypes(docs);
+  // One directory query for the whole page — never one per row. It serves two
+  // needs at once: links created before `telegramType` was stored get their
+  // type backfilled (and written back, so the next listing does not need it),
+  // and every row gets the chat's @username attached, which is the identifier
+  // the table shows instead of the raw numeric id.
+  await attachDirectoryDetails(docs);
 
   return toChannelLinkDtoList(docs);
 }
@@ -47,29 +48,31 @@ export async function listLinks({
 /**
  * @param {object[]} docs lean ChannelLink documents, mutated in place
  */
-async function backfillTelegramTypes(docs) {
-  const missing = docs.filter((doc) => !doc.telegramType);
-  if (missing.length === 0) return;
+async function attachDirectoryDetails(docs) {
+  if (docs.length === 0) return;
 
   const chats = await TelegramChat.find(
-    { chatId: { $in: missing.map((doc) => String(doc.telegramChatId)) } },
-    { chatId: 1, type: 1 },
+    { chatId: { $in: docs.map((doc) => String(doc.telegramChatId)) } },
+    { chatId: 1, type: 1, username: 1 },
   ).lean();
-  const typeByChat = new Map(
-    chats.map((chat) => [String(chat.chatId), chat.type]),
-  );
+  const byChat = new Map(chats.map((chat) => [String(chat.chatId), chat]));
 
   const writes = [];
-  for (const doc of missing) {
-    const type = typeByChat.get(String(doc.telegramChatId));
-    if (!type) continue;
-    doc.telegramType = type;
-    writes.push({
-      updateOne: {
-        filter: { _id: doc._id },
-        update: { $set: { telegramType: type } },
-      },
-    });
+  for (const doc of docs) {
+    const chat = byChat.get(String(doc.telegramChatId));
+    if (!chat) continue;
+    // Attached, never stored: a username can change on Telegram's side, and a
+    // stored copy would drift while telling no one.
+    doc.telegramUsername = chat.username || null;
+    if (!doc.telegramType && chat.type) {
+      doc.telegramType = chat.type;
+      writes.push({
+        updateOne: {
+          filter: { _id: doc._id },
+          update: { $set: { telegramType: chat.type } },
+        },
+      });
+    }
   }
   if (writes.length > 0) {
     await ChannelLink.bulkWrite(writes).catch((error) => {

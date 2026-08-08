@@ -1,16 +1,18 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import ConnectionGate from "../components/ConnectionGate.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  DetailText,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
+import JobDetails from "../components/JobDetails.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
@@ -27,7 +29,7 @@ import socket from "../lib/socket.js";
 const TABS = [
   { key: "compose", labelKey: "nav.compose", icon: "fa-paper-plane" },
   { key: "chats", labelKey: "campaign.chats", icon: "fa-comments" },
-  { key: "links", labelKey: "telegram.links", icon: "fa-link" },
+  { key: "links", labelKey: "nav.mirroring", icon: "fa-right-left" },
   { key: "messages", labelKey: "telegram.messages", icon: "fa-list-check" },
 ];
 
@@ -95,67 +97,6 @@ const CHAT_TYPE_ICONS = {
   channel: "fa-bullhorn",
 };
 
-/**
- * Icons for the shared chat vocabulary the server classifies both sides into
- * (`lib/chatKind.js`). A link's shape is what most rules are chosen by —
- * "mirror our group into their group" — so it is the primary filter.
- */
-const KIND_ICONS = {
-  person: "fa-user",
-  group: "fa-users",
-  channel: "fa-bullhorn",
-  status: "fa-circle-notch",
-  unknown: "fa-question",
-};
-
-const LINK_SHAPE_FILTERS = [
-  { key: "all", labelKey: "common.all", icon: "fa-list" },
-  { key: "matched", labelKey: "telegram.shapeMatched", icon: "fa-equals" },
-  { key: "person", labelKey: "telegram.shapePerson", icon: "fa-user" },
-  { key: "group", labelKey: "telegram.shapeGroup", icon: "fa-users" },
-  { key: "channel", labelKey: "telegram.shapeChannel", icon: "fa-bullhorn" },
-  { key: "mixed", labelKey: "telegram.shapeMixed", icon: "fa-shuffle" },
-];
-
-const LINK_STATE_FILTERS = [
-  { key: "all", labelKey: "common.all" },
-  { key: "enabled", labelKey: "common.enabled" },
-  { key: "disabled", labelKey: "common.disabled" },
-];
-
-/**
- * @param {object} link a ChannelLink DTO
- * @param {string} key one of `LINK_SHAPE_FILTERS`
- */
-function matchesLinkShape(link, key) {
-  if (key === "all") return true;
-  if (key === "matched") return link.matchedShape;
-  // A "mixed" rule is one whose two sides are different kinds — a WhatsApp
-  // group feeding a Telegram channel, say. Those are the rules worth finding
-  // when something mirrors somewhere unexpected.
-  if (key === "mixed") return !link.matchedShape;
-  return link.waKind === key || link.telegramKind === key;
-}
-
-/**
- * Free-text search across everything on the row that identifies it: both
- * labels, both ids, and the operator's own note.
- */
-function matchesLinkSearch(link, needle) {
-  if (!needle) return true;
-  const haystack = [
-    link.waLabel,
-    link.waJid,
-    link.telegramLabel,
-    link.telegramChatId,
-    link.note,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(needle);
-}
-
 const STATUS_CLASSES = {
   pending: "badge-warning",
   scheduled: "badge-info",
@@ -165,18 +106,47 @@ const STATUS_CLASSES = {
   cancelled: "badge-ghost",
 };
 
+/**
+ * Reshape a Telegram message DTO into the row shape `JobDetails` renders, so
+ * the Messages tab opens the exact dialog the Queue page shows for the same
+ * send — one vocabulary for "message details" everywhere.
+ */
+function messageAsJob(message) {
+  return {
+    platform: "telegram",
+    recipient_name: message.chatLabel,
+    recipient_phone: null,
+    jid: message.chatId,
+    job_id: message.jobId,
+    type: message.type,
+    text: message.text,
+    caption: message.caption,
+    status: message.status,
+    last_error: message.lastError,
+    source: message.source,
+    attempts: message.attempts,
+    max_attempts: message.maxAttempts,
+    schedule_at: message.scheduleAt,
+    processed_at: message.processedAt,
+    created_at: message.createdAt,
+  };
+}
+
 export default function Telegram() {
   const { t } = useTranslation();
   const chatModal = useRef(null);
   const linkModal = useRef(null);
+  const chatDetailsModal = useRef(null);
+  const messageDetailsModal = useRef(null);
   const { notify } = useToast();
+  const [chatDetails, setChatDetails] = useState(null);
+  const [messageDetails, setMessageDetails] = useState(null);
 
   const [account, setAccount] = useState(null);
   const [chats, setChats] = useState([]);
+  // Kept only for the compose tab's "this chat is linked" notice — rules are
+  // managed on the Mirroring page, not here.
   const [links, setLinks] = useState([]);
-  const [linkShapeFilter, setLinkShapeFilter] = useState("all");
-  const [linkStateFilter, setLinkStateFilter] = useState("all");
-  const [linkSearch, setLinkSearch] = useState("");
   const [messages, setMessages] = useState([]);
   const [stats, setStats] = useState({});
   const [waTargets, setWaTargets] = useState([]);
@@ -232,17 +202,6 @@ export default function Telegram() {
       })),
     [chats, t],
   );
-
-  const visibleLinks = useMemo(() => {
-    const needle = linkSearch.trim().toLowerCase();
-    return links.filter(
-      (link) =>
-        matchesLinkShape(link, linkShapeFilter) &&
-        (linkStateFilter === "all" ||
-          link.enabled === (linkStateFilter === "enabled")) &&
-        matchesLinkSearch(link, needle),
-    );
-  }, [links, linkShapeFilter, linkStateFilter, linkSearch]);
 
   const load = useCallback(async () => {
     try {
@@ -745,7 +704,14 @@ export default function Telegram() {
                   tableClassName="table table-zebra w-full"
                 >
                   {filteredChats.map((chat) => (
-                    <tr key={chat.chatId} className="hover">
+                    <tr
+                      key={chat.chatId}
+                      className={`hover ${CLICKABLE_ROW_CLASS}`}
+                      {...rowClickProps(() => {
+                        setChatDetails(chat);
+                        chatDetailsModal.current?.showModal();
+                      })}
+                    >
                       <td>
                         <div className="flex items-center gap-2">
                           <i
@@ -953,233 +919,22 @@ export default function Telegram() {
           </>
         )}
 
+        {/* Rules are managed on the Mirroring page — this tab is a signpost,
+            kept so the place people learned to look still leads somewhere.
+            The old in-tab table was a second, older copy of the same UI and
+            the two had already begun to drift. */}
         {tab === "links" && (
           <div className="card border border-base-200 bg-base-100 shadow">
-            <div className="card-body">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="card-title text-lg">
-                    {t("telegram.mirroringRules")}
-                  </h2>
-                  <p className="text-xs text-base-content/60">
-                    {t("telegram.mirroringHint")}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm gap-2"
-                  onClick={() => linkModal.current?.showModal()}
-                >
-                  <i className="fa-solid fa-plus" />
-                  {t("telegram.addLink")}
-                </button>
-              </div>
-
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                {LINK_SHAPE_FILTERS.map((entry) => (
-                  <button
-                    type="button"
-                    key={entry.key}
-                    className={`btn btn-xs gap-1.5 ${
-                      linkShapeFilter === entry.key
-                        ? "btn-primary"
-                        : "btn-ghost"
-                    }`}
-                    onClick={() => setLinkShapeFilter(entry.key)}
-                  >
-                    <i className={`fa-solid ${entry.icon}`} />
-                    {t(entry.labelKey)}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mb-4 flex flex-wrap items-center gap-2">
-                <label className="input input-sm flex flex-1 items-center gap-2 sm:max-w-xs">
-                  <i className="fa-solid fa-magnifying-glass opacity-50" />
-                  <input
-                    type="search"
-                    className="grow"
-                    placeholder={t("telegram.searchLinks")}
-                    value={linkSearch}
-                    onChange={(event) => setLinkSearch(event.target.value)}
-                  />
-                </label>
-                <div className="join">
-                  {LINK_STATE_FILTERS.map((entry) => (
-                    <button
-                      type="button"
-                      key={entry.key}
-                      className={`btn join-item btn-xs ${
-                        linkStateFilter === entry.key ? "btn-active" : ""
-                      }`}
-                      onClick={() => setLinkStateFilter(entry.key)}
-                    >
-                      {t(entry.labelKey)}
-                    </button>
-                  ))}
-                </div>
-                <span className="text-xs text-base-content/60">
-                  {t("telegram.linkCount", {
-                    shown: formatCount(visibleLinks.length),
-                    total: formatCount(links.length),
-                  })}
-                </span>
-              </div>
-
-              <DataTable
-                columns={[
-                  "WhatsApp",
-                  t("telegram.direction"),
-                  "Telegram",
-                  t("telegram.mirrored"),
-                  {
-                    label: t("queue.created"),
-                    className: "hidden lg:table-cell",
-                  },
-                  t("common.actions"),
-                ]}
-                empty={visibleLinks.length === 0}
-                emptyIcon="fa-link"
-                emptyText={
-                  links.length === 0
-                    ? t("telegram.noLinks")
-                    : t("telegram.noMatchingLinks")
-                }
-                containerClassName="overflow-x-auto w-full"
-                tableClassName="table table-zebra w-full"
-              >
-                {visibleLinks.map((link) => (
-                  <Fragment key={link.id}>
-                    <tr className={`hover ${link.enabled ? "" : "opacity-60"}`}>
-                      <td>
-                        <p className="flex items-center gap-1.5 font-medium">
-                          <i
-                            className={`fa-solid ${KIND_ICONS[link.waKind]} text-xs opacity-60`}
-                            title={t(`chatKind.${link.waKind}`, {
-                              defaultValue: link.waKind,
-                            })}
-                          />
-                          {link.waLabel}
-                        </p>
-                        {/* A JID is an identifier: bidi reordering makes one
-                          unreadable, so it stays LTR in both locales. */}
-                        <p dir="ltr" className="font-mono text-xs opacity-60">
-                          {link.waJid}
-                        </p>
-                      </td>
-                      <td>
-                        <span className="badge badge-outline badge-sm">
-                          {t(`telegramDirection.${link.direction}`, {
-                            defaultValue: link.directionLabel,
-                          })}
-                        </span>
-                        {!link.matchedShape && (
-                          <span
-                            className="badge badge-ghost badge-sm mt-1 block gap-1"
-                            title={t("telegram.shapeMixedHint")}
-                          >
-                            <i className="fa-solid fa-shuffle text-xs" />
-                            {t("telegram.shapeMixed")}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <p className="flex items-center gap-1.5 font-medium">
-                          <i
-                            className={`fa-solid ${KIND_ICONS[link.telegramKind]} text-xs opacity-60`}
-                            title={t(`chatKind.${link.telegramKind}`, {
-                              defaultValue: link.telegramKind,
-                            })}
-                          />
-                          {link.telegramLabel}
-                        </p>
-                        <p dir="ltr" className="font-mono text-xs opacity-60">
-                          {link.telegramChatId}
-                        </p>
-                      </td>
-                      <td className="text-sm">
-                        {link.mirroredCount > 0 ? (
-                          <>
-                            {t("telegram.mirroredTimes", {
-                              count: link.mirroredCount,
-                            })}
-                            <span className="block text-xs opacity-60">
-                              {formatDateTime(link.lastMirroredAt)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="hidden lg:table-cell text-xs opacity-60">
-                        {formatDateTime(link.createdAt)}
-                        {link.createdBy && (
-                          <span className="block">{link.createdBy}</span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            className="toggle toggle-sm"
-                            checked={link.enabled}
-                            aria-label={
-                              link.enabled
-                                ? t("telegram.disableLink")
-                                : t("telegram.enableLink")
-                            }
-                            onChange={() =>
-                              mutate(
-                                `/telegram/links/${link.id}`,
-                                {
-                                  method: "PATCH",
-                                  headers: {
-                                    "Content-Type": "application/json",
-                                  },
-                                  body: JSON.stringify({
-                                    enabled: !link.enabled,
-                                  }),
-                                },
-                                t("telegram.linkUpdated"),
-                              )
-                            }
-                          />
-                          <ActionMenu
-                            label={t("telegram.linkActions")}
-                            buttonClassName="btn btn-ghost btn-xs btn-square"
-                            menuClassName="w-40"
-                          >
-                            <li>
-                              <button
-                                type="button"
-                                className="gap-2 text-error"
-                                onClick={() =>
-                                  mutate(
-                                    `/telegram/links/${link.id}`,
-                                    { method: "DELETE" },
-                                    t("telegram.linkRemoved"),
-                                  )
-                                }
-                              >
-                                <i className="fa-solid fa-trash" />
-                                {t("common.remove")}
-                              </button>
-                            </li>
-                          </ActionMenu>
-                        </div>
-                      </td>
-                    </tr>
-                    {link.note && (
-                      <tr>
-                        <td colSpan="6" className="py-2 text-xs opacity-70">
-                          <i className="fa-solid fa-note-sticky me-2" />
-                          {link.note}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </DataTable>
+            <div className="card-body items-center py-12 text-center">
+              <i className="fa-solid fa-right-left text-4xl text-primary/40" />
+              <h2 className="card-title">{t("nav.mirroring")}</h2>
+              <p className="max-w-md text-sm text-base-content/60">
+                {t("telegram.mirroringMoved")}
+              </p>
+              <Link to="/mirroring" className="btn btn-primary mt-2 gap-2">
+                <i className="fa-solid fa-arrow-right" />
+                {t("telegram.openMirroring")}
+              </Link>
             </div>
           </div>
         )}
@@ -1210,7 +965,14 @@ export default function Telegram() {
                 tableClassName="table table-zebra w-full"
               >
                 {messages.map((message) => (
-                  <tr key={message.jobId} className="hover">
+                  <tr
+                    key={message.jobId}
+                    className={`hover ${CLICKABLE_ROW_CLASS}`}
+                    {...rowClickProps(() => {
+                      setMessageDetails(messageAsJob(message));
+                      messageDetailsModal.current?.showModal();
+                    })}
+                  >
                     <td>
                       <p className="font-medium">{message.chatLabel}</p>
                       {message.isMirrored && (
@@ -1406,6 +1168,65 @@ export default function Telegram() {
             label={t("telegram.closeLinkForm")}
           />
         </dialog>
+
+        <DetailsDialog
+          modalRef={chatDetailsModal}
+          title={t("telegram.chatDetailsTitle")}
+          icon="fa-comments"
+        >
+          {chatDetails && (
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <i
+                  className={`fa-solid ${CHAT_TYPE_ICONS[chatDetails.type] || "fa-comment"} text-info`}
+                />
+                <span className="min-w-0 truncate">{chatDetails.label}</span>
+                <span className="badge badge-ghost badge-sm ms-auto">
+                  {t(`telegramChatType.${chatDetails.type}`, {
+                    defaultValue: chatDetails.type,
+                  })}
+                </span>
+              </p>
+
+              <div>
+                {chatDetails.username && (
+                  <DetailRow
+                    label={t("details.username")}
+                    value={`@${chatDetails.username}`}
+                  />
+                )}
+                <DetailRow
+                  label={t("details.technicalId")}
+                  value={chatDetails.chatId}
+                />
+              </div>
+
+              <DetailText
+                label={t("details.description")}
+                value={chatDetails.description}
+              />
+
+              <DetailFacts
+                items={[
+                  {
+                    label: t("telegram.members"),
+                    value: chatDetails.memberCount
+                      ? formatCount(chatDetails.memberCount)
+                      : null,
+                  },
+                  {
+                    label: t("telegram.added"),
+                    value: chatDetails.createdAt
+                      ? formatDateTime(chatDetails.createdAt)
+                      : null,
+                  },
+                ]}
+              />
+            </>
+          )}
+        </DetailsDialog>
+
+        <JobDetails modalRef={messageDetailsModal} job={messageDetails} />
       </div>
     </DashboardLayout>
   );

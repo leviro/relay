@@ -2,6 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -45,12 +52,14 @@ export default function Mirroring() {
   const { confirm } = useAppDialog();
   const createModal = useRef(null);
   const editModal = useRef(null);
+  const detailsModal = useRef(null);
 
   const [links, setLinks] = useState([]);
   const [waTargets, setWaTargets] = useState([]);
   const [chats, setChats] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editing, setEditing] = useState(null);
+  const [details, setDetails] = useState(null);
   const [search, setSearch] = useState("");
   const [stateFilter, setStateFilter] = useState("all");
   const [busy, setBusy] = useState(false);
@@ -224,6 +233,17 @@ export default function Mirroring() {
     }
   }
 
+  function openDetails(link) {
+    setDetails(link);
+    detailsModal.current?.showModal();
+  }
+
+  function editFromDetails(link) {
+    detailsModal.current?.close();
+    setEditing({ ...link });
+    editModal.current?.showModal();
+  }
+
   const columns = [
     { key: "rule", label: t("mirroring.rule") },
     { key: "shape", label: t("mirroring.shape") },
@@ -304,7 +324,11 @@ export default function Mirroring() {
               }
             >
               {visible.map((link) => (
-                <tr key={link.id} className={link.enabled ? "" : "opacity-60"}>
+                <tr
+                  key={link.id}
+                  className={`${CLICKABLE_ROW_CLASS} ${link.enabled ? "" : "opacity-60"}`}
+                  {...rowClickProps(() => openDetails(link))}
+                >
                   <td>
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="min-w-0">
@@ -312,12 +336,18 @@ export default function Mirroring() {
                           <i className="fa-brands fa-whatsapp text-success" />
                           {link.waLabel}
                         </span>
-                        <span
-                          className="block truncate text-xs opacity-50"
-                          dir="ltr"
-                        >
-                          {link.waJid}
-                        </span>
+                        {/* Only an identifier a human can use: a person's
+                            phone number. A group's or channel's JID is an
+                            internal id, so those rows show the name alone —
+                            the raw ids live in the details modal. */}
+                        {link.waPhone && (
+                          <span
+                            className="block truncate text-xs opacity-50"
+                            dir="ltr"
+                          >
+                            {link.waPhone}
+                          </span>
+                        )}
                       </span>
                       <i
                         className={`fa-solid ${DIRECTION_ICONS[link.direction]} shrink-0 text-primary`}
@@ -328,12 +358,14 @@ export default function Mirroring() {
                           <i className="fa-brands fa-telegram text-info" />
                           {link.telegramLabel}
                         </span>
-                        <span
-                          className="block truncate text-xs opacity-50"
-                          dir="ltr"
-                        >
-                          {link.telegramChatId}
-                        </span>
+                        {link.telegramUsername && (
+                          <span
+                            className="block truncate text-xs opacity-50"
+                            dir="ltr"
+                          >
+                            {link.telegramUsername}
+                          </span>
+                        )}
                       </span>
                     </div>
                     {link.note && (
@@ -579,6 +611,116 @@ export default function Mirroring() {
         </div>
         <ModalBackdrop />
       </dialog>
+      <DetailsDialog
+        modalRef={detailsModal}
+        title={t("mirroring.detailsTitle")}
+        icon="fa-right-left"
+        actions={
+          details && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm text-error gap-2"
+                onClick={() => {
+                  detailsModal.current?.close();
+                  remove(details);
+                }}
+              >
+                <i className="fa-solid fa-trash" />
+                {t("common.delete")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm gap-2"
+                onClick={() => editFromDetails(details)}
+              >
+                <i className="fa-solid fa-pen" />
+                {t("common.edit")}
+              </button>
+            </>
+          )
+        }
+      >
+        {details && (
+          <>
+            <section className="rounded-box border border-base-300 p-3">
+              <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <i className="fa-brands fa-whatsapp text-success" />
+                <span className="min-w-0 truncate">{details.waLabel}</span>
+                <span className="badge badge-ghost badge-sm ms-auto">
+                  {t(`chatKind.${details.waKind}`, {
+                    defaultValue: details.waKind,
+                  })}
+                </span>
+              </p>
+              <DetailRow label={t("mirroring.phone")} value={details.waPhone} />
+              <DetailRow
+                label={t("mirroring.technicalId")}
+                value={details.waJid}
+              />
+            </section>
+
+            <p className="text-center text-sm text-primary">
+              <i
+                className={`fa-solid ${DIRECTION_ICONS[details.direction]} me-2`}
+              />
+              {t(`mirroring.directions.${details.direction}`)}
+            </p>
+
+            <section className="rounded-box border border-base-300 p-3">
+              <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <i className="fa-brands fa-telegram text-info" />
+                <span className="min-w-0 truncate">
+                  {details.telegramLabel}
+                </span>
+                <span className="badge badge-ghost badge-sm ms-auto">
+                  {t(`chatKind.${details.telegramKind}`, {
+                    defaultValue: details.telegramKind,
+                  })}
+                </span>
+              </p>
+              <DetailRow
+                label={t("mirroring.username")}
+                value={details.telegramUsername}
+              />
+              <DetailRow
+                label={t("mirroring.technicalId")}
+                value={details.telegramChatId}
+              />
+            </section>
+
+            <DetailFacts
+              items={[
+                {
+                  label: t("mirroring.stateLabel"),
+                  value: details.enabled
+                    ? t("mirroring.filter.enabled")
+                    : t("mirroring.filter.disabled"),
+                },
+                {
+                  label: t("mirroring.activity"),
+                  value: t("mirroring.mirrored", {
+                    count: details.mirroredCount,
+                  }),
+                },
+                {
+                  label: t("mirroring.lastMirrored"),
+                  value: details.lastMirroredAt
+                    ? formatDateTime(details.lastMirroredAt)
+                    : t("mirroring.notYet"),
+                },
+                {
+                  label: t("mirroring.created"),
+                  value: `${formatDateTime(details.createdAt)}${
+                    details.createdBy ? ` \u2014 ${details.createdBy}` : ""
+                  }`,
+                },
+                { label: t("mirroring.note"), value: details.note },
+              ]}
+            />
+          </>
+        )}
+      </DetailsDialog>
     </DashboardLayout>
   );
 }

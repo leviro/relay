@@ -2,6 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  DetailText,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -132,6 +140,8 @@ export default function Backups() {
   const { t } = useTranslation();
   const formModal = useRef(null);
   const tokensModal = useRef(null);
+  const runDetailsModal = useRef(null);
+  const [runDetails, setRunDetails] = useState(null);
   const { confirm } = useAppDialog();
   const { notify } = useToast();
 
@@ -588,7 +598,14 @@ export default function Backups() {
               tableClassName="table table-zebra table-sm w-full"
             >
               {data.runs.map((run) => (
-                <tr key={run.id} className="hover">
+                <tr
+                  key={run.id}
+                  className={`hover ${CLICKABLE_ROW_CLASS}`}
+                  {...rowClickProps(() => {
+                    setRunDetails(run);
+                    runDetailsModal.current?.showModal();
+                  })}
+                >
                   <td className="whitespace-nowrap text-sm">
                     {formatDateTime(run.startedAt)}
                     <span className="ms-1 badge badge-ghost badge-xs">
@@ -1076,6 +1093,108 @@ export default function Backups() {
             label={t("backups.closeVariables")}
           />
         </dialog>
+
+        <DetailsDialog
+          modalRef={runDetailsModal}
+          title={t("backups.runDetailsTitle")}
+          icon="fa-clock-rotate-left"
+        >
+          {runDetails && (
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <span className="min-w-0 truncate">
+                  {runDetails.destinationName}
+                </span>
+                <span
+                  className={`badge badge-sm ms-auto ${STATUS_BADGE[runDetails.status] || "badge-ghost"}`}
+                >
+                  {t(`backupStatus.${runDetails.status}`, {
+                    defaultValue: runDetails.status,
+                  })}
+                </span>
+              </p>
+
+              <div>
+                <DetailRow
+                  label={t("backups.storedAt")}
+                  value={runDetails.location}
+                />
+                <DetailRow
+                  label={t("backups.checksum")}
+                  value={runDetails.checksum}
+                />
+              </div>
+
+              <DetailText
+                label={t("details.error")}
+                value={runDetails.error}
+                tone="text-error"
+              />
+
+              <DetailFacts
+                items={[
+                  {
+                    label: t("backups.provider"),
+                    value: PROVIDERS.find(
+                      (entry) => entry.key === runDetails.provider,
+                    )?.label,
+                  },
+                  {
+                    label: t("backups.started"),
+                    value: runDetails.startedAt ? (
+                      <>
+                        {formatDateTime(runDetails.startedAt)}
+                        <span className="ms-1 badge badge-ghost badge-xs">
+                          {t(`backupTrigger.${runDetails.trigger}`, {
+                            defaultValue: runDetails.trigger,
+                          })}
+                        </span>
+                      </>
+                    ) : null,
+                  },
+                  {
+                    label: t("backups.finished"),
+                    value: runDetails.finishedAt
+                      ? formatDateTime(runDetails.finishedAt)
+                      : null,
+                  },
+                  {
+                    label: t("backups.took"),
+                    value: runDetails.durationMs
+                      ? formatDuration(runDetails.durationMs)
+                      : null,
+                  },
+                  {
+                    label: t("gallery.size"),
+                    value: runDetails.sizeBytes ? (
+                      <>
+                        {formatBytes(runDetails.sizeBytes)}
+                        {runDetails.pruned && (
+                          <span
+                            className="ms-1 badge badge-ghost badge-xs"
+                            title={t("backups.expiredHint")}
+                          >
+                            {t("backups.expired")}
+                          </span>
+                        )}
+                      </>
+                    ) : null,
+                  },
+                  {
+                    label: t("backups.contents"),
+                    value:
+                      runDetails.status === "success"
+                        ? t("backups.runContents", {
+                            docs: formatCount(runDetails.documentCount ?? 0),
+                            files: formatCount(runDetails.fileCount ?? 0),
+                          })
+                        : null,
+                  },
+                ]}
+              />
+            </>
+          )}
+        </DetailsDialog>
       </div>
     </DashboardLayout>
   );

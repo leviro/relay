@@ -374,6 +374,10 @@ async function start() {
     server.listen(config.port, () => {
       logger.info(`API Server running on http://${config.host}:${config.port}`);
       logger.info(`Environment: ${config.nodeEnv}`);
+      // Under PM2 (`wait_ready: true` in ecosystem.config.cjs) this is what
+      // flips the process to "online" — only now, with MongoDB connected and
+      // the socket listening, is that true. A no-op under plain `node`.
+      process.send?.("ready");
     });
   } catch (error) {
     logger.error({ err: error }, "Failed to start application");
