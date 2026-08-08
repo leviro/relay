@@ -159,6 +159,16 @@ export default {
   },
 
   mirroring: {
+    detailsTitle: "تفاصيل القاعدة",
+    stateLabel: "الحالة",
+    phone: "رقم الهاتف",
+    username: "اسم المستخدم",
+    technicalId: "المعرّف التقني",
+    lastMirrored: "آخر نسخ",
+    notYet: "ليس بعد",
+    created: "أُنشئت",
+    copied: "تم النسخ",
+    copyFailed: "تعذّر النسخ \u2014 انسخه يدويًا",
     title: "المزامنة",
     subtitle:
       "انسخ الرسائل بين WhatsApp وTelegram تلقائيًا. يمكن لمحادثة واحدة أن تغذّي عدة محادثات على الجانب الآخر، في أي اتجاه.",

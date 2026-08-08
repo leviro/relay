@@ -156,6 +156,16 @@ export default {
   },
 
   mirroring: {
+    detailsTitle: "Rule details",
+    stateLabel: "State",
+    phone: "Phone",
+    username: "Username",
+    technicalId: "Technical ID",
+    lastMirrored: "Last mirrored",
+    notYet: "Not yet",
+    created: "Created",
+    copied: "Copied",
+    copyFailed: "Could not copy \u2014 copy it by hand",
     title: "Mirroring",
     subtitle:
       "Copy messages between WhatsApp and Telegram automatically. One chat can feed several on the other side, in either direction.",
