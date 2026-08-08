@@ -9,7 +9,7 @@ import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
 /**
- * Mirroring rules, on their own page.
+ * Mirroring rules ("Channel links" in an earlier life), on their own page.
  *
  * The relationship is genuinely many-to-many: one WhatsApp group can feed
  * several Telegram channels, and one Telegram channel can collect several
@@ -39,7 +39,7 @@ const EMPTY_FORM = {
   enabled: true,
 };
 
-export default function Links() {
+export default function Mirroring() {
   const { t } = useTranslation();
   const { notify } = useToast();
   const { confirm } = useAppDialog();
@@ -125,7 +125,7 @@ export default function Links() {
   async function saveNew(event) {
     event.preventDefault();
     if (form.whatsapp.length === 0 || form.telegram.length === 0) {
-      notify(t("links.needBothSides"), "error");
+      notify(t("mirroring.needBothSides"), "error");
       return;
     }
     setBusy(true);
@@ -154,8 +154,8 @@ export default function Links() {
       const failed = result.data.errors?.length ?? 0;
       notify(
         failed > 0
-          ? t("links.savedPartial", { count: created, failed })
-          : t("links.savedCount", { count: created }),
+          ? t("mirroring.savedPartial", { count: created, failed })
+          : t("mirroring.savedCount", { count: created }),
         failed > 0 ? "warning" : "success",
       );
       createModal.current?.close();
@@ -195,15 +195,15 @@ export default function Links() {
         note: editing.note,
         enabled: editing.enabled,
       },
-      t("links.updated"),
+      t("mirroring.updated"),
     );
     if (ok) editModal.current?.close();
   }
 
   async function remove(link) {
     const accepted = await confirm({
-      title: t("links.deleteTitle"),
-      message: t("links.deleteBody", {
+      title: t("mirroring.deleteTitle"),
+      message: t("mirroring.deleteBody", {
         wa: link.waLabel,
         tg: link.telegramLabel,
       }),
@@ -217,7 +217,7 @@ export default function Links() {
       });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
-      notify(t("links.deleted"), "success");
+      notify(t("mirroring.deleted"), "success");
       await load();
     } catch (err) {
       notify(err.message, "error");
@@ -225,10 +225,10 @@ export default function Links() {
   }
 
   const columns = [
-    { key: "rule", label: t("links.rule") },
-    { key: "shape", label: t("links.shape") },
-    { key: "activity", label: t("links.activity") },
-    { key: "state", label: t("links.state") },
+    { key: "rule", label: t("mirroring.rule") },
+    { key: "shape", label: t("mirroring.shape") },
+    { key: "activity", label: t("mirroring.activity") },
+    { key: "state", label: t("mirroring.state") },
     { key: "actions", label: "", className: "text-end" },
   ];
 
@@ -238,10 +238,12 @@ export default function Links() {
         <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
-              <i className="fa-solid fa-link text-primary" />
-              {t("links.title")}
+              <i className="fa-solid fa-right-left text-primary" />
+              {t("mirroring.title")}
             </h1>
-            <p className="mt-1 text-base-content/60">{t("links.subtitle")}</p>
+            <p className="mt-1 text-base-content/60">
+              {t("mirroring.subtitle")}
+            </p>
           </div>
           <button
             type="button"
@@ -252,7 +254,7 @@ export default function Links() {
             }}
           >
             <i className="fa-solid fa-plus" />
-            {t("links.newLink")}
+            {t("mirroring.newLink")}
           </button>
         </div>
 
@@ -268,7 +270,7 @@ export default function Links() {
               <input
                 type="search"
                 className="input input-sm w-full sm:w-64"
-                placeholder={t("links.searchPlaceholder")}
+                placeholder={t("mirroring.searchPlaceholder")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -282,12 +284,12 @@ export default function Links() {
                     className={`tab ${stateFilter === key ? "tab-active" : ""}`}
                     onClick={() => setStateFilter(key)}
                   >
-                    {t(`links.filter.${key}`)}
+                    {t(`mirroring.filter.${key}`)}
                   </button>
                 ))}
               </div>
               <span className="ms-auto text-xs opacity-60">
-                {t("links.count", { count: visible.length })}
+                {t("mirroring.count", { count: visible.length })}
               </span>
             </div>
 
@@ -296,7 +298,9 @@ export default function Links() {
               empty={visible.length === 0}
               emptyIcon="fa-link-slash"
               emptyText={
-                links.length === 0 ? t("links.empty") : t("links.noMatches")
+                links.length === 0
+                  ? t("mirroring.empty")
+                  : t("mirroring.noMatches")
               }
             >
               {visible.map((link) => (
@@ -344,7 +348,9 @@ export default function Links() {
                     <span
                       className={`badge badge-sm whitespace-nowrap ${link.matchedShape ? "badge-ghost" : "badge-warning badge-outline"}`}
                       title={
-                        link.matchedShape ? undefined : t("links.shapeMismatch")
+                        link.matchedShape
+                          ? undefined
+                          : t("mirroring.shapeMismatch")
                       }
                     >
                       {t(`chatKind.${link.waKind}`, {
@@ -359,7 +365,7 @@ export default function Links() {
                   <td>
                     <div className="text-xs">
                       <div>
-                        {t("links.mirrored", { count: link.mirroredCount })}
+                        {t("mirroring.mirrored", { count: link.mirroredCount })}
                       </div>
                       {link.lastMirroredAt && (
                         <div className="opacity-50">
@@ -373,14 +379,14 @@ export default function Links() {
                       type="checkbox"
                       className="toggle toggle-sm toggle-success"
                       checked={link.enabled}
-                      aria-label={t("links.toggle", { name: link.waLabel })}
+                      aria-label={t("mirroring.toggle", { name: link.waLabel })}
                       onChange={() =>
                         patchLink(
                           link,
                           { enabled: !link.enabled },
                           link.enabled
-                            ? t("links.disabled")
-                            : t("links.enabled"),
+                            ? t("mirroring.disabled")
+                            : t("mirroring.enabled"),
                         )
                       }
                     />
@@ -418,38 +424,40 @@ export default function Links() {
       <dialog ref={createModal} className="modal modal-bottom sm:modal-middle">
         <div className="modal-box max-w-2xl">
           <h3 className="flex items-center gap-2 text-lg font-bold">
-            <i className="fa-solid fa-link text-primary" />
-            {t("links.newLink")}
+            <i className="fa-solid fa-right-left text-primary" />
+            {t("mirroring.newLink")}
           </h3>
           <p className="py-2 text-sm text-base-content/60">
-            {t("links.newLinkHint")}
+            {t("mirroring.newLinkHint")}
           </p>
 
           <form onSubmit={saveNew}>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <SidePicker
-                label={t("links.whatsappSide")}
+                label={t("mirroring.whatsappSide")}
                 icon="fa-whatsapp"
                 tone="text-success"
                 options={waTargets.map((target) => ({
                   value: target.jid,
                   label: target.label,
+                  kind: target.kind,
                 }))}
                 selected={form.whatsapp}
                 onChange={(whatsapp) => setForm({ ...form, whatsapp })}
-                emptyText={t("links.noWhatsappTargets")}
+                emptyText={t("mirroring.noWhatsappTargets")}
               />
               <SidePicker
-                label={t("links.telegramSide")}
+                label={t("mirroring.telegramSide")}
                 icon="fa-telegram"
                 tone="text-info"
                 options={chats.map((chat) => ({
                   value: chat.chatId,
                   label: chat.label,
+                  kind: telegramKindOf(chat.type),
                 }))}
                 selected={form.telegram}
                 onChange={(telegram) => setForm({ ...form, telegram })}
-                emptyText={t("links.noTelegramChats")}
+                emptyText={t("mirroring.noTelegramChats")}
               />
             </div>
 
@@ -459,7 +467,7 @@ export default function Links() {
               <div className="alert alert-info mt-4 py-2 text-sm">
                 <i className="fa-solid fa-circle-info" />
                 <span>
-                  {t("links.willCreate", {
+                  {t("mirroring.willCreate", {
                     count: form.whatsapp.length * form.telegram.length,
                   })}
                 </span>
@@ -473,7 +481,7 @@ export default function Links() {
 
             <div className="form-control mt-3">
               <label htmlFor="link-note" className="label py-0 text-xs">
-                {t("links.note")}
+                {t("mirroring.note")}
               </label>
               <input
                 id="link-note"
@@ -509,7 +517,7 @@ export default function Links() {
         <div className="modal-box">
           <h3 className="flex items-center gap-2 text-lg font-bold">
             <i className="fa-solid fa-pen text-primary" />
-            {t("links.editLink")}
+            {t("mirroring.editLink")}
           </h3>
           {editing && (
             <form onSubmit={saveEdit}>
@@ -530,7 +538,7 @@ export default function Links() {
 
               <div className="form-control mt-3">
                 <label htmlFor="edit-note" className="label py-0 text-xs">
-                  {t("links.note")}
+                  {t("mirroring.note")}
                 </label>
                 <input
                   id="edit-note"
@@ -551,7 +559,7 @@ export default function Links() {
                     setEditing({ ...editing, enabled: event.target.checked })
                   }
                 />
-                <span className="text-sm">{t("links.enabledLabel")}</span>
+                <span className="text-sm">{t("mirroring.enabledLabel")}</span>
               </label>
 
               <div className="modal-action">
@@ -575,8 +583,44 @@ export default function Links() {
   );
 }
 
+/** The three chat kinds a rule can join, in display order. */
+const KIND_ORDER = ["person", "group", "channel"];
+
+const KIND_LABEL_KEYS = {
+  person: "mirroring.category.contacts",
+  group: "mirroring.category.groups",
+  channel: "mirroring.category.channels",
+};
+
 /**
- * One side of the many-to-many picker: a searchable list of checkboxes.
+ * Telegram's chat types folded into the same three categories the WhatsApp
+ * side uses. Deliberately the *same* vocabulary on both sides: the picker is
+ * two columns of the one form, and "supergroup" vs "group" is a Telegram
+ * implementation detail no rule cares about.
+ *
+ * @param {string} type a TelegramChat `type`
+ * @returns {"person"|"group"|"channel"}
+ */
+function telegramKindOf(type) {
+  if (type === "private") return "person";
+  if (type === "channel") return "channel";
+  return "group";
+}
+
+/** @param {{kind?: string}} option */
+function kindOf(option) {
+  return KIND_ORDER.includes(option.kind) ? option.kind : "person";
+}
+
+/**
+ * One side of the many-to-many picker: category chips over a searchable list
+ * of checkboxes.
+ *
+ * The categories are Compose's recipient vocabulary reduced to the ones a
+ * mirroring rule can actually use — Contacts, Groups, Channels. The other
+ * Compose categories (labels, contact groups, status, a typed number) are
+ * fan-out sets or one-off addresses, not chats a rule can join, so they are
+ * deliberately absent rather than disabled.
  *
  * Checkboxes rather than a multi-select, because the whole point of the page
  * is that several are normal — a control that hides what is already ticked
@@ -595,14 +639,34 @@ function SidePicker({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+
+  const counts = useMemo(() => {
+    const map = { all: options.length };
+    for (const kind of KIND_ORDER) {
+      map[kind] = options.filter((option) => kindOf(option) === kind).length;
+    }
+    return map;
+  }, [options]);
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return options;
-    return options.filter((option) =>
-      `${option.label} ${option.value}`.toLowerCase().includes(needle),
-    );
-  }, [options, query]);
+    return options.filter((option) => {
+      if (category !== "all" && kindOf(option) !== category) return false;
+      if (!needle) return true;
+      return `${option.label} ${option.value}`.toLowerCase().includes(needle);
+    });
+  }, [options, query, category]);
+
+  // The "all" view keeps the kinds apart with headers instead of interleaving
+  // a contact between two groups, which is what made the flat list unreadable.
+  const groups = useMemo(() => {
+    if (category !== "all") return [{ kind: category, items: shown }];
+    return KIND_ORDER.map((kind) => ({
+      kind,
+      items: shown.filter((option) => kindOf(option) === kind),
+    })).filter((group) => group.items.length > 0);
+  }, [shown, category]);
 
   function toggle(value) {
     onChange(
@@ -624,6 +688,26 @@ function SidePicker({
         )}
       </p>
 
+      {/* Empty categories are hidden, not disabled: a side with no channels
+          has nothing to say about channels. */}
+      <div className="mb-2 flex flex-wrap gap-1">
+        {["all", ...KIND_ORDER]
+          .filter((key) => key === "all" || counts[key] > 0)
+          .map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={`btn btn-xs gap-1 ${category === key ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => setCategory(key)}
+            >
+              {t(
+                key === "all" ? "mirroring.category.all" : KIND_LABEL_KEYS[key],
+              )}
+              <span className="badge badge-xs">{formatCount(counts[key])}</span>
+            </button>
+          ))}
+      </div>
+
       <input
         type="search"
         className="input input-sm mb-2 w-full"
@@ -632,27 +716,36 @@ function SidePicker({
         onChange={(event) => setQuery(event.target.value)}
       />
 
-      <div className="max-h-52 space-y-0.5 overflow-y-auto">
+      <div className="max-h-52 overflow-y-auto">
         {shown.length === 0 && (
           <p className="px-1 py-6 text-center text-xs opacity-50">
             {options.length === 0 ? emptyText : t("select.noMatches")}
           </p>
         )}
-        {shown.map((option) => (
-          <label
-            key={option.value}
-            className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-base-200"
-          >
-            <input
-              type="checkbox"
-              className="checkbox checkbox-sm"
-              checked={selected.includes(option.value)}
-              onChange={() => toggle(option.value)}
-            />
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {option.label}
-            </span>
-          </label>
+        {groups.map((group) => (
+          <div key={group.kind}>
+            {category === "all" && (
+              <p className="sticky top-0 z-10 bg-base-100 px-1 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide opacity-50">
+                {t(KIND_LABEL_KEYS[group.kind])}
+              </p>
+            )}
+            {group.items.map((option) => (
+              <label
+                key={option.value}
+                className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-base-200"
+              >
+                <input
+                  type="checkbox"
+                  className="checkbox checkbox-sm"
+                  checked={selected.includes(option.value)}
+                  onChange={() => toggle(option.value)}
+                />
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {option.label}
+                </span>
+              </label>
+            ))}
+          </div>
         ))}
       </div>
     </div>
@@ -666,7 +759,7 @@ function DirectionField({ value, onChange }) {
   const { t } = useTranslation();
   return (
     <div className="form-control mt-4">
-      <span className="label py-0 text-xs">{t("links.direction")}</span>
+      <span className="label py-0 text-xs">{t("mirroring.direction")}</span>
       <div role="tablist" className="tabs tabs-box tabs-sm mt-1">
         {DIRECTIONS.map((direction) => (
           <button
@@ -678,7 +771,7 @@ function DirectionField({ value, onChange }) {
             onClick={() => onChange(direction)}
           >
             <i className={`fa-solid ${DIRECTION_ICONS[direction]}`} />
-            {t(`links.directions.${direction}`)}
+            {t(`mirroring.directions.${direction}`)}
           </button>
         ))}
       </div>

@@ -31,7 +31,7 @@ const SECTIONS = [
       { key: "nav.calendar", href: "/calendar", icon: "fa-calendar-days" },
       { key: "nav.campaigns", href: "/campaign", icon: "fa-rocket" },
       { key: "nav.telegram", href: "/telegram", icon: "fa-paper-plane" },
-      { key: "nav.links", href: "/links", icon: "fa-link" },
+      { key: "nav.mirroring", href: "/mirroring", icon: "fa-right-left" },
     ],
   },
   {
