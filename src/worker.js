@@ -35,6 +35,9 @@ async function startWorker() {
 
     runtime = await startWorkerRuntime();
     workerLogger.info("Background worker ready — waiting for jobs...");
+    // Under PM2 (`wait_ready: true` in ecosystem.config.cjs) this is what
+    // flips the process to "online". A no-op under plain `node`.
+    process.send?.("ready");
   } catch (error) {
     workerLogger.error({ err: error }, "Worker failed to start");
     process.exit(1);

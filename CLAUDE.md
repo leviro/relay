@@ -13,6 +13,8 @@ npm run dev:worker       # BullMQ worker only
 # Production
 npm start                # split-process (API + worker)
 npm run start:single     # single-process fallback using the shared worker runtime
+# Under PM2: same split topology, PORT/NODE_ENV read from .env at (re)start
+npm run build && pm2 start ecosystem.config.cjs
 
 # Tests (Jest with ESM via --experimental-vm-modules)
 npm test
