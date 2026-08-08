@@ -36,8 +36,9 @@ import {
   listLinks,
   updateLink,
   upsertLink,
+  upsertLinks,
+  whatsappTargetsFor,
 } from "../services/channelLinks.js";
-import { mirrorToWhatsApp } from "../services/messageMirror.js";
 import { tokenHintOf, verifyToken } from "../services/telegramApi.js";
 import {
   addChatManually,
@@ -264,6 +265,29 @@ export async function getLinks(req, res) {
 /**
  * POST /api/telegram/links — create or update a mirroring rule
  */
+export async function saveLinks(req, res) {
+  try {
+    const { links, errors } = await upsertLinks({
+      whatsapp: Array.isArray(req.body.whatsapp) ? req.body.whatsapp : [],
+      telegram: Array.isArray(req.body.telegram) ? req.body.telegram : [],
+      direction: req.body.direction,
+      note: req.body.note,
+      enabled: req.body.enabled !== false,
+      createdBy: actorOf(req),
+    });
+    await writeAudit({
+      user: actorOf(req),
+      action: "telegram.links.save",
+      category: "settings",
+      result: errors.length > 0 ? "partial" : "success",
+      details: { created: links.length, failed: errors.length },
+    });
+    return sendSuccess(res, { links, errors });
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
 export async function saveLink(req, res) {
   try {
     const link = await upsertLink({
@@ -362,16 +386,11 @@ export async function sendMessage(req, res) {
     });
     claimed = true;
 
-    // Mirror to any linked WhatsApp targets. Non-fatal by design.
-    const { mirrored } = await mirrorToWhatsApp({
-      chatId,
-      type,
-      text,
-      caption,
-      mediaPath: req.file?.path || null,
-      source: "dashboard",
-      scheduleAt: scheduleAt || null,
-    });
+    // Mirroring happens in the worker now (workers/telegramProcessor.js), on
+    // delivery, so it fires for every Telegram send rather than only the ones
+    // composed on this page. Reported as pending here because the job has been
+    // queued, not yet sent.
+    const mirrored = (await whatsappTargetsFor(chatId)).length;
 
     return sendSuccess(
       res,

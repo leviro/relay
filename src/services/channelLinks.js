@@ -151,6 +151,69 @@ export async function upsertLink({
 }
 
 /**
+ * Link several WhatsApp targets to several Telegram chats in one go.
+ *
+ * The relationship is many-to-many — one WhatsApp group can feed three
+ * Telegram channels, and one Telegram channel can collect four WhatsApp
+ * groups — so the natural unit of work is a *set* of pairs, not a pair. Doing
+ * it one request at a time made the operator repeat the same form for every
+ * combination, which is where the cross-product belongs instead.
+ *
+ * Partial success is reported rather than swallowed: one unresolvable chat
+ * should not discard the pairs that were fine, and the caller needs to know
+ * which failed.
+ *
+ * @param {object} params
+ * @param {{jid: string, label?: string}[]} params.whatsapp
+ * @param {{chatId: string, label?: string, type?: string}[]} params.telegram
+ * @param {"wa_to_tg"|"tg_to_wa"|"both"} [params.direction]
+ * @param {string} [params.note]
+ * @param {boolean} [params.enabled]
+ * @param {string} [params.createdBy]
+ * @returns {Promise<{links: object[], errors: {pair: string, error: string}[]}>}
+ */
+export async function upsertLinks({
+  whatsapp = [],
+  telegram = [],
+  direction = "wa_to_tg",
+  note = "",
+  enabled = true,
+  createdBy = "admin",
+}) {
+  if (whatsapp.length === 0 || telegram.length === 0) {
+    throw new Error("Pick at least one target on each side");
+  }
+
+  const links = [];
+  const errors = [];
+  for (const wa of whatsapp) {
+    for (const tg of telegram) {
+      try {
+        links.push(
+          await upsertLink({
+            waJid: wa.jid,
+            waLabel: wa.label,
+            telegramChatId: tg.chatId,
+            telegramLabel: tg.label,
+            telegramType: tg.type,
+            direction,
+            note,
+            enabled,
+            createdBy,
+          }),
+        );
+      } catch (error) {
+        errors.push({
+          pair: `${wa.label || wa.jid} → ${tg.label || tg.chatId}`,
+          error: error.message,
+        });
+      }
+    }
+  }
+  return { links, errors };
+}
+
+/**
  * @param {string} id
  * @param {{direction?: string, enabled?: boolean, note?: string}} updates
  * @returns {Promise<object|null>}

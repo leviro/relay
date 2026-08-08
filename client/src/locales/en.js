@@ -111,6 +111,7 @@ export default {
     calendar: "Calendar",
     campaigns: "Campaigns",
     telegram: "Telegram",
+    links: "Channel links",
     apiAccess: "API Access",
     backups: "Backups",
     webhooks: "Webhooks",
@@ -152,6 +153,63 @@ export default {
   connectionGate: {
     connectWhatsApp: "Connect WhatsApp",
     offlineTitle: "WhatsApp is offline",
+  },
+
+  links: {
+    title: "Channel links",
+    subtitle:
+      "Mirror messages between WhatsApp and Telegram. One target can feed several on the other side, in either direction.",
+    newLink: "New link",
+    newLinkHint:
+      "Pick any number on each side \u2014 every combination becomes its own rule.",
+    editLink: "Edit link",
+    rule: "Rule",
+    shape: "Kind",
+    shapeMismatch:
+      "The two sides are different kinds of chat. Allowed, but rarely intended.",
+    activity: "Mirrored",
+    state: "On",
+    direction: "Direction",
+    directions: {
+      wa_to_tg: "WhatsApp to Telegram",
+      tg_to_wa: "Telegram to WhatsApp",
+      both: "Both ways",
+    },
+    whatsappSide: "WhatsApp targets",
+    telegramSide: "Telegram chats",
+    noWhatsappTargets: "No WhatsApp targets \u2014 connect WhatsApp first",
+    noTelegramChats: "No Telegram chats \u2014 sync or add one first",
+    note: "Note",
+    enabledLabel: "Mirroring is on",
+    needBothSides: "Pick at least one target on each side",
+    searchPlaceholder: "Search links\u2026",
+    filter: { all: "All", enabled: "On", disabled: "Off" },
+    empty: "No links yet. Create one to start mirroring.",
+    noMatches: "No links match this filter",
+    deleteTitle: "Delete this link?",
+    deleteBody: "Messages will stop mirroring between {wa} and {tg}.",
+    deleted: "Link deleted",
+    updated: "Link updated",
+    enabled: "Mirroring on",
+    disabled: "Mirroring off",
+    toggle: "Toggle mirroring for {name}",
+    willCreate: {
+      one: "This creates 1 link",
+      other: "This creates {count} links",
+    },
+    savedCount: {
+      one: "1 link saved",
+      other: "{count} links saved",
+    },
+    savedPartial: "{count} saved, {failed} could not be created",
+    count: {
+      one: "1 link",
+      other: "{count} links",
+    },
+    mirrored: {
+      one: "1 message",
+      other: "{count} messages",
+    },
   },
 
   editor: {

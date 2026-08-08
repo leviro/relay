@@ -24,6 +24,8 @@ router.delete("/chats/:chatId", ctrl.deleteChat);
 
 // Mirroring rules
 router.get("/links", ctrl.getLinks);
+// Bulk first, so "bulk" is never read as a link id by the routes below.
+router.post("/links/bulk", ctrl.saveLinks);
 router.post("/links", ctrl.saveLink);
 router.patch("/links/:id", ctrl.patchLink);
 router.delete("/links/:id", ctrl.removeLink);
