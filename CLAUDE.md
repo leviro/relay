@@ -294,6 +294,26 @@ wrong, all of which were:
 The module is imported on first open, so it lands in its own ~13 KB gzipped
 chunk that an operator who never opens the picker never downloads.
 
+### Row details: one kit, one dialog per table
+
+Every table keeps its rows human — names, phone numbers, `@usernames` — and
+moves everything else (technical ids, full message text, errors, timestamps)
+into a details dialog opened by clicking the row.
+[client/src/components/DetailsModal.jsx](client/src/components/DetailsModal.jsx)
+is the whole vocabulary: `rowClickProps` (a target-side guard, so buttons,
+toggles, links and menus inside the row keep working; Enter/Space for
+keyboard), `CLICKABLE_ROW_CLASS`, `DetailsDialog`, `DetailRow` (LTR-pinned
+identifier + copy button, skips empty values), `DetailFacts` (label/value grid
+that skips empty values) and `DetailText` (full prose the table truncated).
+Labels come from the shared `details.*` locale group before a page grows its
+own. [client/src/components/JobDetails.jsx](client/src/components/JobDetails.jsx)
+is the shared dialog for anything shaped like a job DTO — Queue, Scheduled,
+the dashboard's upcoming table, and the Telegram Messages tab (through a
+field-name adapter) all open the same one. Rows whose click already *does*
+something (the personal-chats table selects the send target; the log-file list
+selects the file) keep that behaviour and get no dialog. When adding a table,
+use the kit; do not hand-roll another `<dialog>`.
+
 ### Recurring schedules: one row, not fifty
 
 `getUpcomingScheduled()` returns **one row per schedule** and attaches

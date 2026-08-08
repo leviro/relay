@@ -11,6 +11,15 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import ConnectionGate from "../components/ConnectionGate.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  DetailText,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
+import JobDetails from "../components/JobDetails.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
@@ -165,11 +174,41 @@ const STATUS_CLASSES = {
   cancelled: "badge-ghost",
 };
 
+/**
+ * Reshape a Telegram message DTO into the row shape `JobDetails` renders, so
+ * the Messages tab opens the exact dialog the Queue page shows for the same
+ * send — one vocabulary for "message details" everywhere.
+ */
+function messageAsJob(message) {
+  return {
+    platform: "telegram",
+    recipient_name: message.chatLabel,
+    recipient_phone: null,
+    jid: message.chatId,
+    job_id: message.jobId,
+    type: message.type,
+    text: message.text,
+    caption: message.caption,
+    status: message.status,
+    last_error: message.lastError,
+    source: message.source,
+    attempts: message.attempts,
+    max_attempts: message.maxAttempts,
+    schedule_at: message.scheduleAt,
+    processed_at: message.processedAt,
+    created_at: message.createdAt,
+  };
+}
+
 export default function Telegram() {
   const { t } = useTranslation();
   const chatModal = useRef(null);
   const linkModal = useRef(null);
+  const chatDetailsModal = useRef(null);
+  const messageDetailsModal = useRef(null);
   const { notify } = useToast();
+  const [chatDetails, setChatDetails] = useState(null);
+  const [messageDetails, setMessageDetails] = useState(null);
 
   const [account, setAccount] = useState(null);
   const [chats, setChats] = useState([]);
@@ -745,7 +784,14 @@ export default function Telegram() {
                   tableClassName="table table-zebra w-full"
                 >
                   {filteredChats.map((chat) => (
-                    <tr key={chat.chatId} className="hover">
+                    <tr
+                      key={chat.chatId}
+                      className={`hover ${CLICKABLE_ROW_CLASS}`}
+                      {...rowClickProps(() => {
+                        setChatDetails(chat);
+                        chatDetailsModal.current?.showModal();
+                      })}
+                    >
                       <td>
                         <div className="flex items-center gap-2">
                           <i
@@ -1210,7 +1256,14 @@ export default function Telegram() {
                 tableClassName="table table-zebra w-full"
               >
                 {messages.map((message) => (
-                  <tr key={message.jobId} className="hover">
+                  <tr
+                    key={message.jobId}
+                    className={`hover ${CLICKABLE_ROW_CLASS}`}
+                    {...rowClickProps(() => {
+                      setMessageDetails(messageAsJob(message));
+                      messageDetailsModal.current?.showModal();
+                    })}
+                  >
                     <td>
                       <p className="font-medium">{message.chatLabel}</p>
                       {message.isMirrored && (
@@ -1406,6 +1459,65 @@ export default function Telegram() {
             label={t("telegram.closeLinkForm")}
           />
         </dialog>
+
+        <DetailsDialog
+          modalRef={chatDetailsModal}
+          title={t("telegram.chatDetailsTitle")}
+          icon="fa-comments"
+        >
+          {chatDetails && (
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <i
+                  className={`fa-solid ${CHAT_TYPE_ICONS[chatDetails.type] || "fa-comment"} text-info`}
+                />
+                <span className="min-w-0 truncate">{chatDetails.label}</span>
+                <span className="badge badge-ghost badge-sm ms-auto">
+                  {t(`telegramChatType.${chatDetails.type}`, {
+                    defaultValue: chatDetails.type,
+                  })}
+                </span>
+              </p>
+
+              <div>
+                {chatDetails.username && (
+                  <DetailRow
+                    label={t("details.username")}
+                    value={`@${chatDetails.username}`}
+                  />
+                )}
+                <DetailRow
+                  label={t("details.technicalId")}
+                  value={chatDetails.chatId}
+                />
+              </div>
+
+              <DetailText
+                label={t("details.description")}
+                value={chatDetails.description}
+              />
+
+              <DetailFacts
+                items={[
+                  {
+                    label: t("telegram.members"),
+                    value: chatDetails.memberCount
+                      ? formatCount(chatDetails.memberCount)
+                      : null,
+                  },
+                  {
+                    label: t("telegram.added"),
+                    value: chatDetails.createdAt
+                      ? formatDateTime(chatDetails.createdAt)
+                      : null,
+                  },
+                ]}
+              />
+            </>
+          )}
+        </DetailsDialog>
+
+        <JobDetails modalRef={messageDetailsModal} job={messageDetails} />
       </div>
     </DashboardLayout>
   );

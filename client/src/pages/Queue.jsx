@@ -4,9 +4,14 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import InteractiveBuilder, {
   emptyInteractive,
 } from "../components/InteractiveBuilder.jsx";
+import JobDetails from "../components/JobDetails.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import MessagePreview, {
   PreviewFrame,
@@ -91,6 +96,8 @@ export default function Queue() {
   const [searchParams, setSearchParams] = useSearchParams();
   const modal = useRef(null);
   const editModal = useRef(null);
+  const detailsModal = useRef(null);
+  const [details, setDetails] = useState(null);
   const [editing, setEditing] = useState(null);
   const [editText, setEditText] = useState("");
   // A poll edited through a text box would silently lose its options, so the
@@ -198,6 +205,11 @@ export default function Queue() {
       tone: "danger",
     });
     if (accepted) await mutate(path, options, successMessage);
+  }
+
+  function openDetails(job) {
+    setDetails(job);
+    detailsModal.current?.showModal();
   }
 
   function openReschedule(job) {
@@ -407,6 +419,7 @@ export default function Queue() {
                   <JobRow
                     key={job.job_id}
                     job={job}
+                    onOpenDetails={() => openDetails(job)}
                     onCancel={() =>
                       confirmMutation({
                         title: job.recurrence
@@ -621,6 +634,8 @@ export default function Queue() {
           </div>
           <ModalBackdrop modalRef={editModal} label={t("queue.closeEdit")} />
         </dialog>
+
+        <JobDetails modalRef={detailsModal} job={details} />
       </div>
     </DashboardLayout>
   );
@@ -628,6 +643,7 @@ export default function Queue() {
 
 function JobRow({
   job,
+  onOpenDetails,
   onCancel,
   onDelete,
   onStatusDelete,
@@ -641,7 +657,10 @@ function JobRow({
 
   return (
     <>
-      <tr className="hover">
+      <tr
+        className={`hover ${CLICKABLE_ROW_CLASS}`}
+        {...rowClickProps(onOpenDetails)}
+      >
         <td className="hidden md:table-cell font-mono text-xs">
           <span className="badge badge-ghost">
             {job.job_id.substring(0, 8)}...
@@ -812,7 +831,7 @@ function JobRow({
         </td>
       </tr>
       {job.last_error && (
-        <tr>
+        <tr className={CLICKABLE_ROW_CLASS} {...rowClickProps(onOpenDetails)}>
           <td colSpan="8" className="text-error text-xs bg-error/10 py-2">
             <i className="fa-solid fa-triangle-exclamation me-2" />
             {t("queue.errorPrefix")} {job.last_error}

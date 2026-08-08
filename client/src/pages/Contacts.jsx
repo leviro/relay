@@ -3,6 +3,14 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  DetailText,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
@@ -116,6 +124,7 @@ export default function Contacts() {
   const uploadResultModal = useRef(null);
   const importSchemaModal = useRef(null);
   const channelModal = useRef(null);
+  const contactDetailsModal = useRef(null);
 
   const [contacts, setContacts] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -150,6 +159,7 @@ export default function Contacts() {
   const [memberSearch, setMemberSearch] = useState("");
 
   const [selectedChannel, setSelectedChannel] = useState(null);
+  const [contactDetails, setContactDetails] = useState(null);
 
   const [validating, setValidating] = useState(false);
   const [validatingId, setValidatingId] = useState(null);
@@ -396,6 +406,11 @@ export default function Contacts() {
     setValidatingId(id);
     const queued = await triggerValidation([id]);
     if (!queued) setValidatingId(null);
+  }
+
+  function openContactDetails(contact) {
+    setContactDetails(contact);
+    contactDetailsModal.current?.showModal();
   }
 
   function openEditModal(contact) {
@@ -840,7 +855,11 @@ export default function Contacts() {
                       tableClassName="table table-zebra w-full"
                     >
                       {visibleContacts.map((contact) => (
-                        <tr key={contactId(contact)} className="hover">
+                        <tr
+                          key={contactId(contact)}
+                          className={`hover ${CLICKABLE_ROW_CLASS}`}
+                          {...rowClickProps(() => openContactDetails(contact))}
+                        >
                           <td className="font-bold flex items-center gap-2 max-w-[180px] truncate">
                             <div className="avatar placeholder">
                               <div className="bg-primary text-primary-content rounded-full w-8 flex items-center justify-center">
@@ -1650,6 +1669,65 @@ export default function Contacts() {
             label={t("contacts.closeChannelDetails")}
           />
         </dialog>
+
+        <DetailsDialog
+          modalRef={contactDetailsModal}
+          title={t("contacts.detailsTitle")}
+          icon="fa-address-book"
+          actions={
+            contactDetails && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm gap-2"
+                onClick={() => {
+                  contactDetailsModal.current?.close();
+                  openEditModal(contactDetails);
+                }}
+              >
+                <i className="fa-solid fa-pen" />
+                {t("common.edit")}
+              </button>
+            )
+          }
+        >
+          {contactDetails && (
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <span className="min-w-0 truncate">{contactDetails.name}</span>
+                <span className="ms-auto">
+                  <ValidationBadge validated={contactDetails.validated} />
+                </span>
+              </p>
+
+              <DetailRow
+                label={t("contacts.phone")}
+                value={contactPhone(contactDetails)}
+              />
+
+              <DetailText
+                label={t("contacts.notes")}
+                value={contactDetails.notes}
+              />
+
+              <DetailFacts
+                items={[
+                  {
+                    label: t("details.created"),
+                    value: contactDetails.created_at
+                      ? formatDateTime(contactDetails.created_at)
+                      : null,
+                  },
+                  {
+                    label: t("details.updated"),
+                    value: contactDetails.updatedAt
+                      ? formatDateTime(contactDetails.updatedAt)
+                      : null,
+                  },
+                ]}
+              />
+            </>
+          )}
+        </DetailsDialog>
       </div>
     </DashboardLayout>
   );

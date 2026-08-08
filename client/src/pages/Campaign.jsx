@@ -3,6 +3,14 @@ import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  DetailText,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
@@ -74,8 +82,10 @@ export default function Campaign() {
   const modal = useRef(null);
   const workingHoursModal = useRef(null);
   const revisionModal = useRef(null);
+  const detailsModal = useRef(null);
   const { confirm } = useAppDialog();
   const { notify } = useToast();
+  const [details, setDetails] = useState(null);
   const [revision, setRevision] = useState(null);
   const [revisionText, setRevisionText] = useState("");
   const [data, setData] = useState({
@@ -594,7 +604,14 @@ export default function Campaign() {
                   progress[campaign.id]?.progress ??
                   (campaign.status === "done" ? 100 : 0);
                 return (
-                  <tr key={campaign.id} className="hover">
+                  <tr
+                    key={campaign.id}
+                    className={`hover ${CLICKABLE_ROW_CLASS}`}
+                    {...rowClickProps(() => {
+                      setDetails(campaign);
+                      detailsModal.current?.showModal();
+                    })}
+                  >
                     <td>
                       <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-sm shrink-0">
@@ -1374,6 +1391,116 @@ export default function Campaign() {
             label={t("campaign.closeEdit")}
           />
         </dialog>
+
+        <DetailsDialog
+          modalRef={detailsModal}
+          title={t("campaign.detailsTitle")}
+          icon="fa-bullhorn"
+        >
+          {details && (
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <i
+                  className={`fa-brands ${details.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"}`}
+                />
+                <span className="min-w-0 truncate">{details.name}</span>
+                <span
+                  className={`badge badge-sm ms-auto ${STATUS_BADGE[details.status] || "badge-ghost"}`}
+                >
+                  {t(`campaignStatus.${details.status}`, {
+                    defaultValue: details.status,
+                  })}
+                </span>
+              </p>
+
+              <DetailRow label={t("details.technicalId")} value={details.id} />
+
+              <DetailText
+                label={t("details.description")}
+                value={details.description}
+              />
+              <DetailText label={t("details.message")} value={details.text} />
+              <DetailText
+                label={t("details.caption")}
+                value={details.caption}
+              />
+
+              <DetailFacts
+                items={[
+                  {
+                    label: t("details.platform"),
+                    value:
+                      details.platform === "telegram"
+                        ? `Telegram — ${
+                            details.telegramIdentity === "personal"
+                              ? t("campaign.personalAccount")
+                              : t("campaign.bot")
+                          }`
+                        : "WhatsApp",
+                  },
+                  {
+                    label: t("details.type"),
+                    value: t(`messageType.${details.messageType}`, {
+                      defaultValue: details.messageType,
+                    }),
+                  },
+                  {
+                    label: t("campaign.recipients"),
+                    value: (
+                      <>
+                        <span dir="ltr">
+                          {formatCount(details.sentCount || 0)} /{" "}
+                          {formatCount(details.totalRecipients || 0)}
+                        </span>
+                        {details.failedCount > 0 && (
+                          <span className="text-error ms-1">
+                            (
+                            {t("campaign.failedCount", {
+                              count: details.failedCount,
+                            })}
+                            )
+                          </span>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    label: t("details.template"),
+                    value: details.templateId
+                      ? t("campaign.pinnedTo", {
+                          version: formatCount(details.templateVersion),
+                          template:
+                            data.templates.find(
+                              (entry) => entry.id === details.templateId,
+                            )?.name ?? t("campaign.deletedTemplate"),
+                        })
+                      : null,
+                  },
+                  {
+                    label: t("details.scheduledFor"),
+                    value: details.scheduledStartTime
+                      ? formatDateTime(details.scheduledStartTime)
+                      : null,
+                  },
+                  {
+                    label: t("details.created"),
+                    value: details.createdAt
+                      ? `${formatDateTime(details.createdAt)}${
+                          details.createdBy ? ` — ${details.createdBy}` : ""
+                        }`
+                      : null,
+                  },
+                  {
+                    label: t("details.updated"),
+                    value: details.updatedAt
+                      ? formatDateTime(details.updatedAt)
+                      : null,
+                  },
+                ]}
+              />
+            </>
+          )}
+        </DetailsDialog>
       </div>
     </DashboardLayout>
   );

@@ -2,6 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
+import {
+  CLICKABLE_ROW_CLASS,
+  DetailFacts,
+  DetailRow,
+  DetailsDialog,
+  rowClickProps,
+} from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -237,15 +244,6 @@ export default function Mirroring() {
     editModal.current?.showModal();
   }
 
-  async function copyValue(value) {
-    try {
-      await navigator.clipboard.writeText(value);
-      notify(t("mirroring.copied"), "success");
-    } catch {
-      notify(t("mirroring.copyFailed"), "error");
-    }
-  }
-
   const columns = [
     { key: "rule", label: t("mirroring.rule") },
     { key: "shape", label: t("mirroring.shape") },
@@ -328,20 +326,8 @@ export default function Mirroring() {
               {visible.map((link) => (
                 <tr
                   key={link.id}
-                  tabIndex={0}
-                  className={`cursor-pointer transition-colors hover:bg-base-200/40 ${link.enabled ? "" : "opacity-60"}`}
-                  onClick={(event) => {
-                    // The buttons, the toggle and its label keep their own
-                    // actions; anywhere else on the row opens the details.
-                    if (event.target.closest("button, input, label, a")) return;
-                    openDetails(link);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    openDetails(link);
-                  }}
+                  className={`${CLICKABLE_ROW_CLASS} ${link.enabled ? "" : "opacity-60"}`}
+                  {...rowClickProps(() => openDetails(link))}
                 >
                   <td>
                     <div className="flex min-w-0 items-center gap-2">
@@ -625,170 +611,117 @@ export default function Mirroring() {
         </div>
         <ModalBackdrop />
       </dialog>
-      <dialog ref={detailsModal} className="modal modal-bottom sm:modal-middle">
-        <div className="modal-box max-w-lg">
-          {details && (
+      <DetailsDialog
+        modalRef={detailsModal}
+        title={t("mirroring.detailsTitle")}
+        icon="fa-right-left"
+        actions={
+          details && (
             <>
-              <h3 className="flex items-center gap-2 text-lg font-bold">
-                <i className="fa-solid fa-right-left text-primary" />
-                {t("mirroring.detailsTitle")}
-              </h3>
-
-              <div className="mt-4 space-y-3">
-                <section className="rounded-box border border-base-300 p-3">
-                  <p className="mb-2 flex items-center gap-2 text-sm font-medium">
-                    <i className="fa-brands fa-whatsapp text-success" />
-                    <span className="min-w-0 truncate">{details.waLabel}</span>
-                    <span className="badge badge-ghost badge-sm ms-auto">
-                      {t(`chatKind.${details.waKind}`, {
-                        defaultValue: details.waKind,
-                      })}
-                    </span>
-                  </p>
-                  {details.waPhone && (
-                    <DetailRow
-                      label={t("mirroring.phone")}
-                      value={details.waPhone}
-                      onCopy={copyValue}
-                    />
-                  )}
-                  <DetailRow
-                    label={t("mirroring.technicalId")}
-                    value={details.waJid}
-                    onCopy={copyValue}
-                  />
-                </section>
-
-                <p className="text-center text-sm text-primary">
-                  <i
-                    className={`fa-solid ${DIRECTION_ICONS[details.direction]} me-2`}
-                  />
-                  {t(`mirroring.directions.${details.direction}`)}
-                </p>
-
-                <section className="rounded-box border border-base-300 p-3">
-                  <p className="mb-2 flex items-center gap-2 text-sm font-medium">
-                    <i className="fa-brands fa-telegram text-info" />
-                    <span className="min-w-0 truncate">
-                      {details.telegramLabel}
-                    </span>
-                    <span className="badge badge-ghost badge-sm ms-auto">
-                      {t(`chatKind.${details.telegramKind}`, {
-                        defaultValue: details.telegramKind,
-                      })}
-                    </span>
-                  </p>
-                  {details.telegramUsername && (
-                    <DetailRow
-                      label={t("mirroring.username")}
-                      value={details.telegramUsername}
-                      onCopy={copyValue}
-                    />
-                  )}
-                  <DetailRow
-                    label={t("mirroring.technicalId")}
-                    value={details.telegramChatId}
-                    onCopy={copyValue}
-                  />
-                </section>
-
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-box bg-base-200/50 p-3 text-sm">
-                  <span className="opacity-60">
-                    {t("mirroring.stateLabel")}
-                  </span>
-                  <span>
-                    {details.enabled
-                      ? t("mirroring.filter.enabled")
-                      : t("mirroring.filter.disabled")}
-                  </span>
-                  <span className="opacity-60">{t("mirroring.activity")}</span>
-                  <span>
-                    {t("mirroring.mirrored", { count: details.mirroredCount })}
-                  </span>
-                  <span className="opacity-60">
-                    {t("mirroring.lastMirrored")}
-                  </span>
-                  <span>
-                    {details.lastMirroredAt
-                      ? formatDateTime(details.lastMirroredAt)
-                      : t("mirroring.notYet")}
-                  </span>
-                  <span className="opacity-60">{t("mirroring.created")}</span>
-                  <span>
-                    {formatDateTime(details.createdAt)}
-                    {details.createdBy ? ` \u2014 ${details.createdBy}` : ""}
-                  </span>
-                  {details.note && (
-                    <>
-                      <span className="opacity-60">{t("mirroring.note")}</span>
-                      <span className="min-w-0 break-words">
-                        {details.note}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="modal-action">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm text-error gap-2"
-                  onClick={() => {
-                    detailsModal.current?.close();
-                    remove(details);
-                  }}
-                >
-                  <i className="fa-solid fa-trash" />
-                  {t("common.delete")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm gap-2"
-                  onClick={() => editFromDetails(details)}
-                >
-                  <i className="fa-solid fa-pen" />
-                  {t("common.edit")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => detailsModal.current?.close()}
-                >
-                  {t("common.close")}
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm text-error gap-2"
+                onClick={() => {
+                  detailsModal.current?.close();
+                  remove(details);
+                }}
+              >
+                <i className="fa-solid fa-trash" />
+                {t("common.delete")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm gap-2"
+                onClick={() => editFromDetails(details)}
+              >
+                <i className="fa-solid fa-pen" />
+                {t("common.edit")}
+              </button>
             </>
-          )}
-        </div>
-        <ModalBackdrop />
-      </dialog>
-    </DashboardLayout>
-  );
-}
-
-/**
- * One labelled identifier with its copy button. The value is LTR always —
- * phone numbers, JIDs and @usernames are unreadable when bidi-reordered.
- *
- * @param {{label: string, value: string, onCopy: (value: string) => void}} props
- */
-function DetailRow({ label, value, onCopy }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-2 py-0.5">
-      <span className="w-24 shrink-0 text-xs opacity-60">{label}</span>
-      <code className="min-w-0 flex-1 truncate text-xs" dir="ltr">
-        {value}
-      </code>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs btn-square"
-        aria-label={t("common.copy")}
-        onClick={() => onCopy(value)}
+          )
+        }
       >
-        <i className="fa-regular fa-copy text-xs" />
-      </button>
-    </div>
+        {details && (
+          <>
+            <section className="rounded-box border border-base-300 p-3">
+              <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <i className="fa-brands fa-whatsapp text-success" />
+                <span className="min-w-0 truncate">{details.waLabel}</span>
+                <span className="badge badge-ghost badge-sm ms-auto">
+                  {t(`chatKind.${details.waKind}`, {
+                    defaultValue: details.waKind,
+                  })}
+                </span>
+              </p>
+              <DetailRow label={t("mirroring.phone")} value={details.waPhone} />
+              <DetailRow
+                label={t("mirroring.technicalId")}
+                value={details.waJid}
+              />
+            </section>
+
+            <p className="text-center text-sm text-primary">
+              <i
+                className={`fa-solid ${DIRECTION_ICONS[details.direction]} me-2`}
+              />
+              {t(`mirroring.directions.${details.direction}`)}
+            </p>
+
+            <section className="rounded-box border border-base-300 p-3">
+              <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <i className="fa-brands fa-telegram text-info" />
+                <span className="min-w-0 truncate">
+                  {details.telegramLabel}
+                </span>
+                <span className="badge badge-ghost badge-sm ms-auto">
+                  {t(`chatKind.${details.telegramKind}`, {
+                    defaultValue: details.telegramKind,
+                  })}
+                </span>
+              </p>
+              <DetailRow
+                label={t("mirroring.username")}
+                value={details.telegramUsername}
+              />
+              <DetailRow
+                label={t("mirroring.technicalId")}
+                value={details.telegramChatId}
+              />
+            </section>
+
+            <DetailFacts
+              items={[
+                {
+                  label: t("mirroring.stateLabel"),
+                  value: details.enabled
+                    ? t("mirroring.filter.enabled")
+                    : t("mirroring.filter.disabled"),
+                },
+                {
+                  label: t("mirroring.activity"),
+                  value: t("mirroring.mirrored", {
+                    count: details.mirroredCount,
+                  }),
+                },
+                {
+                  label: t("mirroring.lastMirrored"),
+                  value: details.lastMirroredAt
+                    ? formatDateTime(details.lastMirroredAt)
+                    : t("mirroring.notYet"),
+                },
+                {
+                  label: t("mirroring.created"),
+                  value: `${formatDateTime(details.createdAt)}${
+                    details.createdBy ? ` \u2014 ${details.createdBy}` : ""
+                  }`,
+                },
+                { label: t("mirroring.note"), value: details.note },
+              ]}
+            />
+          </>
+        )}
+      </DetailsDialog>
+    </DashboardLayout>
   );
 }
 
