@@ -40,6 +40,7 @@ function statusIcon(status) {
 /** What each session command reports on success, in the user's language. */
 const SESSION_ACTION_MESSAGES = {
   "/session/connect": "session.connectStarted",
+  "/session/reconnect": "session.reconnectStarted",
   "/session/logout": "session.loggedOut",
   "/session/refresh": "session.refreshRequested",
 };
@@ -207,6 +208,30 @@ export default function Session() {
                           : t("common.unknown")}
                       </span>
                     </div>
+                    {/* Reported by the worker from the socket it actually
+                        built, not read back from the settings — and a proxy
+                        that cannot be reached fails the connect outright, so
+                        "connected" here means the traffic really went through
+                        it. */}
+                    {state.proxy && (
+                      <div className="flex items-center gap-3">
+                        <i
+                          className={`fa-solid ${state.proxy.enabled ? "fa-shield-halved text-success" : "fa-globe text-base-content/50"}`}
+                        />
+                        <span className="font-semibold">
+                          {t("session.connectionRoute")}
+                        </span>
+                        {state.proxy.enabled ? (
+                          <code dir="ltr" className="min-w-0 truncate text-sm">
+                            {state.proxy.urlMasked}
+                          </code>
+                        ) : (
+                          <span className="text-sm">
+                            {t("session.routeDirect")}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {(sync.isSyncing ||
                     (sync.isComplete && sync.contactsCount > 0)) && (
@@ -295,6 +320,21 @@ export default function Session() {
                     )}
                   </button>
                 )}
+                {/* Keeps the pairing — no QR afterwards. This is how a changed
+                    connection setting (a new proxy) reaches a live session,
+                    since Connect is a no-op while connected. */}
+                <button
+                  type="button"
+                  className="btn btn-ghost gap-2"
+                  onClick={() =>
+                    perform("/session/reconnect", t("session.reconnectFailed"))
+                  }
+                  disabled={loading || state.status === "logged_out"}
+                  title={t("session.reconnectHint")}
+                >
+                  <i className="fa-solid fa-rotate" />
+                  {t("session.reconnect")}
+                </button>
                 <button
                   type="button"
                   className="btn btn-ghost gap-2"

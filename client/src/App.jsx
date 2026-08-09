@@ -19,10 +19,12 @@ const Backups = lazy(() => import("./pages/Backups.jsx"));
 const Calendar = lazy(() => import("./pages/Calendar.jsx"));
 const Campaign = lazy(() => import("./pages/Campaign.jsx"));
 const Compose = lazy(() => import("./pages/Compose.jsx"));
+const ConnectionProxy = lazy(() => import("./pages/ConnectionProxy.jsx"));
 const Contacts = lazy(() => import("./pages/Contacts.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Gallery = lazy(() => import("./pages/Gallery.jsx"));
 const Mirroring = lazy(() => import("./pages/Mirroring.jsx"));
+const Notifications = lazy(() => import("./pages/Notifications.jsx"));
 const Logs = lazy(() => import("./pages/Logs.jsx"));
 const Queue = lazy(() => import("./pages/Queue.jsx"));
 const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
@@ -74,6 +76,11 @@ export default function App() {
               <Route path="/templates/quick" element={<QuickTemplates />} />
               <Route path="/api-access" element={<ApiAccess />} />
               <Route path="/backups" element={<Backups />} />
+              <Route path="/settings/proxy" element={<ConnectionProxy />} />
+              <Route
+                path="/settings/notifications"
+                element={<Notifications />}
+              />
               <Route path="/webhooks" element={<Webhooks />} />
               <Route path="/session" element={<Session />} />
               <Route path="/queue" element={<Queue />} />

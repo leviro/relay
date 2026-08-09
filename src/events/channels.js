@@ -45,6 +45,10 @@ export const CHANNELS = {
 
   // Worker → API: a scheduled or manual backup started, finished or failed
   BACKUP_PROGRESS: "backup:progress",
+
+  // Either process → API: a notification for the bell, the browser popup and
+  // (when configured) FCM. Published by src/services/notifications.js.
+  NOTIFICATION_NEW: "notify:new",
 };
 
 /**
@@ -54,6 +58,9 @@ export const CHANNELS = {
  */
 export const COMMANDS = {
   CONNECT: "wa:cmd:connect",
+  // Drop the live socket and open a new one, keeping the pairing — how a
+  // settings change (a new proxy) reaches an already-connected session.
+  RECONNECT: "wa:cmd:reconnect",
   TELEGRAM_SYNC: "tg:cmd:sync",
   LOGOUT: "wa:cmd:logout",
   REFRESH: "wa:cmd:refresh",

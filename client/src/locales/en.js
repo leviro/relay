@@ -114,6 +114,8 @@ export default {
     mirroring: "Mirroring",
     apiAccess: "API Access",
     backups: "Backups",
+    connectionProxy: "Connection proxy",
+    notifications: "Notifications",
     webhooks: "Webhooks",
     logs: "Logs",
     settings: "Settings",
@@ -1042,22 +1044,105 @@ export default {
     viewAll: "View All",
   },
 
-  settings: {
-    proxyTitle: "Connection proxy",
-    proxySubtitle:
-      "Route the WhatsApp connection through a proxy so it opens from a different IP address.",
-    proxyOnLabel: "WhatsApp connects through a proxy",
-    proxyOffLabel: "WhatsApp connects directly (no proxy)",
-    proxyAddLabel: "Proxy address",
-    proxyChangeLabel: "Change the proxy address",
-    proxyExamples:
+  notifications: {
+    title: "Notifications",
+    bell: "Notifications",
+    bellWithCount: {
+      one: "Notifications, 1 unread",
+      other: "Notifications, {count} unread",
+    },
+    unread: "Unread",
+    empty: "Nothing yet.",
+    settingsTitle: "Notifications",
+    settingsSubtitle: "Choose what you are told about, and how.",
+    popupsTitle: "Desktop popups",
+    popupsHint:
+      "Show a popup outside the browser when something happens. Failures pop while you are working; everything else waits until the tab is in the background.",
+    permission: {
+      default: "Not asked yet.",
+      granted: "Popups are allowed.",
+      denied: "Popups are blocked.",
+      unsupported: "This browser cannot show popups.",
+    },
+    enablePopups: "Allow popups",
+    permissionGranted: "Popups enabled.",
+    permissionDenied: "Popups blocked \u2014 the bell still counts everything.",
+    deniedHint:
+      "Your browser is blocking popups for this site. Change it in the site settings next to the address bar.",
+    counterAlways:
+      "The bell counter in the header always works, with or without popups.",
+    pushTitle: "Push (tab closed)",
+    pushHint:
+      "Optional. With a Firebase project, notifications also arrive when no tab is open.",
+    pushOn: "Push is set up",
+    pushOff: "Push is not set up",
+    pushDevices: {
+      one: "1 device registered",
+      other: "{count} devices registered",
+    },
+    pushSetupHint:
+      "Everything else works without this. See docs/NOTIFICATIONS.md to set up a Firebase project.",
+    typesTitle: "What to notify me about",
+    typesHint: "Switching one off hides it from the bell and the popups alike.",
+    group: {
+      connection: "Connection",
+      messages: "Messages",
+      campaigns: "Campaigns",
+      problems: "Problems",
+    },
+    clearAll: "Clear all notifications",
+    cleared: "Notifications cleared.",
+  },
+  notificationType: {
+    session: {
+      connected: "WhatsApp connected",
+      disconnected: "WhatsApp disconnected",
+      qr: "QR code ready to scan",
+    },
+    proxy: { failed: "Proxy problem" },
+    campaign: {
+      started: "Campaign started",
+      completed: "Campaign finished",
+    },
+    message: { sent: "Message sent", failed: "Message failed" },
+    api: { error: "API error" },
+    system: { error: "App error" },
+  },
+  proxy: {
+    title: "Connection proxy",
+    subtitle:
+      "Send the WhatsApp connection through a proxy so it opens from a different IP address.",
+    setupTitle: "Proxy address",
+    onLabel: "WhatsApp connects through a proxy",
+    offLabel: "WhatsApp connects directly (no proxy)",
+    addLabel: "Proxy address",
+    changeLabel: "Change the proxy address",
+    examples:
       "Examples: socks5://user:pass@1.2.3.4:1080  or  http://1.2.3.4:3128",
-    proxyRemove: "Remove",
-    proxyRemoved: "Proxy removed — WhatsApp will connect directly.",
-    proxySaved: "Proxy saved.",
-    proxyReconnect: "Reconnect WhatsApp",
-    proxyReconnecting: "Reconnecting — watch the Connections page.",
-    proxyApplyHint: "Changes apply the next time WhatsApp connects.",
+    remove: "Remove",
+    removed: "Proxy removed \u2014 WhatsApp will connect directly.",
+    saved: "Proxy saved. Reconnect to start using it.",
+    test: "Test the saved proxy",
+    testTyped: "Test this address",
+    checkTitle: "Where does the connection come out?",
+    checkHint:
+      "Checks the public IP address twice \u2014 through the proxy, and straight from this server \u2014 so you can see they are different.",
+    checkEmpty: "Run the test to see both addresses.",
+    ipThroughProxy: "Through the proxy",
+    ipDirect: "This server, without a proxy",
+    none: "Not available",
+    verdictWorking: "The proxy works. WhatsApp will connect from {ip}.",
+    verdictSameIp:
+      "The proxy answered, but it comes out on the same address as this server \u2014 so the IP does not actually change.",
+    verdictFailed: "Could not connect through the proxy: {error}",
+    verdictNoProxy:
+      "No proxy is set, so WhatsApp connects straight from this server.",
+    reconnect: "Reconnect WhatsApp now",
+    reconnecting: "Reconnecting \u2014 watch the Connections page.",
+    applyHint:
+      "A saved proxy starts being used the next time WhatsApp connects.",
+  },
+  settings: {
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",
@@ -1089,14 +1174,6 @@ export default {
     confirmWithPassword: "Confirm with password",
     usernameTooShort: "Username must be at least {count} characters",
     closeUsernameForm: "Close username form",
-    connectedAccounts: "Connected Accounts",
-    connectedAccountsHint: "Which messaging accounts this app can send from.",
-    manageConnections: "Manage connections",
-    whatsAppRequired: "Required to compose or schedule WhatsApp messages.",
-    telegramBotHint:
-      "Token-controlled \u2014 good for queued, unattended sends.",
-    telegramPersonalHint:
-      "Sends from a real account, to its own chats and channels.",
     aboutTitle: "About WhatsApp Scheduler",
     aboutBody:
       "WhatsApp Scheduler is a production-ready messaging system built with Baileys v7. It provides a secure admin panel for managing WhatsApp sessions and scheduling messages.",
@@ -1320,6 +1397,13 @@ export default {
 
   session: {
     connectStarted: "Connection started. Watch for the QR code.",
+    reconnect: "Reconnect",
+    reconnectHint:
+      "Close the connection and open it again, keeping this account paired. Use this after changing the proxy.",
+    reconnectStarted: "Reconnecting\u2026",
+    reconnectFailed: "Could not reconnect",
+    connectionRoute: "Connects from:",
+    routeDirect: "This server (no proxy)",
     loggedOut: "Session logged out and deleted.",
     refreshRequested: "Refresh requested",
     subtitle:

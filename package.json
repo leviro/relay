@@ -60,6 +60,7 @@
     "express-rate-limit": "^8.6.1",
     "express-validator": "^7.3.2",
     "file-type": "^22.0.1",
+    "firebase": "^12.17.1",
     "fullcalendar": "^7.0.2",
     "google-libphonenumber": "^3.2.46",
     "helmet": "^8.3.0",

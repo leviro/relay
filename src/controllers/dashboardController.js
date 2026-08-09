@@ -44,6 +44,7 @@ import apiTokens from "../services/apiTokens.js";
 import {
   describeWaProxy,
   encryptProxyUrl,
+  testProxyConnection,
 } from "../services/connectionProxy.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
@@ -1373,6 +1374,23 @@ export async function updateConnectionProxy(req, res) {
 }
 
 /**
+ * POST /settings/proxy/test — prove where the connection comes out.
+ *
+ * Reports the public IP seen through the proxy and the server's own, so the
+ * operator can compare them. An address in the body is tested instead of the
+ * saved one, which is how a proxy can be checked before committing to it.
+ */
+export async function testConnectionProxy(req, res) {
+  try {
+    const result = await testProxyConnection(req.body?.url);
+    return sendSuccess(res, result);
+  } catch (error) {
+    logger.error({ err: error }, "Proxy test failed");
+    return sendError(res, error, 400);
+  }
+}
+
+/**
  * GET /api-access - API Access management page
  */
 export async function showApiAccess(req, res) {
@@ -1400,5 +1418,6 @@ export default {
   deleteLogFile,
   showSettings,
   updateConnectionProxy,
+  testConnectionProxy,
   showApiAccess,
 };

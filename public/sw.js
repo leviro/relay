@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "wa-scheduler";
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const SHELL_CACHE = `${CACHE_PREFIX}-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `${CACHE_PREFIX}-assets-${CACHE_VERSION}`;
 const APP_SHELL = "/app/index.html";
@@ -128,4 +128,69 @@ self.addEventListener("fetch", (event) => {
   ) {
     event.respondWith(staleWhileRevalidate(request));
   }
+});
+
+/**
+ * Push notifications.
+ *
+ * FCM `data`-only messages arrive here as an ordinary Push API event, so this
+ * renders them itself rather than importing the Firebase SDK into the worker.
+ * That keeps the whole feature CDN-free (the app's CSP has no CDN, and it is
+ * expected to run on a LAN) and means one service worker instead of two.
+ *
+ * Rendering here is also what puts the app's own icon and name on every
+ * notification — a browser default would otherwise show the origin.
+ */
+const NOTIFICATION_ICON = "/images/pwa-icon-192.png";
+const APP_NAME = "WA Scheduler";
+
+self.addEventListener("push", (event) => {
+  if (!event.data) return;
+
+  let payload = {};
+  try {
+    const parsed = event.data.json();
+    // FCM nests its own; a bare push (or a test) may not.
+    payload = parsed.data ?? parsed ?? {};
+  } catch {
+    payload = { body: event.data.text() };
+  }
+
+  const title = payload.title || APP_NAME;
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: payload.body || "",
+      icon: NOTIFICATION_ICON,
+      badge: NOTIFICATION_ICON,
+      // Same type replaces the previous one rather than stacking: ten failed
+      // sends should leave one notification saying so, not ten.
+      tag: payload.type || "wa-scheduler",
+      renotify: true,
+      data: { link: payload.link || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const link = event.notification.data?.link || "/";
+  const target = new URL(link, self.location.origin).href;
+
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      // Focus an open dashboard rather than opening a second one.
+      for (const client of windows) {
+        if (client.url.startsWith(self.location.origin)) {
+          await client.focus();
+          if ("navigate" in client) await client.navigate(target);
+          return;
+        }
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
 });

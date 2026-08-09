@@ -12,6 +12,7 @@ import { useTranslation } from "../lib/i18n.jsx";
 import { LocalizedErrorBoundary } from "./ErrorBoundary.jsx";
 import LanguageToggle from "./LanguageToggle.jsx";
 import MobileBottomNav from "./MobileBottomNav.jsx";
+import NotificationBell from "./NotificationBell.jsx";
 import PageLoader from "./PageLoader.jsx";
 import Sidebar from "./Sidebar.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
@@ -203,6 +204,7 @@ function DashboardShell({ children }) {
                   </span>
                 </span>
               </Link>
+              <NotificationBell />
               <LanguageToggle compact className="navbar-action" />
               <ThemeToggle compact className="navbar-action" />
               <button

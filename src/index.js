@@ -46,17 +46,22 @@ import dashboardRoutes from "./routes/dashboard.js";
 import docsRoutes from "./routes/docs.js";
 import galleryRoutes from "./routes/gallery.js";
 import mediaRoutes from "./routes/media.js";
+import notificationsRoutes from "./routes/notifications.js";
 import sessionRoutes from "./routes/session.js";
 import telegramRoutes from "./routes/telegram.js";
 import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
 import webhooksRoutes from "./routes/webhooks.js";
 import { ensureAdminExists } from "./services/auth.js";
+import { setNotificationPublisher } from "./services/notifications.js";
 import { setConnectionState, setSyncState } from "./services/sessionState.js";
 
 // Exported for use in controllers
 export let io = null;
 let eventSubscriber = null;
+// A second client, because a subscribed ioredis connection cannot publish —
+// and the API raises its own notifications (an API-key error, a 500).
+let notificationPublisher = null;
 let embeddedWorkerRuntime = null;
 let shuttingDown = false;
 
@@ -85,7 +90,19 @@ app.use(
         fontSrc: ["'self'", "data:"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
-        connectSrc: ["'self'", "ws:", "wss:", "https://api.country.is"],
+        connectSrc: [
+          "'self'",
+          "ws:",
+          "wss:",
+          "https://api.country.is",
+          // Firebase Cloud Messaging, used only when an operator configures
+          // push. Listing the endpoints does not load anything — without a
+          // Firebase project the SDK is never even imported — but the policy
+          // has to permit them or registration fails with an opaque error.
+          "https://fcmregistrations.googleapis.com",
+          "https://firebaseinstallations.googleapis.com",
+          "https://fcm.googleapis.com",
+        ],
       },
     },
   }),
@@ -206,6 +223,7 @@ app.use("/api/templates", templatesMgRoutes);
 app.use("/api/telegram", telegramRoutes);
 app.use("/api/backups", backupsRoutes);
 app.use("/api/webhooks", webhooksRoutes);
+app.use("/api/notifications", notificationsRoutes);
 app.use("/api/v1", apiRoutes);
 app.use("/api", dashboardRoutes);
 
@@ -355,6 +373,8 @@ async function start() {
           /* ignore parse errors */
         }
       });
+      notificationPublisher = createRedisPubSub();
+      setNotificationPublisher(notificationPublisher);
       logger.info("Redis Pub/Sub bridge to Socket.io started");
     } catch (redisErr) {
       logger.warn(
@@ -404,7 +424,10 @@ async function shutdown(signal) {
   shuttingDown = true;
   logger.info({ signal }, "API shutting down gracefully...");
 
-  const results = await Promise.allSettled([eventSubscriber?.quit()]);
+  const results = await Promise.allSettled([
+    eventSubscriber?.quit(),
+    notificationPublisher?.quit(),
+  ]);
   for (const result of results) {
     if (result.status === "rejected") {
       logger.warn({ err: result.reason }, "A network listener failed to close");

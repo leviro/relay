@@ -55,6 +55,29 @@ const SettingsSchema = new Schema(
       initialized: { type: Boolean, default: false },
       urlEncrypted: { type: String, default: "" },
     },
+
+    // Which notification types are switched on. A Map rather than fixed keys
+    // so adding a type to `notificationEvents.js` needs no migration; an
+    // absent key falls back to that file's default.
+    notifications: {
+      types: { type: Map, of: Boolean, default: () => ({}) },
+    },
+
+    // Firebase Cloud Messaging, for notifications that arrive when no tab is
+    // open. Entirely optional — the feed, the bell and in-page popups work
+    // without any of this. `privateKeyEncrypted` is the service account's key
+    // (AES-256-GCM, purpose "fcm-private-key"); `webConfig` is the public
+    // browser-side config, which is not secret and is served to the client.
+    push: {
+      fcm: {
+        enabled: { type: Boolean, default: false },
+        projectId: { type: String, default: "" },
+        clientEmail: { type: String, default: "" },
+        privateKeyEncrypted: { type: String, default: "", select: false },
+        vapidKey: { type: String, default: "" },
+        webConfig: { type: Schema.Types.Mixed, default: {} },
+      },
+    },
   },
   { timestamps: true },
 );
