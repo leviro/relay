@@ -39,10 +39,18 @@ import { createLogger } from "../lib/logger.js";
 import { cachedRasterImage } from "../lib/profileImage.js";
 import { maskProxyUrl } from "../lib/proxyUrl.js";
 import {
+  contactWriteTarget,
   isIndividualJid,
   pushNameUpdate,
   resolveContactIdentity,
 } from "../lib/waContactIdentity.js";
+import {
+  buildGroupUpdate,
+  groupUpdatePipeline,
+  isSelfParticipant,
+  participantLabel,
+  selfIdentityKeys,
+} from "../lib/waGroupIdentity.js";
 import { WaSessionDecryptionError } from "../lib/waSessionCrypto.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { WaChannel } from "../models/WaChannel.js";
@@ -1745,7 +1753,17 @@ async function createConnection(manual = true) {
     }
   });
 
-  // Handle groups update
+  // A group this account was just added to, or just created. Baileys emits
+  // this with full metadata; without a listener a new group stayed invisible
+  // until the next `groupFetchAllParticipating()`.
+  sock.ev.on("groups.upsert", (groups) => {
+    if (connectionGeneration !== sessionGeneration) return;
+    void trackDirectoryWrite(updateGroups(groups));
+  });
+
+  // `groups.update` is a `Partial<GroupMetadata>` — `{id, subject}` for a
+  // rename, `{id, announce}` for a permission flip — never a fresh copy.
+  // `updateGroups` writes only the fields it carried; see waGroupIdentity.js.
   sock.ev.on("groups.update", (groups) => {
     if (connectionGeneration !== sessionGeneration) return;
     void trackDirectoryWrite(updateGroups(groups));
@@ -1756,8 +1774,35 @@ async function createConnection(manual = true) {
     "group-participants.update",
     async ({ id, participants, action }) => {
       if (connectionGeneration !== sessionGeneration) return;
-      logger.info(`Group ${id}: ${action} - ${participants.join(", ")}`);
-      logEvent("group_participants_update", { id, participants, action });
+      // Participants are objects in Baileys 7, so they are labelled rather
+      // than joined — `join()` on them prints `[object Object]`.
+      const labels = participants.map(participantLabel);
+      logger.info(`Group ${id}: ${action} - ${labels.join(", ")}`);
+      logEvent("group_participants_update", {
+        id,
+        participants: labels,
+        action,
+      });
+
+      // Baileys folds leaving into `remove`, so this covers both being removed
+      // and walking out. Refreshing is not an option once it happens:
+      // `groupMetadata()` answers 403, the row keeps whatever `canSend` it had
+      // and goes on offering a group WhatsApp will refuse — and no resync can
+      // clear it either, since `groupFetchAllParticipating()` only returns
+      // groups this account is still in.
+      const selfKeys = selfIdentityKeys(sock?.user);
+      if (
+        action === "remove" &&
+        participants.some((p) => isSelfParticipant(p, selfKeys))
+      ) {
+        logger.info(`Left group ${id}; dropping it from the directory`);
+        await trackDirectoryWrite(
+          WaGroup.deleteOne({ jid: id }).catch((error) => {
+            logger.error({ err: error }, `Failed to forget group ${id}`);
+          }),
+        );
+        return;
+      }
 
       // Refresh group info
       try {
@@ -1818,7 +1863,8 @@ async function updateContacts(contacts) {
   for (const contact of contacts) {
     try {
       const identity = resolveContactIdentity(contact);
-      if (!identity.jid) continue;
+      const target = contactWriteTarget(identity);
+      if (!target) continue;
 
       const set = {};
       if (identity.lid) set.lid = identity.lid;
@@ -1827,15 +1873,21 @@ async function updateContacts(contacts) {
       if (name) set.name = name;
       if (contact.notify) set.notify = contact.notify;
       if (contact.status) set.status = contact.status;
-      if (contact.imgUrl && contact.imgUrl !== "changed") {
+      // A picture notification says only that the photo changed or went away,
+      // never what it changed to; `"removed"` is the one of the two that
+      // carries information, and it clears the stored URL.
+      if (contact.imgUrl === "removed") set.imgUrl = null;
+      else if (contact.imgUrl && contact.imgUrl !== "changed") {
         set.imgUrl = contact.imgUrl;
       }
       if (contact.verifiedName) set.isBusiness = true;
 
       operations.push({
         updateOne: {
-          filter: { jid: identity.jid },
-          update: { $set: set, $setOnInsert: { jid: identity.jid } },
+          filter: target.filter,
+          update: target.rekeyTo
+            ? { $set: { ...set, jid: target.rekeyTo } }
+            : { $set: set, $setOnInsert: { jid: identity.jid } },
           upsert: true,
         },
       });
@@ -1874,9 +1926,16 @@ function rememberPushName(message) {
   const update = pushNameUpdate(message);
   if (!update) return;
 
+  // Same rule as `updateContacts`: a LID-addressed sender has to find the row
+  // the phone-number sync built, not fork one beside it.
+  const target = contactWriteTarget({ jid: update.jid, lid: update.set.lid });
+  if (!target) return;
+
   return WaContact.updateOne(
-    { jid: update.jid },
-    { $set: update.set, $setOnInsert: { jid: update.jid } },
+    target.filter,
+    target.rekeyTo
+      ? { $set: { ...update.set, jid: target.rekeyTo } }
+      : { $set: update.set, $setOnInsert: { jid: update.jid } },
     { upsert: true },
   ).catch((error) => {
     logger.debug({ err: error }, "Could not store an inbound push name");
@@ -1884,65 +1943,59 @@ function rememberPushName(message) {
 }
 
 /**
- * Update groups in database
-/**
- * Update groups in database
+ * Store groups, writing only what the payload actually said.
+ *
+ * The decisions are all in {@link buildGroupUpdate} — which fields a payload
+ * carried, and whether this account is an admin of the group, which is the
+ * question `canSend` turns on. This is the write.
+ *
+ * A partial update never upserts: it names a group we may not have, and
+ * creating a row from `{id, inviteCode}` would put a nameless entry in every
+ * picker. Only full metadata — `groups.upsert`, `groupMetadata()`,
+ * `groupFetchAllParticipating()` — creates rows.
+ *
+ * @param {object[]} groups `GroupMetadata` or `Partial<GroupMetadata>` values
  */
 async function updateGroups(groups) {
   if (!groups || groups.length === 0) return;
 
-  const myJid = sock?.user?.id;
-  const myNumber = myJid?.split(":")[0] || myJid?.split("@")[0];
-
-  const results = [];
+  const selfKeys = selfIdentityKeys(sock?.user);
+  const operations = [];
   for (const group of groups) {
     try {
-      const jid = group.id;
-      if (!jid) continue;
-
-      const isAnnounce = group.announce || false;
-      const isRestrict = group.restrict || false;
-
-      // Check if user is admin in this group
-      let userIsAdmin = false;
-      if (group.participants && myNumber) {
-        const me = group.participants.find((p) => {
-          const pNumber = p.id?.split(":")[0] || p.id?.split("@")[0];
-          return pNumber === myNumber;
-        });
-        if (me && (me.admin === "admin" || me.admin === "superadmin")) {
-          userIsAdmin = true;
-        }
-      }
-
-      // Can send = not announce-only OR user is admin
-      const canSend = !isAnnounce || userIsAdmin;
-
-      results.push(
-        WaGroup.findOneAndUpdate(
-          { jid },
-          {
-            name: group.name || group.subject || null,
-            subject: group.subject || null,
-            description: group.desc || group.description || null,
-            owner: group.owner || group.ownerPn || null,
-            creationTime: group.creation || null,
-            participantsCount: group.participants?.length || 0,
-            isAnnounce,
-            isRestrict,
-            userIsAdmin,
-            canSend,
-            lastUpdated: new Date(),
-          },
-          { upsert: true },
-        ),
-      );
+      const update = buildGroupUpdate(group, selfKeys);
+      if (!update || Object.keys(update.fields).length === 0) continue;
+      operations.push({
+        updateOne: {
+          filter: { jid: update.jid },
+          update: groupUpdatePipeline(update.fields),
+          upsert: update.isFullMetadata,
+        },
+      });
     } catch (error) {
-      logger.error({ err: error }, `Failed to update group ${group.id}`);
+      logger.error({ err: error }, `Failed to update group ${group?.id}`);
     }
   }
-  await Promise.all(results);
-  logger.info(`Updated ${groups.length} groups in MongoDB`);
+
+  if (operations.length === 0) return;
+  try {
+    // `timestamps: false` because the pipeline maintains `createdAt` and
+    // `updatedAt` itself — Mongoose cannot add them to a pipeline update.
+    const result = await WaGroup.bulkWrite(operations, {
+      ordered: false,
+      timestamps: false,
+    });
+    logger.info(
+      {
+        matched: result.matchedCount,
+        upserted: result.upsertedCount,
+        modified: result.modifiedCount,
+      },
+      `Stored ${operations.length} group updates in MongoDB`,
+    );
+  } catch (error) {
+    logger.error({ err: error }, "Failed to store a batch of groups");
+  }
 }
 
 /**

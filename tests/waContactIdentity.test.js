@@ -8,6 +8,7 @@
 
 import { describe, expect, test } from "@jest/globals";
 import {
+  contactWriteTarget,
   isIndividualJid,
   isLidJid,
   isPhoneJid,
@@ -90,6 +91,44 @@ describe("resolveContactIdentity", () => {
   test("returns nothing usable for an empty or unknown source", () => {
     expect(resolveContactIdentity({}).jid).toBeNull();
     expect(resolveContactIdentity().jid).toBeNull();
+  });
+});
+
+describe("contactWriteTarget", () => {
+  test("a payload naming only a LID patches the row the number built", () => {
+    // The back door: a `picture` notification is `{id: <lid>, imgUrl}`, and
+    // keying the write on that alone forked a second, nameless row.
+    expect(contactWriteTarget(resolveContactIdentity({ id: LID }))).toEqual({
+      filter: { $or: [{ jid: LID }, { lid: LID }] },
+      rekeyTo: null,
+    });
+  });
+
+  test("and never rewrites the key of the row it finds", () => {
+    // Re-keying a phone-number row to a LID would undo the sync.
+    expect(contactWriteTarget({ jid: LID }).rekeyTo).toBeNull();
+  });
+
+  test("a phone-number-only payload is a plain keyed write", () => {
+    expect(contactWriteTarget(resolveContactIdentity({ id: PN }))).toEqual({
+      filter: { jid: PN },
+      rekeyTo: null,
+    });
+  });
+
+  test("knowing both re-keys a LID-only row in place", () => {
+    expect(
+      contactWriteTarget(resolveContactIdentity({ id: LID, phoneNumber: PN })),
+    ).toEqual({
+      filter: { $or: [{ jid: PN }, { jid: LID }] },
+      rekeyTo: PN,
+    });
+  });
+
+  test("an identity naming nothing has nowhere to be written", () => {
+    expect(contactWriteTarget(resolveContactIdentity({}))).toBeNull();
+    expect(contactWriteTarget({})).toBeNull();
+    expect(contactWriteTarget()).toBeNull();
   });
 });
 
