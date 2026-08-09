@@ -10,6 +10,41 @@ import {
 } from "../lib/notifications.js";
 
 /**
+ * The Firebase console shows `firebaseConfig` as a JavaScript object literal —
+ * unquoted keys, trailing commas, sometimes `const firebaseConfig =` still
+ * attached. Demanding strict JSON would mean asking the operator to hand-edit
+ * the thing they just copied, so the common shapes are accepted and only the
+ * keys that matter are kept.
+ *
+ * @param {string} raw
+ * @returns {object}
+ */
+function parseWebConfig(raw) {
+  const text = String(raw)
+    .replace(/^\s*(?:const|let|var)\s+\w+\s*=\s*/, "")
+    .replace(/;\s*$/, "")
+    .trim();
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Quote bare keys, drop trailing commas, normalise single quotes.
+    const repaired = text
+      .replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":')
+      .replace(/'/g, '"')
+      .replace(/,(\s*[}\]])/g, "$1");
+    parsed = JSON.parse(repaired);
+  }
+
+  if (!parsed?.apiKey || !parsed?.projectId) {
+    throw new Error("Missing apiKey or projectId");
+  }
+  const { apiKey, authDomain, projectId, messagingSenderId, appId } = parsed;
+  return { apiKey, authDomain, projectId, messagingSenderId, appId };
+}
+
+/**
  * Notification settings: what to be told about, whether the browser may show
  * desktop popups, and — optionally — a Firebase project so notifications also
  * arrive with every tab closed.
@@ -24,6 +59,13 @@ export default function Notifications() {
   const [data, setData] = useState(null);
   const [permission, setPermission] = useState(permissionState());
   const [saving, setSaving] = useState(false);
+  const [pushForm, setPushForm] = useState({
+    serviceAccount: "",
+    webConfig: "",
+    vapidKey: "",
+  });
+  const [pushSaving, setPushSaving] = useState(false);
+  const [pushError, setPushError] = useState(null);
 
   useEffect(() => {
     apiJson("/notifications/settings")
@@ -47,6 +89,79 @@ export default function Notifications() {
       notify(err.message, "error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  /**
+   * Takes the two blobs Firebase actually gives you — the service-account JSON
+   * file and the `firebaseConfig` object from the console — rather than nine
+   * separate fields to transcribe. Parsed here so a typo is caught before it
+   * reaches the server as a half-configured project.
+   */
+  async function savePush(event) {
+    event.preventDefault();
+    setPushError(null);
+
+    let account;
+    let web;
+    try {
+      account = JSON.parse(pushForm.serviceAccount);
+    } catch {
+      setPushError(t("notifications.pushBadServiceAccount"));
+      return;
+    }
+    try {
+      web = parseWebConfig(pushForm.webConfig);
+    } catch {
+      setPushError(t("notifications.pushBadWebConfig"));
+      return;
+    }
+    if (!account.project_id || !account.client_email || !account.private_key) {
+      setPushError(t("notifications.pushBadServiceAccount"));
+      return;
+    }
+
+    setPushSaving(true);
+    try {
+      const response = await api("/notifications/push", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: true,
+          projectId: account.project_id,
+          clientEmail: account.client_email,
+          privateKey: account.private_key,
+          vapidKey: pushForm.vapidKey.trim(),
+          webConfig: web,
+        }),
+      });
+      const payload = await response.json();
+      if (!payload.success) throw new Error(payload.error);
+      notify(t("notifications.pushSaved"), "success");
+      setPushForm({ serviceAccount: "", webConfig: "", vapidKey: "" });
+      const fresh = await apiJson("/notifications/settings");
+      setData(fresh);
+      void startPush(fresh.push);
+    } catch (err) {
+      setPushError(err.message);
+    } finally {
+      setPushSaving(false);
+    }
+  }
+
+  async function disablePush() {
+    try {
+      const response = await api("/notifications/push", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
+      });
+      const payload = await response.json();
+      if (!payload.success) throw new Error(payload.error);
+      notify(t("notifications.pushDisabled"), "success");
+      setData(await apiJson("/notifications/settings"));
+    } catch (err) {
+      notify(err.message, "error");
     }
   }
 
@@ -141,6 +256,7 @@ export default function Notifications() {
               <p className="text-sm text-base-content/60">
                 {t("notifications.pushHint")}
               </p>
+
               <div className="mt-3 flex items-center gap-3 rounded-box bg-base-200/50 p-3">
                 <i
                   className={`fa-solid ${data.push.enabled ? "fa-cloud text-success" : "fa-cloud-arrow-up text-base-content/50"}`}
@@ -152,14 +268,137 @@ export default function Notifications() {
                       : t("notifications.pushOff")}
                   </p>
                   {data.push.enabled && (
-                    <p className="text-xs text-base-content/60">
-                      {t("notifications.pushDevices", {
-                        count: data.push.deviceCount,
-                      })}
-                    </p>
+                    <>
+                      <code
+                        dir="ltr"
+                        className="block truncate text-xs text-base-content/60"
+                      >
+                        {data.push.projectId}
+                      </code>
+                      <p className="text-xs text-base-content/60">
+                        {t("notifications.pushDevices", {
+                          count: data.push.deviceCount,
+                        })}
+                      </p>
+                    </>
                   )}
                 </div>
+                {data.push.enabled && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm gap-2 text-error"
+                    onClick={disablePush}
+                  >
+                    <i className="fa-solid fa-xmark" />
+                    {t("notifications.pushDisable")}
+                  </button>
+                )}
               </div>
+
+              {/* Two paste boxes rather than nine fields: these are exactly the
+                  blobs the Firebase console hands over. */}
+              <form onSubmit={savePush} className="mt-3 space-y-3">
+                <div>
+                  <label
+                    htmlFor="fcm-service-account"
+                    className="label py-1 text-sm"
+                  >
+                    {t("notifications.pushServiceAccount")}
+                  </label>
+                  <textarea
+                    id="fcm-service-account"
+                    dir="ltr"
+                    rows={3}
+                    className="textarea w-full font-mono text-xs"
+                    placeholder='{"project_id": "...", "client_email": "...", "private_key": "-----BEGIN PRIVATE KEY-----..."}'
+                    value={pushForm.serviceAccount}
+                    onChange={(event) =>
+                      setPushForm({
+                        ...pushForm,
+                        serviceAccount: event.target.value,
+                      })
+                    }
+                  />
+                  <p className="mt-1 text-xs text-base-content/50">
+                    {t("notifications.pushServiceAccountHint")}
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="fcm-web-config"
+                    className="label py-1 text-sm"
+                  >
+                    {t("notifications.pushWebConfig")}
+                  </label>
+                  <textarea
+                    id="fcm-web-config"
+                    dir="ltr"
+                    rows={3}
+                    className="textarea w-full font-mono text-xs"
+                    placeholder='{ apiKey: "...", authDomain: "...", projectId: "...", messagingSenderId: "...", appId: "..." }'
+                    value={pushForm.webConfig}
+                    onChange={(event) =>
+                      setPushForm({
+                        ...pushForm,
+                        webConfig: event.target.value,
+                      })
+                    }
+                  />
+                  <p className="mt-1 text-xs text-base-content/50">
+                    {t("notifications.pushWebConfigHint")}
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="fcm-vapid" className="label py-1 text-sm">
+                    {t("notifications.pushVapid")}
+                  </label>
+                  <input
+                    id="fcm-vapid"
+                    type="text"
+                    dir="ltr"
+                    className="input w-full font-mono text-xs"
+                    placeholder="B..."
+                    value={pushForm.vapidKey}
+                    onChange={(event) =>
+                      setPushForm({
+                        ...pushForm,
+                        vapidKey: event.target.value,
+                      })
+                    }
+                  />
+                  <p className="mt-1 text-xs text-base-content/50">
+                    {t("notifications.pushVapidHint")}
+                  </p>
+                </div>
+
+                {pushError && (
+                  <p className="flex items-center gap-2 text-sm text-error">
+                    <i className="fa-solid fa-circle-xmark" />
+                    {pushError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm gap-2"
+                  disabled={
+                    pushSaving ||
+                    !pushForm.serviceAccount.trim() ||
+                    !pushForm.webConfig.trim() ||
+                    !pushForm.vapidKey.trim()
+                  }
+                >
+                  {pushSaving ? (
+                    <span className="loading loading-spinner loading-xs" />
+                  ) : (
+                    <i className="fa-solid fa-check" />
+                  )}
+                  {t("common.save")}
+                </button>
+              </form>
+
               <p className="mt-2 text-xs text-base-content/50">
                 {t("notifications.pushSetupHint")}
               </p>

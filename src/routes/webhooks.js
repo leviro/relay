@@ -10,16 +10,19 @@
 import { Router } from "express";
 import * as ctrl from "../controllers/webhooksController.js";
 import { requireAuth } from "../middleware/auth.js";
+import { requirePassword } from "../middleware/requirePassword.js";
 
 const router = Router();
 
 router.use(requireAuth);
 
 router.get("/", ctrl.listWebhooks);
-router.post("/", ctrl.createWebhook);
+// Creating one hands back a signing secret, and rotating replaces it — both
+// are credential-minting, so both ask for the password (once a session).
+router.post("/", requirePassword, ctrl.createWebhook);
 
 router.post("/:id/test", ctrl.testWebhook);
-router.post("/:id/secret", ctrl.rotateWebhookSecret);
+router.post("/:id/secret", requirePassword, ctrl.rotateWebhookSecret);
 
 router.patch("/:id", ctrl.updateWebhook);
 router.delete("/:id", ctrl.deleteWebhook);

@@ -1151,6 +1151,22 @@ export default {
       many: "{count} جهازًا مسجّلًا",
       other: "{count} جهاز مسجّل",
     },
+    pushDisable: "إيقاف",
+    pushDisabled: "تم إيقاف الإرسال المباشر.",
+    pushSaved: "تم إعداد الإرسال المباشر.",
+    pushServiceAccount: "ملف حساب الخدمة (JSON)",
+    pushServiceAccountHint:
+      "لوحة Firebase ← إعدادات المشروع ← حسابات الخدمة ← إنشاء مفتاح خاص جديد. الصق الملف كاملًا.",
+    pushWebConfig: "إعدادات تطبيق الويب",
+    pushWebConfigHint:
+      "إعدادات المشروع ← عام ← تطبيقاتك ← تطبيق ويب. الصق كائن firebaseConfig.",
+    pushVapid: "شهادة Web Push (مفتاح VAPID)",
+    pushVapidHint:
+      "إعدادات المشروع ← Cloud Messaging ← شهادات Web Push ← إنشاء زوج مفاتيح.",
+    pushBadServiceAccount:
+      "هذا ليس ملف حساب خدمة صالحًا — يجب أن يحتوي على project_id و client_email و private_key.",
+    pushBadWebConfig:
+      "هذه ليست إعدادات تطبيق ويب صالحة — يجب أن تحتوي على apiKey و projectId على الأقل.",
     pushSetupHint:
       "كل ما سبق يعمل بدون هذا. راجع docs/NOTIFICATIONS.md لتهيئة مشروع Firebase.",
     typesTitle: "ما الذي تريد إشعارًا عنه",
@@ -1175,6 +1191,15 @@ export default {
     message: { sent: "أُرسلت رسالة", failed: "فشلت رسالة" },
     api: { error: "خطأ في الـ API" },
     system: { error: "خطأ في التطبيق" },
+  },
+  password: {
+    title: "أكِّد كلمة المرور",
+    hint: "هذا الإجراء ينشئ بيانات اعتماد، لذا يتطلب كلمة المرور.",
+    placeholder: "كلمة مرور المسؤول",
+    confirm: "تأكيد",
+    onceHint: "لن يُطلب منك ذلك مجددًا خلال هذه الجلسة.",
+    wrong: "كلمة المرور غير صحيحة.",
+    failed: "تعذّر تأكيد كلمة المرور. حاول مرة أخرى.",
   },
   proxy: {
     title: "بروكسي الاتصال",

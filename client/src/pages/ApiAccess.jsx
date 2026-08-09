@@ -11,6 +11,7 @@ import {
   rowClickProps,
 } from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import { usePasswordGate } from "../components/PasswordGate.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import { formatCount, formatDate } from "../lib/date.js";
@@ -22,7 +23,6 @@ const emptyCreate = {
   maxRequests: "",
   rateLimit: 100,
   allowedIps: "",
-  password: "",
 };
 const emptyEdit = {
   name: "",
@@ -49,6 +49,7 @@ function errorMessage(data, fallback) {
 export default function ApiAccess() {
   const { t } = useTranslation();
   const { confirm } = useAppDialog();
+  const { runGuarded } = usePasswordGate();
   const createModal = useRef(null);
   const editModal = useRef(null);
   const successModal = useRef(null);
@@ -99,14 +100,18 @@ export default function ApiAccess() {
         maxRequests: form.maxRequests ? parseInt(form.maxRequests, 10) : null,
         rateLimit: form.rateLimit ? parseInt(form.rateLimit, 10) : 100,
         allowedIps: parseAllowedIps(form.allowedIps),
-        password: form.password,
       };
-      const response = await api("/api/auth/tokens", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      // The password is asked for once per browser session and remembered by
+      // the server, so it is not a field on this form.
+      const data = await runGuarded(async () => {
+        const response = await api("/api/auth/tokens", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        return response.json();
       });
-      const data = await response.json();
+      if (!data) return;
       if (!data.success)
         throw new Error(errorMessage(data, t("apiAccess.createFailed")));
       setCreatedToken(data.data.token);
@@ -182,10 +187,13 @@ export default function ApiAccess() {
     });
     if (!accepted) return;
     try {
-      const response = await api(`/api/auth/tokens/${id}/regenerate`, {
-        method: "POST",
+      const data = await runGuarded(async () => {
+        const response = await api(`/api/auth/tokens/${id}/regenerate`, {
+          method: "POST",
+        });
+        return response.json();
       });
-      const data = await response.json();
+      if (!data) return;
       if (!data.success)
         throw new Error(errorMessage(data, t("apiAccess.regenerateFailed")));
       setCreatedToken(data.data.token);
@@ -533,15 +541,6 @@ export default function ApiAccess() {
                   value={form.allowedIps}
                   onChange={(allowedIps) => setForm({ ...form, allowedIps })}
                   placeholder={t("apiAccess.allowedIpsPlaceholder")}
-                />
-                <Input
-                  label={t("apiAccess.adminPassword")}
-                  type="password"
-                  required
-                  value={form.password}
-                  onChange={(password) => setForm({ ...form, password })}
-                  placeholder={t("apiAccess.adminPasswordPlaceholder")}
-                  icon="fa-lock text-warning"
                 />
               </div>
               <div className="modal-action">

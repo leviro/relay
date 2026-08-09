@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import { usePasswordGate } from "../components/PasswordGate.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
@@ -18,6 +19,7 @@ const STATUS_BADGE = {
 export default function Webhooks() {
   const { t } = useTranslation();
   const { confirm } = useAppDialog();
+  const { runGuarded } = usePasswordGate();
   const { notify } = useToast();
   const formModal = useRef(null);
   const secretModal = useRef(null);
@@ -84,14 +86,17 @@ export default function Webhooks() {
     setSaving(true);
     setError(null);
     try {
-      const data = await apiJson(
-        editingId ? `/webhooks/${editingId}` : "/webhooks",
-        {
+      // Creating one hands back a signing secret, so it asks for the admin
+      // password (once per session). Editing an existing one does not mint
+      // anything and is left alone.
+      const request = () =>
+        apiJson(editingId ? `/webhooks/${editingId}` : "/webhooks", {
           method: editingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(form),
-        },
-      );
+        });
+      const data = editingId ? await request() : await runGuarded(request);
+      if (!data) return;
       formModal.current?.close();
       await load();
       // The secret exists in plaintext only in this response — after it, only
@@ -130,9 +135,10 @@ export default function Webhooks() {
     });
     if (!accepted) return;
     try {
-      const data = await apiJson(`/webhooks/${webhook.id}/secret`, {
-        method: "POST",
-      });
+      const data = await runGuarded(() =>
+        apiJson(`/webhooks/${webhook.id}/secret`, { method: "POST" }),
+      );
+      if (!data) return;
       await load();
       revealSecret(data.secret);
     } catch (rotateError) {

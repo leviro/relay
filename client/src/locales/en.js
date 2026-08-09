@@ -1080,6 +1080,22 @@ export default {
       one: "1 device registered",
       other: "{count} devices registered",
     },
+    pushDisable: "Turn off",
+    pushDisabled: "Push turned off.",
+    pushSaved: "Push is set up.",
+    pushServiceAccount: "Service account JSON",
+    pushServiceAccountHint:
+      "Firebase console → Project settings → Service accounts → Generate new private key. Paste the whole file.",
+    pushWebConfig: "Web app config",
+    pushWebConfigHint:
+      "Project settings → General → Your apps → Web app. Paste the firebaseConfig object.",
+    pushVapid: "Web Push certificate (VAPID key)",
+    pushVapidHint:
+      "Project settings → Cloud Messaging → Web Push certificates → Generate key pair.",
+    pushBadServiceAccount:
+      "That is not a valid service account file — it needs project_id, client_email and private_key.",
+    pushBadWebConfig:
+      "That is not a valid web app config — it needs at least apiKey and projectId.",
     pushSetupHint:
       "Everything else works without this. See docs/NOTIFICATIONS.md to set up a Firebase project.",
     typesTitle: "What to notify me about",
@@ -1107,6 +1123,15 @@ export default {
     message: { sent: "Message sent", failed: "Message failed" },
     api: { error: "API error" },
     system: { error: "App error" },
+  },
+  password: {
+    title: "Confirm your password",
+    hint: "This action creates a credential, so it needs your password.",
+    placeholder: "Your admin password",
+    confirm: "Confirm",
+    onceHint: "You will only be asked once for the rest of this session.",
+    wrong: "That password is not correct.",
+    failed: "Could not confirm the password. Try again.",
   },
   proxy: {
     title: "Connection proxy",

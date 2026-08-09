@@ -51,18 +51,22 @@ export function apiResponse(req, res, next) {
       logger.error({ err: message, code, path: req.path }, "API Error");
     }
 
-    // One place catches every v1 API failure. Auth and rate-limit rejections
-    // are included on purpose — a key that suddenly stops working is exactly
-    // what an integrator will phone about — but 404s are not, since probing
-    // for endpoints is background noise. Lazily imported and never awaited so
-    // the error path stays synchronous.
-    if (status !== 404) {
+    // Only the public integration surface, and only real failures.
+    //
+    // This middleware is mounted on the dashboard's own routes too, where a
+    // 4xx is an operator mistyping a form — "wrong password" is feedback for
+    // the field they are looking at, not an incident worth a desktop popup.
+    // A 404 is skipped everywhere, since probing for endpoints is noise.
+    const isPublicApi = req.originalUrl?.startsWith("/api/v1/");
+    if (status !== 404 && (isPublicApi || status >= 500)) {
       import("../services/notifications.js")
         .then(({ notify }) =>
           notify({
             type: NOTIFICATION_TYPES.API_ERROR,
             title: `API error ${status}`,
-            body: `${req.method} ${req.originalUrl} — ${message}`,
+            // The message only. The endpoint and method were noise in a
+            // popup; they are in the audit log for anyone who needs them.
+            body: message,
             link: "/api-access",
             data: { code, status },
           }),
