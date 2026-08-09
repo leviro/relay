@@ -606,7 +606,6 @@ export default {
   },
 
   calendar: {
-    eyebrow: "نظرة عامة على الجدولة",
     title: "تقويم الجدولة",
     subtitle:
       "اطّلع على كل عمليات الإرسال في لمحة، وافحص أي يوم دون مغادرة الصفحة.",
@@ -1669,6 +1668,18 @@ export default {
   },
 
   queue: {
+    openCampaign: "\u0641\u062a\u062d \u0627\u0644\u062d\u0645\u0644\u0629",
+    campaignProgress:
+      "\u0627\u0644\u0645\u064f\u0631\u0633\u0644 \u062d\u062a\u0649 \u0627\u0644\u0622\u0646",
+    campaignRecipients: {
+      zero: "\u062d\u0645\u0644\u0629 \u00b7 \u0644\u0627 \u0645\u064f\u0633\u062a\u0644\u0645\u064a\u0646",
+      one: "\u062d\u0645\u0644\u0629 \u00b7 \u0645\u064f\u0633\u062a\u0644\u0645 \u0648\u0627\u062d\u062f",
+      two: "\u062d\u0645\u0644\u0629 \u00b7 \u0645\u064f\u0633\u062a\u0644\u0645\u0627\u0646",
+      few: "\u062d\u0645\u0644\u0629 \u00b7 {count} \u0645\u064f\u0633\u062a\u0644\u0645\u064a\u0646",
+      many: "\u062d\u0645\u0644\u0629 \u00b7 {count} \u0645\u064f\u0633\u062a\u0644\u0645\u064b\u0627",
+      other:
+        "\u062d\u0645\u0644\u0629 \u00b7 {count} \u0645\u064f\u0633\u062a\u0644\u0645",
+    },
     filterByStatus:
       "\u062a\u0635\u0641\u064a\u0629 \u062d\u0633\u0628 \u0627\u0644\u062d\u0627\u0644\u0629",
     filterByPlatform:

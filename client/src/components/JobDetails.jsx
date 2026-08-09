@@ -158,7 +158,18 @@ export default function JobDetails({ modalRef, job }) {
                 },
                 {
                   label: t("queue.source"),
-                  value: job.source === "api" ? "API" : t("nav.dashboard"),
+                  value:
+                    job.source === "campaign"
+                      ? t("nav.campaigns")
+                      : job.source === "api"
+                        ? "API"
+                        : t("nav.dashboard"),
+                },
+                {
+                  label: t("queue.campaignProgress"),
+                  value: job.campaign
+                    ? `${formatCount(job.sentCount)} / ${formatCount(job.totalRecipients)}`
+                    : null,
                 },
                 {
                   label: t("details.attempts"),

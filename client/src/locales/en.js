@@ -590,7 +590,6 @@ export default {
   },
 
   calendar: {
-    eyebrow: "Scheduling overview",
     title: "Schedule Calendar",
     subtitle:
       "See every delivery at a glance and inspect a day without leaving the page.",
@@ -1559,6 +1558,12 @@ export default {
   },
 
   queue: {
+    openCampaign: "Open the campaign",
+    campaignProgress: "Sent so far",
+    campaignRecipients: {
+      one: "Campaign · 1 recipient",
+      other: "Campaign · {count} recipients",
+    },
     filterByStatus: "Filter by status",
     filterByPlatform: "Filter by platform",
     title: "Message Queue",

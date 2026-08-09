@@ -679,10 +679,25 @@ function JobRow({
               />
               {identity.primary || t("common.unknown")}
             </span>
-            {identity.secondary && (
-              <span className="text-xs text-base-content/60" dir="ltr">
-                {identity.secondary}
-              </span>
+            {/* A campaign row stands for many sends, so it shows how many
+                rather than a recipient it does not have, and links to the
+                page that owns it. */}
+            {job.campaign ? (
+              <Link
+                to={`/campaign/${job.campaignId}`}
+                className="link link-hover text-xs text-base-content/60"
+              >
+                <i className="fa-solid fa-bullhorn me-1" />
+                {t("queue.campaignRecipients", {
+                  count: job.totalRecipients,
+                })}
+              </Link>
+            ) : (
+              identity.secondary && (
+                <span className="text-xs text-base-content/60" dir="ltr">
+                  {identity.secondary}
+                </span>
+              )
             )}
           </div>
         </td>
@@ -703,7 +718,11 @@ function JobRow({
           </div>
         </td>
         <td className="hidden lg:table-cell">
-          {job.source === "api" ? (
+          {job.source === "campaign" ? (
+            <span className="badge badge-accent badge-sm gap-1">
+              <i className="fa-solid fa-bullhorn" /> {t("nav.campaigns")}
+            </span>
+          ) : job.source === "api" ? (
             <span className="badge badge-info badge-sm gap-1">
               <i className="fa-solid fa-code" /> API
             </span>
@@ -751,7 +770,18 @@ function JobRow({
         </td>
         <td className="text-end">
           <ActionMenu label={t("queue.rowActions", { id: job.job_id })}>
-            {["pending", "scheduled"].includes(job.status) && (
+            {/* A campaign row stands for many sends: cancelling or rescheduling
+                "it" is a campaign operation, and the campaign page is where
+                those verbs live and where the per-recipient state is. */}
+            {job.campaign && (
+              <li>
+                <Link to={`/campaign/${job.campaignId}`} className="gap-2">
+                  <i className="fa-solid fa-bullhorn text-accent" />
+                  {t("queue.openCampaign")}
+                </Link>
+              </li>
+            )}
+            {!job.campaign && ["pending", "scheduled"].includes(job.status) && (
               <>
                 <li>
                   <button type="button" className="gap-2" onClick={onCancel}>
@@ -821,7 +851,7 @@ function JobRow({
                 </button>
               </li>
             )}
-            {onDelete && (
+            {onDelete && !job.campaign && (
               <li>
                 <button
                   type="button"

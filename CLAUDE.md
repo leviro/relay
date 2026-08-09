@@ -392,6 +392,40 @@ form and the sudo-password prompt use a real credential token; a bot token or
 an S3 secret in a masked field is not a website password, and inviting the
 browser to save it under this origin is worse than the masking is worth.
 
+### Campaigns are rows in the queue views too — one row each
+
+Campaign sends never create MessageQueue documents (they go straight into
+BullMQ as `campaign-batch` jobs), so the Queue, Scheduled and dashboard views,
+which all read MessageQueue, showed nothing at all for them — a campaign
+looked like it had been dropped. `toCampaignJobDto`
+([src/dto/job.js](src/dto/job.js)) shapes a campaign like a job row so those
+views can list it unchanged.
+
+**One row per campaign, not one per recipient**, for exactly the reason a
+recurring schedule is one row: projecting a 5,000-recipient campaign into the
+queue would bury every other message, and the per-recipient state already has
+a home on the campaign's own screen. The row links there, and offers none of
+the per-message verbs — cancelling or editing "a campaign" from a queue row
+would address the wrong thing.
+
+The status mapping runs both ways: `CAMPAIGN_STATUS` in the DTO (campaign
+state → job status) and `CAMPAIGN_STATES_BY_JOB_STATUS` in
+[src/services/queue.js](src/services/queue.js) (the filter's inverse). A
+campaign only counts as `scheduled` while its start time is still in the
+future, or a queued one would appear under two filters at once.
+
+### Toasts live in the top layer
+
+A `<dialog>` opened with `showModal()` is promoted to the browser's top layer,
+above every stacking context — so no `z-index` could put a toast over an open
+modal, and every error raised while a dialog was open was painted underneath
+it. The stack is therefore a `popover` (`.toast-stack` in
+`public/css/input.css`), the other thing the browser promotes, opened whenever
+there is something to show. It sits at the **top** of the viewport, where the
+dialog it refers to already has the operator's eye. Where popovers are
+unsupported it renders as an ordinary fixed element — below a modal, but not
+lost.
+
 ### Naming a job's recipient
 
 [client/src/lib/recipientIdentity.js](client/src/lib/recipientIdentity.js) is
@@ -458,9 +492,13 @@ from `direct_path` with Baileys' own `getUrlFromDirectPath`.
 
 Sent as a bare file, a video reaches Telegram as `duration: 0, w: 1, h: 1` and
 the recipient sees a grey box with a download arrow — Telegram will not generate
-a preview for something declared one pixel wide. ffmpeg is not installed, so
+a preview for something declared one pixel wide.
 [src/lib/videoMeta.js](src/lib/videoMeta.js) reads `mvhd` and `tkhd` out of the
-MP4 container directly. Both send paths pass the result through, and both mark
+MP4 container directly rather than shelling out. ffmpeg **is** in the container
+image (the Dockerfile installs it and asserts it at build time, because
+`lib/audioConverter.js` needs it for voice notes), but a send path that would
+break outside Docker — a bare `npm start` on a machine without it — is not
+worth the dependency when the header parse is twenty lines. Both send paths pass the result through, and both mark
 the clip streamable. Note the spelling trap: `sendMessage` takes
 **`supportStreaming`** and forwards it to `sendFile`'s `supportsStreaming`; the
 extra "s" is a silent no-op.

@@ -18,6 +18,7 @@ import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import { looksLikePhone } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
 
 const SOURCE_ICONS = {
@@ -63,13 +64,21 @@ const CHANGE_TYPE_META = {
   },
 };
 
+/**
+ * The recipient's number, when they have one.
+ *
+ * A group, channel or newsletter is addressed by an 18-digit id, not a phone
+ * number, so falling back to the JID's local part printed that id under every
+ * group in the picker — technical noise the operator cannot act on and did
+ * not ask for. `looksLikePhone` is the same rule the queue rows use.
+ */
 function recipientPhone(item) {
-  return (
+  const candidate =
     item.phoneNumber ||
     item.phone_number ||
     (item.jid?.includes("@") ? item.jid.split("@")[0] : item.jid) ||
-    ""
-  );
+    "";
+  return looksLikePhone(candidate) ? candidate : "";
 }
 
 function recipientLabel(item, fallback) {

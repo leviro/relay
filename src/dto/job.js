@@ -253,9 +253,142 @@ export function toTelegramJobDto(doc) {
 
 export const toTelegramJobDtoList = (docs) => mapList(docs, toTelegramJobDto);
 
+/** Campaign lifecycle → the job statuses the queue views already understand. */
+const CAMPAIGN_STATUS = {
+  draft: "pending",
+  queued: "pending",
+  running: "processing",
+  paused: "pending",
+  done: "completed",
+  failed: "failed",
+};
+
+export const CAMPAIGN_JOB_FIELDS = [
+  "name",
+  "platform",
+  "messageType",
+  "text",
+  "caption",
+  "status",
+  "scheduledStartTime",
+  "totalRecipients",
+  "sentCount",
+  "failedCount",
+  "source",
+  "createdAt",
+  "updatedAt",
+];
+
+export const CAMPAIGN_JOB_PROJECTION = projection(CAMPAIGN_JOB_FIELDS);
+
+/**
+ * A campaign, shaped like a job row.
+ *
+ * Campaign sends never created MessageQueue documents — they go straight into
+ * BullMQ as `campaign-batch` jobs — so the Queue, Scheduled and dashboard
+ * views, which all read MessageQueue, showed nothing at all for them. That
+ * reads as "my campaign vanished".
+ *
+ * **One row per campaign, not one per recipient**, for the same reason a
+ * recurring schedule is one row: projecting a 5,000-recipient campaign into
+ * the queue would bury every other message on the page, and the per-recipient
+ * state already has a home on the campaign's own screen.
+ *
+ * @param {object|null} doc a lean Campaign document
+ * @returns {object|null}
+ */
+export function toCampaignJobDto(doc) {
+  if (!doc) return null;
+  const scheduleAt = iso(doc.scheduledStartTime);
+  const createdAt = iso(doc.createdAt);
+  const total = num(doc.totalRecipients);
+  const sent = num(doc.sentCount);
+  const failed = num(doc.failedCount);
+  const id = idOf(doc);
+
+  return {
+    id,
+    jobId: id,
+    job_id: id,
+    platform: doc.platform === "telegram" ? "telegram" : "whatsapp",
+    // Marks the row as a campaign so the table can link to it and offer the
+    // campaign's verbs rather than a single message's.
+    campaign: true,
+    campaignId: id,
+    totalRecipients: total,
+    sentCount: sent,
+    failedCount: failed,
+    jid: null,
+    type: doc.messageType ?? "text",
+    text: doc.text ?? null,
+    caption: doc.caption ?? null,
+    mediaPath: null,
+    media_path: null,
+    mediaPaths: [],
+    media_paths: [],
+    mediaUrl: null,
+    media_url: null,
+    galleryItemIds: [],
+    gallery_item_ids: [],
+    interactive: null,
+    scheduleAt,
+    schedule_at: scheduleAt,
+    // "How much of it is done", in the shape the row already renders.
+    attempts: sent + failed,
+    maxAttempts: total,
+    max_attempts: total,
+    status: CAMPAIGN_STATUS[doc.status] ?? "pending",
+    lastError: null,
+    last_error: null,
+    recurrence: null,
+    nextOccurrenceAt: null,
+    recurrenceAnchor: null,
+    recurrence_anchor: null,
+    seriesId: null,
+    series_id: null,
+    parentJobId: null,
+    parent_job_id: null,
+    ptt: false,
+    source: doc.source === "api" ? "api" : "campaign",
+    hasMessageKey: false,
+    message_key: false,
+    editedAt: null,
+    edited_at: null,
+    revokedAt: null,
+    revoked_at: null,
+    // The campaign page owns editing and recalling a campaign; a queue row
+    // offering a per-message edit would address the wrong thing entirely.
+    revision: {
+      canEdit: false,
+      canRevoke: false,
+      queued: false,
+      editKind: null,
+    },
+    statusDeleted: false,
+    status_deleted: false,
+    statusDeletedAt: null,
+    status_deleted_at: null,
+    processedAt: null,
+    processed_at: null,
+    createdAt,
+    created_at: createdAt,
+    updatedAt: iso(doc.updatedAt),
+    updated_at: iso(doc.updatedAt),
+    projected: false,
+    recipientName: doc.name ?? "",
+    recipient_name: doc.name ?? "",
+    recipientPhone: null,
+    recipient_phone: null,
+  };
+}
+
+export const toCampaignJobDtoList = (docs) => mapList(docs, toCampaignJobDto);
+
 export default {
   toJobDto,
   toJobDtoList,
+  toCampaignJobDto,
+  toCampaignJobDtoList,
   toTelegramJobDto,
   toTelegramJobDtoList,
   JOB_FIELDS,

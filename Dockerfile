@@ -42,11 +42,18 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-# ffmpeg/ffprobe power audio and video processing. dumb-init forwards signals
-# so the API and worker can drain their queues during container shutdown.
+# ffmpeg/ffprobe power audio and video processing — `lib/audioConverter.js`
+# shells out to them for voice notes, and they are what makes a non-MP4 clip
+# usable. dumb-init forwards signals so the API and worker can drain their
+# queues during container shutdown.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates dumb-init ffmpeg \
     && rm -rf /var/lib/apt/lists/*
+
+# Fails the build rather than the first voice note if a future edit to the
+# line above drops ffmpeg: outside Docker the app degrades gracefully when it
+# is missing, so nothing else would notice until production did.
+RUN ffmpeg -version > /dev/null && ffprobe -version > /dev/null
 
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json

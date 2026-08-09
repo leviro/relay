@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 
 const find = jest.fn();
 const telegramFind = jest.fn();
+const campaignFind = jest.fn();
 
 jest.unstable_mockModule("../src/models/MessageQueue.js", () => ({
   MessageQueue: { find },
@@ -9,6 +10,11 @@ jest.unstable_mockModule("../src/models/MessageQueue.js", () => ({
 
 jest.unstable_mockModule("../src/models/TelegramMessage.js", () => ({
   TelegramMessage: { find: telegramFind },
+}));
+
+// A scheduled campaign is an upcoming send too, and has no MessageQueue row.
+jest.unstable_mockModule("../src/models/Campaign.js", () => ({
+  Campaign: { find: campaignFind },
 }));
 
 jest.unstable_mockModule("../src/services/recipientDirectory.js", () => ({
@@ -72,6 +78,8 @@ describe("recurrence projections in schedule views", () => {
     find.mockReturnValue(queryResult([recurringJob]));
     telegramFind.mockReset();
     telegramFind.mockReturnValue(queryResult([]));
+    campaignFind.mockReset();
+    campaignFind.mockReturnValue(queryResult([]));
   });
 
   test("scheduled view shows one row per schedule, not one per occurrence", async () => {
@@ -93,6 +101,37 @@ describe("recurrence projections in schedule views", () => {
     // date, without listing a year of them.
     const [job] = await getUpcomingScheduled(3);
     expect(job.nextOccurrenceAt).toBe("2026-02-28T10:30:00.000Z");
+  });
+
+  test("a scheduled campaign appears beside the messages", async () => {
+    // Campaign sends never created a MessageQueue row — they go straight into
+    // BullMQ — so before this they were invisible on every schedule view, and
+    // the operator's campaign looked like it had been dropped.
+    campaignFind.mockReturnValue(
+      queryResult([
+        {
+          _id: "campaign-1",
+          name: "January promo",
+          platform: "whatsapp",
+          messageType: "text",
+          status: "queued",
+          scheduledStartTime: new Date("2026-01-15T09:00:00.000Z"),
+          totalRecipients: 40,
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+        },
+      ]),
+    );
+
+    const jobs = await getUpcomingScheduled(5);
+
+    // Ordered by when they fire, not by which collection they came from.
+    expect(jobs.map((job) => job.recipient_name)).toEqual([
+      "January promo",
+      "Customer",
+    ]);
+    expect(jobs[0]).toEqual(
+      expect.objectContaining({ campaign: true, totalRecipients: 40 }),
+    );
   });
 
   test("the calendar still expands, because a heat map needs every date", async () => {

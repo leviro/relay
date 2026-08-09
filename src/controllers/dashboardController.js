@@ -61,7 +61,6 @@ import {
   cancelJob,
   deleteJob,
   getJobRecord,
-  getQueueStats,
   getUnifiedJobs,
   getUnifiedQueueStats,
   markStatusDeleted,
@@ -118,7 +117,9 @@ export async function showDashboard(req, res) {
   const state = getConnectionState();
   // Independent reads — issued together rather than one after the other.
   const [stats, upcoming] = await Promise.all([
-    getQueueStats(),
+    // The unified counts, so the home page includes Telegram sends and
+    // campaigns rather than only the WhatsApp queue.
+    getUnifiedQueueStats(),
     getUpcomingScheduled(5),
   ]);
 
@@ -165,7 +166,7 @@ export async function showCompose(req, res) {
     telegramUserChats,
   ] = await Promise.all([
     getContacts(),
-    getGroups(),
+    getGroups({ sendableOnly: true }),
     // Filtered in MongoDB — only channels the account can post to are usable
     // here, and their avatars are fetched separately by URL.
     getChannels({ sendableOnly: true }),
@@ -196,8 +197,9 @@ export async function showCompose(req, res) {
     return true;
   });
 
-  // Filter groups to only those where user can send messages
-  const groups = allGroups.filter((group) => group.canSend !== false);
+  // Already filtered in MongoDB by `sendableOnly` — kept as a name so the
+  // response shape below is unchanged.
+  const groups = allGroups;
 
   res.json({
     success: true,

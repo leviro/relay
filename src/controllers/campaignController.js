@@ -90,7 +90,7 @@ export async function showCampaigns(req, res) {
     ] = await Promise.all([
       getCampaigns({ page: currentPage, status }),
       getSettings(),
-      getGroups().catch(() => []),
+      getGroups({ sendableOnly: true }).catch(() => []),
       getContacts().catch(() => []),
       getChannels({ sendableOnly: true }).catch(() => []),
       TelegramAccount.findOne({ key: "default" })
@@ -141,7 +141,7 @@ export async function showNewCampaign(req, res) {
     const [contacts, groups, localContacts, localGroups, settings] =
       await Promise.all([
         getContacts(),
-        getGroups(),
+        getGroups({ sendableOnly: true }),
         contactsService.getContacts({ limit: 1000 }),
         contactsService.getGroups(),
         getSettings(),

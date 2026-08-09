@@ -82,9 +82,18 @@ export function requireSocketAuth(socket, next) {
   const user = token ? verifyToken(token) : null;
 
   if (!user) {
-    logger.warn(
-      { address: socket.handshake.address },
-      "Rejected an unauthenticated socket connection",
+    // A handshake with **no** token is the ordinary case — a session that
+    // expired, a tab left open overnight, a reconnect racing a logout — and
+    // logging it as a warning filled the operator's log with something they
+    // can do nothing about. A handshake carrying a token that failed
+    // verification is different: that is a forged or tampered one, and stays
+    // at warn.
+    const level = token ? "warn" : "debug";
+    logger[level](
+      { address: socket.handshake.address, hadToken: Boolean(token) },
+      token
+        ? "Rejected a socket connection with an invalid token"
+        : "Rejected an unauthenticated socket connection",
     );
     // The message reaches the client's `connect_error` handler, so the SPA can
     // tell "not logged in" apart from "server unreachable".

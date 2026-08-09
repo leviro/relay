@@ -56,6 +56,9 @@ export default function Login() {
       if (data.success) {
         authenticated = true;
         setPassword("");
+        // Lets the socket try again: it stops attempting once the server has
+        // said this browser has no session (see `lib/socket.js`).
+        window.dispatchEvent(new Event("wa:auth-restored"));
         navigate(destinationAfterLogin(searchParams), { replace: true });
       } else {
         setPassword("");
