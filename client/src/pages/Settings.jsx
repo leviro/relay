@@ -81,6 +81,180 @@ function Status({ icon, label, value, mono }) {
   );
 }
 
+/**
+ * The proxy the WhatsApp connection uses. One field: type an address to route
+ * through it, or leave it off to connect directly. The server only ever sends
+ * back a masked URL (the password hidden), so the input starts empty and a
+ * blank save keeps whatever is stored — the password never comes back to the
+ * browser. Removing is an explicit button.
+ */
+function ConnectionProxySection({ data, onSaved }) {
+  const { t } = useTranslation();
+  const [url, setUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [result, setResult] = useState(null);
+
+  async function send(body, message) {
+    const response = await api("/settings/proxy", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json();
+    if (!payload.success) throw new Error(payload.error);
+    onSaved(payload.data);
+    setUrl("");
+    setResult({ success: true, message });
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (!url.trim()) return;
+    setSaving(true);
+    setResult(null);
+    try {
+      await send({ url }, t("settings.proxySaved"));
+    } catch (err) {
+      setResult({ success: false, message: err.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    setRemoving(true);
+    setResult(null);
+    try {
+      await send({ remove: true }, t("settings.proxyRemoved"));
+    } catch (err) {
+      setResult({ success: false, message: err.message });
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  async function reconnect() {
+    setReconnecting(true);
+    setResult(null);
+    try {
+      const response = await api("/session/connect", { method: "POST" });
+      const payload = await response.json();
+      if (!payload.success) throw new Error(payload.error);
+      setResult({ success: true, message: t("settings.proxyReconnecting") });
+    } catch (err) {
+      setResult({ success: false, message: err.message });
+    } finally {
+      setReconnecting(false);
+    }
+  }
+
+  return (
+    <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div className="card-body">
+        <h2 className="card-title gap-2">
+          <i className="fa-solid fa-network-wired text-primary" />
+          {t("settings.proxyTitle")}
+        </h2>
+        <p className="text-sm text-base-content/60">
+          {t("settings.proxySubtitle")}
+        </p>
+
+        {/* Where things stand right now, in one line. */}
+        <div className="mt-4 flex items-center gap-3 rounded-box bg-base-200/50 p-3">
+          <i
+            className={`fa-solid ${data.enabled ? "fa-shield-halved text-success" : "fa-globe text-base-content/50"}`}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">
+              {data.enabled
+                ? t("settings.proxyOnLabel")
+                : t("settings.proxyOffLabel")}
+            </p>
+            {data.enabled && (
+              <code
+                dir="ltr"
+                className="block truncate text-xs text-base-content/60"
+              >
+                {data.urlMasked}
+              </code>
+            )}
+          </div>
+          {data.enabled && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm gap-2 text-error"
+              onClick={remove}
+              disabled={removing}
+            >
+              {removing ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <i className="fa-solid fa-xmark" />
+              )}
+              {t("settings.proxyRemove")}
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={save} className="mt-3">
+          <label htmlFor="proxy-url" className="label py-1 text-sm">
+            {data.enabled
+              ? t("settings.proxyChangeLabel")
+              : t("settings.proxyAddLabel")}
+          </label>
+          <input
+            id="proxy-url"
+            type="text"
+            dir="ltr"
+            className="input w-full font-mono"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="socks5://user:pass@host:1080"
+          />
+          <p className="mt-1 text-xs text-base-content/50">
+            {t("settings.proxyExamples")}
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm gap-2"
+              disabled={saving || !url.trim()}
+            >
+              {saving ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <i className="fa-solid fa-check" />
+              )}
+              {t("common.save")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm gap-2"
+              onClick={reconnect}
+              disabled={reconnecting}
+            >
+              {reconnecting ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <i className="fa-solid fa-rotate" />
+              )}
+              {t("settings.proxyReconnect")}
+            </button>
+            <span className="text-xs text-base-content/50">
+              {t("settings.proxyApplyHint")}
+            </span>
+          </div>
+        </form>
+
+        <Result result={result} />
+      </div>
+    </section>
+  );
+}
+
 const ABOUT_FACTS = [
   {
     key: "settings.aboutVersion",
@@ -266,6 +440,7 @@ export default function Settings() {
   const [usernamePassword, setUsernamePassword] = useState("");
   const [usernameResult, setUsernameResult] = useState(null);
   const [usernameLoading, setUsernameLoading] = useState(false);
+  const [proxy, setProxy] = useState(null);
 
   useEffect(() => {
     api("/settings")
@@ -274,6 +449,7 @@ export default function Settings() {
         if (!result.success) throw new Error(result.error);
         setUser(result.data.user);
         setSecurity(result.data.securityStatus);
+        setProxy(result.data.connectionProxy || null);
       })
       .catch((err) =>
         setPasswordResult({ success: false, message: err.message }),
@@ -511,6 +687,8 @@ export default function Settings() {
           </section>
 
           <ConnectedAccounts whatsAppSession={whatsAppSession} />
+
+          {proxy && <ConnectionProxySection data={proxy} onSaved={setProxy} />}
 
           <About />
         </div>

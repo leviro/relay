@@ -43,6 +43,18 @@ const SettingsSchema = new Schema(
     // Telegram notifications
     telegramBotToken: String,
     telegramChatId: String,
+
+    // The WhatsApp connection's outbound proxy, managed entirely from the
+    // Settings page. An empty `urlEncrypted` means "connect directly"; a set
+    // one is used. The URL is AES-256-GCM ciphertext (src/lib/secretCrypto.js,
+    // purpose "wa-proxy-url") because proxy URLs routinely carry credentials.
+    // `initialized` records that the one-time copy of the .env value into this
+    // document has happened, so a proxy the operator later removes is never
+    // re-seeded from .env. See src/services/connectionProxy.js.
+    waProxy: {
+      initialized: { type: Boolean, default: false },
+      urlEncrypted: { type: String, default: "" },
+    },
   },
   { timestamps: true },
 );

@@ -1043,6 +1043,21 @@ export default {
   },
 
   settings: {
+    proxyTitle: "Connection proxy",
+    proxySubtitle:
+      "Route the WhatsApp connection through a proxy so it opens from a different IP address.",
+    proxyOnLabel: "WhatsApp connects through a proxy",
+    proxyOffLabel: "WhatsApp connects directly (no proxy)",
+    proxyAddLabel: "Proxy address",
+    proxyChangeLabel: "Change the proxy address",
+    proxyExamples:
+      "Examples: socks5://user:pass@1.2.3.4:1080  or  http://1.2.3.4:3128",
+    proxyRemove: "Remove",
+    proxyRemoved: "Proxy removed — WhatsApp will connect directly.",
+    proxySaved: "Proxy saved.",
+    proxyReconnect: "Reconnect WhatsApp",
+    proxyReconnecting: "Reconnecting — watch the Connections page.",
+    proxyApplyHint: "Changes apply the next time WhatsApp connects.",
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",

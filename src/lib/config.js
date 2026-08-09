@@ -7,6 +7,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { proxyUrlError } from "./proxyUrl.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,6 +102,20 @@ const envSchema = z.object({
     .default("1200")
     .transform(Number)
     .pipe(z.number().int().nonnegative()),
+  // Outbound proxy for the WhatsApp connection — the Baileys socket and its
+  // media uploads/downloads leave through this address instead of the
+  // server's own. Scheme-checked here so a typo fails at boot with a named
+  // variable, not at the first reconnect with a socket error. The Settings
+  // page can override this per-install (custom URL or forced-direct).
+  WA_PROXY_URL: z
+    .string()
+    .default("")
+    .transform((value) => value.trim())
+    .refine((value) => !value || proxyUrlError(value) === null, {
+      message: "must be an http(s):// or socks…:// proxy URL",
+    })
+    .transform((value) => value || null),
+
   WORKER_MODE: z.enum(["separate", "single"]).default("separate"),
 
   // Telegram send queue. Telegram's documented ceiling is ~30 messages/second
@@ -201,6 +216,7 @@ try {
       WHATSAPP_DISCONNECTED_PAUSE_MS: 15000,
       CONTACT_LOOKUP_MIN_DELAY_MS: 1800,
       CONTACT_LOOKUP_JITTER_MS: 1200,
+      WA_PROXY_URL: process.env.WA_PROXY_URL?.trim() || null,
       WORKER_MODE: process.env.WORKER_MODE === "single" ? "single" : "separate",
       TELEGRAM_QUEUE_CONCURRENCY: 3,
       TELEGRAM_RATE_LIMIT_MAX: 20,
@@ -280,6 +296,10 @@ export const config = {
   whatsapp: {
     contactLookupMinDelayMs: parsedEnv.CONTACT_LOOKUP_MIN_DELAY_MS,
     contactLookupJitterMs: parsedEnv.CONTACT_LOOKUP_JITTER_MS,
+    // The .env-supplied default; Settings may override it. Resolution lives
+    // in src/services/connectionProxy.js — read that, not this, to know what
+    // a reconnect will actually use.
+    proxyUrl: parsedEnv.WA_PROXY_URL,
   },
 
   workerMode: parsedEnv.WORKER_MODE,

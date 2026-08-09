@@ -28,6 +28,7 @@ import {
 } from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import { normalizeProxyUrl, proxyUrlError } from "../lib/proxyUrl.js";
 import {
   sendError,
   sendSuccess,
@@ -35,10 +36,15 @@ import {
 } from "../lib/responseHelpers.js";
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
+import { updateSettings } from "../models/Settings.js";
 import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
+import {
+  describeWaProxy,
+  encryptProxyUrl,
+} from "../services/connectionProxy.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
 import {
@@ -1308,11 +1314,61 @@ export async function showSettings(req, res) {
 
     res.json({
       success: true,
-      data: { user: toUserDto(req.user), securityStatus },
+      data: {
+        user: toUserDto(req.user),
+        securityStatus,
+        connectionProxy: await describeWaProxy(),
+      },
     });
   } catch (error) {
     logger.error({ err: error }, "Error rendering settings page");
     res.status(500).json({ success: false, error: error.message });
+  }
+}
+
+/**
+ * PUT /settings/proxy — set or remove the WhatsApp connection's proxy.
+ *
+ * `remove: true` clears it (connect directly). Otherwise `url` is the new
+ * proxy address, validated and stored encrypted. A blank `url` without
+ * `remove` keeps whatever is saved — that is what lets the page show a masked
+ * value and never send the real password back. Applies on the next reconnect.
+ */
+export async function updateConnectionProxy(req, res) {
+  try {
+    const { url, remove } = req.body ?? {};
+
+    if (remove) {
+      // `initialized` stays true so this cleared state is never re-seeded
+      // from .env on the next boot.
+      await updateSettings({ "waProxy.urlEncrypted": "" });
+      return sendSuccess(res, await describeWaProxy(), "Proxy removed");
+    }
+
+    const normalized = normalizeProxyUrl(url);
+    if (!normalized) {
+      // Blank and not a removal — leave the saved value untouched.
+      return sendSuccess(res, await describeWaProxy(), "No changes");
+    }
+
+    const problem = proxyUrlError(normalized);
+    if (problem) {
+      return sendError(
+        res,
+        problem === "scheme"
+          ? "Proxy address must start with http://, https:// or socks5://"
+          : "That does not look like a valid proxy address",
+        400,
+      );
+    }
+
+    await updateSettings({
+      "waProxy.urlEncrypted": encryptProxyUrl(normalized),
+    });
+    return sendSuccess(res, await describeWaProxy(), "Proxy saved");
+  } catch (error) {
+    logger.error({ err: error }, "Error updating proxy settings");
+    return sendError(res, error, 500);
   }
 }
 
@@ -1343,5 +1399,6 @@ export default {
   downloadLogFile,
   deleteLogFile,
   showSettings,
+  updateConnectionProxy,
   showApiAccess,
 };

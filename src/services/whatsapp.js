@@ -34,6 +34,7 @@ import {
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { cachedRasterImage } from "../lib/profileImage.js";
+import { maskProxyUrl } from "../lib/proxyUrl.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
@@ -42,6 +43,7 @@ import { WaGroup } from "../models/WaGroup.js";
 // Models
 import { WaSession } from "../models/WaSession.js";
 import { clearAuthState, useMongoDBAuthState } from "./baileys_auth.js";
+import { createProxyAgent, resolveWaProxy } from "./connectionProxy.js";
 import {
   bindStoreToSocket,
   clearContactsCache,
@@ -1037,6 +1039,19 @@ async function createConnection(manual = true) {
     `Using Baileys version: ${version.join(".")}, isLatest: ${isLatest}`,
   );
 
+  // Resolved fresh on every connect, so a proxy saved in Settings applies on
+  // the next reconnect with no process restart. An unusable proxy throws out
+  // of createConnection and surfaces on the Connections page — never a silent
+  // direct connection, which would expose the IP the proxy exists to hide.
+  const proxy = await resolveWaProxy();
+  const proxyAgent = proxy.url ? createProxyAgent(proxy.url) : null;
+  if (proxyAgent) {
+    logger.info(
+      { source: proxy.source },
+      `Connecting through proxy ${maskProxyUrl(proxy.url)}`,
+    );
+  }
+
   // Create socket with v7 configuration
   sock = makeWASocket({
     version,
@@ -1050,6 +1065,10 @@ async function createConnection(manual = true) {
     generateHighQualityLinkPreview: false,
     syncFullHistory: true, // Sync more chat history to get contacts from past conversations
     markOnlineOnConnect: false,
+    // One agent for both: the WebSocket to WhatsApp and the media
+    // uploads/downloads must leave through the same address, or the account
+    // shows two IPs at once.
+    ...(proxyAgent ? { agent: proxyAgent, fetchAgent: proxyAgent } : {}),
   });
 
   // Bind contacts store to sock.ev to capture contacts from events
