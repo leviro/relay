@@ -335,6 +335,20 @@ the clip streamable. Note the spelling trap: `sendMessage` takes
 **`supportStreaming`** and forwards it to `sendFile`'s `supportsStreaming`; the
 extra "s" is a silent no-op.
 
+### The WhatsApp connection's proxy
+
+Which IP the connection opens from is one decision, resolved fresh on every
+(re)connect in the worker ([src/services/connectionProxy.js](src/services/connectionProxy.js)):
+**Settings beats `.env`**. `waProxy.mode` is `env` (follow `WA_PROXY_URL`),
+`direct`, or `custom` with a URL stored as AES-256-GCM ciphertext (purpose
+`wa-proxy-url`) — proxy URLs routinely carry credentials, so the raw value
+never reaches a response or a log line; only `maskProxyUrl` output does, and
+the Settings form works on "blank keeps the saved URL" so the password never
+round-trips. One agent serves both the Baileys WebSocket `agent` and
+`fetchAgent`, or media would leave from a second IP. An unusable proxy
+**throws and fails the connect** — never a silent direct connection, which
+would expose exactly the IP the proxy exists to hide.
+
 ### Media: transient uploads vs. the gallery
 
 `uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.

@@ -110,6 +110,13 @@ router.get("/api-access", requireAuth, dashboardController.showApiAccess);
 // GET /settings - Settings page
 router.get("/settings", requireAuth, dashboardController.showSettings);
 
+// PUT /settings/proxy - WhatsApp connection proxy (env / direct / custom URL)
+router.put(
+  "/settings/proxy",
+  requireAuth,
+  dashboardController.updateConnectionProxy,
+);
+
 // GET /audit — Audit log viewer
 router.get("/audit", requireAuth, showAuditLog);
 // GET /audit.json — JSON API for audit logs

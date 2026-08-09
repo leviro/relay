@@ -1043,6 +1043,20 @@ export default {
   },
 
   settings: {
+    proxyTitle: "Connection proxy",
+    proxySubtitle:
+      "Route the WhatsApp connection through a proxy so it opens from a different IP address.",
+    proxyModeEnv: "Server default (.env)",
+    proxyModeEnvNone:
+      "No proxy is configured in .env — this connects directly.",
+    proxyModeDirect: "Direct connection",
+    proxyModeDirectHint: "Ignore the .env value and connect without a proxy.",
+    proxyModeCustom: "Custom proxy",
+    proxyKeepPlaceholder: "Leave blank to keep the saved URL",
+    proxySaved: "Proxy settings saved.",
+    proxyReconnect: "Reconnect WhatsApp",
+    proxyReconnecting: "Reconnecting — watch the Connections page.",
+    proxyApplyHint: "Changes apply the next time WhatsApp connects.",
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",

@@ -1107,6 +1107,18 @@ export default {
   },
 
   settings: {
+    proxyTitle: "بروكسي الاتصال",
+    proxySubtitle: "مرِّر اتصال WhatsApp عبر بروكسي ليخرج من عنوان IP مختلف.",
+    proxyModeEnv: "الافتراضي من الخادم (.env)",
+    proxyModeEnvNone: "لا يوجد بروكسي في .env — الاتصال مباشر.",
+    proxyModeDirect: "اتصال مباشر",
+    proxyModeDirectHint: "تجاهل قيمة .env واتصل بدون بروكسي.",
+    proxyModeCustom: "بروكسي مخصّص",
+    proxyKeepPlaceholder: "اتركه فارغًا للاحتفاظ بالرابط المحفوظ",
+    proxySaved: "تم حفظ إعدادات البروكسي.",
+    proxyReconnect: "إعادة اتصال WhatsApp",
+    proxyReconnecting: "جارٍ إعادة الاتصال — تابع صفحة الاتصالات.",
+    proxyApplyHint: "تُطبَّق التغييرات عند اتصال WhatsApp في المرة القادمة.",
     subtitle: "أدِر حسابك وتفضيلاتك",
     accountInformation: "معلومات الحساب",
     securityStatus: "حالة الأمان",

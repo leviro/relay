@@ -43,6 +43,21 @@ const SettingsSchema = new Schema(
     // Telegram notifications
     telegramBotToken: String,
     telegramChatId: String,
+
+    // The WhatsApp connection's outbound proxy. `mode` picks between the
+    // .env default ("env"), an explicit direct connection ("direct") and an
+    // operator-supplied URL ("custom"). The URL itself is AES-256-GCM
+    // ciphertext (src/lib/secretCrypto.js, purpose "wa-proxy-url") because
+    // proxy URLs routinely carry credentials; it is kept when the mode
+    // switches away so switching back does not mean re-typing it.
+    waProxy: {
+      mode: {
+        type: String,
+        enum: ["env", "direct", "custom"],
+        default: "env",
+      },
+      urlEncrypted: { type: String, default: "" },
+    },
   },
   { timestamps: true },
 );

@@ -81,6 +81,189 @@ function Status({ icon, label, value, mono }) {
   );
 }
 
+/**
+ * Where the WhatsApp connection leaves from. Three modes, one decision: the
+ * server's .env default, forced-direct, or a URL typed here. The server only
+ * ever returns masked URLs, so the input starts empty and "blank keeps the
+ * saved one" — the password never round-trips through the browser.
+ */
+function ConnectionProxySection({ data, onSaved }) {
+  const { t } = useTranslation();
+  const [mode, setMode] = useState(data.mode);
+  const [url, setUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [result, setResult] = useState(null);
+
+  // The saved mode can change from outside this form (another tab, a fresh
+  // load) — follow it without remounting, so the result alert survives a save.
+  useEffect(() => setMode(data.mode), [data.mode]);
+
+  const modes = [
+    {
+      key: "env",
+      icon: "fa-file-lines",
+      label: t("settings.proxyModeEnv"),
+      hint: data.envConfigured ? null : t("settings.proxyModeEnvNone"),
+      value: data.envConfigured ? data.envUrlMasked : null,
+    },
+    {
+      key: "direct",
+      icon: "fa-arrow-right",
+      label: t("settings.proxyModeDirect"),
+      hint: t("settings.proxyModeDirectHint"),
+      value: null,
+    },
+    {
+      key: "custom",
+      icon: "fa-shuffle",
+      label: t("settings.proxyModeCustom"),
+      hint: null,
+      value: data.customUrlMasked,
+    },
+  ];
+
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setResult(null);
+    try {
+      const response = await api("/settings/proxy", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, url }),
+      });
+      const payload = await response.json();
+      if (!payload.success) throw new Error(payload.error);
+      onSaved(payload.data);
+      setUrl("");
+      setResult({ success: true, message: t("settings.proxySaved") });
+    } catch (err) {
+      setResult({ success: false, message: err.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function reconnect() {
+    setReconnecting(true);
+    setResult(null);
+    try {
+      const response = await api("/session/connect", { method: "POST" });
+      const payload = await response.json();
+      if (!payload.success) throw new Error(payload.error);
+      setResult({ success: true, message: t("settings.proxyReconnecting") });
+    } catch (err) {
+      setResult({ success: false, message: err.message });
+    } finally {
+      setReconnecting(false);
+    }
+  }
+
+  return (
+    <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+      <div className="card-body">
+        <h2 className="card-title gap-2">
+          <i className="fa-solid fa-network-wired text-primary" />
+          {t("settings.proxyTitle")}
+        </h2>
+        <p className="text-sm text-base-content/60">
+          {t("settings.proxySubtitle")}
+        </p>
+
+        <form onSubmit={save} className="mt-4 space-y-2">
+          {modes.map((entry) => (
+            <label
+              key={entry.key}
+              className={`flex cursor-pointer items-start gap-3 rounded-box border p-3 transition-colors ${
+                mode === entry.key
+                  ? "border-primary bg-primary/5"
+                  : "border-base-300 hover:bg-base-200/40"
+              }`}
+            >
+              <input
+                type="radio"
+                name="proxy-mode"
+                className="radio radio-primary radio-sm mt-0.5"
+                checked={mode === entry.key}
+                onChange={() => setMode(entry.key)}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <i
+                    className={`fa-solid ${entry.icon} text-base-content/50`}
+                  />
+                  {entry.label}
+                </span>
+                {entry.value && (
+                  <code
+                    dir="ltr"
+                    className="mt-1 block truncate text-xs text-base-content/60"
+                  >
+                    {entry.value}
+                  </code>
+                )}
+                {entry.hint && (
+                  <span className="mt-1 block text-xs text-base-content/50">
+                    {entry.hint}
+                  </span>
+                )}
+                {entry.key === "custom" && mode === "custom" && (
+                  <input
+                    type="text"
+                    dir="ltr"
+                    className="input input-sm mt-2 w-full font-mono"
+                    value={url}
+                    onChange={(event) => setUrl(event.target.value)}
+                    placeholder={
+                      data.customUrlMasked
+                        ? t("settings.proxyKeepPlaceholder")
+                        : "socks5://user:pass@host:1080"
+                    }
+                  />
+                )}
+              </span>
+            </label>
+          ))}
+
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm gap-2"
+              disabled={saving}
+            >
+              {saving ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <i className="fa-solid fa-check" />
+              )}
+              {t("common.save")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm gap-2"
+              onClick={reconnect}
+              disabled={reconnecting}
+            >
+              {reconnecting ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <i className="fa-solid fa-rotate" />
+              )}
+              {t("settings.proxyReconnect")}
+            </button>
+            <span className="text-xs text-base-content/50">
+              {t("settings.proxyApplyHint")}
+            </span>
+          </div>
+        </form>
+
+        <Result result={result} />
+      </div>
+    </section>
+  );
+}
+
 const ABOUT_FACTS = [
   {
     key: "settings.aboutVersion",
@@ -266,6 +449,7 @@ export default function Settings() {
   const [usernamePassword, setUsernamePassword] = useState("");
   const [usernameResult, setUsernameResult] = useState(null);
   const [usernameLoading, setUsernameLoading] = useState(false);
+  const [proxy, setProxy] = useState(null);
 
   useEffect(() => {
     api("/settings")
@@ -274,6 +458,7 @@ export default function Settings() {
         if (!result.success) throw new Error(result.error);
         setUser(result.data.user);
         setSecurity(result.data.securityStatus);
+        setProxy(result.data.connectionProxy || null);
       })
       .catch((err) =>
         setPasswordResult({ success: false, message: err.message }),
@@ -511,6 +696,8 @@ export default function Settings() {
           </section>
 
           <ConnectedAccounts whatsAppSession={whatsAppSession} />
+
+          {proxy && <ConnectionProxySection data={proxy} onSaved={setProxy} />}
 
           <About />
         </div>

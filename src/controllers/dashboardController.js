@@ -28,6 +28,7 @@ import {
 } from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import { normalizeProxyUrl, proxyUrlError } from "../lib/proxyUrl.js";
 import {
   sendError,
   sendSuccess,
@@ -35,10 +36,15 @@ import {
 } from "../lib/responseHelpers.js";
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
+import { updateSettings } from "../models/Settings.js";
 import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
+import {
+  describeWaProxy,
+  encryptProxyUrl,
+} from "../services/connectionProxy.js";
 import * as contactsService from "../services/contacts.js";
 import * as logsService from "../services/logs.js";
 import {
@@ -1308,11 +1314,64 @@ export async function showSettings(req, res) {
 
     res.json({
       success: true,
-      data: { user: toUserDto(req.user), securityStatus },
+      data: {
+        user: toUserDto(req.user),
+        securityStatus,
+        connectionProxy: await describeWaProxy(),
+      },
     });
   } catch (error) {
     logger.error({ err: error }, "Error rendering settings page");
     res.status(500).json({ success: false, error: error.message });
+  }
+}
+
+/**
+ * PUT /settings/proxy — where the WhatsApp connection leaves from.
+ *
+ * `mode` is the whole decision: follow `.env` ("env"), force a direct
+ * connection ("direct"), or use the URL in the body ("custom"). A custom
+ * save with an empty URL keeps the stored one — that is what lets the page
+ * show a masked value and never send the real password back. The change
+ * applies on the next reconnect; the worker resolves the setting fresh each
+ * time it creates the socket.
+ */
+export async function updateConnectionProxy(req, res) {
+  try {
+    const { mode, url } = req.body ?? {};
+    if (!["env", "direct", "custom"].includes(mode)) {
+      return sendError(res, "Invalid proxy mode", 400);
+    }
+
+    const fields = { "waProxy.mode": mode };
+    if (mode === "custom") {
+      const normalized = normalizeProxyUrl(url);
+      if (normalized) {
+        const problem = proxyUrlError(normalized);
+        if (problem) {
+          return sendError(
+            res,
+            problem === "scheme"
+              ? "Proxy URL must start with http://, https:// or socks5://"
+              : "Proxy URL is not a valid URL",
+            400,
+          );
+        }
+        fields["waProxy.urlEncrypted"] = encryptProxyUrl(normalized);
+      } else {
+        // Blank URL means "keep the stored one" — but only if one exists.
+        const existing = await describeWaProxy();
+        if (!existing.customUrlMasked) {
+          return sendError(res, "A proxy URL is required", 400);
+        }
+      }
+    }
+
+    await updateSettings(fields);
+    return sendSuccess(res, await describeWaProxy(), "Proxy settings saved");
+  } catch (error) {
+    logger.error({ err: error }, "Error updating proxy settings");
+    return sendError(res, error, 500);
   }
 }
 
@@ -1343,5 +1402,6 @@ export default {
   downloadLogFile,
   deleteLogFile,
   showSettings,
+  updateConnectionProxy,
   showApiAccess,
 };
