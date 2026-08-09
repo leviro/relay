@@ -392,6 +392,22 @@ form and the sudo-password prompt use a real credential token; a bot token or
 an S3 secret in a masked field is not a website password, and inviting the
 browser to save it under this origin is worse than the masking is worth.
 
+### FCM: `fcm_options.link` must be absolute https
+
+The field cannot take the app's own relative links (`/queue`, `/`) — FCM
+rejects the whole message with a 400, and since push is fire-and-forget the
+rejection only ever reached a log line. That is what "push is set up, two
+devices registered, nothing arrives" was.
+[src/services/pushFcm.js](src/services/pushFcm.js) now resolves it against
+`config.appBaseUrl` and **omits the field** when the result is not https
+(a `localhost` dev server), which is safe because the click is routed from
+`data.link` by the service worker anyway.
+
+Because every other push call is deliberately silent, `POST
+/api/notifications/push/test` is the only path that reports a result — token
+count, accepted count, and Google's own `errorCode` for the rest. Without it a
+misconfiguration is indistinguishable from a working setup.
+
 ### Campaigns are rows in the queue views too — one row each
 
 Campaign sends never create MessageQueue documents (they go straight into

@@ -575,7 +575,7 @@ export default {
     timezone: "Timezone",
     deleteOlderThan: "Delete copies older than",
     retentionHint:
-      "days \u2014 0 keeps everything. Only copies this app uploaded are ever deleted.",
+      "In days. 0 keeps everything. Only copies this app uploaded are ever deleted.",
     closeForm: "Close backup form",
     pathVariables: "Path variables",
     pathVariablesHint:
@@ -1052,6 +1052,9 @@ export default {
   },
 
   notifications: {
+    pushTest: "Send a test notification",
+    pushTestResult: "Accepted by Firebase for {sent} of {total} devices.",
+    pushTestFailed: "The test could not be sent.",
     title: "Notifications",
     bell: "Notifications",
     bellWithCount: {

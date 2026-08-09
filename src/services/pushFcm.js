@@ -14,6 +14,7 @@
  */
 
 import crypto from "node:crypto";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { decryptSecret } from "../lib/secretCrypto.js";
 import { PushToken } from "../models/PushToken.js";
@@ -130,6 +131,33 @@ export async function isPushConfigured() {
 }
 
 /**
+ * `webpush.fcm_options.link` as FCM will accept it, or null.
+ *
+ * **This is what stopped every push from being delivered.** The field was
+ * being sent the notification's own link — `/queue`, or `/` — and FCM rejects
+ * `fcm_options.link` unless it is an absolute **https** URL, with a 400 that
+ * only ever reached a log line nobody had reason to read. Push looked
+ * configured, tokens were registered, and nothing arrived.
+ *
+ * The relative link still travels in `data.link`, which is what the service
+ * worker actually reads on click; this field is only the fallback for when
+ * the worker is not handling the notification itself.
+ *
+ * @param {string} link
+ * @returns {string|null}
+ */
+export function fcmLink(link) {
+  try {
+    const absolute = new URL(link || "/", config.appBaseUrl);
+    // http://localhost during development is a valid app URL and an invalid
+    // `fcm_options.link`; omitting the field is fine, the worker handles it.
+    return absolute.protocol === "https:" ? absolute.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Send one notification to every registered browser.
  *
  * Never throws: push is the optional half of a notification that has already
@@ -148,9 +176,11 @@ export async function pushToBrowsers(notification) {
 
     const bearer = await accessToken(credentials);
     const endpoint = `https://fcm.googleapis.com/v1/projects/${credentials.projectId}/messages:send`;
+    const link = fcmLink(notification.link);
 
     let sent = 0;
     const stale = [];
+    const failures = [];
     for (const { token } of tokens) {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -172,7 +202,7 @@ export async function pushToBrowsers(notification) {
             },
             webpush: {
               headers: { Urgency: "high", TTL: "3600" },
-              fcmOptions: { link: notification.link || "/" },
+              ...(link ? { fcmOptions: { link } } : {}),
             },
           },
         }),
@@ -183,15 +213,24 @@ export async function pushToBrowsers(notification) {
         sent++;
         continue;
       }
+
+      // The reason, in Google's own words. Kept rather than reduced to a
+      // status code because "the registration token is not a valid FCM
+      // registration token" and "Requested entity was not found" send the
+      // operator to two completely different places.
+      const detail = await response.json().catch(() => null);
+      const reason =
+        detail?.error?.details?.[0]?.errorCode ||
+        detail?.error?.status ||
+        detail?.error?.message ||
+        `HTTP ${response.status}`;
+      failures.push({ status: response.status, reason });
+
       // 404/403 mean the browser dropped the registration (cleared storage,
       // uninstalled the PWA). Collect and delete rather than retry forever.
       if (response.status === 404 || response.status === 403) stale.push(token);
       else {
-        const detail = await response.text().catch(() => "");
-        logger.warn(
-          { status: response.status, detail: detail.slice(0, 200) },
-          "FCM send rejected",
-        );
+        logger.warn({ status: response.status, reason }, "FCM send rejected");
       }
     }
 
@@ -199,11 +238,44 @@ export async function pushToBrowsers(notification) {
       await PushToken.deleteMany({ token: { $in: stale } });
       logger.info(`Removed ${stale.length} stale push registration(s)`);
     }
-    return { sent, skipped: false };
+    return { sent, skipped: false, tokens: tokens.length, failures };
   } catch (error) {
     logger.error({ err: error }, "Push notification failed");
-    return { sent: 0, skipped: true };
+    return { sent: 0, skipped: true, error: error.message };
   }
+}
+
+/**
+ * Send a push to every registered browser and report exactly what happened.
+ *
+ * Push is deliberately fire-and-forget everywhere else — a Firebase outage
+ * must not fail the send that triggered it — which also means a
+ * misconfiguration is completely silent. This is the one path that reports,
+ * so "I set it up and nothing arrives" has an answer other than reading the
+ * server log.
+ *
+ * @returns {Promise<{configured: boolean, tokens: number, sent: number,
+ *   failures: {status: number, reason: string}[], error?: string}>}
+ */
+export async function sendTestPush() {
+  const credentials = await loadCredentials();
+  if (!credentials) {
+    return { configured: false, tokens: 0, sent: 0, failures: [] };
+  }
+  const tokens = await PushToken.countDocuments({});
+  const result = await pushToBrowsers({
+    title: "WA Scheduler",
+    body: "Push notifications are working.",
+    link: "/settings/notifications",
+    type: "system.test",
+  });
+  return {
+    configured: true,
+    tokens,
+    sent: result.sent ?? 0,
+    failures: result.failures ?? [],
+    error: result.error,
+  };
 }
 
 /** Drops the cached access token — used when the credentials change. */
@@ -213,6 +285,8 @@ export function resetPushAuth() {
 
 export default {
   pushToBrowsers,
+  sendTestPush,
+  fcmLink,
   isPushConfigured,
   resetPushAuth,
   FCM_SECRET_PURPOSE,

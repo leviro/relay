@@ -29,6 +29,8 @@ router.put("/settings", controller.updatePreferences);
 router.put("/push", controller.updatePush);
 
 // POST /notifications/push/token - this browser registering for push
+router.post("/push/test", controller.testPush);
+
 router.post("/push/token", controller.registerToken);
 
 // DELETE /notifications/push/token - this browser opting out

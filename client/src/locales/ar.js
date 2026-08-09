@@ -591,7 +591,7 @@ export default {
     timezone: "المنطقة الزمنية",
     deleteOlderThan: "حذف النسخ الأقدم من",
     retentionHint:
-      "يومًا \u2014 القيمة 0 تعني الاحتفاظ بكل شيء. لا تُحذف سوى النسخ التي رفعها هذا التطبيق.",
+      "بالأيام. القيمة 0 تعني الاحتفاظ بكل شيء. لا تُحذف سوى النسخ التي رفعها هذا التطبيق.",
     closeForm: "إغلاق نموذج النسخ الاحتياطي",
     pathVariables: "متغيّرات المسار",
     pathVariablesHint:
@@ -1122,6 +1122,12 @@ export default {
   },
 
   notifications: {
+    pushTest:
+      "\u0625\u0631\u0633\u0627\u0644 \u0625\u0634\u0639\u0627\u0631 \u062a\u062c\u0631\u064a\u0628\u064a",
+    pushTestResult:
+      "\u0642\u0628\u0644\u062a\u0647 Firebase \u0644\u0640 {sent} \u0645\u0646 {total} \u0623\u062c\u0647\u0632\u0629.",
+    pushTestFailed:
+      "\u062a\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0627\u062e\u062a\u0628\u0627\u0631.",
     title: "الإشعارات",
     bell: "الإشعارات",
     bellWithCount: {

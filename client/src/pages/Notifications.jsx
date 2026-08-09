@@ -66,6 +66,8 @@ export default function Notifications() {
   });
   const [pushSaving, setPushSaving] = useState(false);
   const [pushError, setPushError] = useState(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null);
 
   useEffect(() => {
     apiJson("/notifications/settings")
@@ -146,6 +148,23 @@ export default function Notifications() {
       setPushError(err.message);
     } finally {
       setPushSaving(false);
+    }
+  }
+
+  async function runTestPush() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await api("/notifications/push/test", {
+        method: "POST",
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      setTestResult(result.data);
+    } catch (error) {
+      notify(error.message || t("notifications.pushTestFailed"), "error");
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -294,6 +313,49 @@ export default function Notifications() {
                   </button>
                 )}
               </div>
+
+              {/* The one place a push result is reported. Everywhere else it is
+                  fire-and-forget by design, so a rejected message is invisible
+                  — "it is set up and nothing arrives" had no answer short of
+                  reading the server log. */}
+              {data.push.enabled && (
+                <div className="mt-2 space-y-2">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm gap-2"
+                    onClick={runTestPush}
+                    disabled={testing}
+                  >
+                    {testing ? (
+                      <span className="loading loading-spinner loading-xs" />
+                    ) : (
+                      <i className="fa-solid fa-paper-plane" />
+                    )}
+                    {t("notifications.pushTest")}
+                  </button>
+                  {testResult && (
+                    <div
+                      className={`alert alert-sm ${testResult.sent > 0 ? "alert-success" : "alert-error"} text-sm`}
+                      role="status"
+                    >
+                      <i
+                        className={`fa-solid ${testResult.sent > 0 ? "fa-circle-check" : "fa-circle-xmark"}`}
+                      />
+                      <span>
+                        {t("notifications.pushTestResult", {
+                          sent: testResult.sent,
+                          total: testResult.tokens,
+                        })}
+                        {testResult.failures?.length > 0 && (
+                          <span className="block break-words opacity-80">
+                            {testResult.failures[0].reason}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Two paste boxes rather than nine fields: these are exactly the
                   blobs the Firebase console hands over. */}

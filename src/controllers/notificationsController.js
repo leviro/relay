@@ -215,6 +215,28 @@ export async function registerToken(req, res) {
   }
 }
 
+/**
+ * POST /notifications/push/test — send one push and say what happened.
+ *
+ * The only place in the app that reports a push result. Everywhere else it is
+ * fire-and-forget by design, which also means a misconfiguration is silent:
+ * the operator sets Firebase up, sees "2 devices registered", and never finds
+ * out that Google is rejecting every message.
+ */
+export async function testPush(_req, res) {
+  try {
+    const { sendTestPush } = await import("../services/pushFcm.js");
+    const result = await sendTestPush();
+    if (!result.configured) {
+      return sendError(res, "Push is not set up yet", 400);
+    }
+    return sendSuccess(res, result);
+  } catch (error) {
+    logger.error({ err: error }, "Test push failed");
+    return sendError(res, error, 500);
+  }
+}
+
 /** DELETE /notifications/push/token — this browser opting out. */
 export async function unregisterToken(req, res) {
   try {
@@ -236,4 +258,5 @@ export default {
   updatePush,
   registerToken,
   unregisterToken,
+  testPush,
 };

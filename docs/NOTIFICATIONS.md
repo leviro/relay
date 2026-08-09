@@ -73,6 +73,33 @@ returned by any endpoint. The web config is not a secret — it identifies the
 project, it does not authorise sending — so it is served to the browser, which
 is what Firebase expects.
 
+### If nothing arrives
+
+Push is fire-and-forget everywhere it is raised — a Firebase outage must not
+fail the send that triggered it — so a rejected message leaves no trace on
+screen. **Settings → Notifications → Send a test notification** is the one
+path that reports: it says how many registered devices Firebase accepted the
+message for, and prints Google's own reason for the rest.
+
+Common answers:
+
+| Reason | What it means |
+| --- | --- |
+| `UNREGISTERED` / `NOT_FOUND` | The browser dropped its registration (storage cleared, PWA removed). The token is deleted automatically; re-open the dashboard on that device. |
+| `INVALID_ARGUMENT` | The message was malformed or the token belongs to another Firebase project. Check the service account and the web config are from the *same* project. |
+| `SENDER_ID_MISMATCH` | The VAPID key or `messagingSenderId` is from a different project than the service account. |
+| `UNAUTHENTICATED` | The service-account key is wrong, revoked, or `SESSION_SECRET` changed since it was saved — re-paste it. |
+
+`APP_BASE_URL` has to be the app's real **https** address. FCM refuses a
+notification whose `fcm_options.link` is not an absolute https URL, so a
+misconfigured base URL costs the click-through link (the app omits the field
+rather than sending a message Firebase would reject outright).
+
+If the test says Firebase accepted the message but the device stays silent,
+the remaining causes are on the device: notifications disabled for the
+browser in Android settings, battery optimisation force-stopping it, or Do
+Not Disturb.
+
 Notes:
 
 - Push requires the site to be served over **HTTPS** (or `localhost`).

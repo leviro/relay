@@ -633,9 +633,12 @@ export default function Telegram() {
                   </div>
                 )}
 
+                {/* Full width: it is the form's only action, and a
+                    half-width button floating at the start of a wide card
+                    reads as one option among several. */}
                 <button
                   type="submit"
-                  className="btn btn-info gap-2"
+                  className="btn btn-info w-full gap-2"
                   disabled={busy || !connected || !composeChat || !composeText}
                 >
                   {busy && (

@@ -994,22 +994,23 @@ export default function Backups() {
                 >
                   {t("backups.deleteOlderThan")}
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    autoComplete="off"
-                    id="backup-retention"
-                    type="number"
-                    min="0"
-                    className="input input-sm w-24"
-                    value={form.retentionDays}
-                    onChange={(event) =>
-                      setForm({ ...form, retentionDays: event.target.value })
-                    }
-                  />
-                  <span className="text-sm text-base-content/60">
-                    {t("backups.retentionHint")}
-                  </span>
-                </div>
+                {/* Hint under the field, not beside it. Squeezed into the
+                    column next to a 6rem input it wrapped to three lines and
+                    read as a caption for something else. */}
+                <input
+                  autoComplete="off"
+                  id="backup-retention"
+                  type="number"
+                  min="0"
+                  className="input input-sm w-24"
+                  value={form.retentionDays}
+                  onChange={(event) =>
+                    setForm({ ...form, retentionDays: event.target.value })
+                  }
+                />
+                <p className="mt-1 text-sm text-base-content/60">
+                  {t("backups.retentionHint")}
+                </p>
               </div>
 
               <div className="modal-action">
