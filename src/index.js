@@ -361,6 +361,10 @@ async function start() {
           lastConnected: session.updatedAt
             ? new Date(session.updatedAt).toISOString()
             : null,
+          // A session the worker could not decrypt. Seeded here because the
+          // worker announces it once, over fire-and-forget pub/sub, and this
+          // process may not have been subscribed yet.
+          authError: session.data?.authError || null,
         });
       }
     } catch (seedErr) {

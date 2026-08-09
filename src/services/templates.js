@@ -1,6 +1,8 @@
 /**
- * Templates Service (Legacy) — MongoDB edition
- * Replaces the SQLite message_templates table with SimpleTemplate model
+ * Templates Service (Legacy)
+ *
+ * The plain compose-form templates, on the SimpleTemplate model. Distinct from
+ * the Template model, which supports variables.
  */
 
 import fs from "node:fs";

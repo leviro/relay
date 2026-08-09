@@ -40,6 +40,15 @@ const envSchema = z.object({
   SESSION_SECRET: z
     .string()
     .min(32, "SESSION_SECRET must be at least 32 characters"),
+  // Encrypts the stored Baileys credentials (see lib/waSessionCrypto.js).
+  // Optional, and it falls back to SESSION_SECRET so an existing install keeps
+  // reading what it already wrote. Whichever value is in force, changing it
+  // makes every stored WhatsApp key undecryptable and forces a re-pair.
+  WA_SESSION_ENCRYPTION_KEY: z
+    .string()
+    .min(32, "WA_SESSION_ENCRYPTION_KEY must be at least 32 characters")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
 
   // Admin
   ADMIN_USERNAME: z.string().default("admin"),
@@ -198,6 +207,8 @@ try {
       TRUST_PROXY: "loopback, linklocal, uniquelocal",
       JWT_SECRET: "development-jwt-secret-change-in-production-32chars",
       SESSION_SECRET: "development-session-secret-change-in-production",
+      WA_SESSION_ENCRYPTION_KEY:
+        process.env.WA_SESSION_ENCRYPTION_KEY?.trim() || undefined,
       ADMIN_USERNAME: "admin",
       ADMIN_PASSWORD: "admin123",
       TELEGRAM_ENABLED: false,
@@ -252,6 +263,13 @@ export const config = {
   // Security
   jwtSecret: parsedEnv.JWT_SECRET,
   sessionSecret: parsedEnv.SESSION_SECRET,
+  // The key the WhatsApp credentials are encrypted under, and whether it came
+  // from its own variable. The fallback is deliberate: an install that never
+  // sets the dedicated key keeps decrypting what it already wrote, and setting
+  // it later is the same breaking change as rotating it.
+  waSessionEncryptionKey:
+    parsedEnv.WA_SESSION_ENCRYPTION_KEY || parsedEnv.SESSION_SECRET,
+  waSessionKeyIsDedicated: Boolean(parsedEnv.WA_SESSION_ENCRYPTION_KEY),
 
   // Admin
   adminUsername: parsedEnv.ADMIN_USERNAME,

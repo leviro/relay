@@ -1,6 +1,7 @@
 /**
  * ContactGroup Mongoose Model
- * Replaces the SQLite local_groups + local_group_members tables
+ *
+ * A named set of the operator's own contacts, used as a campaign audience.
  */
 import mongoose from "mongoose";
 

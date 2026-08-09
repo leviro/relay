@@ -1,6 +1,7 @@
 /**
  * AdminUser Mongoose Model
- * Replaces the SQLite admin_users table
+ *
+ * The dashboard's operator accounts.
  */
 import mongoose from "mongoose";
 

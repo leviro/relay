@@ -1,7 +1,7 @@
 /**
  * WaChannel Mongoose Model
- * Mirrors WhatsApp channels/newsletters synced from Baileys events
- * (replaces SQLite channels_list table)
+ *
+ * WhatsApp channels (newsletters) synced from Baileys events.
  */
 import mongoose from "mongoose";
 import { withUniformTimestamps } from "./timestamps.js";

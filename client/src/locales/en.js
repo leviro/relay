@@ -1441,6 +1441,11 @@ export default {
     syncing: "Syncing Data\u2026",
     syncComplete: "Sync Complete",
     percent: "{value}%",
+    decryptFailedTitle: "The saved WhatsApp session cannot be read",
+    decryptFailedBody:
+      "Its credentials are encrypted, and the current WA_SESSION_ENCRYPTION_KEY does not decrypt them. This normally means the key (or SESSION_SECRET, if no dedicated key is set) changed since the phone was paired.",
+    decryptFailedRecovery:
+      "Restore the previous key to reconnect without re-pairing. If it is gone, log out to clear the stored session and scan a new QR code.",
     contactCount: {
       one: "1 contact",
       other: "{count} contacts",

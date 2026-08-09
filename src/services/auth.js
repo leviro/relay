@@ -1,6 +1,7 @@
 /**
- * Authentication Service — MongoDB edition
- * Replaces the SQLite admin_users table with the AdminUser model
+ * Authentication Service
+ *
+ * Dashboard sign-in against the AdminUser model.
  */
 
 import crypto from "node:crypto";

@@ -1,6 +1,8 @@
 /**
- * Message Queue Service — MongoDB edition
- * Replaces the SQLite message_queue table with the MessageQueue model
+ * Message Queue Service
+ *
+ * The MongoDB record of every send — what the dashboard lists — kept beside
+ * the BullMQ job that actually delivers it.
  */
 
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";

@@ -1,6 +1,8 @@
 /**
- * API Tokens Service — MongoDB edition
- * Replaces the SQLite api_keys table with the ApiKey model
+ * API Tokens Service
+ *
+ * Issues and verifies the `X-API-Key` credentials for the /api/v1 surface,
+ * backed by the ApiKey model.
  */
 
 import crypto from "node:crypto";

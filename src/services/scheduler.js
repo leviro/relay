@@ -1,6 +1,8 @@
 /**
- * Scheduler Worker — MongoDB edition
- * Replaces the SQLite-based scheduler with Mongoose MessageQueue model
+ * Scheduler queries.
+ *
+ * Scheduling itself is BullMQ's `delay`; this module only reads and reschedules
+ * the MessageQueue rows the dashboard renders.
  */
 
 import {

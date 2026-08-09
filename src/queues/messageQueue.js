@@ -1,6 +1,8 @@
 /**
  * Message Queue (BullMQ)
- * Replaces the SQLite setInterval polling model
+ *
+ * Every WhatsApp send is a job here; scheduling is the `delay` option rather
+ * than a polling loop.
  */
 
 import { Queue } from "bullmq";

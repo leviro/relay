@@ -178,6 +178,26 @@ export default function Session() {
                   </div>
                 )}
               </div>
+              {/* A stored session that will not decrypt. Deliberately not a
+                  "no session" state: the pairing is still live on the phone,
+                  so the fix is the key, not a new QR scan. */}
+              {state.authError && (
+                <div
+                  role="alert"
+                  className="alert alert-error mt-4 items-start"
+                >
+                  <i className="fa-solid fa-key mt-1" />
+                  <div className="min-w-0">
+                    <h3 className="font-bold">
+                      {t("session.decryptFailedTitle")}
+                    </h3>
+                    <p className="text-sm">{t("session.decryptFailedBody")}</p>
+                    <p className="mt-2 text-sm">
+                      {t("session.decryptFailedRecovery")}
+                    </p>
+                  </div>
+                </div>
+              )}
               {state.status === "connected" && (
                 <>
                   <div className="mt-6 space-y-3 bg-base-200/50 rounded-lg p-4">

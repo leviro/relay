@@ -1,8 +1,8 @@
 /**
  * MessageQueue DTOs.
  *
- * The SPA reads queue rows in snake_case (a leftover from the SQLite era), so
- * each DTO carries both spellings. What it never carries is the raw WhatsApp
+ * The SPA reads queue rows in snake_case (a leftover from an earlier schema),
+ * so each DTO carries both spellings. What it never carries is the raw WhatsApp
  * `messageKey` — the UI only needs to know whether one exists — or `__v`.
  */
 

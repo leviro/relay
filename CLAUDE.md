@@ -324,6 +324,44 @@ the rest produced a year of identical rows that buried every other schedule.
 `getUpcomingScheduled(limit, {expandRecurring: true})` is for the calendar and
 the heat map, where a dot on every Friday is the point.
 
+### One contact, two identities
+
+WhatsApp now addresses accounts by **LID** (`<id>@lid`) as often as by phone
+number (`<msisdn>@s.whatsapp.net`). A message key carries one in `remoteJid`
+and the other in `remoteJidAlt`; a `contacts.upsert` carries whichever
+WhatsApp prefers in `id`, plus optional `lid`/`phoneNumber`. Storing the one
+that arrived first splits a person into two rows and makes every lookup miss,
+so all writers go through
+[src/lib/waContactIdentity.js](src/lib/waContactIdentity.js): both forms are
+kept, and the document key is the phone JID when known so the pickers and the
+send path resolve against it. A filter that tests `endsWith("@s.whatsapp.net")`
+is a bug — it drops every LID-addressed chat.
+
+**A message envelope has no name but `pushName`.** The address-book name lives
+on the phone and never travels, so `pushName` is stored as `notify` (the same
+field a contact sync fills) and the UI renders `name || notify`. It never
+overwrites `name`, and a group message's `pushName` belongs to
+`key.participant`, not to the group.
+
+Two Baileys 7 event names to get right, because the old ones fail silently:
+`contacts.upsert` (there is no `contacts.set`) and `messaging-history.set`.
+
+**`isLatest` is not guaranteed.** It is WhatsApp's own "history sync finished"
+flag, and an account with nothing left to send simply stops sending batches —
+which left the page spinning "Syncing Data…" for the rest of the session. A
+quiet-period watchdog in `whatsapp.js` finalizes the sync as well, and it
+refuses to declare completion while `directorySyncing` is still true.
+
+### Channel avatars come from `direct_path`
+
+`newsletterMetadata()` returns the WMex result verbatim, so a channel's picture
+is at `thread_metadata.picture` and is `{id, direct_path}` — there is **no**
+top-level `picture` and no `url`. Reading `metadata.picture.url` yielded
+`undefined` for every channel, leaving `profilePictureUrl()` as the only source,
+which WhatsApp answers for a `@newsletter` target slowly if at all: the result
+was a stored `imageId` on every channel and an image on none. The URL is built
+from `direct_path` with Baileys' own `getUrlFromDirectPath`.
+
 ### Telegram video needs its own measurements
 
 Sent as a bare file, a video reaches Telegram as `duration: 0, w: 1, h: 1` and
@@ -391,6 +429,20 @@ button) so the password never round-trips. One agent serves both the Baileys
 WebSocket `agent` and `fetchAgent`, or media would leave from a second IP. An
 unusable proxy **throws and fails the connect** — never a silent direct
 connection, which would expose exactly the IP the proxy exists to hide.
+
+**`fetch` cannot be used to reach WhatsApp.** Node's global `fetch` is undici,
+and undici ignores the `agent` option outright — it only understands its own
+`dispatcher`. The proxy libraries here produce `http.Agent`s, so a `fetch` call
+handed one connects directly while looking entirely correct. Every outbound
+request in `whatsapp.js` therefore goes through
+[src/lib/agentRequest.js](src/lib/agentRequest.js), which is `node:https` with
+the redirect following, deadline and streaming byte cap `fetch` was providing;
+`whatsapp.js` keeps the live socket's agent in `activeProxyAgent` and hands it
+over via `waMediaAgent()`, which **throws** if a proxy is configured but no
+agent exists rather than quietly going direct. This covers avatar downloads,
+newsletter media uploads (an authenticated call carrying the account's media
+token) and the thumbnail probe. `connectionProxy.js` avoids `fetch` for the
+same reason, and its comment is the older half of this note.
 
 Two things answer "is it *really* using the proxy?", because a settings
 readback cannot: `testProxyConnection` reads the public IP twice — through the
@@ -465,7 +517,25 @@ Firefox simply do not list the app in their share sheets.
 
 ### Persistence model
 
-All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). The SQLite database layer (`src/database/`) has been deleted (see `git status` — `D src/database/*.js`); any reference you find to `DATABASE_PATH` or `sqlite` in older code is legacy. Baileys auth keys also live in MongoDB via [src/services/baileys_auth.js](src/services/baileys_auth.js) — do not switch back to the file-based `useMultiFileAuthState`.
+All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). There is no second store and no ORM besides Mongoose: an earlier SQLite layer was removed entirely, and nothing named `DATABASE_PATH`, `sqlite` or `src/database/` should be reintroduced or referenced. Baileys auth keys also live in MongoDB via [src/services/baileys_auth.js](src/services/baileys_auth.js) — do not switch back to the file-based `useMultiFileAuthState`.
+
+**The WhatsApp session is encrypted at rest.** The `baileysauth` rows are the
+paired device: whoever reads them can send and read as the operator with no QR
+scan, so a database dump or a backup archive would otherwise be a full account
+compromise. Values are AES-256-GCM ciphertext under
+[src/lib/waSessionCrypto.js](src/lib/waSessionCrypto.js), keyed by
+`WA_SESSION_ENCRYPTION_KEY` and falling back to `SESSION_SECRET`. Two
+consequences that are easy to get wrong:
+
+- **A failed decrypt throws.** Every other read failure in that adapter is
+  swallowed, because Baileys treats a missing pre-key as "generate another
+  one". A wrong key is different in kind: returning `null` would look exactly
+  like an unpaired install and show a QR code, hiding a perfectly good session
+  behind an unexplained re-pair. `WaSessionDecryptionError` travels to
+  `connectionState.authError` and the Connections page names the key.
+- **Rows written before encryption are plaintext JSON** and are still read;
+  `migratePlaintextRecords()` re-encrypts them on the next connect, so
+  upgrading costs no re-pair.
 
 ### Configuration
 

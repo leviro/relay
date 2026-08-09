@@ -1,6 +1,8 @@
 /**
  * WaSession Mongoose Model
- * Replaces the SQLite wa_sessions table (tracks WA connection state)
+ *
+ * The last known WhatsApp connection state, so the API process can report a
+ * status before the worker has published one.
  */
 import mongoose from "mongoose";
 

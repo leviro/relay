@@ -1,6 +1,8 @@
 /**
- * Contacts Service — MongoDB edition
- * Replaces local_contacts + local_groups SQLite tables with Contact & ContactGroup models
+ * Contacts Service
+ *
+ * The operator's own address book — the Contact and ContactGroup models —
+ * as opposed to the WhatsApp directory mirrored into WaContact/WaGroup.
  */
 
 import fs from "node:fs";

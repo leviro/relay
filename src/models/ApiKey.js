@@ -1,6 +1,7 @@
 /**
  * ApiKey Mongoose Model
- * Replaces the SQLite api_keys table
+ *
+ * Credentials for the `X-API-Key` /api/v1 surface. Only the hash is stored.
  */
 import mongoose from "mongoose";
 

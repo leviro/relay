@@ -16,6 +16,7 @@ import makeWASocket, {
   generateWAMessage,
   generateWAMessageFromContent,
   getAudioDuration,
+  getUrlFromDirectPath,
   isJidGroup,
   isJidNewsletter,
   jidNormalizedUser,
@@ -26,6 +27,7 @@ import pino from "pino";
 import QRCode from "qrcode";
 import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
+import { contentType, requestThroughAgent } from "../lib/agentRequest.js";
 import { waChatKind } from "../lib/chatKind.js";
 import {
   buildInteractiveProto,
@@ -36,6 +38,12 @@ import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { cachedRasterImage } from "../lib/profileImage.js";
 import { maskProxyUrl } from "../lib/proxyUrl.js";
+import {
+  isIndividualJid,
+  pushNameUpdate,
+  resolveContactIdentity,
+} from "../lib/waContactIdentity.js";
+import { WaSessionDecryptionError } from "../lib/waSessionCrypto.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { WaChannel } from "../models/WaChannel.js";
 import { WaContact } from "../models/WaContact.js";
@@ -89,6 +97,36 @@ const directoryWrites = new Set();
 const DIRECTORY_REQUEST_MIN_DELAY_MS = 900;
 const DIRECTORY_REQUEST_JITTER_MS = 700;
 const PROFILE_IMAGE_MAX_BYTES = 256 * 1024;
+// How long a history sync may go quiet before it counts as finished. Long
+// enough that a slow batch is not mistaken for the end, short enough that the
+// page does not sit on a spinner after everything has arrived.
+const HISTORY_SYNC_IDLE_MS = 20_000;
+let historySyncWatchdog = null;
+// The agent the live socket was built with, kept here so the HTTP calls this
+// module makes to WhatsApp's CDN leave through the same address the WebSocket
+// does. Baileys gets it as `agent`/`fetchAgent`; everything below gets it
+// through waMediaAgent().
+let activeProxyAgent = null;
+
+/**
+ * The agent every outbound request to WhatsApp must use.
+ *
+ * Throws rather than returning null when a proxy is configured but no agent
+ * exists. Falling back to a direct connection is the failure this whole
+ * arrangement exists to prevent, and it would be invisible: the media would
+ * load, from the wrong IP. `createConnection` already refuses to connect on an
+ * unusable proxy for the same reason.
+ *
+ * @returns {import("node:http").Agent|null} null means "no proxy configured"
+ */
+function waMediaAgent() {
+  if (connectionState.proxy?.enabled && !activeProxyAgent) {
+    throw new Error(
+      "A WhatsApp proxy is configured but no agent is available — refusing to request media directly",
+    );
+  }
+  return activeProxyAgent;
+}
 
 function runWhatsAppOperation(task) {
   const result = whatsappOperationTail.then(task, task);
@@ -142,46 +180,27 @@ async function downloadProfileImage(url) {
   if (!url || typeof url !== "string") return null;
   if (url.startsWith("data:image/")) return cachedRasterImage(url);
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
+    // Through the connection's proxy agent — an avatar comes from WhatsApp's
+    // CDN, so fetching it directly would put the account's traffic on two
+    // addresses at once. See lib/agentRequest.js for why this is not `fetch`.
+    const response = await requestThroughAgent(url, {
+      agent: waMediaAgent(),
+      timeoutMs: 12_000,
+      maxBytes: PROFILE_IMAGE_MAX_BYTES,
+    });
+    if (response.statusCode !== 200) return null;
 
-    const contentType = response.headers
-      .get("content-type")
-      ?.split(";", 1)[0]
-      ?.toLowerCase();
-    if (!contentType?.startsWith("image/") || contentType === "image/svg+xml") {
-      return null;
-    }
+    const type = contentType(response);
+    if (!type.startsWith("image/") || type === "image/svg+xml") return null;
+    if (response.body.length === 0) return null;
 
-    const declaredLength = Number(response.headers.get("content-length") || 0);
-    if (declaredLength > PROFILE_IMAGE_MAX_BYTES) return null;
-
-    const chunks = [];
-    let received = 0;
-    const reader = response.body?.getReader();
-    if (!reader) return null;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.byteLength;
-      if (received > PROFILE_IMAGE_MAX_BYTES) {
-        controller.abort();
-        return null;
-      }
-      chunks.push(Buffer.from(value));
-    }
-
-    return `data:${contentType};base64,${Buffer.concat(chunks).toString("base64")}`;
+    return `data:${type};base64,${response.body.toString("base64")}`;
   } catch (error) {
-    if (error?.name !== "AbortError") {
+    if (error?.code !== "response_too_large") {
       logger.warn({ err: error }, "Failed to cache WhatsApp profile image");
     }
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -321,20 +340,26 @@ async function uploadNewsletterMedia(
       `https://${hostname}/newsletter/newsletter-${mediaType}/${encodeURIComponent(token)}` +
       `?auth=${encodeURIComponent(conn.auth)}&token=${encodeURIComponent(token)}`;
     try {
-      const res = await fetch(url, {
+      // The proxy agent matters more here than anywhere: this is an
+      // authenticated upload carrying the account's media token, and sending
+      // it directly would hand WhatsApp the real IP next to a session that is
+      // supposed to be somewhere else.
+      const res = await requestThroughAgent(url, {
         method: "POST",
+        agent: waMediaAgent(),
         headers: {
           "Content-Type": "application/octet-stream",
+          "Content-Length": String(body.length),
           Origin: DEFAULT_ORIGIN,
         },
         body,
         // Each host gets its own deadline; without one a silent host makes the
         // loop below hang instead of failing over to the next one.
-        signal: AbortSignal.timeout(NEWSLETTER_UPLOAD_TIMEOUT_MS),
+        timeoutMs: NEWSLETTER_UPLOAD_TIMEOUT_MS,
       });
-      const text = await res.text();
-      if (!res.ok) {
-        lastErr = new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+      const text = res.body.toString("utf8");
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        lastErr = new Error(`HTTP ${res.statusCode}: ${text.slice(0, 200)}`);
         logger.warn(
           `Newsletter upload to ${hostname} failed: ${lastErr.message}`,
         );
@@ -383,25 +408,31 @@ async function resolveMediaSource(media, kind) {
   if (!/^https?:\/\//i.test(url)) return url; // local upload path
   if (kind === "video") return null; // would mean downloading the whole video
 
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(MEDIA_PROBE_TIMEOUT_MS),
-  });
-  if (!res.ok) return null;
-
-  // The body is read into memory to compute a thumbnail, so its size has to be
-  // capped before the read, not after — `arrayBuffer()` on an unbounded
-  // response is an out-of-memory waiting for a large enough file.
-  const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MEDIA_PROBE_MAX_BYTES) {
-    logger.warn(
-      { url: url.slice(0, 120), declared },
-      "Skipping media metadata probe — remote file is larger than the cap",
-    );
-    return null;
+  // Reading media back means talking to WhatsApp's CDN, so it goes through the
+  // connection's proxy agent like every other request to them.
+  //
+  // The body is read into memory to compute a thumbnail, so its size is capped
+  // during the read, not after — an unbounded read is an out-of-memory waiting
+  // for a large enough file.
+  let res;
+  try {
+    res = await requestThroughAgent(url, {
+      agent: waMediaAgent(),
+      timeoutMs: MEDIA_PROBE_TIMEOUT_MS,
+      maxBytes: MEDIA_PROBE_MAX_BYTES,
+    });
+  } catch (error) {
+    if (error?.code === "response_too_large") {
+      logger.warn(
+        { url: url.slice(0, 120) },
+        "Skipping media metadata probe — remote file is larger than the cap",
+      );
+      return null;
+    }
+    throw error;
   }
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.length > MEDIA_PROBE_MAX_BYTES) return null;
-  return buffer;
+  if (res.statusCode !== 200) return null;
+  return res.body;
 }
 
 /**
@@ -537,6 +568,42 @@ function extractInviteCode(value) {
   return value.includes("/") ? value.split("/").filter(Boolean).at(-1) : value;
 }
 
+/**
+ * Where a channel's avatar actually lives.
+ *
+ * `newsletterMetadata()` returns the WMex result verbatim, so the picture is
+ * at `thread_metadata.picture`, never at a top-level `picture` — and it is
+ * `{id, direct_path}`, with no `url`. Reading `metadata.picture.url` therefore
+ * always produced `undefined`, and the only remaining source was
+ * `profilePictureUrl()`, which WhatsApp answers for a `@newsletter` target
+ * slowly if at all. That is why every stored channel had an `imageId` and no
+ * image.
+ *
+ * `direct_path` is a CDN path, so the URL is built the same way Baileys builds
+ * one for any other media.
+ *
+ * @param {object|null} metadata `newsletterMetadata()` output
+ * @param {object} rawThread `thread_metadata` from the subscribed list
+ * @returns {{id: string|null, url: string|null}}
+ */
+function newsletterPicture(metadata, rawThread) {
+  const candidates = [
+    metadata?.thread_metadata?.picture,
+    metadata?.picture,
+    rawThread?.picture,
+    rawThread?.preview,
+    metadata?.thread_metadata?.preview,
+  ];
+  for (const picture of candidates) {
+    if (!picture || typeof picture !== "object") continue;
+    const directPath = picture.direct_path || picture.directPath || null;
+    const url =
+      picture.url || (directPath ? getUrlFromDirectPath(directPath) : null);
+    if (url || picture.id) return { id: picture.id || null, url };
+  }
+  return { id: null, url: null };
+}
+
 function newsletterText(value) {
   if (typeof value === "string") {
     const text = value.trim();
@@ -619,11 +686,8 @@ async function synchronizeChannels(socket, generation) {
       );
     }
 
-    const imageId =
-      metadata?.picture?.id ||
-      rawThread.picture?.id ||
-      rawThread.preview?.id ||
-      null;
+    const picture = newsletterPicture(metadata, rawThread);
+    const imageId = picture.id;
     // `image` stays null unless this run actually downloads a new avatar. A
     // failed metadata call or a rate-limited CDN fetch must never overwrite the
     // avatar already stored for this channel.
@@ -632,8 +696,11 @@ async function synchronizeChannels(socket, generation) {
     const imageChanged = Boolean(imageId) && imageId !== cached?.imageId;
 
     if (!hasCachedImage || imageChanged) {
-      let imageUrl = metadata?.picture?.url || null;
+      let imageUrl = picture.url;
       if (!imageUrl) {
+        // Last resort. WhatsApp answers this for a `@newsletter` target
+        // erratically — often only after the 10s timeout — so it runs only
+        // when the metadata carried no `direct_path` at all.
         try {
           imageUrl = await runDirectoryRequest(() => {
             if (generation !== sessionGeneration) return null;
@@ -657,6 +724,17 @@ async function synchronizeChannels(socket, generation) {
         // The loop is intentionally serial: neither WhatsApp profile queries
         // nor their CDN downloads can fan out in the browser or worker.
         image = (await downloadProfileImage(imageUrl)) || image;
+        if (!image) {
+          logger.warn(
+            { channelId: jid, imageUrl },
+            "Channel avatar download returned nothing",
+          );
+        }
+      } else {
+        logger.debug(
+          { channelId: jid },
+          "No avatar source for this channel; keeping the default icon",
+        );
       }
     }
 
@@ -790,6 +868,76 @@ function broadcast(event, data) {
 }
 
 /**
+ * Declare the history sync finished.
+ *
+ * WhatsApp's own signal for this is `isLatest` on `messaging-history.set`, and
+ * it is not guaranteed to arrive: an account with nothing left to sync — a
+ * reconnect, or a freshly paired device on a phone with no history — simply
+ * stops sending batches. Waiting for a flag that never comes left the
+ * Connections page spinning "Syncing Data…" for the rest of the session, so
+ * completion is also reached by {@link armHistorySyncWatchdog}.
+ *
+ * @param {number} generation the session generation the caller observed
+ * @param {string} reason for the log line
+ */
+function finalizeSync(generation, reason) {
+  clearHistorySyncWatchdog();
+  if (generation !== sessionGeneration) return;
+  if (syncState.isComplete && !syncState.isSyncing) return;
+
+  syncState.isSyncing = false;
+  syncState.isComplete = true;
+  syncState.progress = 100;
+  logger.info(
+    {
+      reason,
+      totalContacts: syncState.contactsCount,
+      totalChats: syncState.chatsCount,
+      totalMessages: syncState.messagesCount,
+    },
+    "WhatsApp sync complete",
+  );
+  broadcast("sync", syncState);
+}
+
+function clearHistorySyncWatchdog() {
+  if (historySyncWatchdog) {
+    clearTimeout(historySyncWatchdog);
+    historySyncWatchdog = null;
+  }
+}
+
+/**
+ * Restart the quiet-period timer that ends a history sync WhatsApp never
+ * closed. Re-armed by every batch, so the window is measured from the last
+ * thing actually received rather than from the start of the connection.
+ *
+ * The directory pass (contacts, groups, channels) is checked as well: it runs
+ * on the same connection and is the slower half, and reporting "complete"
+ * while it is still walking the channel list would be wrong in the one way
+ * this indicator exists to prevent.
+ *
+ * @param {number} generation
+ */
+function armHistorySyncWatchdog(generation) {
+  clearHistorySyncWatchdog();
+  historySyncWatchdog = setTimeout(() => {
+    historySyncWatchdog = null;
+    if (generation !== sessionGeneration || !syncState.isSyncing) return;
+    if (connectionState.directorySyncing) {
+      armHistorySyncWatchdog(generation);
+      return;
+    }
+    finalizeSync(
+      generation,
+      `no history batch for ${HISTORY_SYNC_IDLE_MS}ms and the directory pass has finished`,
+    );
+  }, HISTORY_SYNC_IDLE_MS);
+  // Never a reason to keep the process alive on its own.
+  historySyncWatchdog.unref?.();
+}
+
+/**
  * Fire an outbound webhook without making it the caller's problem.
  *
  * Imported lazily so the webhook service — and the Mongo model and BullMQ queue
@@ -824,6 +972,11 @@ async function updateSessionInDb(
     if (phoneNumber) updateData.phoneNumber = phoneNumber;
     if (name) updateData.name = name;
     if (profileImage !== undefined) updateData.profileImage = profileImage;
+    // Persisted, not only broadcast: the Redis publish is fire-and-forget, so
+    // an API process that restarts (or that starts after the worker has
+    // already failed) would otherwise show a bare "disconnected" with no
+    // explanation. This is what `getStatus` seeds from.
+    updateData["data.authError"] = connectionState.authError ?? null;
 
     await WaSession.findOneAndUpdate({ sessionId: "default" }, updateData, {
       upsert: true,
@@ -860,6 +1013,7 @@ export async function deleteSession() {
   }
   sessionDeletionInProgress = true;
   sessionGeneration += 1;
+  clearHistorySyncWatchdog();
   const pendingDirectoryTasks = [...directoryWrites];
   if (channelSyncPromise) pendingDirectoryTasks.push(channelSyncPromise);
   channelSyncPromise = null;
@@ -891,6 +1045,7 @@ export async function deleteSession() {
         logger.debug("Socket end error:", error?.message || "unknown");
       }
       sock = null;
+      activeProxyAgent = null;
     }
 
     // Delete session from database
@@ -951,7 +1106,41 @@ export async function deleteSession() {
 }
 
 /**
+ * Report a session that exists but cannot be decrypted.
+ *
+ * This is not "no session": the credentials are in MongoDB and the pairing is
+ * still live on the phone. Showing a QR code here would be a lie about the
+ * cause and would tempt the operator into a re-pair that is not needed once
+ * the key is put back. So the state carries a distinct `authError` the
+ * Connections page renders as an explanation, and no connect is attempted.
+ *
+ * @param {WaSessionDecryptionError} error
+ */
+function reportAuthDecryptionFailure(error) {
+  logger.error({ err: error }, "Cannot decrypt the stored WhatsApp session");
+  connectionState.status = "disconnected";
+  connectionState.qr = null;
+  connectionState.directorySyncing = false;
+  connectionState.authError = { code: error.code, message: error.message };
+  broadcast("session", {
+    status: "disconnected",
+    directorySyncing: false,
+    authError: connectionState.authError,
+  });
+  void updateSessionInDb("disconnected");
+  void notify({
+    type: NOTIFICATION_TYPES.SESSION_DISCONNECTED,
+    title: "WhatsApp session unreadable",
+    body: error.message,
+    link: "/session",
+  });
+}
+
+/**
  * Check if saved session is valid
+ *
+ * @throws {WaSessionDecryptionError} propagated deliberately — see
+ *   {@link reportAuthDecryptionFailure}.
  */
 async function isSessionValid() {
   try {
@@ -969,6 +1158,7 @@ async function isSessionValid() {
 
     return hasUserInfo;
   } catch (error) {
+    if (error instanceof WaSessionDecryptionError) throw error;
     logger.error({ err: error }, "Error checking session validity");
     return false;
   }
@@ -981,7 +1171,14 @@ export async function initWhatsApp(broadcaster) {
   eventBroadcaster = broadcaster;
 
   // Check if we have existing valid session
-  const hasValidSession = await isSessionValid();
+  let hasValidSession;
+  try {
+    hasValidSession = await isSessionValid();
+  } catch (error) {
+    if (!(error instanceof WaSessionDecryptionError)) throw error;
+    reportAuthDecryptionFailure(error);
+    return null;
+  }
 
   if (hasValidSession) {
     logger.info("Found valid saved session, auto-connecting...");
@@ -1011,11 +1208,18 @@ export async function startConnection(manual = true) {
   }
 
   connectionState.status = "connecting";
-  broadcast("session", { status: "connecting" });
+  // A previous failure is cleared the moment a new attempt starts, so a fixed
+  // key does not leave a stale explanation on the page.
+  connectionState.authError = null;
+  broadcast("session", { status: "connecting", authError: null });
   connectionStartPromise = createConnection(manual);
   try {
     return await connectionStartPromise;
   } catch (error) {
+    if (error instanceof WaSessionDecryptionError) {
+      reportAuthDecryptionFailure(error);
+      return null;
+    }
     connectionState.status = "disconnected";
     broadcast("session", { status: "disconnected", error: error.message });
     throw error;
@@ -1039,6 +1243,7 @@ export async function startConnection(manual = true) {
 export async function reconnect() {
   logger.info("Reconnect requested — closing the current socket");
   sessionGeneration += 1;
+  clearHistorySyncWatchdog();
 
   if (sock) {
     try {
@@ -1047,6 +1252,7 @@ export async function reconnect() {
       logger.debug("Socket end error during reconnect:", error?.message);
     }
     sock = null;
+    activeProxyAgent = null;
   }
 
   connectionState.status = "disconnected";
@@ -1086,7 +1292,9 @@ async function createConnection(manual = true) {
   try {
     proxy = await resolveWaProxy();
     proxyAgent = proxy.url ? createProxyAgent(proxy.url) : null;
+    activeProxyAgent = proxyAgent;
   } catch (error) {
+    activeProxyAgent = null;
     void notify({
       type: NOTIFICATION_TYPES.PROXY_FAILED,
       title: "Proxy problem",
@@ -1186,6 +1394,7 @@ async function createConnection(manual = true) {
 
       sessionGeneration += 1;
       channelSyncPromise = null;
+      clearHistorySyncWatchdog();
       connectionState.status = "disconnected";
       connectionState.qr = null;
       connectionState.directorySyncing = false;
@@ -1252,6 +1461,9 @@ async function createConnection(manual = true) {
         messagesCount: 0,
         isComplete: false,
       });
+      // Armed before any batch arrives, so an account WhatsApp has nothing to
+      // send still reaches "complete" instead of spinning forever.
+      armHistorySyncWatchdog(connectionGeneration);
 
       // Get user info
       const user = sock.user;
@@ -1263,6 +1475,11 @@ async function createConnection(manual = true) {
         profileImage: null,
         directorySyncing: true,
         lastConnected: new Date().toISOString(),
+        // Carried through the replace: this is what the live socket was built
+        // with in createConnection, and resetting it to the initial `null`
+        // would leave the Connections page unable to report the route.
+        proxy: connectionState.proxy,
+        authError: null,
       });
 
       broadcast("session", {
@@ -1274,6 +1491,7 @@ async function createConnection(manual = true) {
         // What this socket actually opened through, so the Connections page
         // states a fact rather than repeating a setting.
         proxy: connectionState.proxy,
+        authError: null,
         sync: syncState, // Include sync state
       });
       notifyWebhook(WEBHOOK_EVENTS.SESSION_CONNECTED, {
@@ -1340,6 +1558,10 @@ async function createConnection(manual = true) {
           return;
         }
         connectionState.directorySyncing = false;
+        // The directory pass was the half the watchdog refuses to finish
+        // ahead of, so restart its clock from here rather than from a batch
+        // that may have arrived long before this finished.
+        if (syncState.isSyncing) armHistorySyncWatchdog(connectionGeneration);
         broadcast("sync", {
           ...syncState,
           directoryUpdatedAt: new Date().toISOString(),
@@ -1397,38 +1619,38 @@ async function createConnection(manual = true) {
     }
   });
 
-  // Handle messages (for logging)
-  sock.ev.on("messages.upsert", async ({ messages, type }) => {
-    if (type === "notify") {
-      for (const msg of messages) {
-        if (!msg.key.fromMe) {
-          logger.debug(`New message from ${msg.key.remoteJid}`);
-        }
-      }
+  sock.ev.on("messages.upsert", ({ messages, type }) => {
+    if (connectionGeneration !== sessionGeneration) return;
+    if (type !== "notify") return;
+    for (const msg of messages) {
+      if (msg.key?.fromMe) continue;
+      logger.debug(`New message from ${msg.key?.remoteJid}`);
+      void trackDirectoryWrite(rememberPushName(msg));
     }
   });
 
-  // Handle initial contacts set (first connection)
-  sock.ev.on("contacts.set", ({ contacts }) => {
+  // The contact directory. `contacts.upsert` is the initial set — Baileys 7
+  // has no `contacts.set`, and listening for that name silently stored
+  // nothing, which is why contacts only ever appeared through the history
+  // sync below.
+  sock.ev.on("contacts.upsert", (contacts) => {
     if (connectionGeneration !== sessionGeneration) return;
-    logger.info(`Received initial contacts set: ${contacts.length} contacts`);
-
-    // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
     const individualContacts = contacts.filter((c) =>
-      (c.id || c.jid)?.endsWith("s.whatsapp.net"),
+      isIndividualJid(c.id || c.jid || c.lid),
     );
     logger.info(
-      `Storing ${individualContacts.length} individual contacts from initial set`,
+      `contacts.upsert: ${individualContacts.length} of ${contacts.length} are individual contacts`,
     );
-    void trackDirectoryWrite(updateContacts(individualContacts));
+    if (individualContacts.length > 0) {
+      void trackDirectoryWrite(updateContacts(individualContacts));
+    }
   });
 
   // Handle contacts update
   sock.ev.on("contacts.update", (contacts) => {
     if (connectionGeneration !== sessionGeneration) return;
-    // Filter only individual WhatsApp contacts (ending with s.whatsapp.net)
     const individualContacts = contacts.filter((c) =>
-      (c.id || c.jid)?.endsWith("s.whatsapp.net"),
+      isIndividualJid(c.id || c.jid || c.lid),
     );
     if (individualContacts.length > 0) {
       void trackDirectoryWrite(updateContacts(individualContacts));
@@ -1468,28 +1690,19 @@ async function createConnection(manual = true) {
         "Received messaging history sync",
       );
 
-      // If isLatest is true, sync is complete
       if (isLatest) {
-        syncState.isSyncing = false;
-        syncState.isComplete = true;
-        syncState.progress = 100;
-        logger.info(
-          {
-            totalContacts: syncState.contactsCount,
-            totalChats: syncState.chatsCount,
-            totalMessages: syncState.messagesCount,
-          },
-          "Sync complete!",
-        );
+        finalizeSync(connectionGeneration, "history sync reported isLatest");
+      } else {
+        // Every batch restarts the watchdog, so the quiet period is measured
+        // from the last thing WhatsApp actually sent.
+        armHistorySyncWatchdog(connectionGeneration);
+        broadcast("sync", syncState);
       }
-
-      // Broadcast sync progress to UI
-      broadcast("sync", syncState);
 
       // Process contacts from history
       if (contacts && contacts.length > 0) {
         const individualContacts = contacts.filter((c) =>
-          (c.id || c.jid)?.endsWith("s.whatsapp.net"),
+          isIndividualJid(c.id || c.jid || c.lid),
         );
         if (individualContacts.length > 0) {
           logger.info(
@@ -1588,42 +1801,86 @@ async function syncContactsAndGroups() {
 }
 
 /**
- * Update contacts in database
- */
-/**
- * Update contacts in database
+ * Store contacts, keyed by whichever identity WhatsApp gave us.
+ *
+ * Every field is written conditionally. A `contacts.update` carries only what
+ * changed — often a single `imgUrl` — and unconditional `$set`s would blank
+ * the name and number the history sync had already established. `notify` (the
+ * push name) is the same: it is the fallback display name for someone who is
+ * not in the address book, so a payload that omits it must not erase it.
+ *
+ * @param {object[]} contacts
  */
 async function updateContacts(contacts) {
   if (!contacts || contacts.length === 0) return;
 
-  const results = [];
+  const operations = [];
   for (const contact of contacts) {
     try {
-      const jid = contact.id || contact.jid;
-      if (!jid) continue;
+      const identity = resolveContactIdentity(contact);
+      if (!identity.jid) continue;
 
-      results.push(
-        WaContact.findOneAndUpdate(
-          { jid },
-          {
-            lid: contact.lid || null,
-            name: contact.name || contact.verifiedName || null,
-            phoneNumber: contact.phoneNumber || jid.split("@")[0],
-            notify: contact.notify || null,
-            status: contact.status || null,
-            imgUrl: contact.imgUrl || null,
-            lastUpdated: new Date(),
-          },
-          { upsert: true },
-        ),
-      );
+      const set = {};
+      if (identity.lid) set.lid = identity.lid;
+      if (identity.phoneNumber) set.phoneNumber = identity.phoneNumber;
+      const name = contact.name || contact.verifiedName || null;
+      if (name) set.name = name;
+      if (contact.notify) set.notify = contact.notify;
+      if (contact.status) set.status = contact.status;
+      if (contact.imgUrl && contact.imgUrl !== "changed") {
+        set.imgUrl = contact.imgUrl;
+      }
+      if (contact.verifiedName) set.isBusiness = true;
+
+      operations.push({
+        updateOne: {
+          filter: { jid: identity.jid },
+          update: { $set: set, $setOnInsert: { jid: identity.jid } },
+          upsert: true,
+        },
+      });
     } catch (error) {
-      logger.error({ err: error }, `Failed to update contact ${contact.id}`);
+      logger.error({ err: error }, `Failed to update contact ${contact?.id}`);
     }
   }
 
-  await Promise.all(results);
-  logger.info(`Updated ${contacts.length} contacts in MongoDB`);
+  if (operations.length === 0) return;
+  try {
+    // One round trip instead of N. A history sync delivers contacts in
+    // batches of hundreds, and `ordered: false` keeps one bad row — a
+    // duplicate key from a contact seen under both identities in the same
+    // batch — from discarding the rest.
+    const result = await WaContact.bulkWrite(operations, { ordered: false });
+    logger.info(
+      {
+        matched: result.matchedCount,
+        upserted: result.upsertedCount,
+        modified: result.modifiedCount,
+      },
+      `Stored ${operations.length} contacts in MongoDB`,
+    );
+  } catch (error) {
+    logger.error({ err: error }, "Failed to store a batch of contacts");
+  }
+}
+
+/**
+ * Persist the push name an inbound message carried. The decision of what is
+ * worth storing is {@link pushNameUpdate}; this is only the write.
+ *
+ * @param {object} message a Baileys message
+ */
+function rememberPushName(message) {
+  const update = pushNameUpdate(message);
+  if (!update) return;
+
+  return WaContact.updateOne(
+    { jid: update.jid },
+    { $set: update.set, $setOnInsert: { jid: update.jid } },
+    { upsert: true },
+  ).catch((error) => {
+    logger.debug({ err: error }, "Could not store an inbound push name");
+  });
 }
 
 /**

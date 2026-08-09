@@ -1,6 +1,8 @@
 /**
  * Contact Mongoose Model
- * Replaces the SQLite local_contacts table
+ *
+ * The operator's own address book, maintained in this app — not the WhatsApp
+ * directory, which is WaContact.
  */
 import mongoose from "mongoose";
 

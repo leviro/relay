@@ -1520,6 +1520,11 @@ export default {
     syncing: "جارٍ مزامنة البيانات…",
     syncComplete: "اكتملت المزامنة",
     percent: "{value}٪",
+    decryptFailedTitle: "تعذّرت قراءة جلسة WhatsApp المحفوظة",
+    decryptFailedBody:
+      "بيانات اعتماد الجلسة مُعمّاة، ومفتاح WA_SESSION_ENCRYPTION_KEY الحالي لا يفكّ تعميتها. يحدث هذا عادةً عند تغيّر المفتاح (أو SESSION_SECRET إذا لم يُضبط مفتاح مخصّص) بعد ربط الهاتف.",
+    decryptFailedRecovery:
+      "أعِد المفتاح السابق للاتصال دون إعادة الربط. وإن فُقد المفتاح، سجّل الخروج لمسح الجلسة المحفوظة ثم امسح رمز QR جديدًا.",
     contactCount: {
       zero: "لا توجد جهات اتصال",
       one: "جهة اتصال واحدة",

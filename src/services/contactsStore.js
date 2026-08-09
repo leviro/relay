@@ -9,6 +9,7 @@
  */
 
 import { createLogger } from "../lib/logger.js";
+import { resolveContactIdentity } from "../lib/waContactIdentity.js";
 import { WaContact } from "../models/WaContact.js";
 
 const logger = createLogger("contacts-store");
@@ -27,15 +28,22 @@ export async function loadContactsFromDb(isActive = () => true) {
   if (cacheLoaded) return;
 
   try {
-    const contacts = await WaContact.find({
-      jid: { $regex: "@s.whatsapp.net$" },
-    })
-      .sort({ jid: 1 })
+    // A row stored only under a `@lid` has no number to broadcast a status to,
+    // so the cache still holds phone JIDs — but the filter now reads the
+    // `phoneNumber` a LID-addressed contact also carries, rather than assuming
+    // the document key is a phone JID.
+    const contacts = await WaContact.find(
+      { phoneNumber: { $nin: [null, ""] } },
+      { phoneNumber: 1 },
+    )
+      .sort({ phoneNumber: 1 })
       .lean();
 
     if (!isActive()) return;
 
-    contactsCache = new Set(contacts.map((c) => c.jid));
+    contactsCache = new Set(
+      contacts.map((c) => `${c.phoneNumber}@s.whatsapp.net`),
+    );
     cacheLoaded = true;
 
     logger.info(`Loaded ${contactsCache.size} contacts into memory cache`);
@@ -45,21 +53,27 @@ export async function loadContactsFromDb(isActive = () => true) {
 }
 
 /**
- * Add contacts to the in-memory cache
- * @param {Array} contacts - Array of contact objects with jid/id property
+ * Add contacts to the in-memory cache.
+ *
+ * Only the phone-number identity is cached: this list feeds status
+ * broadcasting, and WhatsApp addresses a status to a phone JID. A contact that
+ * arrived as a bare `@lid` with no number attached contributes nothing here —
+ * it is still stored in MongoDB, and joins the cache once a payload carrying
+ * its number turns up.
+ *
+ * @param {Array} contacts contact objects, or anything
+ *   {@link resolveContactIdentity} understands
  */
 export function addContactsToCache(contacts) {
   if (!contacts || contacts.length === 0) return;
 
   let addedCount = 0;
   for (const contact of contacts) {
-    const jid = contact.jid || contact.id;
-    // Only add individual WhatsApp contacts
-    if (jid?.endsWith("@s.whatsapp.net") && !jid.startsWith("0")) {
-      if (!contactsCache.has(jid)) {
-        contactsCache.add(jid);
-        addedCount++;
-      }
+    const { phoneJid } = resolveContactIdentity(contact);
+    if (!phoneJid || phoneJid.startsWith("0")) continue;
+    if (!contactsCache.has(phoneJid)) {
+      contactsCache.add(phoneJid);
+      addedCount++;
     }
   }
 
@@ -106,10 +120,11 @@ export function bindStoreToSocket(ev, { isActive = () => true } = {}) {
   // Load existing contacts from database first
   loadContactsFromDb(isActive).catch(() => {});
 
-  // Listen for initial contacts set (first connection)
-  ev.on("contacts.set", ({ contacts }) => {
+  // The initial directory. Baileys 7 has no `contacts.set` event — the name
+  // this listener used to carry — so nothing reached the cache from here.
+  ev.on("contacts.upsert", (contacts) => {
     if (!isActive()) return;
-    logger.info(`contacts.set: Received ${contacts.length} contacts`);
+    logger.info(`contacts.upsert: Received ${contacts.length} contacts`);
     addContactsToCache(contacts);
   });
 

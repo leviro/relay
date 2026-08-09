@@ -1,6 +1,7 @@
 /**
  * MessageQueue Mongoose Model
- * Replaces the SQLite message_queue table
+ *
+ * One row per send — queued, scheduled, delivered or failed.
  */
 import mongoose from "mongoose";
 

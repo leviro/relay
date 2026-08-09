@@ -1,6 +1,7 @@
 /**
  * WaGroup Mongoose Model
- * Mirrors WhatsApp groups synced from Baileys events (replaces SQLite groups table)
+ *
+ * WhatsApp groups synced from Baileys events.
  */
 import mongoose from "mongoose";
 import { withUniformTimestamps } from "./timestamps.js";
