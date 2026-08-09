@@ -9,6 +9,9 @@ const initialConnectionState = {
   profileImage: null,
   directorySyncing: false,
   lastConnected: null,
+  // {enabled, urlMasked} once a connection has been attempted — the proxy the
+  // live socket was built with, set by the worker in createConnection.
+  proxy: null,
 };
 
 const initialSyncState = {

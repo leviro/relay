@@ -117,6 +117,7 @@ export default {
     mirroring: "المزامنة",
     apiAccess: "واجهة الـAPI",
     backups: "النسخ الاحتياطي",
+    connectionProxy: "بروكسي الاتصال",
     webhooks: "الويب هوك",
     logs: "السجلات",
     settings: "الإعدادات",
@@ -1106,21 +1107,38 @@ export default {
     viewAll: "عرض الكل",
   },
 
+  proxy: {
+    title: "بروكسي الاتصال",
+    subtitle: "مرِّر اتصال WhatsApp عبر بروكسي ليخرج من عنوان IP مختلف.",
+    setupTitle: "عنوان البروكسي",
+    onLabel: "يتصل WhatsApp عبر بروكسي",
+    offLabel: "يتصل WhatsApp مباشرة (بدون بروكسي)",
+    addLabel: "عنوان البروكسي",
+    changeLabel: "تغيير عنوان البروكسي",
+    examples: "أمثلة: socks5://user:pass@1.2.3.4:1080  أو  http://1.2.3.4:3128",
+    remove: "إزالة",
+    removed: "تمت إزالة البروكسي \u2014 سيتصل WhatsApp مباشرة.",
+    saved: "تم حفظ البروكسي. أعِد الاتصال لبدء استخدامه.",
+    test: "اختبار البروكسي المحفوظ",
+    testTyped: "اختبار هذا العنوان",
+    checkTitle: "من أين يخرج الاتصال؟",
+    checkHint:
+      "يفحص عنوان IP العام مرّتين \u2014 عبر البروكسي، ومن هذا الخادم مباشرة \u2014 لترى أنهما مختلفان.",
+    checkEmpty: "شغِّل الاختبار لعرض العنوانين.",
+    ipThroughProxy: "عبر البروكسي",
+    ipDirect: "هذا الخادم، بدون بروكسي",
+    none: "غير متاح",
+    verdictWorking: "البروكسي يعمل. سيتصل WhatsApp من {ip}.",
+    verdictSameIp:
+      "استجاب البروكسي، لكنه يخرج من نفس عنوان هذا الخادم \u2014 أي أن الـ IP لا يتغيّر فعليًا.",
+    verdictFailed: "تعذّر الاتصال عبر البروكسي: {error}",
+    verdictNoProxy: "لا يوجد بروكسي، لذا يتصل WhatsApp من هذا الخادم مباشرة.",
+    reconnect: "إعادة اتصال WhatsApp الآن",
+    reconnecting: "جارٍ إعادة الاتصال \u2014 تابع صفحة الاتصالات.",
+    applyHint:
+      "يبدأ استخدام البروكسي المحفوظ عند اتصال WhatsApp في المرة القادمة.",
+  },
   settings: {
-    proxyTitle: "بروكسي الاتصال",
-    proxySubtitle: "مرِّر اتصال WhatsApp عبر بروكسي ليخرج من عنوان IP مختلف.",
-    proxyOnLabel: "يتصل WhatsApp عبر بروكسي",
-    proxyOffLabel: "يتصل WhatsApp مباشرة (بدون بروكسي)",
-    proxyAddLabel: "عنوان البروكسي",
-    proxyChangeLabel: "تغيير عنوان البروكسي",
-    proxyExamples:
-      "أمثلة: socks5://user:pass@1.2.3.4:1080  أو  http://1.2.3.4:3128",
-    proxyRemove: "إزالة",
-    proxyRemoved: "تمت إزالة البروكسي — سيتصل WhatsApp مباشرة.",
-    proxySaved: "تم حفظ البروكسي.",
-    proxyReconnect: "إعادة اتصال WhatsApp",
-    proxyReconnecting: "جارٍ إعادة الاتصال — تابع صفحة الاتصالات.",
-    proxyApplyHint: "تُطبَّق التغييرات عند اتصال WhatsApp في المرة القادمة.",
     subtitle: "أدِر حسابك وتفضيلاتك",
     accountInformation: "معلومات الحساب",
     securityStatus: "حالة الأمان",
@@ -1160,13 +1178,6 @@ export default {
     confirmWithPassword: "أكّد بكلمة المرور",
     usernameTooShort: "يجب أن يتكون اسم المستخدم من {count} أحرف على الأقل",
     closeUsernameForm: "إغلاق نموذج اسم المستخدم",
-    connectedAccounts: "الحسابات المرتبطة",
-    connectedAccountsHint: "حسابات المراسلة التي يمكن للتطبيق الإرسال منها.",
-    manageConnections: "إدارة الاتصالات",
-    whatsAppRequired: "مطلوب لإنشاء رسائل WhatsApp أو جدولتها.",
-    telegramBotHint:
-      "يُتحكَّم فيه عبر رمز \u2014 مناسب لعمليات الإرسال المُدرَجة في القائمة دون إشراف.",
-    telegramPersonalHint: "يرسل من حساب حقيقي إلى محادثاته وقنواته الخاصة.",
     aboutTitle: "عن WhatsApp Scheduler",
     aboutBody:
       "‏WhatsApp Scheduler نظام مراسلة جاهز للإنتاج مبني على Baileys الإصدار 7، ويوفّر لوحة تحكم آمنة لإدارة جلسات WhatsApp وجدولة الرسائل.",
@@ -1396,6 +1407,13 @@ export default {
 
   session: {
     connectStarted: "بدأ الاتصال. انتظر ظهور رمز QR.",
+    reconnect: "إعادة الاتصال",
+    reconnectHint:
+      "يغلق الاتصال ثم يفتحه من جديد مع بقاء الحساب مقترنًا. استخدمه بعد تغيير البروكسي.",
+    reconnectStarted: "جارٍ إعادة الاتصال\u2026",
+    reconnectFailed: "تعذّرت إعادة الاتصال",
+    connectionRoute: "يتصل من:",
+    routeDirect: "هذا الخادم (بدون بروكسي)",
     loggedOut: "تم تسجيل الخروج من الجلسة وحذفها.",
     refreshRequested: "تم طلب التحديث",
     subtitle:

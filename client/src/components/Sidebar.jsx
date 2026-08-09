@@ -61,6 +61,11 @@ const SECTIONS = [
         icon: "fa-gear",
         children: [
           { key: "nav.general", href: "/settings", icon: "fa-sliders" },
+          {
+            key: "nav.connectionProxy",
+            href: "/settings/proxy",
+            icon: "fa-network-wired",
+          },
           { key: "nav.backups", href: "/backups", icon: "fa-shield-halved" },
         ],
       },

@@ -53,6 +53,24 @@ export async function connect(_req, res) {
 }
 
 /**
+ * POST /session/reconnect - Drop the socket and open a new one.
+ *
+ * Keeps the pairing, so there is no QR scan afterwards. This is what applies a
+ * changed connection setting — a new proxy — to a session that is already up,
+ * since `connect` is a no-op while connected.
+ */
+export async function reconnect(_req, res) {
+  try {
+    logger.info("Reconnect request from admin");
+    await dispatch(COMMANDS.RECONNECT);
+    return sendSuccess(res, null, "Reconnecting.");
+  } catch (error) {
+    logger.error({ err: error }, "Reconnect error");
+    return sendError(res, error, 500);
+  }
+}
+
+/**
  * POST /session/logout - Logout and delete session
  */
 export async function logout(_req, res) {
@@ -121,6 +139,7 @@ export async function getSessionChannels(_req, res) {
 export default {
   getStatus,
   connect,
+  reconnect,
   logout,
   refresh,
   getSessionContacts,

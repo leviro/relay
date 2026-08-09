@@ -157,6 +157,7 @@ export async function startWorkerRuntime() {
       deleteSession,
       editMessage,
       isOnWhatsApp,
+      reconnect,
       refreshData,
       startConnection,
     } = await import("../services/whatsapp.js");
@@ -164,6 +165,10 @@ export async function startWorkerRuntime() {
       case COMMANDS.CONNECT:
         logger.info("Processing durable CONNECT command");
         await startConnection(true);
+        break;
+      case COMMANDS.RECONNECT:
+        logger.info("Processing durable RECONNECT command");
+        await reconnect();
         break;
       case COMMANDS.LOGOUT:
         logger.info("Processing durable LOGOUT command");

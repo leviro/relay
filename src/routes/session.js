@@ -19,6 +19,9 @@ router.get("/status", sessionController.getStatus);
 // POST /session/connect - Start/reconnect session
 router.post("/connect", sessionController.connect);
 
+// POST /session/reconnect - Drop the socket and open a new one (keeps pairing)
+router.post("/reconnect", sessionController.reconnect);
+
 // POST /session/logout - Logout and delete session
 router.post("/logout", sessionController.logout);
 

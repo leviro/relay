@@ -347,11 +347,25 @@ proxy again — so a proxy the operator later removes is not re-seeded on reboot
 and an operator never needs to touch `.env`. The URL is AES-256-GCM ciphertext
 (purpose `wa-proxy-url`) because proxy URLs carry credentials; the raw value
 never reaches a response or a log line, only `maskProxyUrl` output does, and
-the Settings form treats a blank save as "keep what's stored" (Remove is an
-explicit button) so the password never round-trips. One agent serves both the
-Baileys WebSocket `agent` and `fetchAgent`, or media would leave from a second
-IP. An unusable proxy **throws and fails the connect** — never a silent direct
+the page treats a blank save as "keep what's stored" (Remove is an explicit
+button) so the password never round-trips. One agent serves both the Baileys
+WebSocket `agent` and `fetchAgent`, or media would leave from a second IP. An
+unusable proxy **throws and fails the connect** — never a silent direct
 connection, which would expose exactly the IP the proxy exists to hide.
+
+Two things answer "is it *really* using the proxy?", because a settings
+readback cannot: `testProxyConnection` reads the public IP twice — through the
+proxy and directly — so [client/src/pages/ConnectionProxy.jsx](client/src/pages/ConnectionProxy.jsx)
+can show both numbers side by side (equal addresses report as `same-ip`, not as
+success); and the worker records the proxy the live socket was *built* with on
+`connectionState.proxy`, which the Connections page prints. Note the test uses
+`node:https` with the agent, never `fetch` — undici ignores `agent`, so a
+fetch-based check would silently measure the direct connection and pass.
+
+`COMMANDS.RECONNECT` (`/session/reconnect`) drops the socket and opens a new
+one keeping the pairing — no QR. It exists because `startConnection` returns
+the existing socket when one is up, so it cannot apply a changed setting to a
+live session; `deleteSession` is the destructive one and is not it.
 
 ### Media: transient uploads vs. the gallery
 

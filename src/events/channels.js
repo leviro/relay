@@ -54,6 +54,9 @@ export const CHANNELS = {
  */
 export const COMMANDS = {
   CONNECT: "wa:cmd:connect",
+  // Drop the live socket and open a new one, keeping the pairing — how a
+  // settings change (a new proxy) reaches an already-connected session.
+  RECONNECT: "wa:cmd:reconnect",
   TELEGRAM_SYNC: "tg:cmd:sync",
   LOGOUT: "wa:cmd:logout",
   REFRESH: "wa:cmd:refresh",

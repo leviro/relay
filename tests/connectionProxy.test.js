@@ -29,8 +29,13 @@ const { maskProxyUrl, normalizeProxyUrl, proxyUrlError } = await import(
   "../src/lib/proxyUrl.js"
 );
 const { config } = await import("../src/lib/config.js");
-const { createProxyAgent, encryptProxyUrl, resolveWaProxy, describeWaProxy } =
-  await import("../src/services/connectionProxy.js");
+const {
+  createProxyAgent,
+  encryptProxyUrl,
+  resolveWaProxy,
+  describeWaProxy,
+  proxyTestVerdict,
+} = await import("../src/services/connectionProxy.js");
 
 describe("proxy URL hygiene", () => {
   test("normalize trims and turns empty input into null", () => {
@@ -148,6 +153,49 @@ describe("agent construction", () => {
   test("refuses an invalid URL instead of connecting direct", () => {
     expect(() => createProxyAgent("ftp://proxy.example:21")).toThrow(
       /not usable/,
+    );
+  });
+});
+
+describe("what the two IP readings mean", () => {
+  test("different addresses is the working case", () => {
+    expect(
+      proxyTestVerdict(
+        { ok: true, ip: "5.6.7.8" },
+        { ok: true, ip: "1.2.3.4" },
+      ),
+    ).toBe("working");
+  });
+
+  test("an identical address is reported, not passed off as success", () => {
+    // A proxy on the server's own address answers fine and changes nothing —
+    // the operator configured it precisely to change the exit IP, so this
+    // cannot read as "working".
+    expect(
+      proxyTestVerdict(
+        { ok: true, ip: "1.2.3.4" },
+        { ok: true, ip: "1.2.3.4" },
+      ),
+    ).toBe("same-ip");
+  });
+
+  test("a proxy that did not answer is a failure whatever the direct check did", () => {
+    expect(
+      proxyTestVerdict(
+        { ok: false, error: "Timed out" },
+        { ok: true, ip: "1.2.3.4" },
+      ),
+    ).toBe("failed");
+    expect(
+      proxyTestVerdict({ ok: false, error: "Timed out" }, { ok: false }),
+    ).toBe("failed");
+  });
+
+  test("a working proxy still reports working when the direct check fails", () => {
+    // Egress may be firewalled except through the proxy — that is a working
+    // proxy, not an inconclusive test.
+    expect(proxyTestVerdict({ ok: true, ip: "5.6.7.8" }, { ok: false })).toBe(
+      "working",
     );
   });
 });

@@ -114,6 +114,7 @@ export default {
     mirroring: "Mirroring",
     apiAccess: "API Access",
     backups: "Backups",
+    connectionProxy: "Connection proxy",
     webhooks: "Webhooks",
     logs: "Logs",
     settings: "Settings",
@@ -1042,22 +1043,41 @@ export default {
     viewAll: "View All",
   },
 
-  settings: {
-    proxyTitle: "Connection proxy",
-    proxySubtitle:
-      "Route the WhatsApp connection through a proxy so it opens from a different IP address.",
-    proxyOnLabel: "WhatsApp connects through a proxy",
-    proxyOffLabel: "WhatsApp connects directly (no proxy)",
-    proxyAddLabel: "Proxy address",
-    proxyChangeLabel: "Change the proxy address",
-    proxyExamples:
+  proxy: {
+    title: "Connection proxy",
+    subtitle:
+      "Send the WhatsApp connection through a proxy so it opens from a different IP address.",
+    setupTitle: "Proxy address",
+    onLabel: "WhatsApp connects through a proxy",
+    offLabel: "WhatsApp connects directly (no proxy)",
+    addLabel: "Proxy address",
+    changeLabel: "Change the proxy address",
+    examples:
       "Examples: socks5://user:pass@1.2.3.4:1080  or  http://1.2.3.4:3128",
-    proxyRemove: "Remove",
-    proxyRemoved: "Proxy removed — WhatsApp will connect directly.",
-    proxySaved: "Proxy saved.",
-    proxyReconnect: "Reconnect WhatsApp",
-    proxyReconnecting: "Reconnecting — watch the Connections page.",
-    proxyApplyHint: "Changes apply the next time WhatsApp connects.",
+    remove: "Remove",
+    removed: "Proxy removed \u2014 WhatsApp will connect directly.",
+    saved: "Proxy saved. Reconnect to start using it.",
+    test: "Test the saved proxy",
+    testTyped: "Test this address",
+    checkTitle: "Where does the connection come out?",
+    checkHint:
+      "Checks the public IP address twice \u2014 through the proxy, and straight from this server \u2014 so you can see they are different.",
+    checkEmpty: "Run the test to see both addresses.",
+    ipThroughProxy: "Through the proxy",
+    ipDirect: "This server, without a proxy",
+    none: "Not available",
+    verdictWorking: "The proxy works. WhatsApp will connect from {ip}.",
+    verdictSameIp:
+      "The proxy answered, but it comes out on the same address as this server \u2014 so the IP does not actually change.",
+    verdictFailed: "Could not connect through the proxy: {error}",
+    verdictNoProxy:
+      "No proxy is set, so WhatsApp connects straight from this server.",
+    reconnect: "Reconnect WhatsApp now",
+    reconnecting: "Reconnecting \u2014 watch the Connections page.",
+    applyHint:
+      "A saved proxy starts being used the next time WhatsApp connects.",
+  },
+  settings: {
     subtitle: "Manage your account and preferences",
     accountInformation: "Account Information",
     securityStatus: "Security Status",
@@ -1089,14 +1109,6 @@ export default {
     confirmWithPassword: "Confirm with password",
     usernameTooShort: "Username must be at least {count} characters",
     closeUsernameForm: "Close username form",
-    connectedAccounts: "Connected Accounts",
-    connectedAccountsHint: "Which messaging accounts this app can send from.",
-    manageConnections: "Manage connections",
-    whatsAppRequired: "Required to compose or schedule WhatsApp messages.",
-    telegramBotHint:
-      "Token-controlled \u2014 good for queued, unattended sends.",
-    telegramPersonalHint:
-      "Sends from a real account, to its own chats and channels.",
     aboutTitle: "About WhatsApp Scheduler",
     aboutBody:
       "WhatsApp Scheduler is a production-ready messaging system built with Baileys v7. It provides a secure admin panel for managing WhatsApp sessions and scheduling messages.",
@@ -1320,6 +1332,13 @@ export default {
 
   session: {
     connectStarted: "Connection started. Watch for the QR code.",
+    reconnect: "Reconnect",
+    reconnectHint:
+      "Close the connection and open it again, keeping this account paired. Use this after changing the proxy.",
+    reconnectStarted: "Reconnecting\u2026",
+    reconnectFailed: "Could not reconnect",
+    connectionRoute: "Connects from:",
+    routeDirect: "This server (no proxy)",
     loggedOut: "Session logged out and deleted.",
     refreshRequested: "Refresh requested",
     subtitle:

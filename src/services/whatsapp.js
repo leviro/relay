@@ -1022,6 +1022,39 @@ export async function startConnection(manual = true) {
   }
 }
 
+/**
+ * Drop the current socket and open a new one, keeping the pairing.
+ *
+ * `startConnection` deliberately returns the existing socket when one is
+ * already up, so it cannot apply a settings change (a new proxy, say) to a
+ * live connection. This is the "use the new settings now" verb: it ends the
+ * socket without touching the credentials — no QR scan afterwards — and
+ * connects again. `deleteSession` is the destructive one; this is not it.
+ *
+ * The generation bump first is what stops the closing socket's own
+ * `connection.update` handler from racing a reconnect of its own.
+ */
+export async function reconnect() {
+  logger.info("Reconnect requested — closing the current socket");
+  sessionGeneration += 1;
+
+  if (sock) {
+    try {
+      sock.end();
+    } catch (error) {
+      logger.debug("Socket end error during reconnect:", error?.message);
+    }
+    sock = null;
+  }
+
+  connectionState.status = "disconnected";
+  connectionState.qr = null;
+  connectionState.directorySyncing = false;
+  broadcast("session", { status: "disconnected" });
+
+  return startConnection(true);
+}
+
 async function createConnection(manual = true) {
   // Track if this is a manual start from UI
   isManualStart = manual;
@@ -1045,11 +1078,16 @@ async function createConnection(manual = true) {
   // direct connection, which would expose the IP the proxy exists to hide.
   const proxy = await resolveWaProxy();
   const proxyAgent = proxy.url ? createProxyAgent(proxy.url) : null;
+  // Recorded on the state so the Connections page can report what this socket
+  // was actually built with, rather than what the settings happen to say now.
+  // Since an unusable proxy throws above, "connected" plus `enabled` here is
+  // proof the traffic went through it.
+  connectionState.proxy = {
+    enabled: Boolean(proxyAgent),
+    urlMasked: proxyAgent ? maskProxyUrl(proxy.url) : null,
+  };
   if (proxyAgent) {
-    logger.info(
-      { source: proxy.source },
-      `Connecting through proxy ${maskProxyUrl(proxy.url)}`,
-    );
+    logger.info(`Connecting through proxy ${connectionState.proxy.urlMasked}`);
   }
 
   // Create socket with v7 configuration
@@ -1207,6 +1245,9 @@ async function createConnection(manual = true) {
         name: connectionState.name,
         profileImage: connectionState.profileImage,
         directorySyncing: true,
+        // What this socket actually opened through, so the Connections page
+        // states a fact rather than repeating a setting.
+        proxy: connectionState.proxy,
         sync: syncState, // Include sync state
       });
       notifyWebhook(WEBHOOK_EVENTS.SESSION_CONNECTED, {
