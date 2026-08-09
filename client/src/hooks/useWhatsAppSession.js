@@ -1,6 +1,21 @@
 import { useEffect, useState } from "react";
 
 import { apiJson } from "../lib/api.js";
+/**
+ * Imported statically, on purpose.
+ *
+ * This used to be `await import("../lib/socket.js")`, to keep socket.io-client
+ * off the critical path. It never did: `NotificationBell` lives in
+ * `DashboardLayout`, so every dashboard page imports the same module
+ * statically and the bundler puts it in the main chunk regardless — which is
+ * exactly what Vite's `INEFFECTIVE_DYNAMIC_IMPORT` warning was saying. The
+ * dynamic form bought nothing and cost a promise on every mount.
+ *
+ * What is still worth deferring is the *connection*, and that is what the idle
+ * callback below does — opening a WebSocket while the browser is still
+ * painting the first screen is the part that competes with it.
+ */
+import socket from "../lib/socket.js";
 
 const EMPTY_SESSION = {
   status: "disconnected",
@@ -14,7 +29,7 @@ export default function useWhatsAppSession() {
 
   useEffect(() => {
     let active = true;
-    let liveSocket = null;
+    let subscribed = false;
     let cancelSubscription = () => {};
 
     apiJson("/session/status")
@@ -27,16 +42,11 @@ export default function useWhatsAppSession() {
       if (data) setSession((current) => ({ ...current, ...data }));
     };
 
-    const subscribe = async () => {
-      try {
-        const { default: socket } = await import("../lib/socket.js");
-        if (!active) return;
-        liveSocket = socket;
-        socket.connect();
-        socket.on("wa:session", onSession);
-      } catch {
-        // The status request above remains the non-realtime fallback.
-      }
+    const subscribe = () => {
+      if (!active) return;
+      subscribed = true;
+      socket.connect();
+      socket.on("wa:session", onSession);
     };
 
     if ("requestIdleCallback" in window) {
@@ -50,7 +60,9 @@ export default function useWhatsAppSession() {
     return () => {
       active = false;
       cancelSubscription();
-      liveSocket?.off("wa:session", onSession);
+      // Only if it was actually attached: unmounting before the idle callback
+      // ran would otherwise remove a listener this hook never added.
+      if (subscribed) socket.off("wa:session", onSession);
     };
   }, []);
 
