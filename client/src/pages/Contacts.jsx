@@ -750,9 +750,6 @@ export default function Contacts() {
                           : t("campaign.channels")}
                       </span>
                     </h2>
-                    <p className="text-sm text-base-content/70">
-                      {t(greetingKey())}
-                    </p>
                   </div>
 
                   <div className="flex flex-col gap-4 w-full items-center">
