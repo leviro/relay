@@ -1,22 +1,28 @@
 import { jest } from "@jest/globals";
 
 /**
- * The WhatsApp connection proxy: URL hygiene and resolution precedence.
+ * The WhatsApp connection proxy: URL hygiene, first-run seeding, and safe
+ * failure.
  *
- * The two behaviours worth pinning are the ones a regression would make
- * dangerous rather than merely broken: a Settings override must always beat
- * the .env value (an operator who clicked "direct" believes the proxy is
- * off), and an unusable configuration must throw instead of quietly
- * connecting from the server's real IP — hiding that IP is the entire reason
- * a proxy is configured.
+ * The behaviours worth pinning are the ones a regression would make dangerous
+ * rather than merely broken: the `.env` value is copied into the database
+ * exactly once (a proxy the operator later removes must not come back), and an
+ * unusable configuration must throw instead of quietly connecting from the
+ * server's real IP — hiding that IP is the entire reason a proxy is set up.
  */
 
 const getSettings = jest.fn();
+const updateSettings = jest.fn(async (fields) => ({
+  waProxy: {
+    initialized: true,
+    urlEncrypted: fields["waProxy.urlEncrypted"] ?? "",
+  },
+}));
 
 jest.unstable_mockModule("../src/models/Settings.js", () => ({
   Settings: {},
   getSettings,
-  updateSettings: jest.fn(),
+  updateSettings,
 }));
 
 const { maskProxyUrl, normalizeProxyUrl, proxyUrlError } = await import(
@@ -67,54 +73,65 @@ describe("proxy URL hygiene", () => {
   });
 });
 
-describe("resolution precedence", () => {
+describe("resolution and first-run seeding", () => {
   afterEach(() => {
     getSettings.mockReset();
+    updateSettings.mockClear();
     config.whatsapp.proxyUrl = null;
   });
 
-  test("default mode falls through to the .env value", async () => {
+  test("first run copies the .env proxy into the database, once", async () => {
     config.whatsapp.proxyUrl = "socks5://env.example:1080";
-    getSettings.mockResolvedValue({});
-    await expect(resolveWaProxy()).resolves.toEqual({
-      url: "socks5://env.example:1080",
-      source: "env",
-    });
+    getSettings.mockResolvedValue({ waProxy: { initialized: false } });
+
+    const resolved = await resolveWaProxy();
+
+    // The seed marks itself done and stores the encrypted .env value.
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    const seeded = updateSettings.mock.calls[0][0];
+    expect(seeded["waProxy.initialized"]).toBe(true);
+    expect(seeded["waProxy.urlEncrypted"]).toBeTruthy();
+    expect(resolved.url).toBe("socks5://env.example:1080");
   });
 
-  test("direct mode beats a configured .env proxy", async () => {
-    config.whatsapp.proxyUrl = "socks5://env.example:1080";
-    getSettings.mockResolvedValue({ waProxy: { mode: "direct" } });
-    await expect(resolveWaProxy()).resolves.toEqual({
-      url: null,
-      source: "settings",
+  test("first run with no .env proxy just marks it initialized", async () => {
+    getSettings.mockResolvedValue({ waProxy: { initialized: false } });
+    const resolved = await resolveWaProxy();
+    expect(updateSettings).toHaveBeenCalledWith({
+      "waProxy.initialized": true,
     });
+    expect(resolved.url).toBeNull();
   });
 
-  test("a custom URL beats the .env value", async () => {
+  test("once initialized, the .env value is never read again", async () => {
     config.whatsapp.proxyUrl = "socks5://env.example:1080";
+    // Already set up, and the operator has since cleared the proxy.
+    getSettings.mockResolvedValue({
+      waProxy: { initialized: true, urlEncrypted: "" },
+    });
+    const resolved = await resolveWaProxy();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(resolved.url).toBeNull();
+  });
+
+  test("a stored URL is used", async () => {
     getSettings.mockResolvedValue({
       waProxy: {
-        mode: "custom",
+        initialized: true,
         urlEncrypted: encryptProxyUrl("http://user:pw@custom.example:3128"),
       },
     });
     await expect(resolveWaProxy()).resolves.toEqual({
       url: "http://user:pw@custom.example:3128",
-      source: "settings",
     });
-  });
-
-  test("custom mode with no stored URL throws rather than guessing direct", async () => {
-    getSettings.mockResolvedValue({ waProxy: { mode: "custom" } });
-    await expect(resolveWaProxy()).rejects.toThrow(/re-save it in Settings/);
+    expect(updateSettings).not.toHaveBeenCalled();
   });
 
   test("an undecryptable stored URL throws with a readable instruction", async () => {
     getSettings.mockResolvedValue({
-      waProxy: { mode: "custom", urlEncrypted: "aa:bb:cc" },
+      waProxy: { initialized: true, urlEncrypted: "aa:bb:cc" },
     });
-    await expect(resolveWaProxy()).rejects.toThrow(/cannot be decrypted/);
+    await expect(resolveWaProxy()).rejects.toThrow(/set it again in Settings/);
   });
 });
 
@@ -138,37 +155,42 @@ describe("agent construction", () => {
 describe("the settings page view", () => {
   afterEach(() => {
     getSettings.mockReset();
+    updateSettings.mockClear();
     config.whatsapp.proxyUrl = null;
   });
 
-  test("returns modes and masked URLs, never the password", async () => {
-    config.whatsapp.proxyUrl = "socks5://envuser:envpw@env.example:1080";
+  test("reports the masked URL, never the password", async () => {
     getSettings.mockResolvedValue({
       waProxy: {
-        mode: "custom",
+        initialized: true,
         urlEncrypted: encryptProxyUrl("socks5://bob:hunter2@my.example:1080"),
       },
     });
     const view = await describeWaProxy();
     expect(view).toEqual({
-      mode: "custom",
-      customUrlMasked: "socks5://bob:***@my.example:1080",
-      envUrlMasked: "socks5://envuser:***@env.example:1080",
-      envConfigured: true,
+      enabled: true,
+      urlMasked: "socks5://bob:***@my.example:1080",
     });
     expect(JSON.stringify(view)).not.toContain("hunter2");
-    expect(JSON.stringify(view)).not.toContain("envpw");
   });
 
-  test("an undecryptable stored URL degrades to an empty field, not an error", async () => {
+  test("reports 'no proxy' when none is stored", async () => {
     getSettings.mockResolvedValue({
-      waProxy: { mode: "custom", urlEncrypted: "aa:bb:cc" },
+      waProxy: { initialized: true, urlEncrypted: "" },
     });
     await expect(describeWaProxy()).resolves.toEqual({
-      mode: "custom",
-      customUrlMasked: null,
-      envUrlMasked: null,
-      envConfigured: false,
+      enabled: false,
+      urlMasked: null,
+    });
+  });
+
+  test("an undecryptable stored URL degrades to 'no proxy', not an error", async () => {
+    getSettings.mockResolvedValue({
+      waProxy: { initialized: true, urlEncrypted: "aa:bb:cc" },
+    });
+    await expect(describeWaProxy()).resolves.toEqual({
+      enabled: false,
+      urlMasked: null,
     });
   });
 });

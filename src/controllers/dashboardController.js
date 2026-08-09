@@ -1327,48 +1327,45 @@ export async function showSettings(req, res) {
 }
 
 /**
- * PUT /settings/proxy — where the WhatsApp connection leaves from.
+ * PUT /settings/proxy — set or remove the WhatsApp connection's proxy.
  *
- * `mode` is the whole decision: follow `.env` ("env"), force a direct
- * connection ("direct"), or use the URL in the body ("custom"). A custom
- * save with an empty URL keeps the stored one — that is what lets the page
- * show a masked value and never send the real password back. The change
- * applies on the next reconnect; the worker resolves the setting fresh each
- * time it creates the socket.
+ * `remove: true` clears it (connect directly). Otherwise `url` is the new
+ * proxy address, validated and stored encrypted. A blank `url` without
+ * `remove` keeps whatever is saved — that is what lets the page show a masked
+ * value and never send the real password back. Applies on the next reconnect.
  */
 export async function updateConnectionProxy(req, res) {
   try {
-    const { mode, url } = req.body ?? {};
-    if (!["env", "direct", "custom"].includes(mode)) {
-      return sendError(res, "Invalid proxy mode", 400);
+    const { url, remove } = req.body ?? {};
+
+    if (remove) {
+      // `initialized` stays true so this cleared state is never re-seeded
+      // from .env on the next boot.
+      await updateSettings({ "waProxy.urlEncrypted": "" });
+      return sendSuccess(res, await describeWaProxy(), "Proxy removed");
     }
 
-    const fields = { "waProxy.mode": mode };
-    if (mode === "custom") {
-      const normalized = normalizeProxyUrl(url);
-      if (normalized) {
-        const problem = proxyUrlError(normalized);
-        if (problem) {
-          return sendError(
-            res,
-            problem === "scheme"
-              ? "Proxy URL must start with http://, https:// or socks5://"
-              : "Proxy URL is not a valid URL",
-            400,
-          );
-        }
-        fields["waProxy.urlEncrypted"] = encryptProxyUrl(normalized);
-      } else {
-        // Blank URL means "keep the stored one" — but only if one exists.
-        const existing = await describeWaProxy();
-        if (!existing.customUrlMasked) {
-          return sendError(res, "A proxy URL is required", 400);
-        }
-      }
+    const normalized = normalizeProxyUrl(url);
+    if (!normalized) {
+      // Blank and not a removal — leave the saved value untouched.
+      return sendSuccess(res, await describeWaProxy(), "No changes");
     }
 
-    await updateSettings(fields);
-    return sendSuccess(res, await describeWaProxy(), "Proxy settings saved");
+    const problem = proxyUrlError(normalized);
+    if (problem) {
+      return sendError(
+        res,
+        problem === "scheme"
+          ? "Proxy address must start with http://, https:// or socks5://"
+          : "That does not look like a valid proxy address",
+        400,
+      );
+    }
+
+    await updateSettings({
+      "waProxy.urlEncrypted": encryptProxyUrl(normalized),
+    });
+    return sendSuccess(res, await describeWaProxy(), "Proxy saved");
   } catch (error) {
     logger.error({ err: error }, "Error updating proxy settings");
     return sendError(res, error, 500);
