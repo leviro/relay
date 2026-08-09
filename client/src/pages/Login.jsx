@@ -1,13 +1,36 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import AuthLayout from "../components/AuthLayout.jsx";
 import { api } from "../lib/api.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import { safeNextPath } from "../lib/nextPath.js";
+import { readPendingShare } from "../lib/shareInbox.js";
+
+/**
+ * Where a successful login lands.
+ *
+ * `next` is whatever the app was trying to reach when the session turned out
+ * to be expired, sanitised so it can only ever be a path on this origin. A
+ * share interrupted by the login is picked up from `sessionStorage` as a
+ * second chance — the redirect from the OS may have replaced the URL before
+ * anything could record it, and the whole point is that the file is not lost
+ * merely because signing in was required.
+ *
+ * @param {URLSearchParams} searchParams
+ * @returns {string}
+ */
+function destinationAfterLogin(searchParams) {
+  const next = safeNextPath(searchParams.get("next"), "");
+  if (next) return next;
+  const pendingShare = readPendingShare();
+  return pendingShare ? `/share?id=${encodeURIComponent(pendingShare)}` : "/";
+}
 
 export default function Login() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const passwordInput = useRef(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -33,7 +56,7 @@ export default function Login() {
       if (data.success) {
         authenticated = true;
         setPassword("");
-        navigate("/", { replace: true });
+        navigate(destinationAfterLogin(searchParams), { replace: true });
       } else {
         setPassword("");
         setError(data.error || t("login.invalidCredentials"));

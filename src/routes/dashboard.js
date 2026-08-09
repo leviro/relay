@@ -107,6 +107,9 @@ router.delete(
 // GET /api-access - API Access management page
 router.get("/api-access", requireAuth, dashboardController.showApiAccess);
 
+// GET /upload-limits - the size/type limits the server enforces
+router.get("/upload-limits", requireAuth, dashboardController.getUploadLimits);
+
 // GET /settings - Settings page
 router.get("/settings", requireAuth, dashboardController.showSettings);
 

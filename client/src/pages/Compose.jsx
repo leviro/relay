@@ -1,7 +1,7 @@
 import intlTelInput from "intl-tel-input";
 import "intl-tel-input/styles";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import ActionMenu from "../components/ActionMenu.jsx";
 import ConnectionGate from "../components/ConnectionGate.jsx";
@@ -17,6 +17,7 @@ import MessagePreview, {
   PreviewPlatformToggle,
 } from "../components/MessagePreview.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { detectCountryCode } from "../lib/countryLookup.js";
 import { formatTime } from "../lib/date.js";
@@ -29,6 +30,17 @@ import {
 import { unsupportedReason } from "../lib/messageCapabilities.js";
 import { headerSubtitle } from "../lib/recipientHeader.js";
 import { toWhatsApp } from "../lib/richText.js";
+import {
+  messageTypeForFiles,
+  partitionShareFiles,
+  shareText,
+} from "../lib/shareImport.js";
+import {
+  clearPendingShare,
+  discardShare,
+  readShare,
+} from "../lib/shareInbox.js";
+import { fetchUploadLimits } from "../lib/uploadLimits.js";
 import { useRecipientProfile } from "../lib/useRecipientProfile.js";
 
 const TARGET_OPTIONS = [
@@ -161,6 +173,10 @@ export default function Compose() {
     emptyInteractive("poll"),
   );
 
+  const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const shareId = searchParams.get("share") || "";
+
   const [targetType, setTargetType] = useState("contact");
   const [target, setTarget] = useState("");
   const [targetName, setTargetName] = useState("");
@@ -209,6 +225,96 @@ export default function Compose() {
     }
     load();
   }, [t]);
+
+  // A share handed over by the operating system.
+  //
+  // Only an id travels in the URL; the files themselves are in Cache Storage,
+  // parked there by the service worker (see `lib/shareInbox.js`). They are
+  // dropped into the same `mediaFiles` shape the file picker produces, so
+  // everything downstream — previews, the send path, save-to-gallery — treats
+  // a shared photo exactly like a picked one.
+  //
+  // The bucket is deleted only once the files are in state: an import that
+  // fails half way leaves the share where it was, so reloading retries it.
+  const consumedShare = useRef("");
+  useEffect(() => {
+    if (!shareId || consumedShare.current === shareId) return;
+    consumedShare.current = shareId;
+    let cancelled = false;
+
+    // Only the one key — the page may grow other parameters, and this runs
+    // after the import so a reload does not re-import an already-freed share.
+    const dropShareParam = () =>
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("share");
+          return next;
+        },
+        { replace: true },
+      );
+
+    (async () => {
+      try {
+        const share = await readShare(shareId);
+        if (cancelled) return;
+        if (!share) {
+          notify(t("share.error.expired"), "warning");
+          dropShareParam();
+          return;
+        }
+
+        const limits = await fetchUploadLimits().catch(() => null);
+        const { accepted, rejected } = await partitionShareFiles(
+          share.files,
+          limits,
+        );
+        if (cancelled) return;
+
+        const sharedText = shareText(share);
+        if (accepted.length > 0) {
+          const type = messageTypeForFiles(accepted.map((row) => row.type));
+          setMessageType(type);
+          setMediaFiles(
+            accepted.map(({ file }) => ({
+              uid: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+              file,
+              // The same rule the file picker uses, so a shared file and a
+              // picked one preview identically.
+              preview: ["image", "video", "audio"].includes(type)
+                ? URL.createObjectURL(file)
+                : null,
+            })),
+          );
+          if (sharedText) setCaption(sharedText);
+          notify(
+            t("share.importedFiles", { count: accepted.length }),
+            "success",
+          );
+        } else if (sharedText) {
+          setMessageType("text");
+          setText(sharedText);
+          notify(t("share.importedText"), "success");
+        }
+
+        if (rejected.length > 0) {
+          notify(t("share.skipped", { count: rejected.length }), "warning");
+        }
+
+        await discardShare(shareId);
+        clearPendingShare();
+        dropShareParam();
+      } catch {
+        if (cancelled) return;
+        notify(t("share.error.unreadable"), "error");
+        dropShareParam();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareId, setSearchParams, notify, t]);
 
   // Reset state that belongs to the previous target (mirrors old
   // $watch("targetType")). Deliberately keyed on targetType alone: the helpers

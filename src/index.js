@@ -141,6 +141,26 @@ app.use(cookieParser(config.sessionSecret));
 // Input sanitization (XSS protection)
 app.use(sanitizeBody());
 
+/**
+ * Web Share Target — the fallback leg.
+ *
+ * The share arrives as a cross-origin POST from the OS, so it can never carry
+ * a CSRF token; it is mounted here, ahead of the CSRF middleware, for the same
+ * reason `/api/media` sits ahead of `internalOnly`. Nothing is read from the
+ * body and nothing is written, so there is no state to forge.
+ *
+ * Normally this handler never runs: the service worker answers the POST from
+ * inside the app and the request does not reach the network at all. It runs
+ * when the worker is not yet controlling the page — the very first launch
+ * after install, or a hard reload — and all it can do is say so. Accepting the
+ * files here would mean uploading them to the server before the operator has
+ * chosen what to do with them, which is exactly what the worker exists to
+ * avoid.
+ */
+app.post("/share-target", (_req, res) => {
+  res.redirect(303, "/share?error=unavailable");
+});
+
 // CSRF Protection
 const csrfProtection = csrf({
   cookie: {

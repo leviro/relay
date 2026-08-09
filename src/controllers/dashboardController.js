@@ -1300,6 +1300,27 @@ export async function deleteLogFile(req, res) {
 }
 
 /**
+ * GET /upload-limits — what the server will accept.
+ *
+ * The client had no idea what the limits were, so anything it wanted to check
+ * before uploading (the share screen does, since it has to explain *why* a
+ * shared file is not offered) would have meant a second, drifting copy of the
+ * allowlist. This publishes the one in `config.upload` instead. It is not a
+ * secret — the operator sets it, and the 400 for a rejected upload already
+ * names both the type and the size limit.
+ */
+export function getUploadLimits(_req, res) {
+  return sendSuccess(res, {
+    maxFileSize: config.upload.maxFileSize,
+    maxFileSizeMb: config.upload.maxFileSizeMb,
+    allowedMimeTypes: config.upload.allowedMimeTypes,
+    // The `array()` counts the two upload routes are mounted with.
+    maxFilesPerMessage: 10,
+    maxFilesPerGalleryUpload: 20,
+  });
+}
+
+/**
  * GET /settings - Settings page
  */
 export async function showSettings(req, res) {
@@ -1417,6 +1438,7 @@ export default {
   downloadLogFile,
   deleteLogFile,
   showSettings,
+  getUploadLimits,
   updateConnectionProxy,
   testConnectionProxy,
   showApiAccess,

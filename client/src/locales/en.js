@@ -1712,6 +1712,58 @@ export default {
     alreadyInstalled: "WA Scheduler is already installed on this device.",
   },
 
+  share: {
+    title: "Shared with WA Scheduler",
+    subtitle:
+      "Another app sent this here. Nothing is sent to anyone until you choose where it should go.",
+    loading: "Reading what was shared\u2026",
+    summary: "What was shared",
+    sharedText: "Text",
+    files: {
+      one: "{count} file",
+      other: "{count} files",
+    },
+    skipped: {
+      one: "{count} file was skipped",
+      other: "{count} files were skipped",
+    },
+    tooMany: {
+      one: "Only the first {limit} files were kept; {count} more was left out.",
+      other:
+        "Only the first {limit} files were kept; {count} more were left out.",
+    },
+    chooseTitle: "Where should this go?",
+    compose: "Compose a message",
+    composeHint: "Attach it to a new message and pick the recipient yourself.",
+    gallery: "Save to the gallery",
+    galleryHint: "Keep it for later; it stays available for any message.",
+    discard: "Discard this share",
+    backHome: "Back to the dashboard",
+    importedFiles: {
+      one: "{count} shared file was attached.",
+      other: "{count} shared files were attached.",
+    },
+    importedText: "The shared text was added.",
+    error: {
+      expired:
+        "This share is no longer available. Shared files are kept for one hour, and are removed once they have been used.",
+      unreadable: "That share could not be read. Try sharing it again.",
+      unavailable:
+        "The app was not ready to receive the share. Open WA Scheduler once, then share again.",
+      empty: "Nothing here can be sent or saved.",
+      toolarge:
+        "There is not enough room on this device to hold what was shared. Free some space, or share fewer files at once.",
+    },
+    reason: {
+      size: "{size} is over the {limit} limit",
+      type: "{type} is not an accepted file type",
+      mismatch:
+        "sent as {declared}, but the file is actually {actual}, which is not accepted",
+      empty: "the file is empty",
+      noType: "an unknown type",
+    },
+  },
+
   logLevel: {
     trace: "Trace",
     debug: "Debug",

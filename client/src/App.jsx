@@ -30,6 +30,7 @@ const Logs = lazy(() => import("./pages/Logs.jsx"));
 const Queue = lazy(() => import("./pages/Queue.jsx"));
 const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
 const Session = lazy(() => import("./pages/Session.jsx"));
+const Share = lazy(() => import("./pages/Share.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Telegram = lazy(() => import("./pages/Telegram.jsx"));
 const Webhooks = lazy(() => import("./pages/Webhooks.jsx"));
@@ -43,7 +44,22 @@ function AuthRedirectBridge() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const redirect = () => navigate("/auth/login", { replace: true });
+    const redirect = () => {
+      // Where the session expired is carried across the login, so signing in
+      // returns to it. This matters most for a share: the OS handed the app a
+      // file, and being dropped on the dashboard afterwards would look exactly
+      // like the file having been thrown away.
+      //
+      // Read from `window.location` rather than a router hook so the listener
+      // is registered once instead of on every navigation.
+      const here = `${window.location.pathname}${window.location.search}`;
+      const alreadyThere = window.location.pathname === "/auth/login";
+      const next =
+        alreadyThere || here === "/"
+          ? "/auth/login"
+          : `/auth/login?next=${encodeURIComponent(here)}`;
+      navigate(next, { replace: true });
+    };
     window.addEventListener("wa:auth-required", redirect);
     return () => window.removeEventListener("wa:auth-required", redirect);
   }, [navigate]);
@@ -107,6 +123,9 @@ export default function App() {
                   element={<Navigate to="/mirroring" replace />}
                 />
                 <Route path="/compose" element={<Compose />} />
+                {/* Where the OS's share lands, after the service worker has
+                    parked the payload. */}
+                <Route path="/share" element={<Share />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>

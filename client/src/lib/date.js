@@ -207,3 +207,34 @@ export function formatCount(value, fallback = "0") {
   const { tag, numberingSystem } = intlSettings();
   return new Intl.NumberFormat(tag, { numberingSystem }).format(numeric);
 }
+
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+/**
+ * A file size a person can read.
+ *
+ * The unit stays in Latin script in both locales, like every other identifier
+ * in this app; the number goes through `Intl` so the decimal separator is the
+ * locale's own.
+ *
+ * @param {unknown} bytes
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function formatBytes(bytes, fallback = EMPTY_DATE) {
+  const numeric = Number(bytes);
+  if (!Number.isFinite(numeric) || numeric < 0) return fallback;
+  const index =
+    numeric === 0
+      ? 0
+      : Math.min(
+          Math.floor(Math.log(numeric) / Math.log(1024)),
+          BYTE_UNITS.length - 1,
+        );
+  const { tag, numberingSystem } = intlSettings();
+  const scaled = new Intl.NumberFormat(tag, {
+    numberingSystem,
+    maximumFractionDigits: index === 0 ? 0 : 1,
+  }).format(numeric / 1024 ** index);
+  return `${scaled} ${BYTE_UNITS[index]}`;
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
@@ -6,6 +7,13 @@ import { useToast } from "../components/Toast.jsx";
 import { api, apiJson, isAbortError } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import { partitionShareFiles } from "../lib/shareImport.js";
+import {
+  clearPendingShare,
+  discardShare,
+  readShare,
+} from "../lib/shareInbox.js";
+import { fetchUploadLimits } from "../lib/uploadLimits.js";
 
 const MEDIA_FILTERS = [
   { key: "all", labelKey: "common.all", icon: "fa-layer-group" },
@@ -42,6 +50,8 @@ export default function Gallery() {
   const detailModal = useRef(null);
   const { confirm } = useAppDialog();
   const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const shareId = searchParams.get("share") || "";
 
   const [items, setItems] = useState([]);
   const [usage, setUsage] = useState(null);
@@ -111,43 +121,141 @@ export default function Gallery() {
     loadStorage();
   }, [loadStorage]);
 
-  async function handleUpload(event) {
-    const files = [...(event.target.files || [])];
-    if (files.length === 0) return;
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      for (const file of files) formData.append("media", file);
-      const response = await api("/gallery", {
-        method: "POST",
-        body: formData,
-      });
-      const result = await response.json();
-      if (!result.success) throw new Error(result.error);
+  /**
+   * The one upload path.
+   *
+   * Split out of the input's change handler so a share can use it unchanged —
+   * same endpoint, same field name, same counting of what was stored,
+   * deduplicated and rejected. A second implementation for shared files would
+   * be a second place for the gallery's quota handling to drift.
+   *
+   * @param {File[]} files
+   * @returns {Promise<boolean>} whether the upload succeeded
+   */
+  const uploadFiles = useCallback(
+    async (files) => {
+      if (files.length === 0) return false;
+      setUploading(true);
+      try {
+        const formData = new FormData();
+        for (const file of files) formData.append("media", file);
+        const response = await api("/gallery", {
+          method: "POST",
+          body: formData,
+        });
+        const result = await response.json();
+        if (!result.success) throw new Error(result.error);
 
-      // Built from the counts rather than echoing `result.message`, which is
-      // English prose. The response already carries everything the sentence
-      // needs, so no server change is required to say it in Arabic.
-      const items = result.data.items || [];
-      const failed = result.data.errors || [];
-      const deduped = items.filter((item) => item.deduplicated);
-      const parts = [t("gallery.uploaded", { count: items.length })];
-      if (failed.length > 0) {
-        parts.push(t("gallery.uploadRejected", { count: failed.length }));
+        // Built from the counts rather than echoing `result.message`, which is
+        // English prose. The response already carries everything the sentence
+        // needs, so no server change is required to say it in Arabic.
+        const stored = result.data.items || [];
+        const failed = result.data.errors || [];
+        const deduped = stored.filter((item) => item.deduplicated);
+        const parts = [t("gallery.uploaded", { count: stored.length })];
+        if (failed.length > 0) {
+          parts.push(t("gallery.uploadRejected", { count: failed.length }));
+        }
+        if (deduped.length > 0) {
+          parts.push(t("gallery.deduplicated", { count: deduped.length }));
+        }
+        notify(parts.join(" "), failed.length > 0 ? "warning" : "success");
+        await Promise.all([loadGallery(), loadStorage()]);
+        return true;
+      } catch (uploadError) {
+        notify(uploadError.message || t("gallery.uploadFailed"), "error");
+        return false;
+      } finally {
+        setUploading(false);
+        // Reset so re-picking the same file fires a change event again.
+        if (uploadInput.current) uploadInput.current.value = "";
       }
-      if (deduped.length > 0) {
-        parts.push(t("gallery.deduplicated", { count: deduped.length }));
-      }
-      notify(parts.join(" "), failed.length > 0 ? "warning" : "success");
-      await Promise.all([loadGallery(), loadStorage()]);
-    } catch (uploadError) {
-      notify(uploadError.message || t("gallery.uploadFailed"), "error");
-    } finally {
-      setUploading(false);
-      // Reset so re-picking the same file fires a change event again.
-      if (uploadInput.current) uploadInput.current.value = "";
-    }
+    },
+    [loadGallery, loadStorage, notify, t],
+  );
+
+  function handleUpload(event) {
+    uploadFiles([...(event.target.files || [])]);
   }
+
+  // A share the operator sent to the gallery rather than to Compose. The files
+  // are already in Cache Storage; this puts them through the ordinary upload
+  // and then frees the bucket — but only if the upload actually succeeded, so
+  // a failed one can be retried from the same share instead of vanishing.
+  const consumedShare = useRef("");
+  useEffect(() => {
+    if (!shareId || consumedShare.current === shareId) return;
+    consumedShare.current = shareId;
+    let cancelled = false;
+
+    const dropShareParam = () =>
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("share");
+          return next;
+        },
+        { replace: true },
+      );
+
+    (async () => {
+      try {
+        const share = await readShare(shareId);
+        if (cancelled) return;
+        if (!share) {
+          notify(t("share.error.expired"), "warning");
+          dropShareParam();
+          return;
+        }
+
+        const limits = await fetchUploadLimits().catch(() => null);
+        const { accepted, rejected } = await partitionShareFiles(
+          share.files,
+          limits,
+        );
+        if (cancelled) return;
+
+        if (rejected.length > 0) {
+          notify(t("share.skipped", { count: rejected.length }), "warning");
+        }
+        if (accepted.length === 0) {
+          notify(t("share.error.empty"), "warning");
+          dropShareParam();
+          return;
+        }
+
+        // The endpoint accepts a bounded number per request, so a larger share
+        // goes up in batches rather than being silently truncated.
+        const perRequest =
+          limits?.maxFilesPerGalleryUpload > 0
+            ? limits.maxFilesPerGalleryUpload
+            : accepted.length;
+        let allStored = true;
+        for (let index = 0; index < accepted.length; index += perRequest) {
+          const batch = accepted
+            .slice(index, index + perRequest)
+            .map((row) => row.file);
+          const stored = await uploadFiles(batch);
+          if (!stored) allStored = false;
+          if (cancelled) return;
+        }
+
+        if (allStored) {
+          await discardShare(shareId);
+          clearPendingShare();
+        }
+        dropShareParam();
+      } catch {
+        if (cancelled) return;
+        notify(t("share.error.unreadable"), "error");
+        dropShareParam();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareId, setSearchParams, uploadFiles, notify, t]);
 
   async function removeItem(item) {
     const accepted = await confirm({

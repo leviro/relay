@@ -131,6 +131,25 @@ uploads, and Socket.IO traffic remain network-only. The dashboard therefore
 opens cleanly when offline and shows connectivity status, but sending messages
 or loading live data still requires the server.
 
+### Sharing into WA Scheduler
+
+Once installed, WA Scheduler appears in the operating system's share sheet.
+Sharing a photo, a video, a document, a link or a piece of text from any other
+app opens the **Shared with WA Scheduler** screen, which shows what arrived and
+asks where it should go — **Compose a message**, with the files attached and
+the text filled in, or **Save to the gallery**. Nothing is ever sent to anyone
+automatically; the recipient is always chosen by hand afterwards.
+
+Shared files stay on the device (in the browser's Cache Storage) until a
+destination is picked, and are deleted as soon as they are used or after one
+hour, whichever comes first. Each file is checked against the same size and
+type limits the upload endpoints enforce, using its actual content rather than
+the type the sending app claimed.
+
+This is a Chromium feature (Android and desktop Chrome/Edge). Safari and
+Firefox do not implement Web Share Target, so the app simply does not appear in
+their share sheets — everything else works as before.
+
 ## Configuration
 
 The complete template is in [.env.example](.env.example). These are the most
