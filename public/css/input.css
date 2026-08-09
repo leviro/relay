@@ -333,7 +333,11 @@ label,
 .toast-stack {
   position: fixed;
   inset: auto;
-  top: calc(env(safe-area-inset-top, 0px) + 1rem);
+  /* Below the header, not over it. The header is `min-h-16` (4rem) and holds
+   * the notification bell, the language and theme toggles and the logout
+   * button; a stack pinned to the viewport top covered all four, and a burst
+   * of five toasts made them unreachable. */
+  top: calc(env(safe-area-inset-top, 0px) + 4rem + 0.75rem);
   inset-inline-end: 1rem;
   z-index: 9999;
   display: flex;
