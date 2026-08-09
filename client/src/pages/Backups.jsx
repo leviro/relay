@@ -11,6 +11,7 @@ import {
   rowClickProps,
 } from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatBytes, formatCount, formatDateTime } from "../lib/date.js";
@@ -679,28 +680,20 @@ export default function Backups() {
                 <span className="label font-medium">
                   {t("backups.provider")}
                 </span>
-                <div role="tablist" className="tabs tabs-box">
-                  {PROVIDERS.map((entry) => (
-                    <button
-                      key={entry.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={form.provider === entry.key}
-                      className={`tab gap-2 ${form.provider === entry.key ? "tab-active" : ""}`}
-                      onClick={() => {
-                        setTestState(null);
-                        setForm({
-                          ...form,
-                          provider: entry.key,
-                          credentials: {},
-                        });
-                      }}
-                    >
-                      <i className={`fa-brands ${entry.icon}`} />
-                      {entry.label}
-                    </button>
-                  ))}
-                </div>
+                <ScrollTabs
+                  ariaLabel={t("backups.provider")}
+                  value={form.provider}
+                  onChange={(provider) => {
+                    setTestState(null);
+                    setForm({ ...form, provider, credentials: {} });
+                  }}
+                  items={PROVIDERS.map((entry) => ({
+                    value: entry.key,
+                    label: entry.label,
+                    icon: entry.icon,
+                    brand: true,
+                  }))}
+                />
                 <p className="mt-1 text-xs text-base-content/60">
                   {providerMeta && t(`backups.blurb.${providerMeta.key}`)}
                 </p>

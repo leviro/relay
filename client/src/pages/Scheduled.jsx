@@ -12,6 +12,7 @@ import {
   parseDate,
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import { recipientIdentity } from "../lib/recipientIdentity.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -178,7 +179,7 @@ export default function Scheduled() {
                             <div className="flex-1">
                               <p className="font-semibold font-mono text-sm flex items-center gap-2">
                                 <i className="fa-solid fa-user text-primary" />
-                                {job?.recipient_name || job?.recipient_phone}
+                                {recipientIdentity(job).primary}
                               </p>
                               <p className="text-sm text-base-content/60 mt-2 flex items-center gap-2">
                                 <span className="badge badge-sm badge-outline gap-1">

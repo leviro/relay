@@ -316,6 +316,46 @@ something (the personal-chats table selects the send target; the log-file list
 selects the file) keep that behaviour and get no dialog. When adding a table,
 use the kit; do not hand-roll another `<dialog>`.
 
+### Tab strips scroll; they never wrap
+
+Every filter/segment row goes through
+[client/src/components/ScrollTabs.jsx](client/src/components/ScrollTabs.jsx) —
+one `role="tablist"`, `flex-nowrap`, `overflow-x-auto`, scrollbar hidden, the
+active tab scrolled into view (including on first render, so a filter restored
+from the URL is not off-screen).
+
+A `flex-wrap` row of buttons is what it replaced, and wrapping is the bug: the
+Queue's six statuses took three lines and pushed the table they filter below
+the fold, and a wrapped `tabs-box` drew its rounded container around a
+two-line block so the selected tab stopped looking like part of the row. Do
+not hand-roll another `tabs tabs-box` — add the strip to `ScrollTabs`.
+
+`hideLabelsBelow` is for strips whose icons carry the meaning alone (the
+gallery's five kinds). The label stays in the accessible name either way, so
+no tab is ever icon-only to a screen reader. `tooltip` exists because a
+disabled button fires no pointer events, so the reason a type is unavailable
+has to hang off a wrapper rather than a `title`.
+
+The dashboard header shows **no page title**. Every page opens with its own
+heading, and on a phone that bar is too narrow to spend on a repeat; the route
+survives as an `sr-only` `<h1>`.
+
+### Naming a job's recipient
+
+[client/src/lib/recipientIdentity.js](client/src/lib/recipientIdentity.js) is
+the only place that decides. `recipient_phone` is the JID's **local part**
+(`services/recipientDirectory.js`), so for a group, channel or newsletter it is
+an 18-digit id, not a number — printing it under the label "Phone", as the
+details dialog did, is the app asserting something false about the recipient.
+A name shows with the number beside it; an unnamed recipient shows the number,
+or the chat id when there is no number. Never "Unknown" above an identifier the
+row already has.
+
+A job also records `galleryItemIds` — which gallery originals its media was
+copied from. The queue deletes a message's media once it is delivered, so that
+id is the only surviving handle on what was actually sent, and it is what lets
+the details dialog still show the picture.
+
 ### Recurring schedules: one row, not fifty
 
 `getUpcomingScheduled()` returns **one row per schedule** and attaches

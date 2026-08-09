@@ -19,6 +19,7 @@ export const JOB_FIELDS = [
   "mediaPath",
   "mediaPaths",
   "mediaUrl",
+  "galleryItemIds",
   "interactive",
   "scheduleAt",
   "attempts",
@@ -91,6 +92,10 @@ export function toJobDto(doc, extra = {}) {
     media_paths: doc.mediaPaths ?? [],
     mediaUrl: doc.mediaUrl ?? null,
     media_url: doc.mediaUrl ?? null,
+    // Gallery originals outlive the send, so these ids stay resolvable after
+    // the queue has deleted the copy it actually sent.
+    galleryItemIds: doc.galleryItemIds ?? [],
+    gallery_item_ids: doc.galleryItemIds ?? [],
     // The normalized poll / buttons / list payload. Needed so the queue's edit
     // dialog can reopen the builder on what was actually queued rather than on
     // a blank form.
@@ -193,6 +198,8 @@ export function toTelegramJobDto(doc) {
     media_paths: [],
     mediaUrl: null,
     media_url: null,
+    galleryItemIds: doc.galleryItemIds ?? [],
+    gallery_item_ids: doc.galleryItemIds ?? [],
     scheduleAt,
     schedule_at: scheduleAt,
     attempts: num(doc.attempts),

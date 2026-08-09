@@ -13,6 +13,7 @@ import {
 } from "../components/DetailsModal.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
@@ -808,24 +809,27 @@ export default function Campaign() {
                 <span className="label font-medium">
                   {t("campaign.platform")}
                 </span>
-                <div className="tabs tabs-box bg-base-200 w-fit">
-                  <button
-                    type="button"
-                    className={`tab tab-sm gap-2 ${form.platform === "whatsapp" ? "tab-active" : ""}`}
-                    onClick={() => setPlatform("whatsapp")}
-                  >
-                    <i className="fa-brands fa-whatsapp" />
-                    WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab tab-sm gap-2 ${form.platform === "telegram" ? "tab-active" : ""}`}
-                    onClick={() => setPlatform("telegram")}
-                  >
-                    <i className="fa-brands fa-telegram" />
-                    Telegram
-                  </button>
-                </div>
+                <ScrollTabs
+                  ariaLabel={t("campaign.platform")}
+                  size="sm"
+                  className="bg-base-200"
+                  value={form.platform}
+                  onChange={setPlatform}
+                  items={[
+                    {
+                      value: "whatsapp",
+                      label: "WhatsApp",
+                      icon: "fa-whatsapp",
+                      brand: true,
+                    },
+                    {
+                      value: "telegram",
+                      label: "Telegram",
+                      icon: "fa-telegram",
+                      brand: true,
+                    },
+                  ]}
+                />
               </div>
 
               {form.platform === "telegram" && (
@@ -907,59 +911,34 @@ export default function Campaign() {
                 />
               </div>
 
-              <div className="tabs tabs-box bg-base-200">
-                {form.platform === "telegram" ? (
-                  <>
-                    <button
-                      type="button"
-                      className={`tab tab-sm ${tab === "chats" ? "tab-active" : ""}`}
-                      onClick={() => setTab("chats")}
-                    >
-                      {t("campaign.chats")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`tab tab-sm ${tab === "channels" ? "tab-active" : ""}`}
-                      onClick={() => setTab("channels")}
-                    >
-                      {t("campaign.channels")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={`tab tab-sm ${tab === "groups" ? "tab-active" : ""}`}
-                      onClick={() => setTab("groups")}
-                    >
-                      {t("campaign.groups")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`tab tab-sm ${tab === "contacts" ? "tab-active" : ""}`}
-                      onClick={() => setTab("contacts")}
-                    >
-                      {t("nav.contacts")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`tab tab-sm ${tab === "channels" ? "tab-active" : ""}`}
-                      onClick={() => setTab("channels")}
-                    >
-                      {t("campaign.channels")}
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  className={`tab tab-sm ${tab === "custom" ? "tab-active" : ""}`}
-                  onClick={() => setTab("custom")}
-                >
-                  {form.platform === "telegram"
-                    ? t("campaign.customChatId")
-                    : t("campaign.customNumbers")}
-                </button>
-              </div>
+              {/* Which directory the recipients come from. The set differs
+                  per platform, and "Custom" is always last. */}
+              <ScrollTabs
+                ariaLabel={t("campaign.recipients")}
+                size="sm"
+                className="bg-base-200"
+                value={tab}
+                onChange={setTab}
+                items={[
+                  ...(form.platform === "telegram"
+                    ? [
+                        { value: "chats", label: t("campaign.chats") },
+                        { value: "channels", label: t("campaign.channels") },
+                      ]
+                    : [
+                        { value: "groups", label: t("campaign.groups") },
+                        { value: "contacts", label: t("nav.contacts") },
+                        { value: "channels", label: t("campaign.channels") },
+                      ]),
+                  {
+                    value: "custom",
+                    label:
+                      form.platform === "telegram"
+                        ? t("campaign.customChatId")
+                        : t("campaign.customNumbers"),
+                  },
+                ]}
+              />
 
               {tab === "custom" ? (
                 <div className="flex gap-2">

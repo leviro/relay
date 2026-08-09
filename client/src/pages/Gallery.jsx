@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson, isAbortError } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
@@ -436,19 +437,19 @@ export default function Gallery() {
               onChange={(event) => setSearch(event.target.value)}
             />
           </div>
-          <div className="tabs tabs-box">
-            {MEDIA_FILTERS.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                className={`tab gap-1 ${filter === entry.key ? "tab-active" : ""}`}
-                onClick={() => setFilter(entry.key)}
-              >
-                <i className={`fa-solid ${entry.icon}`} />
-                <span className="hidden sm:inline">{t(entry.labelKey)}</span>
-              </button>
-            ))}
-          </div>
+          <ScrollTabs
+            ariaLabel={t("gallery.filterByType")}
+            // The five icons are unambiguous on their own, so the labels only
+            // appear once there is room for them.
+            hideLabelsBelow="sm"
+            value={filter}
+            onChange={setFilter}
+            items={MEDIA_FILTERS.map((entry) => ({
+              value: entry.key,
+              label: t(entry.labelKey),
+              icon: entry.icon,
+            }))}
+          />
         </div>
 
         {loading ? (

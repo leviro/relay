@@ -161,6 +161,8 @@ export default {
   },
 
   details: {
+    viewMedia: "\u0639\u0631\u0636 \u0627\u0644\u0648\u0633\u0627\u0626\u0637",
+    openMedia: "\u0641\u062a\u062d \u0627\u0644\u0645\u0631\u0641\u0642",
     title: "التفاصيل",
     messageTitle: "تفاصيل الرسالة",
     copied: "تم النسخ",
@@ -1088,6 +1090,18 @@ export default {
   },
 
   dashboard: {
+    noAccount:
+      "\u0644\u0627 \u064a\u0648\u062c\u062f \u062d\u0633\u0627\u0628 \u0645\u062a\u0635\u0644",
+    noNumberYet:
+      "\u0644\u0627 \u064a\u0648\u062c\u062f \u0631\u0642\u0645 \u0628\u0639\u062f",
+    successRate:
+      "\u0645\u0639\u062f\u0644 \u0627\u0644\u0646\u062c\u0627\u062d",
+    processingNow:
+      "\u062c\u0627\u0631\u064d \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0622\u0646",
+    totalMessages:
+      "\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u0631\u0633\u0627\u0626\u0644",
+    nextSend:
+      "\u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u062a\u0627\u0644\u064a",
     loadFailed: "تعذّر تحميل لوحة التحكم",
     manageSession: "إدارة الجلسة",
     pending: "قيد الانتظار",
@@ -1624,6 +1638,10 @@ export default {
   },
 
   queue: {
+    filterByStatus:
+      "\u062a\u0635\u0641\u064a\u0629 \u062d\u0633\u0628 \u0627\u0644\u062d\u0627\u0644\u0629",
+    filterByPlatform:
+      "\u062a\u0635\u0641\u064a\u0629 \u062d\u0633\u0628 \u0627\u0644\u0645\u0646\u0635\u0629",
     title: "قائمة الإرسال",
     subtitle: "أدِر مهام الرسائل وتابِعها",
     composeNew: "إنشاء رسالة",
@@ -2051,6 +2069,8 @@ export default {
   },
 
   gallery: {
+    filterByType:
+      "\u062a\u0635\u0641\u064a\u0629 \u062d\u0633\u0628 \u0646\u0648\u0639 \u0627\u0644\u0648\u0633\u0627\u0626\u0637",
     uploaded: {
       zero: "لم يُضف أي ملف إلى المعرض.",
       one: "تمت إضافة ملف واحد إلى المعرض.",

@@ -158,6 +158,8 @@ export default {
   },
 
   details: {
+    viewMedia: "View media",
+    openMedia: "Open the attachment",
     title: "Details",
     messageTitle: "Message details",
     copied: "Copied",
@@ -1024,6 +1026,12 @@ export default {
   },
 
   dashboard: {
+    noAccount: "No account connected",
+    noNumberYet: "No number yet",
+    successRate: "Success rate",
+    processingNow: "Sending now",
+    totalMessages: "Total messages",
+    nextSend: "Next send",
     loadFailed: "Failed to load dashboard",
     manageSession: "Manage Session",
     pending: "Pending",
@@ -1533,6 +1541,8 @@ export default {
   },
 
   queue: {
+    filterByStatus: "Filter by status",
+    filterByPlatform: "Filter by platform",
     title: "Message Queue",
     subtitle: "Manage and monitor your message jobs",
     composeNew: "Compose New",
@@ -1921,6 +1931,7 @@ export default {
   },
 
   gallery: {
+    filterByType: "Filter by media type",
     uploaded: {
       one: "Added 1 file to the gallery.",
       other: "Added {count} files to the gallery.",

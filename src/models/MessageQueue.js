@@ -16,6 +16,12 @@ const MessageQueueSchema = new Schema(
     mediaPath: { type: String },
     mediaPaths: [{ type: String }],
     mediaUrl: { type: String },
+    // Which gallery items this job's media was copied from, if any.
+    //
+    // The media itself is deleted once the message is delivered, so after a
+    // send this is the only surviving handle on what was actually sent — which
+    // is what lets the details dialog still show the picture.
+    galleryItemIds: [{ type: String }],
     caption: { type: String },
     // Poll / buttons / list payload, already normalized by
     // lib/interactiveMessage.js. Schemaless on purpose: the three shapes have

@@ -11,6 +11,7 @@ import {
   DetailText,
   rowClickProps,
 } from "../components/DetailsModal.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -270,30 +271,16 @@ function SystemLogsTab() {
             was a `badge-*` colour, which does nothing to a button — so every
             level except All and Fatal looked identical whether or not it was
             the active filter. They are a tab bar, so they render as one. */}
-        <div
-          role="tablist"
-          aria-label={t("logs.filterByLevel")}
-          className="tabs tabs-box w-full overflow-x-auto"
-        >
-          {LEVELS.map((level) => {
-            const active = data.currentLevel === level;
-            return (
-              <button
-                type="button"
-                role="tab"
-                key={level}
-                aria-selected={active}
-                className={`tab gap-2 shrink-0 ${active ? "tab-active" : ""}`}
-                onClick={() => update({ level, page: "1" })}
-              >
-                <i
-                  className={`fa-solid ${LEVEL_ICONS[level]} ${active ? "" : LEVEL_TINT[level]}`}
-                />
-                {level === "all" ? t("common.all") : t(`logLevel.${level}`)}
-              </button>
-            );
-          })}
-        </div>
+        <ScrollTabs
+          ariaLabel={t("logs.filterByLevel")}
+          value={data.currentLevel}
+          onChange={(level) => update({ level, page: "1" })}
+          items={LEVELS.map((level) => ({
+            value: level,
+            label: level === "all" ? t("common.all") : t(`logLevel.${level}`),
+            icon: `${LEVEL_ICONS[level]} ${data.currentLevel === level ? "" : LEVEL_TINT[level]}`,
+          }))}
+        />
         <div className="flex w-full flex-wrap justify-start items-center gap-2">
           <span className="text-sm text-base-content/60">
             {t("common.perPage")}
@@ -868,26 +855,19 @@ export default function Logs() {
             </h1>
             <p className="text-base-content/60 mt-1">{t("logs.subtitle")}</p>
           </div>
-          <div role="tablist" className="tabs tabs-box w-full sm:w-fit">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "system"}
-              className={`tab gap-2 ${tab === "system" ? "tab-active" : ""}`}
-              onClick={() => setTab("system")}
-            >
-              <i className="fa-solid fa-server" /> {t("logs.system")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "audit"}
-              className={`tab gap-2 ${tab === "audit" ? "tab-active" : ""}`}
-              onClick={() => setTab("audit")}
-            >
-              <i className="fa-solid fa-clipboard-list" /> {t("logs.audit")}
-            </button>
-          </div>
+          <ScrollTabs
+            ariaLabel={t("nav.logs")}
+            value={tab}
+            onChange={setTab}
+            items={[
+              { value: "system", label: t("logs.system"), icon: "fa-server" },
+              {
+                value: "audit",
+                label: t("logs.audit"),
+                icon: "fa-clipboard-list",
+              },
+            ]}
+          />
         </div>
 
         {tab === "system" ? <SystemLogsTab /> : <AuditLogTab />}

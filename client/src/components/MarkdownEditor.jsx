@@ -17,6 +17,7 @@ import {
   toWhatsApp,
 } from "../lib/richText.js";
 import EmojiPicker from "./EmojiPicker.jsx";
+import ScrollTabs from "./ScrollTabs.jsx";
 
 const BUBBLE_PLATFORMS = [
   { key: "whatsapp", label: "WhatsApp", icon: "fa-whatsapp" },
@@ -278,21 +279,21 @@ export default function MarkdownEditor({
         <div className="mt-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             {platform === "both" ? (
-              <div role="tablist" className="tabs tabs-box tabs-xs">
-                {BUBBLE_PLATFORMS.map((entry) => (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeBubble === entry.key}
-                    className={`tab gap-1 ${activeBubble === entry.key ? "tab-active" : ""}`}
-                    onClick={() => setBubblePlatform(entry.key)}
-                  >
-                    <i className={`fa-brands ${entry.icon}`} />
-                    {entry.label}
-                  </button>
-                ))}
-              </div>
+              <ScrollTabs
+                ariaLabel={t("editor.previewPlatform", {
+                  platform: "WhatsApp / Telegram",
+                })}
+                size="xs"
+                className="w-auto"
+                value={activeBubble}
+                onChange={setBubblePlatform}
+                items={BUBBLE_PLATFORMS.map((entry) => ({
+                  value: entry.key,
+                  label: entry.label,
+                  icon: entry.icon,
+                  brand: true,
+                }))}
+              />
             ) : (
               <span className="text-xs text-base-content/50">
                 {t("editor.previewPlatform", {

@@ -8,9 +8,12 @@ import {
   rowClickProps,
 } from "../components/DetailsModal.jsx";
 import JobDetails from "../components/JobDetails.jsx";
+import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
+import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { apiJson } from "../lib/api.js";
-import { formatCount, formatDateTime } from "../lib/date.js";
+import { formatCount, formatDateTime, formatRelative } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import { recipientIdentity } from "../lib/recipientIdentity.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -19,12 +22,12 @@ const typeIcon = {
   audio: "fa-music",
 };
 
-function statusClass(status) {
+function statusTone(status) {
   return status === "connected"
-    ? "alert-success"
+    ? "success"
     : status === "connecting" || status === "qr"
-      ? "alert-warning"
-      : "alert-error";
+      ? "warning"
+      : "error";
 }
 
 function statusIcon(status) {
@@ -58,6 +61,9 @@ export default function Dashboard() {
   });
   const [upcoming, setUpcoming] = useState([]);
   const [error, setError] = useState(null);
+  // The socket-backed session is what carries the profile picture and stays
+  // live; the page payload is the first paint and the fallback.
+  const session = useWhatsAppSession();
   const detailsModal = useRef(null);
   const [details, setDetails] = useState(null);
 
@@ -65,6 +71,24 @@ export default function Dashboard() {
     setDetails(job);
     detailsModal.current?.showModal();
   }
+
+  const status = session.status || connectionState.status;
+  const connected = status === "connected";
+  const tone = statusTone(status);
+  const phoneNumber = session.phoneNumber || connectionState.phoneNumber || "";
+  const displayName =
+    session.name ||
+    connectionState.name ||
+    phoneNumber ||
+    t("dashboard.noAccount");
+
+  // Completed over everything that reached a verdict — a pending job has not
+  // failed, so counting it against the rate would make a healthy queue look
+  // like a degrading one just for being busy.
+  const decided = (stats.completed || 0) + (stats.failed || 0);
+  const successRate =
+    decided > 0 ? Math.round((stats.completed / decided) * 100) : null;
+  const nextSend = upcoming.find((job) => job.schedule_at)?.schedule_at || null;
 
   useEffect(() => {
     async function load() {
@@ -90,94 +114,158 @@ export default function Dashboard() {
           </div>
         )}
 
-        <div className="mb-6 flex flex-wrap items-center gap-2 animate-fade-in-up">
-          <span
-            className={`badge gap-1.5 py-3 ${statusClass(connectionState.status).replace("alert-", "badge-")}`}
-          >
-            <i className={`fa-solid ${statusIcon(connectionState.status)}`} />
-            {t(statusKey(connectionState.status))}
-            {(connectionState.phoneNumber || connectionState.name) && (
-              <span className="opacity-75">
-                · {connectionState.phoneNumber || connectionState.name}
-              </span>
-            )}
-          </span>
-          <Link to="/session" className="btn btn-ghost btn-xs gap-1.5">
-            <i className="fa-solid fa-mobile-screen" />
-            {t("dashboard.manageSession")}
-          </Link>
+        {/* The account, not a status pill with a link trailing after it.
+            The full width is the point: the operator's own photo, name and
+            number are what identify *which* WhatsApp this dashboard is
+            driving, and "Manage session" is an action on that account, so it
+            sits at the end of the same card rather than floating beside it. */}
+        <div className="card mb-4 border border-base-300 bg-base-100 shadow-sm animate-fade-in-up">
+          <div className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
+            <WhatsAppAvatar
+              image={session.profileImage}
+              name={displayName}
+              connected={connected}
+              className="size-12"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-semibold">{displayName}</span>
+                <span
+                  className={`badge badge-sm shrink-0 gap-1 badge-${tone}`}
+                  title={t(statusKey(status))}
+                >
+                  <i
+                    className={`fa-solid ${statusIcon(status)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">
+                    {t(statusKey(status))}
+                  </span>
+                </span>
+              </div>
+              {/* LTR-pinned: a phone number reordered by bidi is unreadable. */}
+              <div
+                className="truncate text-sm text-base-content/60"
+                dir={phoneNumber ? "ltr" : undefined}
+              >
+                {phoneNumber || t("dashboard.noNumberYet")}
+              </div>
+            </div>
+            {/* Its own row on a narrow phone rather than squeezing the name
+                down to a few characters; inline once there is room. */}
+            <Link
+              to="/session"
+              className="btn btn-sm btn-outline ms-auto w-full gap-2 sm:w-auto"
+            >
+              <i className="fa-solid fa-mobile-screen" aria-hidden="true" />
+              {/* Labelled at every width. An icon-only button here reads as an
+                  empty box, and the card has room for two words. */}
+              {t("dashboard.manageSession")}
+            </Link>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6 mb-8">
-          <div
-            className="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
-            style={{ "--stat-index": 0 }}
-          >
-            <div className="stat-figure text-primary">
-              <i className="fa-solid fa-clock-rotate-left text-3xl" />
+        {/* Four counters used to be four full `stat` blocks, one per row on a
+            phone: a whole screen of scrolling to read four numbers. They are
+            now a compact grid that fits without scrolling, which leaves room
+            for the things the dashboard could not show before — how the queue
+            is actually doing, and when the next send is. */}
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+          {[
+            {
+              key: "pending",
+              value: stats.pending || 0,
+              icon: "fa-clock-rotate-left",
+              tone: "text-primary",
+              to: "/queue?status=pending",
+            },
+            {
+              key: "scheduled",
+              value: stats.scheduled || 0,
+              icon: "fa-calendar-check",
+              tone: "text-warning",
+              to: "/scheduled",
+            },
+            {
+              key: "completed",
+              value: stats.completed || 0,
+              icon: "fa-circle-check",
+              tone: "text-success",
+              to: "/queue?status=completed",
+            },
+            {
+              key: "failed",
+              value: stats.failed || 0,
+              icon: "fa-circle-xmark",
+              tone: "text-error",
+              to: "/queue?status=failed",
+            },
+          ].map((card) => (
+            <Link
+              key={card.key}
+              to={card.to}
+              className="card border border-base-300 bg-base-100 p-3 shadow-sm transition hover:border-primary/40 hover:shadow-md"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs text-base-content/60">
+                  {t(`dashboard.${card.key}`)}
+                </span>
+                <i
+                  className={`fa-solid ${card.icon} ${card.tone}`}
+                  aria-hidden="true"
+                />
+              </div>
+              <div className={`text-2xl font-bold ${card.tone}`}>
+                {formatCount(card.value)}
+              </div>
+            </Link>
+          ))}
+        </div>
+
+        {/* Numbers the four counters cannot express: whether sends are landing,
+            how much has gone through in total, when the next one fires, and
+            whether anything is moving right now. */}
+        <div className="mb-6 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+          <div className="rounded-box border border-base-300 bg-base-100 p-3">
+            <div className="text-xs text-base-content/60">
+              {t("dashboard.successRate")}
             </div>
-            <div className="stat-title text-base-content/75">
-              {t("dashboard.pending")}
+            <div className="text-lg font-semibold">
+              {successRate === null ? "—" : `${formatCount(successRate)}%`}
             </div>
-            <div className="stat-value text-primary">
-              {formatCount(stats.pending || 0)}
+            {successRate !== null && (
+              <progress
+                className={`progress mt-1 h-1.5 ${successRate >= 90 ? "progress-success" : successRate >= 60 ? "progress-warning" : "progress-error"}`}
+                value={successRate}
+                max="100"
+              />
+            )}
+          </div>
+          <div className="rounded-box border border-base-300 bg-base-100 p-3">
+            <div className="text-xs text-base-content/60">
+              {t("dashboard.processingNow")}
             </div>
-            <div className="stat-desc text-base-content/75">
-              {t("dashboard.pendingDesc")}
+            <div className="text-lg font-semibold">
+              {formatCount(stats.processing || 0)}
             </div>
           </div>
-
-          <div
-            className="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
-            style={{ "--stat-index": 1 }}
-          >
-            <div className="stat-figure text-warning">
-              <i className="fa-solid fa-calendar-check text-3xl" />
+          <div className="rounded-box border border-base-300 bg-base-100 p-3">
+            <div className="text-xs text-base-content/60">
+              {t("dashboard.totalMessages")}
             </div>
-            <div className="stat-title text-base-content/75">
-              {t("dashboard.scheduled")}
-            </div>
-            <div className="stat-value text-warning">
-              {formatCount(stats.scheduled || 0)}
-            </div>
-            <div className="stat-desc text-base-content/75">
-              {t("dashboard.scheduledDesc")}
+            <div className="text-lg font-semibold">
+              {formatCount(stats.total || 0)}
             </div>
           </div>
-
-          <div
-            className="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
-            style={{ "--stat-index": 2 }}
-          >
-            <div className="stat-figure text-success">
-              <i className="fa-solid fa-circle-check text-3xl" />
+          <div className="rounded-box border border-base-300 bg-base-100 p-3">
+            <div className="text-xs text-base-content/60">
+              {t("dashboard.nextSend")}
             </div>
-            <div className="stat-title text-base-content/75">
-              {t("dashboard.completed")}
-            </div>
-            <div className="stat-value text-success">
-              {formatCount(stats.completed || 0)}
-            </div>
-            <div className="stat-desc text-base-content/75">
-              {t("dashboard.completedDesc")}
-            </div>
-          </div>
-
-          <div
-            className="stat bg-base-100 rounded-box shadow-md card-hover animate-fade-in-up"
-            style={{ "--stat-index": 3 }}
-          >
-            <div className="stat-figure text-error">
-              <i className="fa-solid fa-circle-xmark text-3xl" />
-            </div>
-            <div className="stat-title text-base-content/75">
-              {t("dashboard.failed")}
-            </div>
-            <div className="stat-value text-error">
-              {formatCount(stats.failed || 0)}
-            </div>
-            <div className="stat-desc text-base-content/75">
-              {t("dashboard.failedDesc")}
+            <div
+              className="truncate text-lg font-semibold"
+              title={nextSend ? formatDateTime(nextSend) : undefined}
+            >
+              {nextSend ? formatRelative(nextSend) : "—"}
             </div>
           </div>
         </div>
@@ -241,7 +329,7 @@ export default function Dashboard() {
                     {/* The name when known; the raw jid stays in the details
                         dialog with the rest of the technical fields. */}
                     <td className="max-w-[150px] truncate text-sm">
-                      {job.recipient_name || job.recipient_phone || job.jid}
+                      {recipientIdentity(job).primary}
                     </td>
                     <td>
                       <span className="badge badge-sm badge-outline">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson, isAbortError } from "../lib/api.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import ScrollTabs from "./ScrollTabs.jsx";
 
 const MEDIA_FILTERS = [
   { key: "all", labelKey: "common.all" },
@@ -124,18 +125,16 @@ export default function GalleryPicker({
             />
           </div>
           {!mediaType && (
-            <div className="tabs tabs-box">
-              {MEDIA_FILTERS.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  className={`tab ${filter === entry.key ? "tab-active" : ""}`}
-                  onClick={() => setFilter(entry.key)}
-                >
-                  {t(entry.labelKey)}
-                </button>
-              ))}
-            </div>
+            <ScrollTabs
+              ariaLabel={t("gallery.filterByType")}
+              size="sm"
+              value={filter}
+              onChange={setFilter}
+              items={MEDIA_FILTERS.map((entry) => ({
+                value: entry.key,
+                label: t(entry.labelKey),
+              }))}
+            />
           )}
         </div>
 

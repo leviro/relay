@@ -241,7 +241,7 @@ export async function handleCompose(req, res) {
   const uploadedPaths = (req.files || []).map((file) => file.path);
   // Media the message will actually send: freshly uploaded files plus copies
   // of any gallery items the user picked. Filled in below.
-  let mediaPaths = [...uploadedPaths];
+  const mediaPaths = [...uploadedPaths];
   const claimedPaths = new Set();
   const cleanupUnclaimedUploads = () => {
     cleanupFiles(mediaPaths.filter((filePath) => !claimedPaths.has(filePath)));
@@ -290,11 +290,25 @@ export async function handleCompose(req, res) {
     // Gallery picks are copied into uploads/ rather than sent from their
     // original path, so the post-send cleanup removes the copy and leaves the
     // saved original in place.
+    // Which copy came from which gallery item. The copies are deleted once the
+    // message is delivered, so this map is what lets a delivered job still
+    // point at the original the operator can look at.
+    const galleryItemByPath = new Map();
     const galleryIds = parseGalleryIds(galleryItemIds);
     if (galleryIds.length > 0) {
-      const { materializeForSend } = await import("../services/gallery.js");
-      mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
+      const { materializeForSendDetailed } = await import(
+        "../services/gallery.js"
+      );
+      const copies = await materializeForSendDetailed(galleryIds);
+      for (const copy of copies) {
+        galleryItemByPath.set(copy.path, copy.galleryItemId);
+        mediaPaths.push(copy.path);
+      }
     }
+
+    /** @param {string[]} paths @returns {string[]} the gallery ids among them */
+    const galleryIdsFor = (paths) =>
+      paths.map((file) => galleryItemByPath.get(file)).filter(Boolean);
 
     if (wantsTelegram && !telegramChatId) {
       cleanupUnclaimedUploads();
@@ -397,6 +411,7 @@ export async function handleCompose(req, res) {
           text,
           caption,
           mediaPaths,
+          galleryItemByPath,
           interactive: interactivePayload,
           scheduleAt: scheduleAt || null,
         });
@@ -466,6 +481,7 @@ export async function handleCompose(req, res) {
             text,
             caption,
             mediaPaths,
+            galleryItemByPath,
             scheduleAt: scheduleAt || null,
           })
         : null;
@@ -520,6 +536,7 @@ export async function handleCompose(req, res) {
             text,
             caption,
             mediaPaths,
+            galleryItemByPath,
             scheduleAt: scheduleAt || null,
           })
         : null;
@@ -648,6 +665,7 @@ export async function handleCompose(req, res) {
         jid: normalizedJid,
         type: "album",
         mediaPaths,
+        galleryItemIds: galleryIdsFor(mediaPaths),
         caption: caption || "",
         scheduleAt: scheduleAt || null,
         recurrence: recurrence || null,
@@ -694,6 +712,7 @@ export async function handleCompose(req, res) {
         type: messageType,
         text: messageType === "text" ? text : null,
         mediaPath,
+        galleryItemIds: galleryIdsFor(mediaPath ? [mediaPath] : []),
         caption: ["image", "video", "document"].includes(messageType)
           ? caption || text
           : null,
@@ -779,6 +798,8 @@ async function sendTelegramForCompose({
   text,
   caption,
   mediaPaths,
+  // path → gallery item id, for the same reason the WhatsApp side carries it.
+  galleryItemByPath = new Map(),
   interactive = null,
   scheduleAt,
   duplicateMedia = false,
@@ -821,6 +842,7 @@ async function sendTelegramForCompose({
     const path_ = duplicateMedia
       ? await duplicateForTelegram(mediaPath)
       : mediaPath;
+    const galleryItemId = galleryItemByPath.get(mediaPath);
     messages.push(
       await addTelegramMessage({
         chatId,
@@ -828,6 +850,7 @@ async function sendTelegramForCompose({
         type: messageType,
         caption: effectiveCaption,
         mediaPath: path_,
+        galleryItemIds: galleryItemId ? [galleryItemId] : [],
         scheduleAt,
         source: "dashboard",
       }),

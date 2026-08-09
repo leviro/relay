@@ -18,6 +18,7 @@ import MessagePreview, {
   PreviewPlatformToggle,
 } from "../components/MessagePreview.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { isInteractiveComplete } from "../lib/interactive.js";
+import { recipientIdentity } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
 
 const FILTERS = [
@@ -344,35 +346,35 @@ export default function Queue() {
           ))}
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-3">
-          {FILTERS.map((filter) => (
-            <button
-              type="button"
-              key={filter}
-              className={`btn btn-sm gap-2 ${status === filter ? "btn-primary" : "btn-ghost"}`}
-              onClick={() => setFilter(filter)}
-            >
-              <i className={`fa-solid ${FILTER_ICONS[filter]}`} />
-              {filter === "all" ? t("common.all") : t(`jobStatus.${filter}`)}
-            </button>
-          ))}
-        </div>
+        {/* Six statuses wrapped onto three lines on a phone and pushed the
+            table they filter off the screen. One scrolling row instead. */}
+        <ScrollTabs
+          ariaLabel={t("queue.filterByStatus")}
+          size="sm"
+          className="mb-2"
+          value={status}
+          onChange={setFilter}
+          items={FILTERS.map((filter) => ({
+            value: filter,
+            icon: `${FILTER_ICONS[filter]}`,
+            label:
+              filter === "all" ? t("common.all") : t(`jobStatus.${filter}`),
+          }))}
+        />
 
-        <div className="flex flex-wrap gap-2 mb-6">
-          {PLATFORM_FILTERS.map((entry) => (
-            <button
-              type="button"
-              key={entry.key}
-              className={`btn btn-xs gap-1.5 ${platform === entry.key ? "btn-primary" : "btn-ghost"}`}
-              onClick={() => setPlatformFilter(entry.key)}
-            >
-              <i
-                className={`${entry.brand ? "fa-brands" : "fa-solid"} ${entry.icon}`}
-              />
-              {entry.label ?? t(entry.labelKey)}
-            </button>
-          ))}
-        </div>
+        <ScrollTabs
+          ariaLabel={t("queue.filterByPlatform")}
+          size="xs"
+          className="mb-4"
+          value={platform}
+          onChange={setPlatformFilter}
+          items={PLATFORM_FILTERS.map((entry) => ({
+            value: entry.key,
+            icon: entry.icon,
+            brand: entry.brand,
+            label: entry.label ?? t(entry.labelKey),
+          }))}
+        />
 
         {error && (
           <div className="alert alert-error mb-6">
@@ -654,6 +656,7 @@ function JobRow({
 }) {
   const { t } = useTranslation();
   const revision = job.revision || {};
+  const identity = recipientIdentity(job);
 
   return (
     <>
@@ -673,11 +676,13 @@ function JobRow({
                 className={`fa-brands ${job.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs shrink-0`}
                 title={job.platform === "telegram" ? "Telegram" : "WhatsApp"}
               />
-              {job.recipient_name || t("common.unknown")}
+              {identity.primary || t("common.unknown")}
             </span>
-            <span className="text-xs text-base-content/60">
-              {job.recipient_phone}
-            </span>
+            {identity.secondary && (
+              <span className="text-xs text-base-content/60" dir="ltr">
+                {identity.secondary}
+              </span>
+            )}
           </div>
         </td>
         <td>

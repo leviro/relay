@@ -12,6 +12,7 @@ import {
   rowClickProps,
 } from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -706,22 +707,27 @@ export default function Contacts() {
                   </div>
 
                   <div className="flex flex-col gap-4 w-full items-center">
-                    <div className="tabs tabs-box">
-                      <button
-                        type="button"
-                        className={`tab me-2 ${curTab === "contacts" ? "tab-active" : ""}`}
-                        onClick={() => setCurTab("contacts")}
-                      >
-                        {t("nav.contacts")}
-                      </button>
-                      <button
-                        type="button"
-                        className={`tab ${curTab === "channels" ? "tab-active" : ""}`}
-                        onClick={fetchChannels}
-                      >
-                        {t("campaign.channels")}
-                      </button>
-                    </div>
+                    <ScrollTabs
+                      ariaLabel={t("nav.contacts")}
+                      value={curTab}
+                      // Selecting "Channels" also loads them, so this is not a
+                      // plain setter.
+                      onChange={(key) =>
+                        key === "channels" ? fetchChannels() : setCurTab(key)
+                      }
+                      items={[
+                        {
+                          value: "contacts",
+                          label: t("nav.contacts"),
+                          icon: "fa-address-book",
+                        },
+                        {
+                          value: "channels",
+                          label: t("campaign.channels"),
+                          icon: "fa-bullhorn",
+                        },
+                      ]}
+                    />
                     {curTab === "contacts" && (
                       <div className="flex flex-col gap-2 flex-wrap justify-end w-full">
                         <div className="form-control w-full sm:w-auto relative">
