@@ -456,7 +456,7 @@ export default function Gallery() {
             <span className="loading loading-spinner loading-lg" />
           </div>
         ) : items.length === 0 ? (
-          <div className="py-16 text-center text-base-content/40">
+          <div className="py-16 text-center text-base-content/40 flex w-full flex-col justify-center items-center gap-2">
             <i className="fa-solid fa-photo-film mb-3 block text-5xl" />
             {t("gallery.empty")}
           </div>
