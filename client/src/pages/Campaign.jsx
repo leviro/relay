@@ -794,6 +794,7 @@ export default function Campaign() {
                   {t("campaign.name")} <span className="text-error">*</span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="campaign-name"
                   className="input w-full"
                   placeholder={t("campaign.namePlaceholder")}
@@ -903,6 +904,7 @@ export default function Campaign() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="recipients"
                   className="input  input-sm w-full"
                   placeholder={t("campaign.searchRecipients")}
@@ -943,6 +945,7 @@ export default function Campaign() {
               {tab === "custom" ? (
                 <div className="flex gap-2">
                   <input
+                    autoComplete="off"
                     className="input  flex-1"
                     value={custom}
                     placeholder={
@@ -1195,6 +1198,7 @@ export default function Campaign() {
                     <span className=" text-xs">{t("templates.minDelay")}</span>
                   </label>
                   <input
+                    autoComplete="off"
                     id="min-delay-s"
                     type="number"
                     min="3"
@@ -1210,6 +1214,7 @@ export default function Campaign() {
                     <span className=" text-xs">{t("templates.maxDelay")}</span>
                   </label>
                   <input
+                    autoComplete="off"
                     id="max-delay-s"
                     type="number"
                     min="3"
@@ -1229,6 +1234,7 @@ export default function Campaign() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="campaign-start"
                   type="datetime-local"
                   className="input  w-full"

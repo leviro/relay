@@ -24,6 +24,7 @@ function PasswordInput({ label, value, onChange, minLength, placeholder }) {
       </label>
       <div className="relative">
         <input
+          autoComplete="off"
           id={fieldId}
           type={show ? "text" : "password"}
           className="input  w-full pe-10"
@@ -420,6 +421,7 @@ export default function Settings() {
                   <span>{t("settings.newUsername")}</span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="new-username"
                   type="text"
                   className="input  w-full"

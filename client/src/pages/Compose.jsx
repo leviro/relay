@@ -1123,6 +1123,7 @@ export default function Compose() {
                               <div className="flex gap-2">
                                 <div className="flex-1">
                                   <input
+                                    autoComplete="tel"
                                     type="tel"
                                     ref={(el) => {
                                       phoneInputRef.current = el;
@@ -1218,6 +1219,7 @@ export default function Compose() {
                               </div>
                               <div className="flex gap-2">
                                 <input
+                                  autoComplete="off"
                                   type="text"
                                   className="input  w-full font-mono flex-1"
                                   placeholder="e.g. 201000000000@s.whatsapp.net"
@@ -1855,6 +1857,7 @@ export default function Compose() {
                           </span>
                         </label>
                         <input
+                          autoComplete="off"
                           id="field-2"
                           type="datetime-local"
                           className="input  w-full"

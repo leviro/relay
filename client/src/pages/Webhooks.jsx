@@ -398,6 +398,7 @@ export default function Webhooks() {
                   <span>{t("webhooks.name")}</span>
                 </label>
                 <input
+                  autoComplete="off"
                   id={`${formId}-name`}
                   className="input w-full"
                   value={form.name}
@@ -414,6 +415,7 @@ export default function Webhooks() {
                   <span>{t("webhooks.url")}</span>
                 </label>
                 <input
+                  autoComplete="url"
                   id={`${formId}-url`}
                   type="url"
                   dir="ltr"

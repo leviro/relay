@@ -289,6 +289,7 @@ export default function Mirroring() {
           <div className="card-body">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <input
+                autoComplete="off"
                 type="search"
                 className="input input-sm w-full sm:w-64"
                 placeholder={t("mirroring.searchPlaceholder")}
@@ -514,6 +515,7 @@ export default function Mirroring() {
                 {t("mirroring.note")}
               </label>
               <input
+                autoComplete="off"
                 id="link-note"
                 className="input input-sm w-full"
                 value={form.note}
@@ -571,6 +573,7 @@ export default function Mirroring() {
                   {t("mirroring.note")}
                 </label>
                 <input
+                  autoComplete="off"
                   id="edit-note"
                   className="input input-sm w-full"
                   value={editing.note}
@@ -849,6 +852,7 @@ function SidePicker({
       </div>
 
       <input
+        autoComplete="off"
         type="search"
         className="input input-sm mb-2 w-full"
         placeholder={t("common.search")}

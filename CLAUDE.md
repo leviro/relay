@@ -340,6 +340,58 @@ The dashboard header shows **no page title**. Every page opens with its own
 heading, and on a phone that bar is too narrow to spend on a repeat; the route
 survives as an `sr-only` `<h1>`.
 
+### `{{name}}` is answered where the recipient is known
+
+[src/lib/messageVariables.js](src/lib/messageVariables.js) fills `{{name}}`,
+`{{first_name}}`, `{{phone}}` and `{{jid}}` at **queue time**, in
+`handleCompose` for a single target and in `createCampaign` for a fan-out
+(which writes `personalizedText` per recipient — the field the spreadsheet
+path already used and the worker already prefers). Before this, only the
+spreadsheet path substituted anything, so a template loaded into Compose
+delivered the literal braces.
+
+It differs from `templatesService.applyVariables` in one way that matters:
+**an unknown placeholder is left as written**. On the spreadsheet path the
+columns define the complete variable set, so an unmatched one is a typo worth
+erasing; in Compose there is no such contract, and deleting text the operator
+wrote is worse than showing them that `{{discount}}` is not something this app
+knows. The template editor marks which placeholders are auto-filled.
+
+Note the matcher is two regexes: `RegExp.test` on a `/g` pattern advances
+`lastIndex`, so one shared regex would have made `hasMessageVariables` return
+alternating answers and skip substitution on every other send.
+
+### Template categories are a list, not a side effect
+
+[src/models/TemplateCategory.js](src/models/TemplateCategory.js) plus
+[src/services/templateCategories.js](src/services/templateCategories.js).
+Templates still store the category **by name**, not by id, so a template whose
+category was deleted keeps working and keeps showing what it was filed under.
+Listing merges the curated collection with the names templates are actually
+using, so introducing the collection did not empty anybody's picker. Renaming
+rewrites the templates filed under it in the same operation — the name is the
+link, so a rename that skipped them would orphan every one; deleting files them
+back under `general`.
+
+### Contact validation state does not live in events alone
+
+A published Socket.IO event only reaches a browser connected at that moment, so
+a reload, a navigation or a silently dropped socket used to lose the run —
+which is what "I have to refresh to see the result" was. The processor now also
+records progress on the BullMQ job, `GET /api/contacts/validation-status`
+reports it, and the page asks on mount, polls while a run is active, and
+re-reads the contact list when one ends.
+
+### Autofill hints are not optional
+
+Android's autofill service offers whatever it can when a field gives it no
+hint — focusing "Group Name" raised the keyboard's password/credit-card strip.
+Every `<input>` in the SPA carries an `autoComplete`, and
+`tests/inputAutofill.test.js` fails the build if one does not. Only the login
+form and the sudo-password prompt use a real credential token; a bot token or
+an S3 secret in a masked field is not a website password, and inviting the
+browser to save it under this origin is worse than the masking is worth.
+
 ### Naming a job's recipient
 
 [client/src/lib/recipientIdentity.js](client/src/lib/recipientIdentity.js) is

@@ -276,6 +276,7 @@ export default function Templates() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="field-3"
                   type="text"
                   className="input  w-full"

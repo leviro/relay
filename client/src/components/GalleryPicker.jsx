@@ -117,6 +117,7 @@ export default function GalleryPicker({
           <div className="relative flex-1">
             <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
             <input
+              autoComplete="off"
               type="text"
               className="input w-full ps-10"
               placeholder={t("gallery.searchPlaceholder")}

@@ -1337,6 +1337,24 @@ export default {
   },
 
   templates: {
+    variableAuto: "Filled in from the recipient automatically.",
+    variableManual:
+      "Not something this app knows \u2014 it needs a column in a bulk-send spreadsheet, or it is sent as written.",
+    variableHint: "Filled in automatically: {variables}",
+    manageCategories: "Manage categories",
+    manageCategoriesHint:
+      "Add the categories you file templates under. Renaming one moves its templates with it; removing one files them back under general.",
+    categoryNamePlaceholder: "Category name",
+    categoryDescriptionPlaceholder: "What goes in it (optional)",
+    categoryCreated: "Category added.",
+    categorySaved: "Category saved.",
+    categoryRemoved: "Category removed.",
+    deleteCategoryTitle: "Remove this category?",
+    deleteCategoryBody: {
+      one: "\u201C{name}\u201D holds 1 template. It will be filed under general.",
+      other:
+        "\u201C{name}\u201D holds {count} templates. They will be filed under general.",
+    },
     subtitle:
       "Reusable messages with dynamic variables, versioned edits and Excel bulk send. Every edit becomes a numbered version a campaign can be pinned to.",
     empty: "No templates yet. Create your first one!",

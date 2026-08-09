@@ -786,6 +786,7 @@ function Input({
         </span>
       </label>
       <input
+        autoComplete="off"
         id={fieldId}
         type={type}
         className="input "

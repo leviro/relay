@@ -208,6 +208,12 @@ export default function Contacts() {
       } else if (evt === "validation_complete") {
         setValidationProgress((p) => ({ ...p, active: false }));
         setValidatingId(null);
+        // The per-contact events already patched the rows, but only the ones
+        // that arrived while this page was listening. Re-reading the list is
+        // one request and makes the table match the database whatever the
+        // socket did — which is what "I have to refresh to see the result"
+        // was really about.
+        loadContacts();
         notify(
           t("contacts.validationSummary", {
             onWhatsApp: formatCount(data.onWhatsApp),
@@ -218,11 +224,54 @@ export default function Contacts() {
       } else if (evt === "validation_error" && !data.willRetry) {
         setValidationProgress((p) => ({ ...p, active: false }));
         setValidatingId(null);
+        loadContacts();
         notify(data.message || t("contacts.validationFailed"), "error");
       }
     },
-    [notify, t],
+    [loadContacts, notify, t],
   );
+
+  /**
+   * The run's state, from the server rather than from events.
+   *
+   * Socket events only reach a page that is connected at that moment. Asking
+   * on mount is what makes a run survive a reload or a navigation, and polling
+   * while one is active is what makes the result appear even if the socket
+   * dropped silently — the case the operator hit.
+   */
+  const syncValidationStatus = useCallback(async () => {
+    try {
+      const status = await apiJson("/contacts/validation-status");
+      setValidationProgress((current) => {
+        const wasActive = current.active;
+        if (status.active) {
+          return {
+            active: true,
+            current: status.current || current.current,
+            total: status.total || current.total,
+          };
+        }
+        // Finished while nobody was listening: reconcile the table once.
+        if (wasActive) {
+          loadContacts();
+          setValidatingId(null);
+        }
+        return { ...current, active: false };
+      });
+    } catch {
+      // A failed poll is not worth a toast; the next one may well work.
+    }
+  }, [loadContacts]);
+
+  useEffect(() => {
+    syncValidationStatus();
+  }, [syncValidationStatus]);
+
+  useEffect(() => {
+    if (!validationProgress.active) return undefined;
+    const timer = window.setInterval(syncValidationStatus, 4000);
+    return () => window.clearInterval(timer);
+  }, [validationProgress.active, syncValidationStatus]);
 
   useEffect(() => {
     socket.connect();
@@ -733,6 +782,7 @@ export default function Contacts() {
                         <div className="form-control w-full sm:w-auto relative">
                           <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
                           <input
+                            autoComplete="off"
                             type="text"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
@@ -1029,6 +1079,7 @@ export default function Contacts() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="field-7"
                   type="text"
                   value={newContact.name}
@@ -1047,6 +1098,7 @@ export default function Contacts() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="field-6"
                   type="text"
                   value={newContact.phone_number}
@@ -1122,6 +1174,7 @@ export default function Contacts() {
                 </span>
               </label>
               <input
+                autoComplete="off"
                 id="field-4"
                 type="text"
                 value={newGroupName}
@@ -1169,6 +1222,7 @@ export default function Contacts() {
                   {t("contacts.availableContacts")}
                 </h4>
                 <input
+                  autoComplete="off"
                   type="text"
                   value={memberSearch}
                   onChange={(event) => setMemberSearch(event.target.value)}
@@ -1259,6 +1313,7 @@ export default function Contacts() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="field-3"
                   type="text"
                   value={editForm.name}
@@ -1277,6 +1332,7 @@ export default function Contacts() {
                   </span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="field-2"
                   type="text"
                   value={editForm.phone_number}

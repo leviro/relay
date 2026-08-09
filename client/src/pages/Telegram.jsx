@@ -609,6 +609,7 @@ export default function Telegram() {
                   </label>
                   {isScheduled && (
                     <input
+                      autoComplete="off"
                       type="datetime-local"
                       className="input"
                       value={composeSchedule}
@@ -1044,6 +1045,7 @@ export default function Telegram() {
                 {t("telegram.addChatHint")}
               </p>
               <input
+                autoComplete="off"
                 className="input w-full"
                 placeholder="@mychannel or -1001234567890"
                 value={chatIdentifier}
@@ -1142,6 +1144,7 @@ export default function Telegram() {
               </div>
 
               <input
+                autoComplete="off"
                 className="input w-full"
                 placeholder={t("telegram.notePlaceholder")}
                 value={linkForm.note}

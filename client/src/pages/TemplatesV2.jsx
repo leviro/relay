@@ -5,7 +5,9 @@ import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
+import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -34,11 +36,20 @@ const CHANGE_TYPE_META = {
   },
 };
 
+/**
+ * Placeholders the app fills in itself from the recipient, mirroring
+ * `src/lib/messageVariables.js`. Anything else has to come from a spreadsheet
+ * column on the bulk-send path, and is delivered as written otherwise.
+ */
+const AUTO_VARIABLES = ["name", "first_name", "phone", "jid"];
+
 /** Placeholders actually written in the message body, in order of appearance. */
 function detectVariables(text) {
   return [
     ...new Set(
-      (text.match(/\{\{([a-zA-Z0-9_]+)\}\}/g) || []).map((v) => v.slice(2, -2)),
+      (text.match(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g) || []).map((v) =>
+        v.slice(2, -2).trim(),
+      ),
     ),
   ];
 }
@@ -52,6 +63,7 @@ export default function TemplatesV2() {
   const bulkModal = useRef(null);
   const navigate = useNavigate();
   const { confirm } = useAppDialog();
+  const { notify } = useToast();
 
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -72,21 +84,27 @@ export default function TemplatesV2() {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [categories, setCategories] = useState([]);
+  const [categoryForm, setCategoryForm] = useState({
+    id: null,
+    name: "",
+    description: "",
+  });
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const categoryModal = useRef(null);
 
-  // Categories are whatever the existing templates use — there is no separate
-  // list to manage, so the picker offers what is already in play and lets a new
-  // one be typed rather than forcing a free-text field on every template.
-  const categoryOptions = useMemo(() => {
-    const names = new Set();
-    for (const template of templates) {
-      const name = String(template.category ?? "").trim();
-      if (name) names.add(name);
-    }
-    names.add("general");
-    return [...names]
-      .sort((a, b) => a.localeCompare(b))
-      .map((name) => ({ value: name, label: name }));
-  }, [templates]);
+  // Categories are a list the operator manages (see the Manage dialog below),
+  // merged server-side with whatever older templates are already filed under
+  // so nothing disappears from the picker.
+  const categoryOptions = useMemo(
+    () =>
+      categories.map((category) => ({
+        value: category.name,
+        label: category.name,
+        meta: category.description || undefined,
+      })),
+    [categories],
+  );
 
   const visibleTemplates = useMemo(() => {
     if (!categoryFilter) return templates;
@@ -99,11 +117,82 @@ export default function TemplatesV2() {
     try {
       const data = await apiJson("/templates");
       setTemplates(data.templates || []);
+      setCategories(data.categories || []);
       setError(null);
     } catch (err) {
       setError(err.message);
     }
   }, []);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const data = await apiJson("/templates/categories");
+      setCategories(data.categories || []);
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }, [notify]);
+
+  async function saveCategory(event) {
+    event.preventDefault();
+    const name = categoryForm.name.trim();
+    if (!name) return;
+    setCategoryBusy(true);
+    try {
+      const editing = Boolean(categoryForm.id);
+      const response = await api(
+        editing
+          ? `/templates/categories/${categoryForm.id}`
+          : "/templates/categories",
+        {
+          method: editing ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name,
+            description: categoryForm.description,
+          }),
+        },
+      );
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      setCategoryForm({ id: null, name: "", description: "" });
+      // Renaming rewrites the templates filed under it, so both lists are
+      // stale, not just the categories.
+      await load();
+      notify(
+        editing ? t("templates.categorySaved") : t("templates.categoryCreated"),
+        "success",
+      );
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setCategoryBusy(false);
+    }
+  }
+
+  async function removeCategory(category) {
+    const accepted = await confirm({
+      title: t("templates.deleteCategoryTitle"),
+      message: t("templates.deleteCategoryBody", {
+        name: category.name,
+        count: category.templateCount,
+      }),
+      confirmLabel: t("common.delete"),
+      tone: "danger",
+    });
+    if (!accepted) return;
+    try {
+      const response = await api(`/templates/categories/${category.id}`, {
+        method: "DELETE",
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      await load();
+      notify(t("templates.categoryRemoved"), "success");
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
 
   useEffect(() => {
     load();
@@ -367,40 +456,56 @@ export default function TemplatesV2() {
             useful part — an operator scanning for "which categories exist and
             how full are they" reads them at a glance instead of opening a
             dropdown to find out. */}
-        {categoryOptions.length > 1 && (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={`btn btn-xs ${categoryFilter === "" ? "btn-primary" : "btn-ghost"}`}
-              onClick={() => setCategoryFilter("")}
-            >
-              {t("templates.allCategories")}
-              <span className="badge badge-xs">
-                {formatCount(templates.length)}
-              </span>
-            </button>
-            {categoryOptions.map((option) => {
-              const count = templates.filter(
-                (template) => (template.category || "general") === option.value,
-              ).length;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`btn btn-xs ${categoryFilter === option.value ? "btn-primary" : "btn-ghost"}`}
-                  onClick={() =>
-                    setCategoryFilter(
-                      categoryFilter === option.value ? "" : option.value,
-                    )
-                  }
-                >
-                  {option.label}
-                  <span className="badge badge-xs">{formatCount(count)}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className="mb-4 flex items-center gap-2">
+          <ScrollTabs
+            ariaLabel={t("templates.category")}
+            size="sm"
+            value={categoryFilter}
+            onChange={(value) =>
+              setCategoryFilter(value === categoryFilter ? "" : value)
+            }
+            items={[
+              {
+                value: "",
+                label: t("templates.allCategories"),
+                badge: (
+                  <span className="badge badge-xs">
+                    {formatCount(templates.length)}
+                  </span>
+                ),
+              },
+              ...categoryOptions.map((option) => ({
+                value: option.value,
+                label: option.label,
+                title: option.meta,
+                badge: (
+                  <span className="badge badge-xs">
+                    {formatCount(
+                      templates.filter(
+                        (template) =>
+                          (template.category || "general") === option.value,
+                      ).length,
+                    )}
+                  </span>
+                ),
+              })),
+            ]}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm shrink-0 gap-2"
+            onClick={() => {
+              setCategoryForm({ id: null, name: "", description: "" });
+              loadCategories();
+              categoryModal.current?.showModal();
+            }}
+          >
+            <i className="fa-solid fa-tags" aria-hidden="true" />
+            <span className="hidden sm:inline">
+              {t("templates.manageCategories")}
+            </span>
+          </button>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
           {visibleTemplates.length === 0 && (
@@ -538,6 +643,7 @@ export default function TemplatesV2() {
                 {t("quickTemplates.newTemplate")}
               </h3>
               <input
+                autoComplete="off"
                 className="input  w-full mb-3"
                 placeholder={t("common.name")}
                 value={form.name}
@@ -555,11 +661,31 @@ export default function TemplatesV2() {
                 placeholder={t("templates.messageTextPlaceholder")}
               />
               {detectedVars.length > 0 && (
-                <p className="text-xs text-primary mt-1">
-                  {t("templates.detectedVariables")}{" "}
-                  {detectedVars.map((v) => `{{ ${v} }}`).join(" ")}
+                <p className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                  <span className="text-base-content/60">
+                    {t("templates.detectedVariables")}
+                  </span>
+                  {detectedVars.map((variable) => (
+                    <span
+                      key={variable}
+                      className={`badge badge-xs ${AUTO_VARIABLES.includes(variable.toLowerCase()) ? "badge-success" : "badge-ghost"}`}
+                      title={
+                        AUTO_VARIABLES.includes(variable.toLowerCase())
+                          ? t("templates.variableAuto")
+                          : t("templates.variableManual")
+                      }
+                      dir="ltr"
+                    >
+                      {`{{ ${variable} }}`}
+                    </span>
+                  ))}
                 </p>
               )}
+              <p className="mt-1 text-xs text-base-content/50">
+                {t("templates.variableHint", {
+                  variables: AUTO_VARIABLES.map((v) => `{{${v}}}`).join(", "),
+                })}
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                 <select
                   className="select "
@@ -631,6 +757,7 @@ export default function TemplatesV2() {
                 {t("templates.editHint", { version: selected?.version })}
               </p>
               <input
+                autoComplete="off"
                 className="input w-full mb-3"
                 placeholder={t("common.name")}
                 value={editForm.name}
@@ -695,6 +822,7 @@ export default function TemplatesV2() {
                 </div>
               )}
               <input
+                autoComplete="off"
                 className="input w-full mt-3"
                 placeholder={t("templates.changeSummaryPlaceholder")}
                 value={editForm.changeSummary}
@@ -874,6 +1002,7 @@ export default function TemplatesV2() {
             </h3>
             {(selected?.variables || []).map((variable) => (
               <input
+                autoComplete="off"
                 key={variable.name}
                 className="input  input-sm w-full mb-2"
                 placeholder={variable.label || variable.name}
@@ -944,6 +1073,7 @@ export default function TemplatesV2() {
                     <span className=" text-xs">{t("templates.minDelay")}</span>
                   </label>
                   <input
+                    autoComplete="off"
                     id="min-delay-s"
                     type="number"
                     min="0"
@@ -957,6 +1087,7 @@ export default function TemplatesV2() {
                     <span className=" text-xs">{t("templates.maxDelay")}</span>
                   </label>
                   <input
+                    autoComplete="off"
                     id="max-delay-s"
                     type="number"
                     min="0"
@@ -990,6 +1121,143 @@ export default function TemplatesV2() {
           <ModalBackdrop
             modalRef={bulkModal}
             label={t("templates.closeBulk")}
+          />
+        </dialog>
+
+        {/* Categories as a list to curate, rather than a side effect of
+            whatever someone once typed into a template. Renaming one carries
+            its templates with it; deleting one files them back under
+            "general" rather than leaving them pointing at nothing. */}
+        <dialog
+          ref={categoryModal}
+          className="modal modal-bottom sm:modal-middle"
+        >
+          <div className="modal-box">
+            <h3 className="mb-1 text-lg font-bold">
+              <i className="fa-solid fa-tags me-2 text-primary" />
+              {t("templates.manageCategories")}
+            </h3>
+            <p className="mb-4 text-sm text-base-content/60">
+              {t("templates.manageCategoriesHint")}
+            </p>
+
+            <form onSubmit={saveCategory} className="mb-4 space-y-2">
+              <input
+                autoComplete="off"
+                className="input w-full"
+                placeholder={t("templates.categoryNamePlaceholder")}
+                value={categoryForm.name}
+                maxLength={60}
+                onChange={(event) =>
+                  setCategoryForm({ ...categoryForm, name: event.target.value })
+                }
+              />
+              <input
+                autoComplete="off"
+                className="input w-full"
+                placeholder={t("templates.categoryDescriptionPlaceholder")}
+                value={categoryForm.description}
+                maxLength={200}
+                onChange={(event) =>
+                  setCategoryForm({
+                    ...categoryForm,
+                    description: event.target.value,
+                  })
+                }
+              />
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm gap-2"
+                  disabled={categoryBusy || !categoryForm.name.trim()}
+                >
+                  {categoryBusy && (
+                    <span className="loading loading-spinner loading-xs" />
+                  )}
+                  <i
+                    className={`fa-solid ${categoryForm.id ? "fa-check" : "fa-plus"}`}
+                    aria-hidden="true"
+                  />
+                  {categoryForm.id ? t("common.save") : t("common.add")}
+                </button>
+                {categoryForm.id && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() =>
+                      setCategoryForm({ id: null, name: "", description: "" })
+                    }
+                  >
+                    {t("common.cancel")}
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <ul className="max-h-64 space-y-1 overflow-y-auto">
+              {categories.map((category) => (
+                <li
+                  key={category.key}
+                  className="flex items-center gap-2 rounded-lg border border-base-200 p-2"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {category.name}
+                    </span>
+                    {category.description && (
+                      <span className="block truncate text-xs text-base-content/60">
+                        {category.description}
+                      </span>
+                    )}
+                  </span>
+                  <span className="badge badge-sm shrink-0">
+                    {formatCount(category.templateCount)}
+                  </span>
+                  {/* A category that exists only because a template uses it
+                      has no row to edit yet — adding it by name adopts it. */}
+                  {category.id && category.key !== "general" && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs btn-square"
+                        aria-label={t("common.edit")}
+                        onClick={() =>
+                          setCategoryForm({
+                            id: category.id,
+                            name: category.name,
+                            description: category.description,
+                          })
+                        }
+                      >
+                        <i className="fa-solid fa-pen" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs btn-square text-error"
+                        aria-label={t("common.delete")}
+                        onClick={() => removeCategory(category)}
+                      >
+                        <i className="fa-solid fa-trash" />
+                      </button>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => categoryModal.current?.close()}
+              >
+                {t("common.close")}
+              </button>
+            </div>
+          </div>
+          <ModalBackdrop
+            modalRef={categoryModal}
+            label={t("templates.manageCategories")}
           />
         </dialog>
       </div>

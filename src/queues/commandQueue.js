@@ -90,6 +90,46 @@ export async function runWorkerCommand(
   return job.waitUntilFinished(events, timeoutMs);
 }
 
+/**
+ * Whether a contact-validation run is in flight, and how far along it is.
+ *
+ * The page used to learn this only from Socket.IO events, so anything that
+ * happened while it was not listening — a reload, a navigation, a socket that
+ * dropped and came back — was simply lost, and the operator had to refresh to
+ * discover the run had finished. BullMQ already holds the answer; this reads
+ * it.
+ *
+ * Never throws: a Redis hiccup should leave the page saying "not running",
+ * not break it.
+ *
+ * @returns {Promise<{active: boolean, current: number, total: number, queued: number}>}
+ */
+export async function getContactValidationStatus() {
+  try {
+    const [active, waiting] = await Promise.all([
+      contactValidationQueue.getJobs(["active"], 0, 10),
+      contactValidationQueue.getJobCounts("waiting", "delayed"),
+    ]);
+    const queued = (waiting?.waiting ?? 0) + (waiting?.delayed ?? 0);
+    // One run at a time — the worker's concurrency is 1 — so the first active
+    // job is the run.
+    const running = active?.[0] ?? null;
+    const progress =
+      running?.progress && typeof running.progress === "object"
+        ? running.progress
+        : {};
+    return {
+      active: Boolean(running) || queued > 0,
+      current: Number(progress.current) || 0,
+      total: Number(progress.total) || 0,
+      queued,
+    };
+  } catch (error) {
+    logger.warn({ err: error }, "Could not read contact validation status");
+    return { active: false, current: 0, total: 0, queued: 0 };
+  }
+}
+
 export async function closeCommandQueue() {
   await Promise.allSettled(
     [...queueEvents.values()].map((events) => events.close()),

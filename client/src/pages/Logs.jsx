@@ -560,6 +560,7 @@ function AuditLogTab() {
                 <span className=" text-xs">{t("common.search")}</span>
               </label>
               <input
+                autoComplete="off"
                 id="search"
                 type="text"
                 value={form.q}
@@ -613,6 +614,7 @@ function AuditLogTab() {
                 <span className=" text-xs">{t("logs.user")}</span>
               </label>
               <input
+                autoComplete="off"
                 id="user"
                 type="text"
                 value={form.user}

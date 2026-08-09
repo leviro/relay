@@ -430,6 +430,7 @@ export default function Gallery() {
           <div className="relative flex-1">
             <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
             <input
+              autoComplete="off"
               type="text"
               className="input w-full ps-10"
               placeholder={t("gallery.searchByNameOrTag")}
@@ -470,7 +471,7 @@ export default function Gallery() {
               >
                 <button
                   type="button"
-                  className="flex h-28 items-center justify-center bg-base-200"
+                  className="relative flex h-28 items-center justify-center bg-base-200"
                   onClick={() => openDetails(item)}
                 >
                   {item.thumbnailUrl ? (
@@ -481,6 +482,27 @@ export default function Gallery() {
                       loading="lazy"
                       decoding="async"
                     />
+                  ) : item.mediaType === "video" ? (
+                    /* A grid of identical grey film icons said nothing about
+                       which clip is which. The browser can draw the frame
+                       itself: `preload="metadata"` plus `#t=0.1` fetches only
+                       the header and the first frame — no server-side
+                       thumbnailing, and ffmpeg is not installed anyway. */
+                    <>
+                      <video
+                        src={`${item.url}#t=0.1`}
+                        className="h-full w-full object-cover"
+                        preload="metadata"
+                        muted
+                        playsInline
+                        aria-label={item.title}
+                      >
+                        <track kind="captions" />
+                      </video>
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                        <i className="fa-solid fa-circle-play text-3xl drop-shadow" />
+                      </span>
+                    </>
                   ) : (
                     <i
                       className={`fa-solid ${TYPE_ICONS[item.mediaType] || "fa-file"} text-4xl opacity-40`}
@@ -613,6 +635,7 @@ export default function Gallery() {
                       <span className="text-xs">{t("gallery.maxSpace")}</span>
                     </label>
                     <input
+                      autoComplete="off"
                       id="gallery-limit"
                       type="number"
                       min="1"
@@ -647,20 +670,41 @@ export default function Gallery() {
               <h3 className="mb-3 text-lg font-bold">
                 {t("gallery.mediaDetails")}
               </h3>
-              {selectedItem?.thumbnailUrl && (
+              {selectedItem?.thumbnailUrl ? (
                 <img
                   src={selectedItem.thumbnailUrl}
                   alt={selectedItem.title}
                   className="mb-3 max-h-56 w-full rounded-box object-contain"
                 />
-              )}
+              ) : selectedItem?.mediaType === "video" ? (
+                // Playable here rather than a still: the dialog is where the
+                // operator goes to check *which* clip this is.
+                <video
+                  src={selectedItem.url}
+                  className="mb-3 max-h-56 w-full rounded-box bg-base-200 object-contain"
+                  controls
+                  preload="metadata"
+                  playsInline
+                >
+                  <track kind="captions" />
+                </video>
+              ) : selectedItem?.mediaType === "audio" ? (
+                <audio
+                  src={selectedItem.url}
+                  className="mb-3 w-full"
+                  controls
+                  preload="metadata"
+                />
+              ) : null}
               <input
+                autoComplete="off"
                 className="input mb-3 w-full"
                 placeholder={t("gallery.titleField")}
                 value={editTitle}
                 onChange={(event) => setEditTitle(event.target.value)}
               />
               <input
+                autoComplete="off"
                 className="input w-full"
                 placeholder={t("gallery.tagsField")}
                 value={editTags}

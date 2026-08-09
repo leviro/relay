@@ -20,6 +20,12 @@ import {
 import { writeAudit } from "../models/AuditLog.js";
 import { queueCampaign } from "../services/campaign.js";
 import {
+  createCategory,
+  deleteCategory,
+  listCategories,
+  updateCategory,
+} from "../services/templateCategories.js";
+import {
   applyVariables,
   buildBulkJobsFromExcel,
   createTemplate,
@@ -62,13 +68,94 @@ function actorOf(req) {
  */
 export async function showTemplates(req, res) {
   try {
-    const templates = await getTemplates({
-      includeArchived: req.query.includeArchived === "true",
+    // The categories ride along: the page needs them for the filter chips and
+    // the picker, and a second request for a list this small is a round trip
+    // the operator waits on for nothing.
+    const [templates, categories] = await Promise.all([
+      getTemplates({ includeArchived: req.query.includeArchived === "true" }),
+      listCategories(),
+    ]);
+    res.json({
+      success: true,
+      data: { user: req.user, templates, categories },
     });
-    res.json({ success: true, data: { user: req.user, templates } });
   } catch (err) {
     logger.error({ err }, "showTemplates error");
     res.status(500).json({ success: false, error: err.message });
+  }
+}
+
+/**
+ * GET /api/templates/categories
+ */
+export async function handleListCategories(_req, res) {
+  try {
+    return sendSuccess(res, { categories: await listCategories() });
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+}
+
+/**
+ * POST /api/templates/categories
+ */
+export async function handleCreateCategory(req, res) {
+  try {
+    const { name, description, color } = req.body ?? {};
+    const category = await createCategory({ name, description, color });
+    await writeAudit({
+      user: actorOf(req),
+      category: "template",
+      action: "category.create",
+      result: "success",
+      details: { category: category.name },
+    });
+    return sendSuccess(res, { category }, "Category created");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * PUT /api/templates/categories/:id
+ */
+export async function handleUpdateCategory(req, res) {
+  try {
+    const { name, description, color } = req.body ?? {};
+    const result = await updateCategory(req.params.id, {
+      name,
+      description,
+      color,
+    });
+    await writeAudit({
+      user: actorOf(req),
+      category: "template",
+      action: "category.update",
+      result: "success",
+      details: { category: result.category.name },
+    });
+    return sendSuccess(res, result, "Category updated");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * DELETE /api/templates/categories/:id
+ */
+export async function handleDeleteCategory(req, res) {
+  try {
+    const result = await deleteCategory(req.params.id);
+    await writeAudit({
+      user: actorOf(req),
+      category: "template",
+      action: "category.delete",
+      result: "success",
+      details: { category: req.params.id },
+    });
+    return sendSuccess(res, result, "Category removed");
+  } catch (err) {
+    return sendError(res, err.message, 400);
   }
 }
 

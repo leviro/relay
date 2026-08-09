@@ -19,6 +19,8 @@ application and session data, and Redis for queues and real-time events.
 - Immediate, scheduled, and recurring jobs with queue-aware cancellation
 - Contacts, local groups, WhatsApp groups, labels, channels, and campaigns
 - CSV/XLSX contact imports and personalized template batches
+- Message templates with categories you manage, and `{{name}}` /
+  `{{first_name}}` / `{{phone}}` filled in from the recipient when sending
 - API keys with expiry, usage limits, origin restrictions, and rate limits
 - BullMQ retry/backoff, worker reconciliation, and graceful shutdown
 - Live session, sync, queue, and validation updates through Socket.IO

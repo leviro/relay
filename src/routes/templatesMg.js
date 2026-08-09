@@ -23,6 +23,12 @@ router.post(
 
 // Version history. Declared before `/:id` so "versions" is never swallowed as
 // an id by the parameterised routes below.
+// Ahead of `/:id`, or "categories" is read as a template id.
+router.get("/categories", ctrl.handleListCategories);
+router.post("/categories", ctrl.handleCreateCategory);
+router.put("/categories/:id", ctrl.handleUpdateCategory);
+router.delete("/categories/:id", ctrl.handleDeleteCategory);
+
 router.get("/:id/versions", ctrl.handleGetTemplateVersions);
 router.get("/:id/versions/:version", ctrl.handleGetTemplateVersion);
 router.post(

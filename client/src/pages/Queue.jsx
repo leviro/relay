@@ -529,6 +529,7 @@ export default function Queue() {
                 <span>{t("queue.newScheduleTime")}</span>
               </label>
               <input
+                autoComplete="off"
                 id="new-schedule-time"
                 type="datetime-local"
                 className="input "

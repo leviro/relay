@@ -28,6 +28,10 @@ import {
 } from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import {
+  hasMessageVariables,
+  renderForRecipient,
+} from "../lib/messageVariables.js";
 import { normalizeProxyUrl, proxyUrlError } from "../lib/proxyUrl.js";
 import {
   sendError,
@@ -252,8 +256,6 @@ export async function handleCompose(req, res) {
       targetType,
       target,
       messageType,
-      text,
-      caption,
       scheduleAt,
       recurrence,
       ptt,
@@ -267,6 +269,9 @@ export async function handleCompose(req, res) {
       telegramChatId,
       telegramIdentity = "bot",
     } = req.body;
+    // Rebound below once the recipient is known, so `{{name}}` is answered
+    // before either destination sees the message.
+    let { text, caption } = req.body;
 
     // Telegram is an independent destination picked directly in Compose (its
     // own chat picker), not derived from the WhatsApp target or any
@@ -579,6 +584,26 @@ export async function handleCompose(req, res) {
     if (!normalizedJid) {
       cleanupUnclaimedUploads();
       return sendError(res, "Invalid target", 400);
+    }
+
+    // `{{name}}` and friends are answered here, where the recipient is known,
+    // rather than being delivered as literal braces. Resolved once and reused
+    // by both destinations so WhatsApp and Telegram receive the same words.
+    if (hasMessageVariables(text, caption)) {
+      const { getRecipientNameMap, recipientPhone } = await import(
+        "../services/recipientDirectory.js"
+      );
+      const names = await getRecipientNameMap([normalizedJid]);
+      const rendered = renderForRecipient(
+        { text, caption },
+        {
+          name: names.get(normalizedJid) ?? null,
+          phone: recipientPhone(normalizedJid),
+          jid: normalizedJid,
+        },
+      );
+      text = rendered.text;
+      caption = rendered.caption;
     }
 
     const supportedTypes = new Set([

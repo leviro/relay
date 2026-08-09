@@ -355,6 +355,7 @@ export default function Notifications() {
                     {t("notifications.pushVapid")}
                   </label>
                   <input
+                    autoComplete="off"
                     id="fcm-vapid"
                     type="text"
                     dir="ltr"

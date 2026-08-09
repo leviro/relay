@@ -665,6 +665,7 @@ export default function Backups() {
                   {t("common.name")} <span className="text-error">*</span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="backup-name"
                   className="input w-full"
                   placeholder={t("backups.namePlaceholder")}
@@ -718,6 +719,7 @@ export default function Backups() {
                         {t(field.labelKey)}
                       </label>
                       <input
+                        autoComplete="off"
                         id={`cred-${field.key}`}
                         type={field.secret ? "password" : "text"}
                         className="input input-sm w-full font-mono"
@@ -828,6 +830,7 @@ export default function Backups() {
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input
+                    autoComplete="off"
                     className="input input-sm w-full font-mono"
                     aria-label={t("backups.folderTemplate")}
                     placeholder="wa-scheduler/{{YYYY}}/{{MM}}"
@@ -837,6 +840,7 @@ export default function Backups() {
                     }
                   />
                   <input
+                    autoComplete="off"
                     className="input input-sm w-full font-mono"
                     aria-label={t("backups.nameTemplate")}
                     placeholder="backup-{{datetime}}.tar.gz"
@@ -948,6 +952,7 @@ export default function Backups() {
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <input
+                        autoComplete="off"
                         className="input input-sm w-full font-mono"
                         aria-label={t("backups.cronExpression")}
                         value={form.schedule.cron}
@@ -962,6 +967,7 @@ export default function Backups() {
                         }
                       />
                       <input
+                        autoComplete="off"
                         className="input input-sm w-full"
                         aria-label={t("backups.timezone")}
                         placeholder="UTC"
@@ -990,6 +996,7 @@ export default function Backups() {
                 </label>
                 <div className="flex items-center gap-2">
                   <input
+                    autoComplete="off"
                     id="backup-retention"
                     type="number"
                     min="0"
