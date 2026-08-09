@@ -8,6 +8,7 @@ import {
   toCampaignDetailDto,
   toCampaignDtoList,
 } from "../dto/index.js";
+import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
 import { optionalDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -18,6 +19,7 @@ import { Label } from "../models/Label.js";
 import { getSettings } from "../models/Settings.js";
 import { addCampaignBatch } from "../queues/messageQueue.js";
 import { addTelegramCampaignBatch } from "../queues/telegramQueue.js";
+import { notify } from "./notifications.js";
 import { emitWebhookEvent } from "./webhooks.js";
 import { buildCampaignDelays } from "./workingHours.js";
 
@@ -195,6 +197,13 @@ export async function queueCampaign(
     totalRecipients: recipients.length,
     startsAt: adjustedStart.toISOString(),
   });
+  void notify({
+    type: NOTIFICATION_TYPES.CAMPAIGN_STARTED,
+    title: `Campaign started: ${campaign.name}`,
+    body: `${campaign.name} — ${recipients.length} recipient(s) queued.`,
+    link: "/campaign",
+    data: { campaignId: String(campaignId) },
+  });
   return campaign;
 }
 
@@ -324,6 +333,16 @@ export async function updateRecipientStatus(
       totalRecipients: campaign.totalRecipients,
       sentCount: campaign.sentCount,
       failedCount: campaign.failedCount,
+    });
+    void notify({
+      type: NOTIFICATION_TYPES.CAMPAIGN_COMPLETED,
+      title: `Campaign finished: ${campaign.name}`,
+      body:
+        campaign.failedCount > 0
+          ? `${campaign.name} — ${campaign.sentCount} sent, ${campaign.failedCount} failed.`
+          : `${campaign.name} — all ${campaign.sentCount} message(s) sent.`,
+      link: "/campaign",
+      data: { campaignId: String(campaignId) },
     });
   } else {
     // Progress fires per recipient, which is the same cadence the dashboard

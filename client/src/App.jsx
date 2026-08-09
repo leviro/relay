@@ -24,6 +24,7 @@ const Contacts = lazy(() => import("./pages/Contacts.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Gallery = lazy(() => import("./pages/Gallery.jsx"));
 const Mirroring = lazy(() => import("./pages/Mirroring.jsx"));
+const Notifications = lazy(() => import("./pages/Notifications.jsx"));
 const Logs = lazy(() => import("./pages/Logs.jsx"));
 const Queue = lazy(() => import("./pages/Queue.jsx"));
 const Scheduled = lazy(() => import("./pages/Scheduled.jsx"));
@@ -76,6 +77,10 @@ export default function App() {
               <Route path="/api-access" element={<ApiAccess />} />
               <Route path="/backups" element={<Backups />} />
               <Route path="/settings/proxy" element={<ConnectionProxy />} />
+              <Route
+                path="/settings/notifications"
+                element={<Notifications />}
+              />
               <Route path="/webhooks" element={<Webhooks />} />
               <Route path="/session" element={<Session />} />
               <Route path="/queue" element={<Queue />} />

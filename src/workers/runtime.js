@@ -6,12 +6,14 @@ import {
   COMMANDS,
   CONTACT_VALIDATION_QUEUE_NAME,
 } from "../events/channels.js";
+import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { WEBHOOK_EVENTS, WEBHOOK_QUEUE_NAME } from "../events/webhookEvents.js";
 import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
 import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
+import { notify, setNotificationPublisher } from "../services/notifications.js";
 import {
   markBullJobCompleted,
   markBullJobFailed,
@@ -63,6 +65,18 @@ function mirrorsToMessageQueue(jobName) {
   );
 }
 
+/**
+ * A recipient a person can read. A JID is the wrong thing to put in a popup:
+ * the phone number is the part an operator recognises.
+ *
+ * @param {string|undefined} jid
+ */
+function recipientLabel(jid) {
+  if (!jid) return "the recipient";
+  const local = String(jid).split("@")[0];
+  return jid.endsWith("@s.whatsapp.net") ? `+${local}` : local;
+}
+
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
     .catch((error) => {
@@ -88,6 +102,10 @@ export async function startWorkerRuntime() {
 
   await reconcileBullMessageJobs();
   const publisher = createRedisPubSub();
+  // Most notifications originate here — a send finishing, a campaign ending,
+  // the socket dropping — so the worker's own client is what carries them to
+  // the API's Socket.IO bridge.
+  setNotificationPublisher(publisher);
 
   const { initWhatsApp } = await import("../services/whatsapp.js");
   const eventToChannel = {
@@ -407,6 +425,17 @@ export async function startWorkerRuntime() {
             messageId: result?.key?.id || null,
             source: job.data?.source || "dashboard",
           });
+          // Campaign sends are deliberately silent here: a 5,000-recipient
+          // run would raise 5,000 notifications, and campaign.started /
+          // campaign.completed already tell that story.
+          if (!job.data?.campaignId) {
+            void notify({
+              type: NOTIFICATION_TYPES.MESSAGE_SENT,
+              title: "Message sent",
+              body: `Delivered to ${recipientLabel(job.data?.jid)}.`,
+              link: "/queue",
+            });
+          }
         }
       })(),
     );
@@ -448,6 +477,14 @@ export async function startWorkerRuntime() {
             campaignId: job?.data?.campaignId || null,
             error: error.message,
             attempts,
+          });
+          // Failures do notify per recipient even inside a campaign: unlike a
+          // success, each one is something the operator may have to act on.
+          void notify({
+            type: NOTIFICATION_TYPES.MESSAGE_FAILED,
+            title: "Message failed",
+            body: `${recipientLabel(job?.data?.jid)}: ${error.message}`,
+            link: "/queue?status=failed",
           });
         }
       })().catch((stateError) => {

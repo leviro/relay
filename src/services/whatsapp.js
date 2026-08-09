@@ -24,6 +24,7 @@ import makeWASocket, {
 import { executeWMexQuery } from "baileys/lib/Socket/mex.js";
 import pino from "pino";
 import QRCode from "qrcode";
+import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
 import { waChatKind } from "../lib/chatKind.js";
 import {
@@ -49,6 +50,7 @@ import {
   clearContactsCache,
   getContactJidsFromCache,
 } from "./contactsStore.js";
+import { notify } from "./notifications.js";
 import {
   getRetryState,
   handleConnectionFailure,
@@ -1076,8 +1078,23 @@ async function createConnection(manual = true) {
   // the next reconnect with no process restart. An unusable proxy throws out
   // of createConnection and surfaces on the Connections page — never a silent
   // direct connection, which would expose the IP the proxy exists to hide.
-  const proxy = await resolveWaProxy();
-  const proxyAgent = proxy.url ? createProxyAgent(proxy.url) : null;
+  // A proxy that cannot be resolved or built fails the connect rather than
+  // silently going direct — and that failure is exactly the kind an operator
+  // needs told, since the symptom is otherwise just "WhatsApp won't connect".
+  let proxy;
+  let proxyAgent = null;
+  try {
+    proxy = await resolveWaProxy();
+    proxyAgent = proxy.url ? createProxyAgent(proxy.url) : null;
+  } catch (error) {
+    void notify({
+      type: NOTIFICATION_TYPES.PROXY_FAILED,
+      title: "Proxy problem",
+      body: error.message,
+      link: "/settings/proxy",
+    });
+    throw error;
+  }
   // Recorded on the state so the Connections page can report what this socket
   // was actually built with, rather than what the settings happen to say now.
   // Since an unusable proxy throws above, "connected" plus `enabled` here is
@@ -1183,6 +1200,15 @@ async function createConnection(manual = true) {
         willReconnect: Boolean(isManualStart),
         error: lastDisconnect?.error?.message || null,
       });
+      void notify({
+        type: NOTIFICATION_TYPES.SESSION_DISCONNECTED,
+        title: "WhatsApp disconnected",
+        body:
+          lastDisconnect?.error?.message ||
+          (isManualStart ? "Reconnecting…" : "The connection was closed."),
+        link: "/session",
+        data: { statusCode: statusCode ?? null },
+      });
 
       await updateSessionInDb("disconnected");
 
@@ -1255,6 +1281,14 @@ async function createConnection(manual = true) {
         phoneNumber: connectionState.phoneNumber || null,
         name: connectionState.name || null,
         connectedAt: connectionState.lastConnected,
+      });
+      void notify({
+        type: NOTIFICATION_TYPES.SESSION_CONNECTED,
+        title: "WhatsApp connected",
+        body: connectionState.proxy?.enabled
+          ? `Connected as ${connectionState.name || connectionState.phoneNumber || "your account"} through the proxy.`
+          : `Connected as ${connectionState.name || connectionState.phoneNumber || "your account"}.`,
+        link: "/session",
       });
 
       await updateSessionInDb(

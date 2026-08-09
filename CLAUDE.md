@@ -335,6 +335,45 @@ the clip streamable. Note the spelling trap: `sendMessage` takes
 **`supportStreaming`** and forwards it to `sendFile`'s `supportsStreaming`; the
 extra "s" is a silent no-op.
 
+### Notifications: three layers, only one guaranteed
+
+`notify()` ([src/services/notifications.js](src/services/notifications.js)) is
+the single entry point, callable from either process. It stores the row,
+publishes it on `CHANNELS.NOTIFICATION_NEW` (which the API re-broadcasts as a
+Socket.IO event of the same name), and lets FCM run behind it. It **never
+throws** — every caller has already done the real work (sent the message,
+finished the campaign), and a notification must not undo that. The layers:
+
+1. **Feed + bell counter** — always, no permission, no configuration. This is
+   the fallback the design rests on: the count in the header is correct
+   whatever the operator did or did not allow.
+2. **Desktop popups** — the Notification API once permission is granted. Loud
+   events (warning/error) pop even with the tab focused; the rest wait until it
+   is hidden, because a success popup interrupts to say what is already on
+   screen.
+3. **FCM push** — the only thing that reaches a closed tab, and the only part
+   needing an operator's own Firebase project. See [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+
+`message.sent` is **off by default** and campaign sends never notify per
+recipient — a 5,000-recipient run would otherwise raise 5,000 notifications,
+and `campaign.started`/`campaign.completed` already tell that story. Failures
+do notify per recipient, campaign or not.
+
+Two hooks catch "every error" in one place each: `sendError` for the
+dashboard's own 5xx and `res.apiError` for the whole `/api/v1` surface. Both
+import the service lazily and never await it, so reporting an error can never
+raise another.
+
+The service worker renders the push itself ([public/sw.js](public/sw.js))
+rather than importing the Firebase SDK — that keeps the feature CDN-free (the
+CSP has no CDN and the app is expected to run on a LAN) and is what puts the
+app's own icon and name on every notification. The browser SDK is imported
+only when push is configured *and* permission granted, so it stays out of the
+main bundle. Notification **titles are localized on the client** from the type
+(`notificationType.<group>.<name>` — nested, because the i18n lookup splits on
+dots); the server's English title is the fallback and is what a push carries,
+since a service worker has no translator.
+
 ### The WhatsApp connection's proxy
 
 Which IP the connection opens from is one decision with **one source of

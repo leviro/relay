@@ -115,6 +115,7 @@ export default {
     apiAccess: "API Access",
     backups: "Backups",
     connectionProxy: "Connection proxy",
+    notifications: "Notifications",
     webhooks: "Webhooks",
     logs: "Logs",
     settings: "Settings",
@@ -1043,6 +1044,70 @@ export default {
     viewAll: "View All",
   },
 
+  notifications: {
+    title: "Notifications",
+    bell: "Notifications",
+    bellWithCount: {
+      one: "Notifications, 1 unread",
+      other: "Notifications, {count} unread",
+    },
+    unread: "Unread",
+    empty: "Nothing yet.",
+    settingsTitle: "Notifications",
+    settingsSubtitle: "Choose what you are told about, and how.",
+    popupsTitle: "Desktop popups",
+    popupsHint:
+      "Show a popup outside the browser when something happens. Failures pop while you are working; everything else waits until the tab is in the background.",
+    permission: {
+      default: "Not asked yet.",
+      granted: "Popups are allowed.",
+      denied: "Popups are blocked.",
+      unsupported: "This browser cannot show popups.",
+    },
+    enablePopups: "Allow popups",
+    permissionGranted: "Popups enabled.",
+    permissionDenied: "Popups blocked \u2014 the bell still counts everything.",
+    deniedHint:
+      "Your browser is blocking popups for this site. Change it in the site settings next to the address bar.",
+    counterAlways:
+      "The bell counter in the header always works, with or without popups.",
+    pushTitle: "Push (tab closed)",
+    pushHint:
+      "Optional. With a Firebase project, notifications also arrive when no tab is open.",
+    pushOn: "Push is set up",
+    pushOff: "Push is not set up",
+    pushDevices: {
+      one: "1 device registered",
+      other: "{count} devices registered",
+    },
+    pushSetupHint:
+      "Everything else works without this. See docs/NOTIFICATIONS.md to set up a Firebase project.",
+    typesTitle: "What to notify me about",
+    typesHint: "Switching one off hides it from the bell and the popups alike.",
+    group: {
+      connection: "Connection",
+      messages: "Messages",
+      campaigns: "Campaigns",
+      problems: "Problems",
+    },
+    clearAll: "Clear all notifications",
+    cleared: "Notifications cleared.",
+  },
+  notificationType: {
+    session: {
+      connected: "WhatsApp connected",
+      disconnected: "WhatsApp disconnected",
+      qr: "QR code ready to scan",
+    },
+    proxy: { failed: "Proxy problem" },
+    campaign: {
+      started: "Campaign started",
+      completed: "Campaign finished",
+    },
+    message: { sent: "Message sent", failed: "Message failed" },
+    api: { error: "API error" },
+    system: { error: "App error" },
+  },
   proxy: {
     title: "Connection proxy",
     subtitle:

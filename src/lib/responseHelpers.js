@@ -4,6 +4,8 @@
  * Standardized API response helpers for consistent responses
  */
 
+import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
+
 /**
  * Send a success response
  */
@@ -98,7 +100,31 @@ export function sendError(res, error, statusCode = 500, details = null) {
     response.details = details;
   }
 
-  return res.status(described.statusCode ?? statusCode).json(response);
+  const finalStatus = described.statusCode ?? statusCode;
+
+  // One place catches "every error" the operator's own dashboard produces.
+  // Only 5xx: a 400 is the app correctly refusing bad input, which is not
+  // something to raise a notification about. Imported lazily and never
+  // awaited so the error path stays synchronous, and a notification failure
+  // can never turn one error into two.
+  if (finalStatus >= 500) {
+    const message =
+      typeof error === "string" ? error : error?.message || described.message;
+    import("../services/notifications.js")
+      .then(({ notify }) =>
+        notify({
+          type: NOTIFICATION_TYPES.SYSTEM_ERROR,
+          title: "Something went wrong",
+          body: message,
+          data: { status: finalStatus, path: res.req?.originalUrl ?? null },
+        }),
+      )
+      .catch(() => {
+        /* never let reporting an error raise another */
+      });
+  }
+
+  return res.status(finalStatus).json(response);
 }
 
 /**

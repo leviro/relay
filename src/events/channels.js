@@ -45,6 +45,10 @@ export const CHANNELS = {
 
   // Worker → API: a scheduled or manual backup started, finished or failed
   BACKUP_PROGRESS: "backup:progress",
+
+  // Either process → API: a notification for the bell, the browser popup and
+  // (when configured) FCM. Published by src/services/notifications.js.
+  NOTIFICATION_NEW: "notify:new",
 };
 
 /**
