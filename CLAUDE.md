@@ -406,6 +406,59 @@ one keeping the pairing — no QR. It exists because `startConnection` returns
 the existing socket when one is up, so it cannot apply a changed setting to a
 live session; `deleteSession` is the destructive one and is not it.
 
+### Sharing into the app (PWA share target)
+
+The manifest declares a `share_target`, so an installed copy appears in the
+OS share sheet. The share arrives as a **cross-origin multipart POST** at
+`/share-target`, which is the shape that dictates everything else:
+
+- **A page cannot receive it.** [public/sw.js](public/sw.js) answers the POST
+  itself — `request.method === "POST"` is checked *before* the
+  `if (request.method !== "GET") return` bail-out, or the handler never runs —
+  parks the payload in a Cache Storage bucket of its own
+  (`wa-scheduler-share-<id>`, records `/__share/meta` and `/__share/file/<i>`)
+  and answers `303` to `/share?id=<id>`. Only the id travels in the URL; a
+  query string or `data:` URL big enough for a shared video would land the file
+  in history, the referrer and every log on the way.
+- **It cannot carry a CSRF token.** `app.post("/share-target")` in
+  [src/index.js](src/index.js) is mounted ahead of the CSRF middleware, for the
+  same reason `/api/media` sits ahead of `internalOnly`. It only ever runs when
+  the worker is not yet controlling the page (first launch after install), and
+  all it does is redirect to an explanation — accepting the files there would
+  upload them to the server before the operator has chosen anything.
+- **Nothing is ever sent.** A share is "here is a photo", not "send this to
+  someone"; [client/src/pages/Share.jsx](client/src/pages/Share.jsx) offers
+  Compose or the Gallery and the recipient is always picked by hand. The
+  chooser is skipped only when there is genuinely one destination (text with no
+  files can only go to Compose).
+- **The limits are the server's own.** `GET /api/upload-limits` publishes
+  `config.upload.*`, and [client/src/lib/uploadLimits.js](client/src/lib/uploadLimits.js)
+  checks against that rather than a second allowlist that would drift the first
+  time an operator edits `ALLOWED_MIME_TYPES`. The manifest's `accept` list is
+  the same set spelled out — a wildcard like `image/*` puts the app in the share
+  sheet for files the upload endpoint then refuses.
+- **The declared type is not evidence.**
+  [client/src/lib/fileSignature.js](client/src/lib/fileSignature.js) reads the
+  leading bytes; the sniffed type wins where there is one, the declaration
+  stands where there is none (text, CSV and JSON have no signature), and a
+  container shared by several formats (ZIP for `.docx`, OLE for `.doc`) is not
+  treated as a contradiction.
+- **Buckets expire.** One hour, swept by the worker on every incoming share and
+  by the page on every visit to `/share`, and deleted outright once a
+  destination has consumed them — after the files are in Compose's state or the
+  gallery upload returned, so a failure can be retried from the same bucket.
+  The `activate` sweep, which deletes every stale `wa-scheduler-*` cache,
+  exempts share buckets: an update landing mid-share must not throw away a file
+  the OS just handed over.
+- **A login does not lose the share.** The payload is already in Cache Storage;
+  `AuthRedirectBridge` carries the destination as `?next=`, sanitised by
+  [client/src/lib/nextPath.js](client/src/lib/nextPath.js) so the login page
+  cannot become an open redirect, and the id is also kept in `sessionStorage`
+  as a second chance.
+
+Web Share Target is Chromium-only. Nothing simulates it elsewhere — Safari and
+Firefox simply do not list the app in their share sheets.
+
 ### Media: transient uploads vs. the gallery
 
 `uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.

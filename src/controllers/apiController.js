@@ -298,8 +298,7 @@ export async function listApiTokens(_req, res) {
 
 export async function createApiToken(req, res) {
   try {
-    const { name, expiresIn, maxRequests, allowedIps, rateLimit, password } =
-      req.body;
+    const { name, expiresIn, maxRequests, allowedIps, rateLimit } = req.body;
 
     if (!name) {
       return res.apiError(
@@ -309,31 +308,9 @@ export async function createApiToken(req, res) {
       );
     }
 
-    // Verify admin password for security
-    // Assuming req.user is set by auth middleware
-    // Helper to verify password again?
-    // Or assume JWT auth + password confirmation pattern?
-    // User requested: "requesting the api key (token) will require the password for verification"
-
-    if (!password) {
-      return res.apiError(
-        ApiErrorCodes.UNAUTHORIZED,
-        "Password required for verification",
-        401,
-      );
-    }
-
-    // We need verifyPassword service
-    const { verifyPassword } = await import("../services/auth.js");
-    const { AdminUser } = await import("../models/AdminUser.js");
-
-    const user = await AdminUser.findById(req.user.userId, {
-      passwordHash: 1,
-    }).lean();
-
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      return res.apiError(ApiErrorCodes.UNAUTHORIZED, "Invalid password", 401);
-    }
+    // The password check lives in `requirePassword` on the route, which also
+    // remembers the confirmation for the rest of the browser session — so the
+    // second key of the day does not ask again.
 
     let normalizedIps;
     try {

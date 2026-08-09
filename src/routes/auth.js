@@ -22,6 +22,15 @@ router.post("/logout", authController.logoutAndRedirect);
 // GET /auth/me - Get current user info
 router.get("/me", requireAuth, authController.getCurrentUser);
 
+// Confirming the admin password once per browser session, so minting an API
+// key or a webhook secret does not ask for it every single time.
+router.get(
+  "/password-confirmed",
+  requireAuth,
+  authController.getPasswordConfirmation,
+);
+router.post("/confirm-password", requireAuth, authController.confirmPassword);
+
 // POST /auth/change-password - Change password
 router.post(
   "/change-password",

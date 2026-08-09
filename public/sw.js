@@ -14,6 +14,116 @@ const PRECACHE_URLS = [
 
 const NETWORK_ONLY_PREFIXES = ["/api/", "/socket.io/", "/uploads/"];
 
+/**
+ * Web Share Target.
+ *
+ * The OS delivers a share as a POST straight at the app, which a page cannot
+ * receive — so it is caught here, parked in Cache Storage under a one-time id,
+ * and answered with a redirect to `/share?id=...`. The page then picks the
+ * payload up by id. Files never touch the server for this step, and the URL
+ * carries an id rather than the data.
+ */
+const SHARE_CACHE_PREFIX = `${CACHE_PREFIX}-share-`;
+const SHARE_META_URL = "/__share/meta";
+const SHARE_FILE_URL = "/__share/file/";
+/** Long enough to log in and choose a destination; short enough not to linger. */
+const SHARE_TTL_MS = 60 * 60 * 1000;
+/**
+ * Caps on what one share may park.
+ *
+ * The manifest decides what the OS offers, but nothing stops a page on this
+ * origin from posting to `/share-target` directly, and an unbounded handler
+ * would happily fill the origin's storage quota with it. Neither cap is
+ * silent: the count of dropped files is recorded in the meta and the share
+ * screen reports it.
+ */
+const SHARE_MAX_FILES = 20;
+const SHARE_MAX_TEXT = 8192;
+
+/** Form fields are only trusted to be strings when they actually are. */
+function sharedField(form, name) {
+  const value = form.get(name);
+  return typeof value === "string" ? value.slice(0, SHARE_MAX_TEXT) : "";
+}
+
+function shareCacheName(id) {
+  return `${SHARE_CACHE_PREFIX}${id}`;
+}
+
+/** Drop share payloads nobody came back for. */
+async function prunePendingShares() {
+  const names = await caches.keys();
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(SHARE_CACHE_PREFIX))
+      .map(async (name) => {
+        try {
+          const cache = await caches.open(name);
+          const meta = await cache.match(SHARE_META_URL);
+          const body = meta ? await meta.json() : null;
+          const age = Date.now() - (body?.createdAt ?? 0);
+          if (!body || age > SHARE_TTL_MS) await caches.delete(name);
+        } catch {
+          await caches.delete(name);
+        }
+      }),
+  );
+}
+
+/**
+ * Park one shared payload and hand back the id.
+ *
+ * @param {Request} request the share POST
+ * @returns {Promise<string>} the id to redirect with
+ */
+async function stashSharedPayload(request) {
+  const form = await request.formData();
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const cache = await caches.open(shareCacheName(id));
+
+  const all = form
+    .getAll("files")
+    .filter((entry) => entry && entry.size >= 0 && entry.name !== undefined);
+  const files = all.slice(0, SHARE_MAX_FILES);
+  const described = [];
+
+  for (const [index, file] of files.entries()) {
+    // The blob is stored as an ordinary cached Response; its own headers carry
+    // the name and type so the page can rebuild a File faithfully.
+    await cache.put(
+      `${SHARE_FILE_URL}${index}`,
+      new Response(file, {
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "Content-Length": String(file.size ?? 0),
+        },
+      }),
+    );
+    described.push({
+      name: file.name || `shared-${index}`,
+      type: file.type || "",
+      size: file.size ?? 0,
+    });
+  }
+
+  await cache.put(
+    SHARE_META_URL,
+    new Response(
+      JSON.stringify({
+        createdAt: Date.now(),
+        title: sharedField(form, "title"),
+        text: sharedField(form, "text"),
+        url: sharedField(form, "url"),
+        files: described,
+        droppedFiles: all.length - files.length,
+      }),
+      { headers: { "Content-Type": "application/json" } },
+    ),
+  );
+
+  return id;
+}
+
 async function cacheAvailableShell() {
   const cache = await caches.open(SHELL_CACHE);
   await Promise.allSettled(
@@ -87,6 +197,12 @@ self.addEventListener("activate", (event) => {
             .filter(
               (name) =>
                 name.startsWith(`${CACHE_PREFIX}-`) &&
+                // Share buckets are not a stale version of anything — they are
+                // a payload the operator is in the middle of. They expire on
+                // their own clock (`prunePendingShares`); wiping them here
+                // would throw away a file the OS just handed over because an
+                // update happened to land at the same moment.
+                !name.startsWith(SHARE_CACHE_PREFIX) &&
                 ![SHELL_CACHE, ASSET_CACHE].includes(name),
             )
             .map((name) => caches.delete(name)),
@@ -102,9 +218,38 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+  const requestUrl = new URL(request.url);
+
+  // Must be handled before the non-GET bail-out below: this is the one POST
+  // the worker owns.
+  if (
+    request.method === "POST" &&
+    requestUrl.origin === self.location.origin &&
+    requestUrl.pathname === "/share-target"
+  ) {
+    event.respondWith(
+      (async () => {
+        try {
+          await prunePendingShares();
+          const id = await stashSharedPayload(request);
+          return Response.redirect(`/share?id=${encodeURIComponent(id)}`, 303);
+        } catch (error) {
+          // A payload we cannot read is not a reason to show a browser error
+          // page — the share screen says so instead. Running out of storage is
+          // worth telling apart from a malformed payload, because the operator
+          // can actually do something about the first.
+          const reason =
+            error?.name === "QuotaExceededError" ? "toolarge" : "unreadable";
+          return Response.redirect(`/share?error=${reason}`, 303);
+        }
+      })(),
+    );
+    return;
+  }
+
   if (request.method !== "GET") return;
 
-  const url = new URL(request.url);
+  const url = requestUrl;
   if (url.origin !== self.location.origin) return;
   if (NETWORK_ONLY_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)))
     return;

@@ -14,6 +14,7 @@ import { handleUploadErrors } from "../lib/uploadErrors.js";
 import { requireApiKey } from "../middleware/apiAuth.js";
 import { apiResponse } from "../middleware/apiResponse.js";
 import { requireAuth } from "../middleware/auth.js";
+import { requirePassword } from "../middleware/requirePassword.js";
 
 const router = express.Router();
 export const tokenRoutes = express.Router();
@@ -111,11 +112,17 @@ router.post("/templates/:id/send", requireApiKey, apiController.sendTemplate);
 // Token Management
 tokenRoutes.get("/tokens", requireAuth, apiController.listApiTokens);
 tokenRoutes.get("/tokens/:id", requireAuth, apiController.getApiToken);
-tokenRoutes.post("/tokens", requireAuth, apiController.createApiToken);
+tokenRoutes.post(
+  "/tokens",
+  requireAuth,
+  requirePassword,
+  apiController.createApiToken,
+);
 tokenRoutes.patch("/tokens/:id", requireAuth, apiController.updateApiToken);
 tokenRoutes.post(
   "/tokens/:id/regenerate",
   requireAuth,
+  requirePassword,
   apiController.regenerateApiToken,
 );
 tokenRoutes.delete("/tokens/:id", requireAuth, apiController.deleteApiToken);

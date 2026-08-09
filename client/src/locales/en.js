@@ -1080,6 +1080,22 @@ export default {
       one: "1 device registered",
       other: "{count} devices registered",
     },
+    pushDisable: "Turn off",
+    pushDisabled: "Push turned off.",
+    pushSaved: "Push is set up.",
+    pushServiceAccount: "Service account JSON",
+    pushServiceAccountHint:
+      "Firebase console → Project settings → Service accounts → Generate new private key. Paste the whole file.",
+    pushWebConfig: "Web app config",
+    pushWebConfigHint:
+      "Project settings → General → Your apps → Web app. Paste the firebaseConfig object.",
+    pushVapid: "Web Push certificate (VAPID key)",
+    pushVapidHint:
+      "Project settings → Cloud Messaging → Web Push certificates → Generate key pair.",
+    pushBadServiceAccount:
+      "That is not a valid service account file — it needs project_id, client_email and private_key.",
+    pushBadWebConfig:
+      "That is not a valid web app config — it needs at least apiKey and projectId.",
     pushSetupHint:
       "Everything else works without this. See docs/NOTIFICATIONS.md to set up a Firebase project.",
     typesTitle: "What to notify me about",
@@ -1107,6 +1123,15 @@ export default {
     message: { sent: "Message sent", failed: "Message failed" },
     api: { error: "API error" },
     system: { error: "App error" },
+  },
+  password: {
+    title: "Confirm your password",
+    hint: "This action creates a credential, so it needs your password.",
+    placeholder: "Your admin password",
+    confirm: "Confirm",
+    onceHint: "You will only be asked once for the rest of this session.",
+    wrong: "That password is not correct.",
+    failed: "Could not confirm the password. Try again.",
   },
   proxy: {
     title: "Connection proxy",
@@ -1685,6 +1710,58 @@ export default {
       "Open your browser menu and choose Install app or Add to Home screen. HTTPS or localhost is required.",
     installed: "WA Scheduler was installed successfully.",
     alreadyInstalled: "WA Scheduler is already installed on this device.",
+  },
+
+  share: {
+    title: "Shared with WA Scheduler",
+    subtitle:
+      "Another app sent this here. Nothing is sent to anyone until you choose where it should go.",
+    loading: "Reading what was shared\u2026",
+    summary: "What was shared",
+    sharedText: "Text",
+    files: {
+      one: "{count} file",
+      other: "{count} files",
+    },
+    skipped: {
+      one: "{count} file was skipped",
+      other: "{count} files were skipped",
+    },
+    tooMany: {
+      one: "Only the first {limit} files were kept; {count} more was left out.",
+      other:
+        "Only the first {limit} files were kept; {count} more were left out.",
+    },
+    chooseTitle: "Where should this go?",
+    compose: "Compose a message",
+    composeHint: "Attach it to a new message and pick the recipient yourself.",
+    gallery: "Save to the gallery",
+    galleryHint: "Keep it for later; it stays available for any message.",
+    discard: "Discard this share",
+    backHome: "Back to the dashboard",
+    importedFiles: {
+      one: "{count} shared file was attached.",
+      other: "{count} shared files were attached.",
+    },
+    importedText: "The shared text was added.",
+    error: {
+      expired:
+        "This share is no longer available. Shared files are kept for one hour, and are removed once they have been used.",
+      unreadable: "That share could not be read. Try sharing it again.",
+      unavailable:
+        "The app was not ready to receive the share. Open WA Scheduler once, then share again.",
+      empty: "Nothing here can be sent or saved.",
+      toolarge:
+        "There is not enough room on this device to hold what was shared. Free some space, or share fewer files at once.",
+    },
+    reason: {
+      size: "{size} is over the {limit} limit",
+      type: "{type} is not an accepted file type",
+      mismatch:
+        "sent as {declared}, but the file is actually {actual}, which is not accepted",
+      empty: "the file is empty",
+      noType: "an unknown type",
+    },
   },
 
   logLevel: {

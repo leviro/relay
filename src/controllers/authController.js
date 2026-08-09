@@ -11,10 +11,13 @@ import {
   sendSuccess,
   sendUnauthorized,
 } from "../lib/responseHelpers.js";
+import { grantSudo, hasSudo, revokeSudo } from "../lib/sudoGrant.js";
+import { AdminUser } from "../models/AdminUser.js";
 import {
   authenticateAdmin,
   changePassword,
   changeUsername,
+  verifyPassword,
 } from "../services/auth.js";
 
 const logger = createLogger("auth-controller");
@@ -65,7 +68,42 @@ export function logoutAndRedirect(_req, res) {
   // attributes it was set with. Clearing without them leaves the session
   // cookie in place on HTTPS, so "log out" logs nobody out.
   res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+  // The password confirmation dies with the session that earned it.
+  revokeSudo(res);
   return sendSuccess(res, null, "Logged out successfully");
+}
+
+/**
+ * GET /auth/password-confirmed — has this session already confirmed?
+ *
+ * Lets the UI decide whether to show the password field before the operator
+ * starts a form, rather than rejecting them after they have filled one in.
+ */
+export function getPasswordConfirmation(req, res) {
+  return sendSuccess(res, { confirmed: hasSudo(req) });
+}
+
+/**
+ * POST /auth/confirm-password — confirm once, for this browser session.
+ *
+ * The reply says only whether it matched; the grant itself is the cookie this
+ * sets. Rate limiting is the login limiter's job on the way in.
+ */
+export async function confirmPassword(req, res) {
+  const password = req.body?.password;
+  if (!password) {
+    return sendError(res, "PASSWORD_REQUIRED", 400);
+  }
+  const user = await AdminUser.findById(req.user.userId, {
+    passwordHash: 1,
+  }).lean();
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    // A bare code, never prose: the client renders this in the operator's own
+    // language rather than showing an English string from the server.
+    return sendError(res, "PASSWORD_INVALID", 401);
+  }
+  grantSudo(res, req.user.userId);
+  return sendSuccess(res, { confirmed: true });
 }
 
 /**
@@ -129,6 +167,8 @@ export default {
   showLoginPage,
   processLogin,
   logoutAndRedirect,
+  getPasswordConfirmation,
+  confirmPassword,
   getCurrentUser,
   handleChangePassword,
   handleChangeUsername,

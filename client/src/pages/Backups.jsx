@@ -13,7 +13,7 @@ import {
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
-import { formatCount, formatDateTime } from "../lib/date.js";
+import { formatBytes, formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { previewDestination } from "../lib/pathTemplate.js";
 import socket from "../lib/socket.js";
@@ -111,13 +111,6 @@ const EMPTY_FORM = {
   retentionDays: 30,
   credentials: {},
 };
-
-function formatBytes(bytes) {
-  if (!bytes && bytes !== 0) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const index = bytes === 0 ? 0 : Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
-}
 
 function formatDuration(ms) {
   if (!ms) return "—";
