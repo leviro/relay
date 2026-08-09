@@ -14,12 +14,17 @@ import { optionalDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import {
+  hasMessageVariables,
+  renderForRecipient,
+} from "../lib/messageVariables.js";
 import { Campaign } from "../models/Campaign.js";
 import { Label } from "../models/Label.js";
 import { getSettings } from "../models/Settings.js";
 import { addCampaignBatch } from "../queues/messageQueue.js";
 import { addTelegramCampaignBatch } from "../queues/telegramQueue.js";
 import { notify } from "./notifications.js";
+import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 import { emitWebhookEvent } from "./webhooks.js";
 import { buildCampaignDelays } from "./workingHours.js";
 
@@ -64,6 +69,30 @@ export async function createCampaign({
     name: r.name || null,
     status: "pending",
   }));
+
+  // `{{name}}` is answered per recipient, here, for every campaign that has
+  // not already been personalized from a spreadsheet. The worker already
+  // prefers `personalizedText` over the campaign body, so filling these in is
+  // the whole of it — and doing it once at creation means the operator can see
+  // in the campaign what each recipient will actually receive.
+  if (hasMessageVariables(text, caption)) {
+    const names =
+      platform === "telegram"
+        ? new Map()
+        : await getRecipientNameMap(recipients.map((r) => r.jid));
+    for (const recipient of recipients) {
+      const rendered = renderForRecipient(
+        { text, caption },
+        {
+          name: recipient.name || names.get(recipient.jid) || null,
+          phone: platform === "telegram" ? null : recipientPhone(recipient.jid),
+          jid: recipient.jid,
+        },
+      );
+      recipient.personalizedText = rendered.text;
+      recipient.personalizedCaption = rendered.caption;
+    }
+  }
 
   const campaign = await Campaign.create({
     name,

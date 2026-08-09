@@ -120,10 +120,41 @@ export function useToast() {
 export default function ToastHost({ toasts, onDismiss }) {
   const { t } = useTranslation();
   const items = toasts ?? [];
+  const hostRef = useRef(null);
+
+  /**
+   * The stack lives in the **top layer**.
+   *
+   * A `<dialog>` opened with `showModal()` is promoted to the top layer, which
+   * sits above every stacking context on the page — so a `z-index: 9999`
+   * toast was still painted underneath any open modal. Every error raised
+   * while a dialog was open therefore appeared to vanish: the operator saw a
+   * form that did nothing and no message explaining why.
+   *
+   * A `popover` is the other thing the browser promotes, so the host declares
+   * itself one and opens it whenever there is something to show. Where
+   * popovers are unsupported the call is simply skipped and the toast renders
+   * as it did before — below a modal, but not lost.
+   */
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || typeof host.showPopover !== "function") return;
+    try {
+      if (items.length > 0) host.showPopover();
+      else host.hidePopover();
+    } catch {
+      // `showPopover` throws if it is already open (and `hidePopover` if it is
+      // already closed); either way the state is what we wanted.
+    }
+  }, [items.length]);
 
   return (
     <div
-      className="toast toast-end z-[9999] max-w-[90vw]"
+      ref={hostRef}
+      popover="manual"
+      // Top of the page, not the bottom: an error belongs where the eye
+      // already is — over the dialog it refers to.
+      className="toast-stack"
       // An empty region must not sit over the page swallowing clicks.
       style={items.length ? undefined : { pointerEvents: "none" }}
       aria-live="polite"

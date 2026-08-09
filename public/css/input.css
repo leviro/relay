@@ -318,6 +318,50 @@ label,
   box-shadow: var(--shadow-emerald);
 }
 
+/* ===== Toast stack =====
+ *
+ * The stack is a `popover` so the browser promotes it to the **top layer**,
+ * the same place a `<dialog>` opened with `showModal()` lives. Without that,
+ * no z-index can put a toast over an open modal, and every error raised while
+ * a dialog was open was painted underneath it — the operator saw a form that
+ * did nothing and no message saying why.
+ *
+ * Positioned here rather than with DaisyUI's `toast-*` modifiers because the
+ * UA stylesheet gives every popover `inset: 0` plus a border, padding and a
+ * background, and half-overriding that from two places is how it drifts.
+ */
+.toast-stack {
+  position: fixed;
+  inset: auto;
+  top: calc(env(safe-area-inset-top, 0px) + 1rem);
+  inset-inline-end: 1rem;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  width: auto;
+  max-width: min(90vw, 26rem);
+  height: auto;
+  max-height: none;
+}
+
+/* A `popover` is `display: none` until opened; when the attribute is not
+ * supported the element renders normally, which is the fallback we want. */
+.toast-stack:not(:popover-open) {
+  display: none;
+}
+
+@supports not selector(:popover-open) {
+  .toast-stack {
+    display: flex;
+  }
+}
+
 /* ===== Custom Scrollbar ===== */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

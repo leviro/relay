@@ -311,6 +311,22 @@ export async function deleteGalleryItem(id) {
  * @throws when an id does not resolve to a stored file
  */
 export async function materializeForSend(ids) {
+  const copies = await materializeForSendDetailed(ids);
+  return copies.map((copy) => copy.path);
+}
+
+/**
+ * The same copy, plus which gallery item each copy came from.
+ *
+ * The queue deletes a message's media once it is delivered, so after a send
+ * the only surviving copy of a gallery-sourced attachment is the gallery
+ * original — which is exactly why the caller wants the id: it is the one case
+ * where the details dialog can still show the operator what was sent.
+ *
+ * @param {string[]} ids
+ * @returns {Promise<Array<{path: string, galleryItemId: string}>>}
+ */
+export async function materializeForSendDetailed(ids) {
   const uniqueIds = [...new Set((ids || []).filter(Boolean))];
   if (uniqueIds.length === 0) return [];
 
@@ -330,12 +346,12 @@ export async function materializeForSend(ids) {
         `${uuidv4()}${path.extname(doc.originalName || doc.storedName)}`,
       );
       await fsp.copyFile(source, destination);
-      copies.push(destination);
+      copies.push({ path: destination, galleryItemId: String(id) });
     }
   } catch (error) {
     // Never leave half a batch of copies behind.
     await Promise.all(
-      copies.map((file) => fsp.rm(file, { force: true }).catch(() => {})),
+      copies.map((copy) => fsp.rm(copy.path, { force: true }).catch(() => {})),
     );
     throw error;
   }
@@ -349,6 +365,7 @@ export async function materializeForSend(ids) {
 }
 
 export default {
+  materializeForSendDetailed,
   addToGallery,
   listGalleryItems,
   getGalleryItem,

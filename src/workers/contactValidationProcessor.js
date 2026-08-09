@@ -64,6 +64,12 @@ export async function processContactValidationJob(job, contactIds, publisher) {
       current: index + 1,
       total: ids.length,
     });
+    // Also on the job itself. The published event only reaches a browser that
+    // is connected *right now*; the progress recorded here is what a page
+    // opened mid-run, or one whose socket dropped and reconnected, can ask
+    // for — which is the difference between "validating…" resuming correctly
+    // and the operator having to reload to find out what happened.
+    await job.updateProgress?.({ current: index + 1, total: ids.length });
     if (index < ids.length - 1) {
       await validationPause();
     }

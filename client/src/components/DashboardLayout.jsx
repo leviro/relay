@@ -171,11 +171,14 @@ function DashboardShell({ children }) {
                 />
               </button>
 
+              {/* No page title here on purpose. Every page already opens with
+                  its own heading, and repeating it in a bar that is only
+                  ~40 characters wide on a phone cost the account chip its
+                  room while telling the operator nothing new. The route is
+                  still announced to assistive tech, and the sidebar and the
+                  bottom bar still show where you are. */}
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 font-semibold">
-                  <i className={`${route.icon} text-primary`} />
-                  <span className="truncate">{t(route.key)}</span>
-                </div>
+                <h1 className="sr-only">{t(route.key)}</h1>
               </div>
 
               <Link

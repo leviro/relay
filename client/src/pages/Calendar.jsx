@@ -316,10 +316,6 @@ export default function Calendar() {
       <div className="space-y-6">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
-              <span className="h-px w-8 bg-primary" />
-              {t("calendar.eyebrow")}
-            </div>
             <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
               <i className="fa-solid fa-calendar-days text-primary" />
               {t("calendar.title")}

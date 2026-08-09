@@ -11,6 +11,7 @@ import {
   rowClickProps,
 } from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatBytes, formatCount, formatDateTime } from "../lib/date.js";
@@ -664,6 +665,7 @@ export default function Backups() {
                   {t("common.name")} <span className="text-error">*</span>
                 </label>
                 <input
+                  autoComplete="off"
                   id="backup-name"
                   className="input w-full"
                   placeholder={t("backups.namePlaceholder")}
@@ -679,28 +681,20 @@ export default function Backups() {
                 <span className="label font-medium">
                   {t("backups.provider")}
                 </span>
-                <div role="tablist" className="tabs tabs-box">
-                  {PROVIDERS.map((entry) => (
-                    <button
-                      key={entry.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={form.provider === entry.key}
-                      className={`tab gap-2 ${form.provider === entry.key ? "tab-active" : ""}`}
-                      onClick={() => {
-                        setTestState(null);
-                        setForm({
-                          ...form,
-                          provider: entry.key,
-                          credentials: {},
-                        });
-                      }}
-                    >
-                      <i className={`fa-brands ${entry.icon}`} />
-                      {entry.label}
-                    </button>
-                  ))}
-                </div>
+                <ScrollTabs
+                  ariaLabel={t("backups.provider")}
+                  value={form.provider}
+                  onChange={(provider) => {
+                    setTestState(null);
+                    setForm({ ...form, provider, credentials: {} });
+                  }}
+                  items={PROVIDERS.map((entry) => ({
+                    value: entry.key,
+                    label: entry.label,
+                    icon: entry.icon,
+                    brand: true,
+                  }))}
+                />
                 <p className="mt-1 text-xs text-base-content/60">
                   {providerMeta && t(`backups.blurb.${providerMeta.key}`)}
                 </p>
@@ -725,6 +719,7 @@ export default function Backups() {
                         {t(field.labelKey)}
                       </label>
                       <input
+                        autoComplete="off"
                         id={`cred-${field.key}`}
                         type={field.secret ? "password" : "text"}
                         className="input input-sm w-full font-mono"
@@ -835,6 +830,7 @@ export default function Backups() {
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input
+                    autoComplete="off"
                     className="input input-sm w-full font-mono"
                     aria-label={t("backups.folderTemplate")}
                     placeholder="wa-scheduler/{{YYYY}}/{{MM}}"
@@ -844,6 +840,7 @@ export default function Backups() {
                     }
                   />
                   <input
+                    autoComplete="off"
                     className="input input-sm w-full font-mono"
                     aria-label={t("backups.nameTemplate")}
                     placeholder="backup-{{datetime}}.tar.gz"
@@ -955,6 +952,7 @@ export default function Backups() {
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <input
+                        autoComplete="off"
                         className="input input-sm w-full font-mono"
                         aria-label={t("backups.cronExpression")}
                         value={form.schedule.cron}
@@ -969,6 +967,7 @@ export default function Backups() {
                         }
                       />
                       <input
+                        autoComplete="off"
                         className="input input-sm w-full"
                         aria-label={t("backups.timezone")}
                         placeholder="UTC"
@@ -995,21 +994,23 @@ export default function Backups() {
                 >
                   {t("backups.deleteOlderThan")}
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="backup-retention"
-                    type="number"
-                    min="0"
-                    className="input input-sm w-24"
-                    value={form.retentionDays}
-                    onChange={(event) =>
-                      setForm({ ...form, retentionDays: event.target.value })
-                    }
-                  />
-                  <span className="text-sm text-base-content/60">
-                    {t("backups.retentionHint")}
-                  </span>
-                </div>
+                {/* Hint under the field, not beside it. Squeezed into the
+                    column next to a 6rem input it wrapped to three lines and
+                    read as a caption for something else. */}
+                <input
+                  autoComplete="off"
+                  id="backup-retention"
+                  type="number"
+                  min="0"
+                  className="input input-sm w-24"
+                  value={form.retentionDays}
+                  onChange={(event) =>
+                    setForm({ ...form, retentionDays: event.target.value })
+                  }
+                />
+                <p className="mt-1 text-sm text-base-content/60">
+                  {t("backups.retentionHint")}
+                </p>
               </div>
 
               <div className="modal-action">

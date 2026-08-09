@@ -33,8 +33,9 @@ describe("WhatsApp contact validation pacing", () => {
 
   test("checks contacts strictly one at a time with a pause between requests", async () => {
     const publisher = { publish: jest.fn().mockResolvedValue(1) };
+    const updateProgress = jest.fn().mockResolvedValue(undefined);
     const processing = processContactValidationJob(
-      { id: "validation-job" },
+      { id: "validation-job", updateProgress },
       ["one", "two", "three"],
       publisher,
     );
@@ -54,5 +55,39 @@ describe("WhatsApp contact validation pacing", () => {
     expect(validateContact.mock.invocationCallOrder).toEqual(
       [...validateContact.mock.invocationCallOrder].sort((a, b) => a - b),
     );
+  });
+
+  test("progress is recorded on the job, not only published", async () => {
+    // A published event only reaches a browser that is connected at that
+    // moment. The progress on the job is what a page opened mid-run — or one
+    // whose socket dropped — can still ask for.
+    const publisher = { publish: jest.fn().mockResolvedValue(1) };
+    const updateProgress = jest.fn().mockResolvedValue(undefined);
+
+    const processing = processContactValidationJob(
+      { id: "validation-job", updateProgress },
+      ["one", "two"],
+      publisher,
+    );
+    await jest.advanceTimersByTimeAsync(40);
+    await processing;
+
+    expect(updateProgress.mock.calls.map(([value]) => value)).toEqual([
+      { current: 1, total: 2 },
+      { current: 2, total: 2 },
+    ]);
+  });
+
+  test("a job double without progress support does not fail the run", async () => {
+    // BullMQ jobs have `updateProgress`; nothing else the processor is handed
+    // has to, and losing progress reporting must not lose the validation.
+    const publisher = { publish: jest.fn().mockResolvedValue(1) };
+    const processing = processContactValidationJob(
+      { id: "validation-job" },
+      ["one"],
+      publisher,
+    );
+    await jest.advanceTimersByTimeAsync(40);
+    await expect(processing).resolves.toMatchObject({ total: 1 });
   });
 });

@@ -106,6 +106,32 @@ export default function SearchableSelect({
     setQuery("");
   }, []);
 
+  /**
+   * Close, keeping whatever was typed.
+   *
+   * `close()` throws the query away, which is right after a pick — the value
+   * is already committed — and wrong for every other way of leaving the field.
+   * With `allowCreate` on, typing a new category and then tapping anywhere
+   * else silently reverted to the old value, so the only way to save one was
+   * to notice the "+ add" row or press Enter. On a phone, where the keyboard
+   * covers that row and there is no Enter key on the numeric layout, that
+   * meant the field simply could not be set.
+   *
+   * An exact (case-insensitive) match commits that option rather than a
+   * duplicate spelling of it.
+   */
+  const commitAndClose = useCallback(() => {
+    const typed = query.trim();
+    if (allowCreate && typed) {
+      const match = options.find(
+        (option) => option.label.toLowerCase() === typed.toLowerCase(),
+      );
+      if (match) onChange(match.value, match);
+      else onChange(typed, null);
+    }
+    close();
+  }, [allowCreate, close, onChange, options, query]);
+
   const updatePosition = useCallback(() => {
     const input = inputRef.current;
     if (!input) return;
@@ -126,7 +152,7 @@ export default function SearchableSelect({
     const onPointerDown = (event) => {
       if (containerRef.current?.contains(event.target)) return;
       if (listRef.current?.contains(event.target)) return;
-      close();
+      commitAndClose();
     };
     const onReposition = () => updatePosition();
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -137,7 +163,7 @@ export default function SearchableSelect({
       window.removeEventListener("scroll", onReposition, true);
       window.removeEventListener("resize", onReposition);
     };
-  }, [open, close, updatePosition]);
+  }, [open, commitAndClose, updatePosition]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: query drives the reset even though its value isn't read here
   useEffect(() => {
@@ -210,6 +236,13 @@ export default function SearchableSelect({
           onFocus={() => {
             setOpen(true);
             setQuery("");
+          }}
+          onBlur={(event) => {
+            // Not when focus went into the popover — clicking an option blurs
+            // the input before the option's own click handler runs.
+            if (listRef.current?.contains(event.relatedTarget)) return;
+            if (containerRef.current?.contains(event.relatedTarget)) return;
+            commitAndClose();
           }}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}

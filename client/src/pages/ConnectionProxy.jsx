@@ -175,6 +175,7 @@ export default function ConnectionProxy() {
                       : t("proxy.addLabel")}
                   </label>
                   <input
+                    autoComplete="off"
                     id="proxy-url"
                     type="text"
                     dir="ltr"

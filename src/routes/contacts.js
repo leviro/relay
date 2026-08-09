@@ -54,6 +54,7 @@ router.post(
   handleUploadErrors(upload.single("file")),
   contactsController.upload,
 );
+router.get("/validation-status", contactsController.validationStatus);
 router.post("/validate", contactsController.validateSelected);
 router.post("/validate-batch", contactsController.validateBatch);
 router.post("/:id/validate", contactsController.validateSingle);

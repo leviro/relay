@@ -158,6 +158,8 @@ export default {
   },
 
   details: {
+    viewMedia: "View media",
+    openMedia: "Open the attachment",
     title: "Details",
     messageTitle: "Message details",
     copied: "Copied",
@@ -573,7 +575,7 @@ export default {
     timezone: "Timezone",
     deleteOlderThan: "Delete copies older than",
     retentionHint:
-      "days \u2014 0 keeps everything. Only copies this app uploaded are ever deleted.",
+      "In days. 0 keeps everything. Only copies this app uploaded are ever deleted.",
     closeForm: "Close backup form",
     pathVariables: "Path variables",
     pathVariablesHint:
@@ -588,7 +590,6 @@ export default {
   },
 
   calendar: {
-    eyebrow: "Scheduling overview",
     title: "Schedule Calendar",
     subtitle:
       "See every delivery at a glance and inspect a day without leaving the page.",
@@ -1024,6 +1025,12 @@ export default {
   },
 
   dashboard: {
+    noAccount: "No account connected",
+    noNumberYet: "No number yet",
+    successRate: "Success rate",
+    processingNow: "Sending now",
+    totalMessages: "Total messages",
+    nextSend: "Next send",
     loadFailed: "Failed to load dashboard",
     manageSession: "Manage Session",
     pending: "Pending",
@@ -1045,6 +1052,9 @@ export default {
   },
 
   notifications: {
+    pushTest: "Send a test notification",
+    pushTestResult: "Accepted by Firebase for {sent} of {total} devices.",
+    pushTestFailed: "The test could not be sent.",
     title: "Notifications",
     bell: "Notifications",
     bellWithCount: {
@@ -1329,6 +1339,24 @@ export default {
   },
 
   templates: {
+    variableAuto: "Filled in from the recipient automatically.",
+    variableManual:
+      "Not something this app knows \u2014 it needs a column in a bulk-send spreadsheet, or it is sent as written.",
+    variableHint: "Filled in automatically: {variables}",
+    manageCategories: "Manage categories",
+    manageCategoriesHint:
+      "Add the categories you file templates under. Renaming one moves its templates with it; removing one files them back under general.",
+    categoryNamePlaceholder: "Category name",
+    categoryDescriptionPlaceholder: "What goes in it (optional)",
+    categoryCreated: "Category added.",
+    categorySaved: "Category saved.",
+    categoryRemoved: "Category removed.",
+    deleteCategoryTitle: "Remove this category?",
+    deleteCategoryBody: {
+      one: "\u201C{name}\u201D holds 1 template. It will be filed under general.",
+      other:
+        "\u201C{name}\u201D holds {count} templates. They will be filed under general.",
+    },
     subtitle:
       "Reusable messages with dynamic variables, versioned edits and Excel bulk send. Every edit becomes a numbered version a campaign can be pinned to.",
     empty: "No templates yet. Create your first one!",
@@ -1533,6 +1561,14 @@ export default {
   },
 
   queue: {
+    openCampaign: "Open the campaign",
+    campaignProgress: "Sent so far",
+    campaignRecipients: {
+      one: "Campaign · 1 recipient",
+      other: "Campaign · {count} recipients",
+    },
+    filterByStatus: "Filter by status",
+    filterByPlatform: "Filter by platform",
     title: "Message Queue",
     subtitle: "Manage and monitor your message jobs",
     composeNew: "Compose New",
@@ -1921,6 +1957,7 @@ export default {
   },
 
   gallery: {
+    filterByType: "Filter by media type",
     uploaded: {
       one: "Added 1 file to the gallery.",
       other: "Added {count} files to the gallery.",

@@ -7,7 +7,10 @@ import { toUserDto } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { cleanupFile } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
-import { addWorkerCommand } from "../queues/commandQueue.js";
+import {
+  addWorkerCommand,
+  getContactValidationStatus,
+} from "../queues/commandQueue.js";
 import contactsService from "../services/contacts.js";
 import { getChannels as getWaChannels } from "../services/waDirectory.js";
 
@@ -98,6 +101,17 @@ async function queueContactValidation(contactIds, res) {
     message: "Contact validation queued",
   });
 }
+
+/**
+ * GET /contacts/validation-status — is a run in flight, and how far along?
+ *
+ * The page polls this while a run is active and asks once on mount, so a
+ * reload or a dropped socket no longer loses the run.
+ */
+export const validationStatus = async (_req, res) => {
+  const status = await getContactValidationStatus();
+  return res.json({ success: true, data: status });
+};
 
 export const validateSingle = async (req, res) => {
   try {

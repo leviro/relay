@@ -68,6 +68,7 @@ function PollFields({ t, value, set }) {
     <div className="space-y-3">
       <FieldRow label={t("interactive.pollQuestion")}>
         <input
+          autoComplete="off"
           className="input w-full"
           value={value.name ?? ""}
           maxLength={255}
@@ -87,6 +88,7 @@ function PollFields({ t, value, set }) {
               {index + 1}
             </span>
             <input
+              autoComplete="off"
               className="input input-sm flex-1"
               value={option}
               maxLength={100}
@@ -168,6 +170,7 @@ function ButtonFields({ t, value, set }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FieldRow label={t("interactive.header")}>
           <input
+            autoComplete="off"
             className="input input-sm w-full"
             value={value.title ?? ""}
             onChange={(event) => set({ title: event.target.value })}
@@ -175,6 +178,7 @@ function ButtonFields({ t, value, set }) {
         </FieldRow>
         <FieldRow label={t("interactive.footer")}>
           <input
+            autoComplete="off"
             className="input input-sm w-full"
             value={value.footer ?? ""}
             onChange={(event) => set({ footer: event.target.value })}
@@ -204,6 +208,7 @@ function ButtonFields({ t, value, set }) {
                   ))}
                 </select>
                 <input
+                  autoComplete="off"
                   className="input input-sm flex-1"
                   value={button.text ?? ""}
                   maxLength={25}
@@ -239,6 +244,7 @@ function ButtonFields({ t, value, set }) {
                   hint={t("interactive.buttonUrlHint")}
                 >
                   <input
+                    autoComplete="url"
                     className="input input-sm w-full font-mono"
                     dir="ltr"
                     type="url"
@@ -256,6 +262,7 @@ function ButtonFields({ t, value, set }) {
                   hint={t("interactive.buttonCallHint")}
                 >
                   <input
+                    autoComplete="off"
                     className="input input-sm w-full font-mono"
                     dir="ltr"
                     inputMode="tel"
@@ -273,6 +280,7 @@ function ButtonFields({ t, value, set }) {
                   hint={t("interactive.buttonCopyHint")}
                 >
                   <input
+                    autoComplete="off"
                     className="input input-sm w-full font-mono"
                     dir="ltr"
                     value={button.copyCode ?? ""}
@@ -337,6 +345,7 @@ function ListFields({ t, value, set }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FieldRow label={t("interactive.listButton")}>
           <input
+            autoComplete="off"
             className="input input-sm w-full"
             value={value.buttonText ?? ""}
             maxLength={20}
@@ -346,6 +355,7 @@ function ListFields({ t, value, set }) {
         </FieldRow>
         <FieldRow label={t("interactive.footer")}>
           <input
+            autoComplete="off"
             className="input input-sm w-full"
             value={value.footer ?? ""}
             onChange={(event) => set({ footer: event.target.value })}
@@ -361,6 +371,7 @@ function ListFields({ t, value, set }) {
         >
           <div className="mb-2 flex items-center gap-2">
             <input
+              autoComplete="off"
               className="input input-sm flex-1"
               value={section.title ?? ""}
               placeholder={t("interactive.sectionTitle")}
@@ -390,6 +401,7 @@ function ListFields({ t, value, set }) {
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
               <div key={rowIndex} className="flex flex-wrap items-center gap-2">
                 <input
+                  autoComplete="off"
                   className="input input-sm min-w-32 flex-1"
                   value={row.title ?? ""}
                   maxLength={24}
@@ -405,6 +417,7 @@ function ListFields({ t, value, set }) {
                   }
                 />
                 <input
+                  autoComplete="off"
                   className="input input-sm min-w-32 flex-1"
                   value={row.description ?? ""}
                   maxLength={72}

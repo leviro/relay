@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson, isAbortError } from "../lib/api.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import ScrollTabs from "./ScrollTabs.jsx";
 
 const MEDIA_FILTERS = [
   { key: "all", labelKey: "common.all" },
@@ -116,6 +117,7 @@ export default function GalleryPicker({
           <div className="relative flex-1">
             <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
             <input
+              autoComplete="off"
               type="text"
               className="input w-full ps-10"
               placeholder={t("gallery.searchPlaceholder")}
@@ -124,18 +126,16 @@ export default function GalleryPicker({
             />
           </div>
           {!mediaType && (
-            <div className="tabs tabs-box">
-              {MEDIA_FILTERS.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  className={`tab ${filter === entry.key ? "tab-active" : ""}`}
-                  onClick={() => setFilter(entry.key)}
-                >
-                  {t(entry.labelKey)}
-                </button>
-              ))}
-            </div>
+            <ScrollTabs
+              ariaLabel={t("gallery.filterByType")}
+              size="sm"
+              value={filter}
+              onChange={setFilter}
+              items={MEDIA_FILTERS.map((entry) => ({
+                value: entry.key,
+                label: t(entry.labelKey),
+              }))}
+            />
           )}
         </div>
 

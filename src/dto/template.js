@@ -60,6 +60,43 @@ export function toTemplateDto(doc) {
   };
 }
 
+export const TEMPLATE_CATEGORY_FIELDS = [
+  "name",
+  "key",
+  "description",
+  "color",
+  "createdAt",
+  "updatedAt",
+];
+
+export const TEMPLATE_CATEGORY_PROJECTION = projection(
+  TEMPLATE_CATEGORY_FIELDS,
+);
+
+/**
+ * @param {object|null} doc a TemplateCategory, optionally carrying a
+ *   `templateCount` computed by the service
+ * @returns {object|null}
+ */
+export function toTemplateCategoryDto(doc) {
+  if (!doc) return null;
+  return {
+    id: idOf(doc),
+    name: doc.name ?? "",
+    key: doc.key ?? "",
+    description: doc.description ?? "",
+    color: doc.color ?? "primary",
+    // How many templates are filed here. The manage dialog shows it so
+    // deleting a category is an informed choice rather than a surprise.
+    templateCount: num(doc.templateCount),
+    createdAt: iso(doc.createdAt),
+    updatedAt: iso(doc.updatedAt),
+  };
+}
+
+export const toTemplateCategoryDtoList = (docs) =>
+  mapList(docs, toTemplateCategoryDto);
+
 export const TEMPLATE_VERSION_FIELDS = [
   "templateId",
   "version",

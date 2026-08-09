@@ -46,6 +46,8 @@ const TelegramMessageSchema = new Schema(
     text: { type: String },
     caption: { type: String },
     mediaPath: { type: String },
+    // See `MessageQueue.galleryItemIds` — same reason, same field.
+    galleryItemIds: [{ type: String }],
 
     scheduleAt: { type: Date },
     status: {

@@ -16,6 +16,7 @@ import MessagePreview, {
   PreviewHeader,
   PreviewPlatformToggle,
 } from "../components/MessagePreview.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -111,6 +112,20 @@ const MEDIA_TYPE_TABS = [
   { key: "document", icon: "fa-file-alt" },
   { key: "album", icon: "fa-images" },
 ];
+
+/**
+ * The types the "Media" tab stands for. `album` is in `MEDIA_TYPE_TABS` too,
+ * so the group tab has to include it or picking an album would unlight the
+ * very tab whose sub-tabs are on screen.
+ */
+const MEDIA_GROUP_TYPES = MEDIA_TYPE_TABS.map((tab) => tab.key);
+
+/** @see INTERACTIVE_TYPES — kept beside the media icons for the same reason. */
+const INTERACTIVE_ICONS = {
+  poll: "fa-square-poll-vertical",
+  buttons: "fa-hand-pointer",
+  list: "fa-list-ul",
+};
 
 /** Gallery icons for the kinds that have no thumbnail of their own. */
 const GALLERY_TYPE_ICONS = {
@@ -890,44 +905,45 @@ export default function Compose() {
                     {t("compose.step1")}
                   </h2>
 
-                  <div
-                    role="tablist"
-                    className="tabs tabs-box bg-base-200 p-1 mb-1 w-full sm:w-fit"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      className={`tab gap-2 ${sendPlatforms === "whatsapp" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
-                      onClick={() => setSendPlatforms("whatsapp")}
-                    >
-                      <i className="fa-brands fa-whatsapp" />
-                      WhatsApp
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      disabled={telegramBlocked}
-                      title={telegramBlockedReason}
-                      className={`tab gap-2 ${sendPlatforms === "both" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
-                      onClick={() => setSendPlatforms("both")}
-                    >
-                      <i className="fa-brands fa-whatsapp" />
-                      <span>+</span>
-                      <i className="fa-brands fa-telegram" />
-                      {t("compose.both")}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      disabled={telegramBlocked}
-                      title={telegramBlockedReason}
-                      className={`tab gap-2 ${sendPlatforms === "telegram" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
-                      onClick={() => setSendPlatforms("telegram")}
-                    >
-                      <i className="fa-brands fa-telegram" />
-                      Telegram
-                    </button>
-                  </div>
+                  {/* Three tabs, one of which carries two brand marks and a
+                      "+", never fitted a phone: the row wrapped and "Telegram"
+                      was orphaned under a rounded container that still looked
+                      like it belonged to the line above. It scrolls now. */}
+                  <ScrollTabs
+                    ariaLabel={t("compose.step1")}
+                    className="mb-1 bg-base-200"
+                    value={sendPlatforms}
+                    onChange={setSendPlatforms}
+                    items={[
+                      {
+                        value: "whatsapp",
+                        label: "WhatsApp",
+                        icon: "fa-whatsapp",
+                        brand: true,
+                      },
+                      {
+                        value: "both",
+                        label: t("compose.both"),
+                        disabled: telegramBlocked,
+                        title: telegramBlockedReason,
+                        iconNode: (
+                          <span className="flex items-center gap-1">
+                            <i className="fa-brands fa-whatsapp" />
+                            <span aria-hidden="true">+</span>
+                            <i className="fa-brands fa-telegram" />
+                          </span>
+                        ),
+                      },
+                      {
+                        value: "telegram",
+                        label: "Telegram",
+                        icon: "fa-telegram",
+                        brand: true,
+                        disabled: telegramBlocked,
+                        title: telegramBlockedReason,
+                      },
+                    ]}
+                  />
                   {!anyTelegramConnected && (
                     <p className="text-xs text-base-content/50 mb-4">
                       <i className="fa-solid fa-circle-info" />{" "}
@@ -1107,6 +1123,7 @@ export default function Compose() {
                               <div className="flex gap-2">
                                 <div className="flex-1">
                                   <input
+                                    autoComplete="tel"
                                     type="tel"
                                     ref={(el) => {
                                       phoneInputRef.current = el;
@@ -1202,6 +1219,7 @@ export default function Compose() {
                               </div>
                               <div className="flex gap-2">
                                 <input
+                                  autoComplete="off"
                                   type="text"
                                   className="input  w-full font-mono flex-1"
                                   placeholder="e.g. 201000000000@s.whatsapp.net"
@@ -1306,41 +1324,32 @@ export default function Compose() {
                           <i className="fa-brands fa-telegram text-primary" />
                           {t("campaign.sendFrom")}
                         </span>
-                        <div
-                          role="tablist"
-                          className="tabs tabs-box bg-base-200 w-full sm:w-fit"
-                        >
-                          {TELEGRAM_IDENTITIES.map((entry) => {
+                        <ScrollTabs
+                          ariaLabel={t("campaign.sendFrom")}
+                          className="bg-base-200"
+                          value={telegramIdentity}
+                          onChange={(key) => {
+                            setTelegramIdentity(key);
+                            setTelegramChatId("");
+                          }}
+                          items={TELEGRAM_IDENTITIES.map((entry) => {
                             const available =
                               entry.key === "personal"
                                 ? telegramPersonalConnected
                                 : telegramConnected;
-                            return (
-                              <button
-                                key={entry.key}
-                                type="button"
-                                role="tab"
-                                aria-selected={telegramIdentity === entry.key}
-                                disabled={!available}
-                                title={
-                                  available
-                                    ? t(entry.hintKey)
-                                    : t("compose.identityNotConnected", {
-                                        identity: t(entry.labelKey),
-                                      })
-                                }
-                                className={`tab gap-2 ${telegramIdentity === entry.key ? "tab-active" : ""}`}
-                                onClick={() => {
-                                  setTelegramIdentity(entry.key);
-                                  setTelegramChatId("");
-                                }}
-                              >
-                                <i className={`fa-solid ${entry.icon}`} />
-                                {t(entry.labelKey)}
-                              </button>
-                            );
+                            return {
+                              value: entry.key,
+                              label: t(entry.labelKey),
+                              icon: entry.icon,
+                              disabled: !available,
+                              title: available
+                                ? t(entry.hintKey)
+                                : t("compose.identityNotConnected", {
+                                    identity: t(entry.labelKey),
+                                  }),
+                            };
                           })}
-                        </div>
+                        />
                         <p className="mt-1 text-xs text-base-content/50">
                           {t(
                             TELEGRAM_IDENTITIES.find(
@@ -1430,103 +1439,80 @@ export default function Compose() {
                     </ActionMenu>
                   </div>
 
-                  <div
-                    role="tablist"
-                    className="tabs tabs-box bg-base-200 p-1 mb-4"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      className={`tab transition-all duration-300 gap-2 ${messageType === "text" ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
-                      onClick={() => setMsgType("text")}
-                    >
-                      <i className="fa-solid fa-font" />
-                      {t("messageType.text")}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      className={`tab transition-all duration-300 gap-2 ${["image", "video", "audio", "document"].includes(messageType) ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
-                      onClick={() => setMsgType("image")}
-                    >
-                      <i className="fa-solid fa-photo-film" />
-                      {t("compose.media")}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      className={`tab transition-all duration-300 gap-2 ${INTERACTIVE_TYPES.includes(messageType) ? "tab-active bg-base-100 shadow-sm text-primary" : ""}`}
-                      onClick={() => setMsgType("poll")}
-                    >
-                      <i className="fa-solid fa-square-poll-vertical" />
-                      {t("compose.interactive")}
-                    </button>
-                  </div>
+                  <ScrollTabs
+                    ariaLabel={t("compose.step2")}
+                    className="mb-4 bg-base-200"
+                    // The three tabs are groups, not types: "Media" stays lit
+                    // for any of image/video/audio/document, and "Interactive"
+                    // for any of poll/buttons/list.
+                    value={
+                      MEDIA_GROUP_TYPES.includes(messageType)
+                        ? "image"
+                        : INTERACTIVE_TYPES.includes(messageType)
+                          ? "poll"
+                          : "text"
+                    }
+                    onChange={setMsgType}
+                    items={[
+                      {
+                        value: "text",
+                        label: t("messageType.text"),
+                        icon: "fa-font",
+                      },
+                      {
+                        value: "image",
+                        label: t("compose.media"),
+                        icon: "fa-photo-film",
+                      },
+                      {
+                        value: "poll",
+                        label: t("compose.interactive"),
+                        icon: "fa-square-poll-vertical",
+                      },
+                    ]}
+                  />
 
                   {INTERACTIVE_TYPES.includes(messageType) && (
-                    <div className="mb-4 flex flex-wrap gap-2">
-                      {INTERACTIVE_TYPES.map((kind) => {
+                    <ScrollTabs
+                      ariaLabel={t("compose.interactive")}
+                      size="sm"
+                      className="mb-4"
+                      value={messageType}
+                      onChange={setMsgType}
+                      items={INTERACTIVE_TYPES.map((kind) => {
                         const reason = unsupportedReason(kind, capability);
-                        return (
-                          <span
-                            key={kind}
-                            className={reason ? "tooltip" : undefined}
-                            data-tip={reason ? t(reason.key) : undefined}
-                          >
-                            <button
-                              type="button"
-                              disabled={Boolean(reason)}
-                              className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === kind ? "btn-neutral" : "btn-ghost"} ${reason ? "btn-disabled opacity-40" : ""}`}
-                              onClick={() => setMsgType(kind)}
-                            >
-                              <i
-                                className={`fa-solid ${
-                                  kind === "poll"
-                                    ? "fa-square-poll-vertical"
-                                    : kind === "buttons"
-                                      ? "fa-hand-pointer"
-                                      : "fa-list-ul"
-                                }`}
-                              />
-                              {t(`messageType.${kind}`)}
-                            </button>
-                          </span>
-                        );
+                        return {
+                          value: kind,
+                          label: t(`messageType.${kind}`),
+                          icon: INTERACTIVE_ICONS[kind],
+                          disabled: Boolean(reason),
+                          tooltip: reason ? t(reason.key) : undefined,
+                        };
                       })}
-                    </div>
+                    />
                   )}
 
-                  {["image", "video", "audio", "document"].includes(
-                    messageType,
-                  ) && (
-                    <div className="flex gap-2 mb-4 flex-wrap">
-                      {MEDIA_TYPE_TABS.map((entry) => {
+                  {MEDIA_GROUP_TYPES.includes(messageType) && (
+                    <ScrollTabs
+                      ariaLabel={t("compose.media")}
+                      size="sm"
+                      className="mb-4"
+                      value={messageType}
+                      onChange={(kind) => {
+                        setMessageType(kind);
+                        clearAllMedia();
+                      }}
+                      items={MEDIA_TYPE_TABS.map((entry) => {
                         const reason = unsupportedReason(entry.key, capability);
-                        return (
-                          <span
-                            key={entry.key}
-                            // The tooltip lives on a wrapper because a disabled
-                            // button fires no pointer events, so a title on the
-                            // button itself would never show.
-                            className={reason ? "tooltip" : undefined}
-                            data-tip={reason ? t(reason.key) : undefined}
-                          >
-                            <button
-                              type="button"
-                              disabled={Boolean(reason)}
-                              className={`btn btn-sm gap-2 transition-all duration-200 ${messageType === entry.key ? "btn-neutral" : "btn-ghost"} ${reason ? "btn-disabled opacity-40" : ""}`}
-                              onClick={() => {
-                                setMessageType(entry.key);
-                                clearAllMedia();
-                              }}
-                            >
-                              <i className={`fa-solid ${entry.icon}`} />
-                              {t(`messageType.${entry.key}`)}
-                            </button>
-                          </span>
-                        );
+                        return {
+                          value: entry.key,
+                          label: t(`messageType.${entry.key}`),
+                          icon: entry.icon,
+                          disabled: Boolean(reason),
+                          tooltip: reason ? t(reason.key) : undefined,
+                        };
                       })}
-                    </div>
+                    />
                   )}
 
                   <div className="relative min-h-[200px]">
@@ -1800,7 +1786,14 @@ export default function Compose() {
 
                         {messageType === "audio" && targetType !== "status" && (
                           <div className="form-control mt-4">
-                            <label className="label cursor-pointer justify-start gap-3 p-3 border rounded-lg bg-base-100 w-fit">
+                            <label className="label flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border bg-base-100 p-3 sm:w-fit">
+                              <span className="flex items-center gap-2">
+                                <i
+                                  className="fa-solid fa-microphone"
+                                  aria-hidden="true"
+                                />
+                                {t("compose.sendAsVoiceNote")}
+                              </span>
                               <input
                                 type="checkbox"
                                 className="toggle toggle-success"
@@ -1809,10 +1802,6 @@ export default function Compose() {
                                   setPtt(event.target.checked)
                                 }
                               />
-                              <span className=" flex items-center gap-2">
-                                <i className="fa-solid fa-microphone" />
-                                {t("compose.sendAsVoiceNote")}
-                              </span>
                             </label>
                           </div>
                         )}
@@ -1836,24 +1825,27 @@ export default function Compose() {
 
               <div className="card bg-base-100 shadow-xl mt-6 card-hover animate-fade-in-up">
                 <div className="card-body gap-4">
-                  <div className="flex items-center justify-between">
-                    <label className="label cursor-pointer p-0 gap-2">
-                      <input
-                        type="checkbox"
-                        className="toggle toggle-primary toggle-sm"
-                        checked={isScheduled}
-                        onChange={(event) => {
-                          setIsScheduled(event.target.checked);
-                          if (event.target.checked && !scheduleAt)
-                            setScheduleAt(defaultScheduleTime());
-                        }}
-                      />
-                      <span className="font-semibold flex items-center gap-2">
-                        <i className="fa-solid fa-clock" />
-                        {t("compose.scheduleLater")}
-                      </span>
-                    </label>
-                  </div>
+                  {/* Switch at the trailing end, label first — the way every
+                      settings row in this app and on the phone itself reads.
+                      `justify-between` on the label (not on a wrapper around
+                      it) is what puts it there and keeps the whole row
+                      clickable. */}
+                  <label className="label flex w-full cursor-pointer items-center justify-between gap-3 p-0">
+                    <span className="flex items-center gap-2 font-semibold">
+                      <i className="fa-solid fa-clock" aria-hidden="true" />
+                      {t("compose.scheduleLater")}
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="toggle toggle-primary toggle-sm"
+                      checked={isScheduled}
+                      onChange={(event) => {
+                        setIsScheduled(event.target.checked);
+                        if (event.target.checked && !scheduleAt)
+                          setScheduleAt(defaultScheduleTime());
+                      }}
+                    />
+                  </label>
 
                   {isScheduled && (
                     <div className="space-y-4 rounded-lg bg-base-200/50 p-4">
@@ -1865,6 +1857,7 @@ export default function Compose() {
                           </span>
                         </label>
                         <input
+                          autoComplete="off"
                           id="field-2"
                           type="datetime-local"
                           className="input  w-full"

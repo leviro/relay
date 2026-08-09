@@ -316,6 +316,148 @@ something (the personal-chats table selects the send target; the log-file list
 selects the file) keep that behaviour and get no dialog. When adding a table,
 use the kit; do not hand-roll another `<dialog>`.
 
+### Tab strips scroll; they never wrap
+
+Every filter/segment row goes through
+[client/src/components/ScrollTabs.jsx](client/src/components/ScrollTabs.jsx) —
+one `role="tablist"`, `flex-nowrap`, `overflow-x-auto`, scrollbar hidden, the
+active tab scrolled into view (including on first render, so a filter restored
+from the URL is not off-screen).
+
+A `flex-wrap` row of buttons is what it replaced, and wrapping is the bug: the
+Queue's six statuses took three lines and pushed the table they filter below
+the fold, and a wrapped `tabs-box` drew its rounded container around a
+two-line block so the selected tab stopped looking like part of the row. Do
+not hand-roll another `tabs tabs-box` — add the strip to `ScrollTabs`.
+
+`hideLabelsBelow` is for strips whose icons carry the meaning alone (the
+gallery's five kinds). The label stays in the accessible name either way, so
+no tab is ever icon-only to a screen reader. `tooltip` exists because a
+disabled button fires no pointer events, so the reason a type is unavailable
+has to hang off a wrapper rather than a `title`.
+
+The dashboard header shows **no page title**. Every page opens with its own
+heading, and on a phone that bar is too narrow to spend on a repeat; the route
+survives as an `sr-only` `<h1>`.
+
+### `{{name}}` is answered where the recipient is known
+
+[src/lib/messageVariables.js](src/lib/messageVariables.js) fills `{{name}}`,
+`{{first_name}}`, `{{phone}}` and `{{jid}}` at **queue time**, in
+`handleCompose` for a single target and in `createCampaign` for a fan-out
+(which writes `personalizedText` per recipient — the field the spreadsheet
+path already used and the worker already prefers). Before this, only the
+spreadsheet path substituted anything, so a template loaded into Compose
+delivered the literal braces.
+
+It differs from `templatesService.applyVariables` in one way that matters:
+**an unknown placeholder is left as written**. On the spreadsheet path the
+columns define the complete variable set, so an unmatched one is a typo worth
+erasing; in Compose there is no such contract, and deleting text the operator
+wrote is worse than showing them that `{{discount}}` is not something this app
+knows. The template editor marks which placeholders are auto-filled.
+
+Note the matcher is two regexes: `RegExp.test` on a `/g` pattern advances
+`lastIndex`, so one shared regex would have made `hasMessageVariables` return
+alternating answers and skip substitution on every other send.
+
+### Template categories are a list, not a side effect
+
+[src/models/TemplateCategory.js](src/models/TemplateCategory.js) plus
+[src/services/templateCategories.js](src/services/templateCategories.js).
+Templates still store the category **by name**, not by id, so a template whose
+category was deleted keeps working and keeps showing what it was filed under.
+Listing merges the curated collection with the names templates are actually
+using, so introducing the collection did not empty anybody's picker. Renaming
+rewrites the templates filed under it in the same operation — the name is the
+link, so a rename that skipped them would orphan every one; deleting files them
+back under `general`.
+
+### Contact validation state does not live in events alone
+
+A published Socket.IO event only reaches a browser connected at that moment, so
+a reload, a navigation or a silently dropped socket used to lose the run —
+which is what "I have to refresh to see the result" was. The processor now also
+records progress on the BullMQ job, `GET /api/contacts/validation-status`
+reports it, and the page asks on mount, polls while a run is active, and
+re-reads the contact list when one ends.
+
+### Autofill hints are not optional
+
+Android's autofill service offers whatever it can when a field gives it no
+hint — focusing "Group Name" raised the keyboard's password/credit-card strip.
+Every `<input>` in the SPA carries an `autoComplete`, and
+`tests/inputAutofill.test.js` fails the build if one does not. Only the login
+form and the sudo-password prompt use a real credential token; a bot token or
+an S3 secret in a masked field is not a website password, and inviting the
+browser to save it under this origin is worse than the masking is worth.
+
+### FCM: `fcm_options.link` must be absolute https
+
+The field cannot take the app's own relative links (`/queue`, `/`) — FCM
+rejects the whole message with a 400, and since push is fire-and-forget the
+rejection only ever reached a log line. That is what "push is set up, two
+devices registered, nothing arrives" was.
+[src/services/pushFcm.js](src/services/pushFcm.js) now resolves it against
+`config.appBaseUrl` and **omits the field** when the result is not https
+(a `localhost` dev server), which is safe because the click is routed from
+`data.link` by the service worker anyway.
+
+Because every other push call is deliberately silent, `POST
+/api/notifications/push/test` is the only path that reports a result — token
+count, accepted count, and Google's own `errorCode` for the rest. Without it a
+misconfiguration is indistinguishable from a working setup.
+
+### Campaigns are rows in the queue views too — one row each
+
+Campaign sends never create MessageQueue documents (they go straight into
+BullMQ as `campaign-batch` jobs), so the Queue, Scheduled and dashboard views,
+which all read MessageQueue, showed nothing at all for them — a campaign
+looked like it had been dropped. `toCampaignJobDto`
+([src/dto/job.js](src/dto/job.js)) shapes a campaign like a job row so those
+views can list it unchanged.
+
+**One row per campaign, not one per recipient**, for exactly the reason a
+recurring schedule is one row: projecting a 5,000-recipient campaign into the
+queue would bury every other message, and the per-recipient state already has
+a home on the campaign's own screen. The row links there, and offers none of
+the per-message verbs — cancelling or editing "a campaign" from a queue row
+would address the wrong thing.
+
+The status mapping runs both ways: `CAMPAIGN_STATUS` in the DTO (campaign
+state → job status) and `CAMPAIGN_STATES_BY_JOB_STATUS` in
+[src/services/queue.js](src/services/queue.js) (the filter's inverse). A
+campaign only counts as `scheduled` while its start time is still in the
+future, or a queued one would appear under two filters at once.
+
+### Toasts live in the top layer
+
+A `<dialog>` opened with `showModal()` is promoted to the browser's top layer,
+above every stacking context — so no `z-index` could put a toast over an open
+modal, and every error raised while a dialog was open was painted underneath
+it. The stack is therefore a `popover` (`.toast-stack` in
+`public/css/input.css`), the other thing the browser promotes, opened whenever
+there is something to show. It sits at the **top** of the viewport, where the
+dialog it refers to already has the operator's eye. Where popovers are
+unsupported it renders as an ordinary fixed element — below a modal, but not
+lost.
+
+### Naming a job's recipient
+
+[client/src/lib/recipientIdentity.js](client/src/lib/recipientIdentity.js) is
+the only place that decides. `recipient_phone` is the JID's **local part**
+(`services/recipientDirectory.js`), so for a group, channel or newsletter it is
+an 18-digit id, not a number — printing it under the label "Phone", as the
+details dialog did, is the app asserting something false about the recipient.
+A name shows with the number beside it; an unnamed recipient shows the number,
+or the chat id when there is no number. Never "Unknown" above an identifier the
+row already has.
+
+A job also records `galleryItemIds` — which gallery originals its media was
+copied from. The queue deletes a message's media once it is delivered, so that
+id is the only surviving handle on what was actually sent, and it is what lets
+the details dialog still show the picture.
+
 ### Recurring schedules: one row, not fifty
 
 `getUpcomingScheduled()` returns **one row per schedule** and attaches
@@ -366,9 +508,13 @@ from `direct_path` with Baileys' own `getUrlFromDirectPath`.
 
 Sent as a bare file, a video reaches Telegram as `duration: 0, w: 1, h: 1` and
 the recipient sees a grey box with a download arrow — Telegram will not generate
-a preview for something declared one pixel wide. ffmpeg is not installed, so
+a preview for something declared one pixel wide.
 [src/lib/videoMeta.js](src/lib/videoMeta.js) reads `mvhd` and `tkhd` out of the
-MP4 container directly. Both send paths pass the result through, and both mark
+MP4 container directly rather than shelling out. ffmpeg **is** in the container
+image (the Dockerfile installs it and asserts it at build time, because
+`lib/audioConverter.js` needs it for voice notes), but a send path that would
+break outside Docker — a bare `npm start` on a machine without it — is not
+worth the dependency when the header parse is twenty lines. Both send paths pass the result through, and both mark
 the clip streamable. Note the spelling trap: `sendMessage` takes
 **`supportStreaming`** and forwards it to `sendFile`'s `supportsStreaming`; the
 extra "s" is a silent no-op.

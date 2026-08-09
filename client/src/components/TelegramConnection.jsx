@@ -297,6 +297,7 @@ export default function TelegramConnection() {
             {!userStatus.pending && passwordHint === null && (
               <form onSubmit={startUserLogin} className="space-y-3">
                 <input
+                  autoComplete="tel"
                   type="tel"
                   className="input w-full"
                   placeholder="+201234567890"
@@ -326,6 +327,7 @@ export default function TelegramConnection() {
                   </span>
                 </p>
                 <input
+                  autoComplete="off"
                   type="text"
                   inputMode="numeric"
                   className="input w-full font-mono"
@@ -368,6 +370,7 @@ export default function TelegramConnection() {
                     : ""}
                 </p>
                 <input
+                  autoComplete="off"
                   type="password"
                   className="input w-full"
                   placeholder={t("telegramConnect.twoFactorPassword")}
@@ -410,6 +413,7 @@ export default function TelegramConnection() {
               {t("telegramConnect.dialogBodyAfter")}
             </p>
             <input
+              autoComplete="off"
               type="password"
               className="input w-full font-mono"
               placeholder="123456789:AA…"

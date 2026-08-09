@@ -28,6 +28,10 @@ import {
 } from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
+import {
+  hasMessageVariables,
+  renderForRecipient,
+} from "../lib/messageVariables.js";
 import { normalizeProxyUrl, proxyUrlError } from "../lib/proxyUrl.js";
 import {
   sendError,
@@ -57,7 +61,6 @@ import {
   cancelJob,
   deleteJob,
   getJobRecord,
-  getQueueStats,
   getUnifiedJobs,
   getUnifiedQueueStats,
   markStatusDeleted,
@@ -114,7 +117,9 @@ export async function showDashboard(req, res) {
   const state = getConnectionState();
   // Independent reads — issued together rather than one after the other.
   const [stats, upcoming] = await Promise.all([
-    getQueueStats(),
+    // The unified counts, so the home page includes Telegram sends and
+    // campaigns rather than only the WhatsApp queue.
+    getUnifiedQueueStats(),
     getUpcomingScheduled(5),
   ]);
 
@@ -161,7 +166,7 @@ export async function showCompose(req, res) {
     telegramUserChats,
   ] = await Promise.all([
     getContacts(),
-    getGroups(),
+    getGroups({ sendableOnly: true }),
     // Filtered in MongoDB — only channels the account can post to are usable
     // here, and their avatars are fetched separately by URL.
     getChannels({ sendableOnly: true }),
@@ -192,8 +197,9 @@ export async function showCompose(req, res) {
     return true;
   });
 
-  // Filter groups to only those where user can send messages
-  const groups = allGroups.filter((group) => group.canSend !== false);
+  // Already filtered in MongoDB by `sendableOnly` — kept as a name so the
+  // response shape below is unchanged.
+  const groups = allGroups;
 
   res.json({
     success: true,
@@ -241,7 +247,7 @@ export async function handleCompose(req, res) {
   const uploadedPaths = (req.files || []).map((file) => file.path);
   // Media the message will actually send: freshly uploaded files plus copies
   // of any gallery items the user picked. Filled in below.
-  let mediaPaths = [...uploadedPaths];
+  const mediaPaths = [...uploadedPaths];
   const claimedPaths = new Set();
   const cleanupUnclaimedUploads = () => {
     cleanupFiles(mediaPaths.filter((filePath) => !claimedPaths.has(filePath)));
@@ -252,8 +258,6 @@ export async function handleCompose(req, res) {
       targetType,
       target,
       messageType,
-      text,
-      caption,
       scheduleAt,
       recurrence,
       ptt,
@@ -267,6 +271,9 @@ export async function handleCompose(req, res) {
       telegramChatId,
       telegramIdentity = "bot",
     } = req.body;
+    // Rebound below once the recipient is known, so `{{name}}` is answered
+    // before either destination sees the message.
+    let { text, caption } = req.body;
 
     // Telegram is an independent destination picked directly in Compose (its
     // own chat picker), not derived from the WhatsApp target or any
@@ -290,11 +297,25 @@ export async function handleCompose(req, res) {
     // Gallery picks are copied into uploads/ rather than sent from their
     // original path, so the post-send cleanup removes the copy and leaves the
     // saved original in place.
+    // Which copy came from which gallery item. The copies are deleted once the
+    // message is delivered, so this map is what lets a delivered job still
+    // point at the original the operator can look at.
+    const galleryItemByPath = new Map();
     const galleryIds = parseGalleryIds(galleryItemIds);
     if (galleryIds.length > 0) {
-      const { materializeForSend } = await import("../services/gallery.js");
-      mediaPaths = [...mediaPaths, ...(await materializeForSend(galleryIds))];
+      const { materializeForSendDetailed } = await import(
+        "../services/gallery.js"
+      );
+      const copies = await materializeForSendDetailed(galleryIds);
+      for (const copy of copies) {
+        galleryItemByPath.set(copy.path, copy.galleryItemId);
+        mediaPaths.push(copy.path);
+      }
     }
+
+    /** @param {string[]} paths @returns {string[]} the gallery ids among them */
+    const galleryIdsFor = (paths) =>
+      paths.map((file) => galleryItemByPath.get(file)).filter(Boolean);
 
     if (wantsTelegram && !telegramChatId) {
       cleanupUnclaimedUploads();
@@ -397,6 +418,7 @@ export async function handleCompose(req, res) {
           text,
           caption,
           mediaPaths,
+          galleryItemByPath,
           interactive: interactivePayload,
           scheduleAt: scheduleAt || null,
         });
@@ -466,6 +488,7 @@ export async function handleCompose(req, res) {
             text,
             caption,
             mediaPaths,
+            galleryItemByPath,
             scheduleAt: scheduleAt || null,
           })
         : null;
@@ -520,6 +543,7 @@ export async function handleCompose(req, res) {
             text,
             caption,
             mediaPaths,
+            galleryItemByPath,
             scheduleAt: scheduleAt || null,
           })
         : null;
@@ -562,6 +586,26 @@ export async function handleCompose(req, res) {
     if (!normalizedJid) {
       cleanupUnclaimedUploads();
       return sendError(res, "Invalid target", 400);
+    }
+
+    // `{{name}}` and friends are answered here, where the recipient is known,
+    // rather than being delivered as literal braces. Resolved once and reused
+    // by both destinations so WhatsApp and Telegram receive the same words.
+    if (hasMessageVariables(text, caption)) {
+      const { getRecipientNameMap, recipientPhone } = await import(
+        "../services/recipientDirectory.js"
+      );
+      const names = await getRecipientNameMap([normalizedJid]);
+      const rendered = renderForRecipient(
+        { text, caption },
+        {
+          name: names.get(normalizedJid) ?? null,
+          phone: recipientPhone(normalizedJid),
+          jid: normalizedJid,
+        },
+      );
+      text = rendered.text;
+      caption = rendered.caption;
     }
 
     const supportedTypes = new Set([
@@ -648,6 +692,7 @@ export async function handleCompose(req, res) {
         jid: normalizedJid,
         type: "album",
         mediaPaths,
+        galleryItemIds: galleryIdsFor(mediaPaths),
         caption: caption || "",
         scheduleAt: scheduleAt || null,
         recurrence: recurrence || null,
@@ -694,6 +739,7 @@ export async function handleCompose(req, res) {
         type: messageType,
         text: messageType === "text" ? text : null,
         mediaPath,
+        galleryItemIds: galleryIdsFor(mediaPath ? [mediaPath] : []),
         caption: ["image", "video", "document"].includes(messageType)
           ? caption || text
           : null,
@@ -779,6 +825,8 @@ async function sendTelegramForCompose({
   text,
   caption,
   mediaPaths,
+  // path → gallery item id, for the same reason the WhatsApp side carries it.
+  galleryItemByPath = new Map(),
   interactive = null,
   scheduleAt,
   duplicateMedia = false,
@@ -821,6 +869,7 @@ async function sendTelegramForCompose({
     const path_ = duplicateMedia
       ? await duplicateForTelegram(mediaPath)
       : mediaPath;
+    const galleryItemId = galleryItemByPath.get(mediaPath);
     messages.push(
       await addTelegramMessage({
         chatId,
@@ -828,6 +877,7 @@ async function sendTelegramForCompose({
         type: messageType,
         caption: effectiveCaption,
         mediaPath: path_,
+        galleryItemIds: galleryItemId ? [galleryItemId] : [],
         scheduleAt,
         source: "dashboard",
       }),

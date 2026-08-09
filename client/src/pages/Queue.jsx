@@ -18,6 +18,7 @@ import MessagePreview, {
   PreviewPlatformToggle,
 } from "../components/MessagePreview.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { isInteractiveComplete } from "../lib/interactive.js";
+import { recipientIdentity } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
 
 const FILTERS = [
@@ -344,35 +346,35 @@ export default function Queue() {
           ))}
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-3">
-          {FILTERS.map((filter) => (
-            <button
-              type="button"
-              key={filter}
-              className={`btn btn-sm gap-2 ${status === filter ? "btn-primary" : "btn-ghost"}`}
-              onClick={() => setFilter(filter)}
-            >
-              <i className={`fa-solid ${FILTER_ICONS[filter]}`} />
-              {filter === "all" ? t("common.all") : t(`jobStatus.${filter}`)}
-            </button>
-          ))}
-        </div>
+        {/* Six statuses wrapped onto three lines on a phone and pushed the
+            table they filter off the screen. One scrolling row instead. */}
+        <ScrollTabs
+          ariaLabel={t("queue.filterByStatus")}
+          size="sm"
+          className="mb-2"
+          value={status}
+          onChange={setFilter}
+          items={FILTERS.map((filter) => ({
+            value: filter,
+            icon: `${FILTER_ICONS[filter]}`,
+            label:
+              filter === "all" ? t("common.all") : t(`jobStatus.${filter}`),
+          }))}
+        />
 
-        <div className="flex flex-wrap gap-2 mb-6">
-          {PLATFORM_FILTERS.map((entry) => (
-            <button
-              type="button"
-              key={entry.key}
-              className={`btn btn-xs gap-1.5 ${platform === entry.key ? "btn-primary" : "btn-ghost"}`}
-              onClick={() => setPlatformFilter(entry.key)}
-            >
-              <i
-                className={`${entry.brand ? "fa-brands" : "fa-solid"} ${entry.icon}`}
-              />
-              {entry.label ?? t(entry.labelKey)}
-            </button>
-          ))}
-        </div>
+        <ScrollTabs
+          ariaLabel={t("queue.filterByPlatform")}
+          size="xs"
+          className="mb-4"
+          value={platform}
+          onChange={setPlatformFilter}
+          items={PLATFORM_FILTERS.map((entry) => ({
+            value: entry.key,
+            icon: entry.icon,
+            brand: entry.brand,
+            label: entry.label ?? t(entry.labelKey),
+          }))}
+        />
 
         {error && (
           <div className="alert alert-error mb-6">
@@ -527,6 +529,7 @@ export default function Queue() {
                 <span>{t("queue.newScheduleTime")}</span>
               </label>
               <input
+                autoComplete="off"
                 id="new-schedule-time"
                 type="datetime-local"
                 className="input "
@@ -654,6 +657,7 @@ function JobRow({
 }) {
   const { t } = useTranslation();
   const revision = job.revision || {};
+  const identity = recipientIdentity(job);
 
   return (
     <>
@@ -673,11 +677,28 @@ function JobRow({
                 className={`fa-brands ${job.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs shrink-0`}
                 title={job.platform === "telegram" ? "Telegram" : "WhatsApp"}
               />
-              {job.recipient_name || t("common.unknown")}
+              {identity.primary || t("common.unknown")}
             </span>
-            <span className="text-xs text-base-content/60">
-              {job.recipient_phone}
-            </span>
+            {/* A campaign row stands for many sends, so it shows how many
+                rather than a recipient it does not have, and links to the
+                page that owns it. */}
+            {job.campaign ? (
+              <Link
+                to={`/campaign/${job.campaignId}`}
+                className="link link-hover text-xs text-base-content/60"
+              >
+                <i className="fa-solid fa-bullhorn me-1" />
+                {t("queue.campaignRecipients", {
+                  count: job.totalRecipients,
+                })}
+              </Link>
+            ) : (
+              identity.secondary && (
+                <span className="text-xs text-base-content/60" dir="ltr">
+                  {identity.secondary}
+                </span>
+              )
+            )}
           </div>
         </td>
         <td>
@@ -697,7 +718,11 @@ function JobRow({
           </div>
         </td>
         <td className="hidden lg:table-cell">
-          {job.source === "api" ? (
+          {job.source === "campaign" ? (
+            <span className="badge badge-accent badge-sm gap-1">
+              <i className="fa-solid fa-bullhorn" /> {t("nav.campaigns")}
+            </span>
+          ) : job.source === "api" ? (
             <span className="badge badge-info badge-sm gap-1">
               <i className="fa-solid fa-code" /> API
             </span>
@@ -745,7 +770,18 @@ function JobRow({
         </td>
         <td className="text-end">
           <ActionMenu label={t("queue.rowActions", { id: job.job_id })}>
-            {["pending", "scheduled"].includes(job.status) && (
+            {/* A campaign row stands for many sends: cancelling or rescheduling
+                "it" is a campaign operation, and the campaign page is where
+                those verbs live and where the per-recipient state is. */}
+            {job.campaign && (
+              <li>
+                <Link to={`/campaign/${job.campaignId}`} className="gap-2">
+                  <i className="fa-solid fa-bullhorn text-accent" />
+                  {t("queue.openCampaign")}
+                </Link>
+              </li>
+            )}
+            {!job.campaign && ["pending", "scheduled"].includes(job.status) && (
               <>
                 <li>
                   <button type="button" className="gap-2" onClick={onCancel}>
@@ -815,7 +851,7 @@ function JobRow({
                 </button>
               </li>
             )}
-            {onDelete && (
+            {onDelete && !job.campaign && (
               <li>
                 <button
                   type="button"

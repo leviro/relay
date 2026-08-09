@@ -15,6 +15,7 @@ import {
 import JobDetails from "../components/JobDetails.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
@@ -538,19 +539,17 @@ export default function Telegram() {
           </div>
         )}
 
-        <div className="tabs tabs-box mb-4">
-          {TABS.map((entry) => (
-            <button
-              key={entry.key}
-              type="button"
-              className={`tab gap-2 ${tab === entry.key ? "tab-active" : ""}`}
-              onClick={() => setTab(entry.key)}
-            >
-              <i className={`fa-solid ${entry.icon}`} />
-              {t(entry.labelKey)}
-            </button>
-          ))}
-        </div>
+        <ScrollTabs
+          ariaLabel={t("nav.telegram")}
+          className="mb-4"
+          value={tab}
+          onChange={setTab}
+          items={TABS.map((entry) => ({
+            value: entry.key,
+            label: t(entry.labelKey),
+            icon: entry.icon,
+          }))}
+        />
 
         {tab === "compose" && (
           <div className="card border border-base-200 bg-base-100 shadow">
@@ -590,10 +589,15 @@ export default function Telegram() {
                 />
 
                 <div className="flex flex-wrap items-center gap-3">
-                  <label className="label cursor-pointer justify-start gap-2">
+                  {/* Same control as Compose's, so the same shape: label
+                      first, switch at the trailing end. */}
+                  <label className="label flex cursor-pointer items-center justify-between gap-3">
+                    <span className="text-sm">
+                      {t("telegram.scheduleLater")}
+                    </span>
                     <input
                       type="checkbox"
-                      className="checkbox checkbox-sm"
+                      className="toggle toggle-primary toggle-sm"
                       checked={isScheduled}
                       onChange={(event) => {
                         setIsScheduled(event.target.checked);
@@ -602,12 +606,10 @@ export default function Telegram() {
                         }
                       }}
                     />
-                    <span className="text-sm">
-                      {t("telegram.scheduleLater")}
-                    </span>
                   </label>
                   {isScheduled && (
                     <input
+                      autoComplete="off"
                       type="datetime-local"
                       className="input"
                       value={composeSchedule}
@@ -631,9 +633,12 @@ export default function Telegram() {
                   </div>
                 )}
 
+                {/* Full width: it is the form's only action, and a
+                    half-width button floating at the start of a wide card
+                    reads as one option among several. */}
                 <button
                   type="submit"
-                  className="btn btn-info gap-2"
+                  className="btn btn-info w-full gap-2"
                   disabled={busy || !connected || !composeChat || !composeText}
                 >
                   {busy && (
@@ -1043,6 +1048,7 @@ export default function Telegram() {
                 {t("telegram.addChatHint")}
               </p>
               <input
+                autoComplete="off"
                 className="input w-full"
                 placeholder="@mychannel or -1001234567890"
                 value={chatIdentifier}
@@ -1141,6 +1147,7 @@ export default function Telegram() {
               </div>
 
               <input
+                autoComplete="off"
                 className="input w-full"
                 placeholder={t("telegram.notePlaceholder")}
                 value={linkForm.note}

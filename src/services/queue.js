@@ -7,7 +7,9 @@
 
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import {
+  CAMPAIGN_JOB_PROJECTION,
   JOB_PROJECTION,
+  toCampaignJobDtoList,
   toJobDto,
   toJobDtoList,
   toTelegramJobDtoList,
@@ -19,6 +21,7 @@ import { cleanupFiles } from "../lib/fileCleanup.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { getNextOccurrence, normalizeRecurrence } from "../lib/recurrence.js";
+import { Campaign } from "../models/Campaign.js";
 import { MessageQueue } from "../models/MessageQueue.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
@@ -69,6 +72,7 @@ export async function addJob({
   mediaPath = null,
   mediaPaths = [],
   mediaUrl = null,
+  galleryItemIds = [],
   caption = null,
   interactive = null,
   scheduleAt = null,
@@ -96,6 +100,7 @@ export async function addJob({
     jobId,
     jid: normalizedJid,
     type,
+    galleryItemIds,
     text,
     mediaPath,
     mediaPaths,
@@ -175,6 +180,77 @@ export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
 }
 
 /**
+ * Campaign lifecycle states, grouped by the job status they present as.
+ *
+ * The queue views filter by job status, and a campaign has its own vocabulary
+ * ("running", "done"), so the mapping has to work in both directions: this is
+ * the reverse of `CAMPAIGN_STATUS` in the DTO.
+ */
+const CAMPAIGN_JOB_STATUS = {
+  draft: "pending",
+  queued: "pending",
+  running: "processing",
+  paused: "pending",
+  done: "completed",
+  failed: "failed",
+};
+
+const CAMPAIGN_STATES_BY_JOB_STATUS = {
+  pending: ["draft", "queued", "paused"],
+  scheduled: ["queued"],
+  processing: ["running"],
+  completed: ["done"],
+  failed: ["failed"],
+};
+
+/**
+ * Campaigns as candidate rows for a queue view.
+ *
+ * A scheduled campaign is "scheduled" only while its start time is still in
+ * the future — otherwise a queued campaign would appear under both filters.
+ *
+ * @param {{status?: string|null, platform?: string, limit?: number}} options
+ * @returns {Promise<object[]>} lean Campaign documents
+ */
+function campaignFilter(status, platform) {
+  const filter = {};
+  if (platform === "whatsapp") filter.platform = { $ne: "telegram" };
+  if (platform === "telegram") filter.platform = "telegram";
+  if (!status) return filter;
+
+  const states = CAMPAIGN_STATES_BY_JOB_STATUS[status];
+  if (!states) return null;
+  filter.status = { $in: states };
+  if (status === "scheduled") filter.scheduledStartTime = { $gt: new Date() };
+  if (status === "pending") {
+    filter.$or = [
+      { scheduledStartTime: null },
+      { scheduledStartTime: { $lte: new Date() } },
+    ];
+  }
+  return filter;
+}
+
+async function findCampaignRows({
+  status = null,
+  platform = "all",
+  limit = 100,
+}) {
+  const filter = campaignFilter(status, platform);
+  if (!filter) return [];
+  return Campaign.find(filter, CAMPAIGN_JOB_PROJECTION)
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean();
+}
+
+async function countCampaignRows(status = null, platform = "all") {
+  const filter = campaignFilter(status, platform);
+  if (!filter) return 0;
+  return Campaign.countDocuments(filter);
+}
+
+/**
  * WhatsApp and Telegram jobs live in two separate Mongo collections
  * (MessageQueue / TelegramMessage — Telegram runs on its own queue for
  * unrelated ban-safety/throughput reasons, see queues/telegramQueue.js), but
@@ -199,23 +275,48 @@ export async function getUnifiedJobs({
   // A single-platform filter can use exact DB-level pagination — only the
   // "all" case needs the merge-then-slice approach below.
   if (platform === "whatsapp") {
-    const { jobs, total } = await getJobs({ status, limit, offset });
-    return { jobs, total };
+    const [{ jobs, total }, campaigns, campaignTotal] = await Promise.all([
+      getJobs({ status, limit: limit + offset, offset: 0 }),
+      findCampaignRows({ status, platform: "whatsapp", limit: limit + offset }),
+      countCampaignRows(status, "whatsapp"),
+    ]);
+    const merged = [...jobs, ...toCampaignJobDtoList(campaigns)].sort(
+      (a, b) => new Date(b.created_at) - new Date(a.created_at),
+    );
+    return {
+      jobs: merged.slice(offset, offset + limit),
+      total: total + campaignTotal,
+    };
   }
   if (platform === "telegram") {
-    const [docs, total] = await Promise.all([
+    const [docs, total, campaigns, campaignTotal] = await Promise.all([
       TelegramMessage.find(filter, TELEGRAM_MESSAGE_PROJECTION)
         .sort({ createdAt: -1 })
-        .skip(offset)
-        .limit(limit)
+        .limit(limit + offset)
         .lean(),
       TelegramMessage.countDocuments(filter),
+      findCampaignRows({ status, platform: "telegram", limit: limit + offset }),
+      countCampaignRows(status, "telegram"),
     ]);
-    return { jobs: toTelegramJobDtoList(docs), total };
+    const merged = [
+      ...toTelegramJobDtoList(docs),
+      ...toCampaignJobDtoList(campaigns),
+    ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return {
+      jobs: merged.slice(offset, offset + limit),
+      total: total + campaignTotal,
+    };
   }
 
   const fetchDepth = offset + limit;
-  const [waJobs, waTotal, telegramDocs, telegramTotal] = await Promise.all([
+  const [
+    waJobs,
+    waTotal,
+    telegramDocs,
+    telegramTotal,
+    campaigns,
+    campaignTotal,
+  ] = await Promise.all([
     MessageQueue.find(filter, JOB_PROJECTION)
       .sort({ createdAt: -1 })
       .limit(fetchDepth)
@@ -226,17 +327,20 @@ export async function getUnifiedJobs({
       .limit(fetchDepth)
       .lean(),
     TelegramMessage.countDocuments(filter),
+    findCampaignRows({ status, limit: fetchDepth }),
+    countCampaignRows(status),
   ]);
 
   const recipientNames = await getRecipientNameMap(waJobs.map((j) => j.jid));
   const merged = [
     ...toJobDtoList(waJobs, recipientNames, recipientPhone),
     ...toTelegramJobDtoList(telegramDocs),
+    ...toCampaignJobDtoList(campaigns),
   ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
   return {
     jobs: merged.slice(offset, offset + limit),
-    total: waTotal + telegramTotal,
+    total: waTotal + telegramTotal + campaignTotal,
   };
 }
 
@@ -543,6 +647,18 @@ export async function getUnifiedQueueStats() {
   for (const r of [...waResult, ...telegramResult]) {
     stats[r._id] = (stats[r._id] ?? 0) + r.count;
     stats.total += r.count;
+  }
+  // Campaigns are rows in these views too, so they have to be in the counts
+  // the same views print above them — a list showing three campaigns over a
+  // header reading "0 pending" is worse than not listing them at all.
+  const campaignCounts = await Campaign.aggregate([
+    { $group: { _id: "$status", count: { $sum: 1 } } },
+  ]);
+  for (const row of campaignCounts) {
+    const asJobStatus = CAMPAIGN_JOB_STATUS[row._id];
+    if (!asJobStatus) continue;
+    stats[asJobStatus] = (stats[asJobStatus] ?? 0) + row.count;
+    stats.total += row.count;
   }
   return stats;
 }

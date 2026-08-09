@@ -39,10 +39,14 @@ export async function getContacts() {
 }
 
 /**
+ * @param {{sendableOnly?: boolean}} [options] `sendableOnly` drops the groups
+ *   this account cannot post in — an announcement group where it is not an
+ *   admin. Offering one is offering a send that WhatsApp will refuse.
  * @returns {Promise<object[]>}
  */
-export async function getGroups() {
-  const docs = await WaGroup.find({}, WA_GROUP_PROJECTION)
+export async function getGroups({ sendableOnly = false } = {}) {
+  const filter = sendableOnly ? { canSend: { $ne: false } } : {};
+  const docs = await WaGroup.find(filter, WA_GROUP_PROJECTION)
     .sort({ name: 1 })
     .lean();
   return toWaGroupDtoList(docs);

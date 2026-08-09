@@ -10,6 +10,7 @@ import {
   rowClickProps,
 } from "../components/DetailsModal.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
@@ -288,26 +289,24 @@ export default function Mirroring() {
           <div className="card-body">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <input
+                autoComplete="off"
                 type="search"
                 className="input input-sm w-full sm:w-64"
                 placeholder={t("mirroring.searchPlaceholder")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
-              <div role="tablist" className="tabs tabs-box tabs-sm">
-                {["all", "enabled", "disabled"].map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={stateFilter === key}
-                    className={`tab ${stateFilter === key ? "tab-active" : ""}`}
-                    onClick={() => setStateFilter(key)}
-                  >
-                    {t(`mirroring.filter.${key}`)}
-                  </button>
-                ))}
-              </div>
+              <ScrollTabs
+                ariaLabel={t("mirroring.filter.all")}
+                size="sm"
+                className="w-auto"
+                value={stateFilter}
+                onChange={setStateFilter}
+                items={["all", "enabled", "disabled"].map((key) => ({
+                  value: key,
+                  label: t(`mirroring.filter.${key}`),
+                }))}
+              />
               <span className="ms-auto text-xs opacity-60">
                 {t("mirroring.count", { count: visible.length })}
               </span>
@@ -516,6 +515,7 @@ export default function Mirroring() {
                 {t("mirroring.note")}
               </label>
               <input
+                autoComplete="off"
                 id="link-note"
                 className="input input-sm w-full"
                 value={form.note}
@@ -573,6 +573,7 @@ export default function Mirroring() {
                   {t("mirroring.note")}
                 </label>
                 <input
+                  autoComplete="off"
                   id="edit-note"
                   className="input input-sm w-full"
                   value={editing.note}
@@ -582,7 +583,8 @@ export default function Mirroring() {
                 />
               </div>
 
-              <label className="label mt-3 cursor-pointer justify-start gap-3">
+              <label className="label mt-3 flex w-full cursor-pointer items-center justify-between gap-3">
+                <span className="text-sm">{t("mirroring.enabledLabel")}</span>
                 <input
                   type="checkbox"
                   className="toggle toggle-success"
@@ -591,7 +593,6 @@ export default function Mirroring() {
                     setEditing({ ...editing, enabled: event.target.checked })
                   }
                 />
-                <span className="text-sm">{t("mirroring.enabledLabel")}</span>
               </label>
 
               <div className="modal-action">
@@ -851,6 +852,7 @@ function SidePicker({
       </div>
 
       <input
+        autoComplete="off"
         type="search"
         className="input input-sm mb-2 w-full"
         placeholder={t("common.search")}
@@ -902,21 +904,18 @@ function DirectionField({ value, onChange }) {
   return (
     <div className="form-control mt-4">
       <span className="label py-0 text-xs">{t("mirroring.direction")}</span>
-      <div role="tablist" className="tabs tabs-box tabs-sm mt-1">
-        {DIRECTIONS.map((direction) => (
-          <button
-            key={direction}
-            type="button"
-            role="tab"
-            aria-selected={value === direction}
-            className={`tab gap-2 ${value === direction ? "tab-active" : ""}`}
-            onClick={() => onChange(direction)}
-          >
-            <i className={`fa-solid ${DIRECTION_ICONS[direction]}`} />
-            {t(`mirroring.directions.${direction}`)}
-          </button>
-        ))}
-      </div>
+      <ScrollTabs
+        ariaLabel={t("mirroring.direction")}
+        size="sm"
+        className="mt-1"
+        value={value}
+        onChange={onChange}
+        items={DIRECTIONS.map((direction) => ({
+          value: direction,
+          label: t(`mirroring.directions.${direction}`),
+          icon: DIRECTION_ICONS[direction],
+        }))}
+      />
     </div>
   );
 }

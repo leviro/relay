@@ -6,13 +6,16 @@
  */
 
 import {
+  CAMPAIGN_JOB_PROJECTION,
   JOB_SUMMARY_PROJECTION,
+  toCampaignJobDtoList,
   toJobDto,
   toJobDtoList,
 } from "../dto/index.js";
 import { toDate, toIsoDay } from "../lib/dates.js";
 import { createLogger } from "../lib/logger.js";
 import { getOccurrencesInRange } from "../lib/recurrence.js";
+import { Campaign } from "../models/Campaign.js";
 import { MessageQueue } from "../models/MessageQueue.js";
 import { rescheduleJob } from "./queue.js";
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
@@ -119,7 +122,25 @@ export async function getUpcomingScheduled(limit = 10, options = {}) {
       }));
 
   const recipientNames = await getRecipientNameMap(rows.map((job) => job.jid));
-  return toJobDtoList(rows, recipientNames, recipientPhone);
+  const messages = toJobDtoList(rows, recipientNames, recipientPhone);
+
+  // A campaign with a future start time is an upcoming send too, and it never
+  // had a MessageQueue row to be found by the query above — which is why a
+  // scheduled campaign showed up on neither this list nor the dashboard.
+  const campaigns = await Campaign.find(
+    {
+      status: { $in: ["draft", "queued", "paused"] },
+      scheduledStartTime: { $gt: new Date() },
+    },
+    CAMPAIGN_JOB_PROJECTION,
+  )
+    .sort({ scheduledStartTime: 1 })
+    .limit(safeLimit)
+    .lean();
+
+  return [...messages, ...toCampaignJobDtoList(campaigns)]
+    .sort((a, b) => new Date(a.schedule_at) - new Date(b.schedule_at))
+    .slice(0, safeLimit);
 }
 
 /**
