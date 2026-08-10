@@ -224,7 +224,12 @@ export default function ConnectionProxy() {
                     <i
                       className={`fa-solid ${result.success ? "fa-circle-check" : "fa-circle-xmark"}`}
                     />
-                    <span>{result.message}</span>
+                    {/* A driver error carries hostnames and ports with no
+                        spaces to wrap at, and a daisyUI alert is a grid whose
+                        cell will happily be wider than the card. */}
+                    <span className="min-w-0 break-words">
+                      {result.message}
+                    </span>
                   </div>
                 )}
               </div>
@@ -305,12 +310,14 @@ function TestReport({ test }) {
       {verdict ? (
         <div className={`alert ${verdict.tone}`}>
           <i className={`fa-solid ${verdict.icon}`} />
-          <span>{verdict.text}</span>
+          <span className="min-w-0 break-words">{verdict.text}</span>
         </div>
       ) : (
         <div className="alert">
           <i className="fa-solid fa-circle-info" />
-          <span>{t("proxy.verdictNoProxy")}</span>
+          <span className="min-w-0 break-words">
+            {t("proxy.verdictNoProxy")}
+          </span>
         </div>
       )}
 
@@ -343,10 +350,13 @@ function TestReport({ test }) {
 function IpRow({ icon, tone, label, value, failed }) {
   return (
     <div className="flex items-center gap-3 rounded-box bg-base-200/50 p-3">
-      <i className={`fa-solid ${icon} ${tone}`} />
-      <span className="text-sm text-base-content/70">{label}</span>
+      <i className={`fa-solid ${icon} ${tone} shrink-0`} />
+      <span className="shrink-0 text-sm text-base-content/70">{label}</span>
+      {/* `title` because the value is often a failure message this row can
+          only show the head of, and there is nowhere else it is written. */}
       <code
         dir="ltr"
+        title={String(value ?? "")}
         className={`ms-auto min-w-0 truncate text-sm font-medium ${failed ? "text-error" : ""}`}
       >
         {value}

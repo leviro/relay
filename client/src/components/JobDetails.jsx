@@ -40,8 +40,10 @@ export default function JobDetails({ modalRef, job }) {
   const [viewing, setViewing] = useState(null);
   const telegram = job?.platform === "telegram";
 
-  const { name, jid, primary, secondary } = recipientIdentity(job);
-  const heading = primary || t("common.unknown");
+  const { name, jid, primary, secondary, fallbackKey } = recipientIdentity(job);
+  // The kind of chat when nothing better is known — never the raw id, which
+  // has its own labelled row below with a copy button.
+  const heading = primary || t(fallbackKey);
 
   const galleryIds = job?.gallery_item_ids || job?.galleryItemIds || [];
   const viewableKind = VIEWABLE_TYPES[job?.type];

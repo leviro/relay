@@ -22,6 +22,15 @@ import {
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
+/** A channel is not a group, and neither is a status update. */
+const CHAT_KIND_ICONS = {
+  person: "fa-user",
+  group: "fa-users",
+  channel: "fa-bullhorn",
+  status: "fa-circle-notch",
+  unknown: "fa-comment",
+};
+
 const STATUS_META = {
   scheduled: { badge: "badge-primary", icon: "fa-clock" },
   pending: { badge: "badge-info", icon: "fa-hourglass-half" },
@@ -53,15 +62,38 @@ function eventWindowQuery() {
   }).toString();
 }
 
-function calendarEvent(event) {
-  const status = event.extendedProps?.status || "scheduled";
+/**
+ * Who the event is addressed to, in words.
+ *
+ * The server sends a resolved name or nothing at all — never a JID, a
+ * newsletter id or a Telegram chat id, none of which an operator can place.
+ * What it does send is the kind of chat, so an unnamed one reads as "Channel"
+ * rather than as eighteen digits.
+ *
+ * @param {object} props an event's `extendedProps`
+ * @param {(key: string, values?: object) => string} t
+ */
+function eventRecipient(props, t) {
+  return props.recipient || t(`chatKind.${props.chatKind || "unknown"}`);
+}
+
+function calendarEvent(event, t) {
+  const props = event.extendedProps || {};
+  const status = props.status || "scheduled";
   return {
     id: event.id,
-    title: event.title,
+    // Built here rather than on the server: it is user-facing copy, and the
+    // catalogue is on this side.
+    title: t("calendar.eventTitle", {
+      type: t(`messageType.${props.messageType || "text"}`, {
+        defaultValue: props.messageType || "text",
+      }),
+      recipient: eventRecipient(props, t),
+    }),
     start: event.start,
     end: event.end,
     allDay: event.allDay || false,
-    extendedProps: event.extendedProps || {},
+    extendedProps: props,
     className: `scheduler-event scheduler-event--${status}`,
   };
 }
@@ -219,8 +251,7 @@ export default function Calendar() {
           openDay(info.date);
         },
         eventDidMount(info) {
-          const recipient =
-            info.event.extendedProps.recipient || t("common.unknown");
+          const recipient = eventRecipient(info.event.extendedProps, t);
           info.el.setAttribute(
             "aria-label",
             t("calendar.eventLabel", {
@@ -277,10 +308,10 @@ export default function Calendar() {
     calendarInstance.current.batchRendering(() => {
       calendarInstance.current.removeAllEvents();
       calendarInstance.current.addEventSource(
-        filteredEvents.map(calendarEvent),
+        filteredEvents.map((event) => calendarEvent(event, t)),
       );
     });
-  }, [calendarReady, filteredEvents]);
+  }, [calendarReady, filteredEvents, t]);
 
   const presentStatuses = useMemo(
     () =>
@@ -517,7 +548,7 @@ export default function Calendar() {
                     <div className="flex items-start gap-3">
                       <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                         <i
-                          className={`fa-solid ${props.isGroup ? "fa-users" : "fa-user"}`}
+                          className={`fa-solid ${CHAT_KIND_ICONS[props.chatKind] || CHAT_KIND_ICONS.unknown}`}
                         />
                         <i
                           className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -end-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
@@ -530,8 +561,8 @@ export default function Calendar() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h4 className="truncate font-semibold">
-                            {props.recipient || t("calendar.unknownRecipient")}
+                          <h4 className="min-w-0 flex-1 truncate font-semibold">
+                            {eventRecipient(props, t)}
                           </h4>
                           <span className={`badge badge-sm ${meta.badge}`}>
                             {t(`jobStatus.${status}`, { defaultValue: status })}
@@ -557,9 +588,7 @@ export default function Calendar() {
                             })}
                           </span>
                           <span>
-                            {props.isGroup
-                              ? t("calendar.group")
-                              : t("calendar.contact")}
+                            {t(`chatKind.${props.chatKind || "unknown"}`)}
                           </span>
                           {props.projected && (
                             <span>{t("calendar.recurringOccurrence")}</span>

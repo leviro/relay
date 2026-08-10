@@ -1,6 +1,8 @@
 import {
+  chatKindKey,
   looksLikePhone,
   recipientIdentity,
+  recipientLabel,
 } from "../client/src/lib/recipientIdentity.js";
 
 /**
@@ -10,6 +12,11 @@ import {
  * newsletter it is an 18-digit id. The queue printed that under the heading
  * "Unknown" and the details dialog labelled it "Phone" — two different ways of
  * telling the operator something untrue about who the message went to.
+ *
+ * Printing the id instead was the next attempt and is no better: an 18-digit
+ * newsletter id is not a name, and nothing on the screen tells the operator
+ * what it is. A row now falls back to the *kind* of chat, and the id keeps its
+ * labelled row with a copy button in the details dialog.
  */
 
 describe("telling a phone number from a chat id", () => {
@@ -50,16 +57,19 @@ describe("what a row shows for its recipient", () => {
     expect(identity.secondary).toBe("");
   });
 
-  test("a newsletter shows its id, and never calls it a phone", () => {
-    const identity = recipientIdentity({
+  test("an unnamed newsletter never reaches the row as an id", () => {
+    const job = {
       recipient_name: "",
       recipient_phone: "120363417751622227",
       jid: "120363417751622227@newsletter",
-    });
+    };
+    const identity = recipientIdentity(job);
     expect(identity.phone).toBe("");
     expect(identity.secondary).toBe("");
-    // The id, not "Unknown": the row already knew the answer.
-    expect(identity.primary).toBe("120363417751622227@newsletter");
+    // Nothing human-readable is known, so the caller renders the fallback.
+    expect(identity.primary).toBe("");
+    expect(identity.fallbackKey).toBe("chatKind.channel");
+    expect(recipientLabel(job, (key) => key)).toBe("chatKind.channel");
   });
 
   test("a named group keeps its name and offers no fake number", () => {
@@ -83,5 +93,22 @@ describe("what a row shows for its recipient", () => {
 
   test("an empty job does not throw", () => {
     expect(recipientIdentity(null).primary).toBe("");
+  });
+
+  test("a LID-addressed person is a person, not an unknown", () => {
+    // A filter that tests for `@s.whatsapp.net` drops every LID chat; this is
+    // the client-side half of that rule.
+    expect(chatKindKey("12345678901234@lid")).toBe("chatKind.person");
+  });
+
+  test.each([
+    ["201005095412@s.whatsapp.net", "chatKind.person"],
+    ["120363028712345678@g.us", "chatKind.group"],
+    ["120363417751622227@newsletter", "chatKind.channel"],
+    ["status@broadcast", "chatKind.status"],
+    ["", "chatKind.unknown"],
+    [null, "chatKind.unknown"],
+  ])("chatKindKey(%s)", (jid, expected) => {
+    expect(chatKindKey(jid)).toBe(expected);
   });
 });

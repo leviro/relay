@@ -18,7 +18,7 @@ import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
-import { looksLikePhone } from "../lib/recipientIdentity.js";
+import { chatKindKey, looksLikePhone } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
 
 const SOURCE_ICONS = {
@@ -990,9 +990,11 @@ export default function Campaign() {
                     </p>
                   )}
                   {pickerItems.map((item) => {
+                    // Never the JID: an unnamed group reads as "Group", not as
+                    // the eighteen digits that address it.
                     const label = recipientLabel(
                       item,
-                      t("calendar.unknownRecipient"),
+                      t(chatKindKey(item.jid)),
                     );
                     const phone = recipientPhone(item);
                     return (
@@ -1029,7 +1031,7 @@ export default function Campaign() {
                       key={recipient.jid}
                       className="badge badge-primary gap-1"
                     >
-                      {recipient.name || recipient.jid}
+                      {recipient.name || t(chatKindKey(recipient.jid))}
                       <button
                         type="button"
                         onClick={() => toggleRecipient(recipient.jid)}
