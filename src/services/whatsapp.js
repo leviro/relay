@@ -60,6 +60,7 @@ import {
 } from "./contactsStore.js";
 import { notify } from "./notifications.js";
 import {
+  cancelRetry,
   getRetryState,
   handleConnectionFailure,
   resetRetryState,
@@ -1014,6 +1015,9 @@ export async function deleteSession() {
   sessionDeletionInProgress = true;
   sessionGeneration += 1;
   clearHistorySyncWatchdog();
+  // A logout is the operator saying stop. A reconnect timer left armed would
+  // open a socket with credentials this function is in the middle of deleting.
+  cancelRetry();
   const pendingDirectoryTasks = [...directoryWrites];
   if (channelSyncPromise) pendingDirectoryTasks.push(channelSyncPromise);
   channelSyncPromise = null;
@@ -1184,7 +1188,24 @@ export async function initWhatsApp(broadcaster) {
     logger.info("Found valid saved session, auto-connecting...");
     // Auto-connect is NOT manual, so we don't set isManualStart
     isManualStart = false;
-    return startConnection(false);
+    try {
+      return await startConnection(false);
+    } catch (error) {
+      // A boot-time failure produces no socket, so no `close` event will ever
+      // arrive to start the retry loop — it has to be started here. This is
+      // the machine rebooting before its network is up: the session is
+      // perfectly good and will connect on the next attempt.
+      logger.warn(
+        { err: error },
+        "Auto-connect failed at start-up, scheduling a retry",
+      );
+      await handleConnectionFailure(
+        error,
+        () => startConnection(false),
+        deleteSession,
+      );
+      return null;
+    }
   }
 
   logger.info(
@@ -1206,6 +1227,11 @@ export async function startConnection(manual = true) {
   ) {
     return sock;
   }
+
+  // Whoever asked for this connection supersedes a pending backoff — an
+  // operator clicking Connect should not also get the timer's socket a minute
+  // later. The retry loop re-arms itself from the next `close` if this fails.
+  if (manual) cancelRetry();
 
   connectionState.status = "connecting";
   // A previous failure is cleared the moment a new attempt starts, so a fixed
@@ -1244,6 +1270,9 @@ export async function reconnect() {
   logger.info("Reconnect requested — closing the current socket");
   sessionGeneration += 1;
   clearHistorySyncWatchdog();
+  // The operator is reconnecting now; a backoff timer still counting down
+  // would open a second socket on top of the one this is about to create.
+  cancelRetry();
 
   if (sock) {
     try {
@@ -1392,6 +1421,13 @@ async function createConnection(manual = true) {
         return;
       }
 
+      // A failed reconnect closes the socket again, so without this every
+      // attempt would announce the disconnection afresh: an overnight outage
+      // would be a hundred identical notifications and a hundred webhook
+      // deliveries describing one event. The live `broadcast` below still
+      // fires each time — that is the page's own state, and it is free.
+      const outageAlreadyReported = getRetryState().isRetrying;
+
       sessionGeneration += 1;
       channelSyncPromise = null;
       clearHistorySyncWatchdog();
@@ -1403,43 +1439,46 @@ async function createConnection(manual = true) {
         directorySyncing: false,
         error: lastDisconnect?.error?.message,
       });
-      notifyWebhook(WEBHOOK_EVENTS.SESSION_DISCONNECTED, {
-        status: "disconnected",
-        statusCode,
-        willReconnect: Boolean(isManualStart),
-        error: lastDisconnect?.error?.message || null,
-      });
-      void notify({
-        type: NOTIFICATION_TYPES.SESSION_DISCONNECTED,
-        title: "WhatsApp disconnected",
-        body:
-          lastDisconnect?.error?.message ||
-          (isManualStart ? "Reconnecting…" : "The connection was closed."),
-        link: "/session",
-        data: { statusCode: statusCode ?? null },
-      });
+      if (!outageAlreadyReported) {
+        notifyWebhook(WEBHOOK_EVENTS.SESSION_DISCONNECTED, {
+          status: "disconnected",
+          statusCode,
+          willReconnect: true,
+          error: lastDisconnect?.error?.message || null,
+        });
+        void notify({
+          type: NOTIFICATION_TYPES.SESSION_DISCONNECTED,
+          title: "WhatsApp disconnected",
+          body: lastDisconnect?.error?.message || "Reconnecting…",
+          link: "/session",
+          data: { statusCode: statusCode ?? null },
+        });
+      }
 
       await updateSessionInDb("disconnected");
 
-      // Only retry if connection was manually started from UI
-      if (isManualStart) {
-        // Handle retry logic for manual connections
-        await handleConnectionFailure(
-          lastDisconnect?.error,
-          () => startConnection(true), // Keep manual flag on retry
-          deleteSession,
-        );
-      } else {
-        // Auto-connect failed, don't retry - wait for user action
-        logger.info(
-          "Auto-connect failed, waiting for user to manually start connection...",
-        );
-        connectionState.status = "disconnected";
-        broadcast("session", {
-          status: "disconnected",
-          message: "Session invalid or expired. Please reconnect.",
-        });
-      }
+      /*
+       * Reconnect. Always — this is not conditional on anything.
+       *
+       * It used to run only `if (isManualStart)`, meaning only for a session
+       * somebody had started by clicking Connect in this process's lifetime.
+       * A session restored on worker start-up goes through
+       * `startConnection(false)`, so `isManualStart` was false for exactly the
+       * case that matters most: the long-lived production connection. The
+       * first dropped frame closed it for good, and the log said
+       * "Auto-connect failed, waiting for user..." about a connection that had
+       * been up and sending for hours. Every queued message then sat there.
+       *
+       * The socket's own close reason already carries the only distinction
+       * that matters, and `handleConnectionFailure` reads it: `loggedOut` is
+       * terminal, everything else is transport.
+       */
+      await handleConnectionFailure(
+        lastDisconnect?.error,
+        () => startConnection(isManualStart),
+        deleteSession,
+        { statusCode },
+      );
     } else if (connection === "connecting") {
       logger.debug("WhatsApp transport entered the connecting state");
       connectionState.status = "connecting";

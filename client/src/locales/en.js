@@ -1464,7 +1464,7 @@ export default {
     subtitle:
       "Every account this app can send from \u2014 WhatsApp, and both Telegram identities \u2014 connected and managed in one place.",
     connectionStatus: "Connection Status",
-    retryAttempt: "Retry attempt {attempt}/{max}",
+    retryAttempt: "Reconnecting\u2026 (attempt {attempt})",
     phone: "Phone:",
     nameLabel: "Name:",
     connectedAt: "Connected:",

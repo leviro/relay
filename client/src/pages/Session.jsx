@@ -171,9 +171,10 @@ export default function Session() {
                 {state.retry?.isRetrying && (
                   <div className="text-sm text-warning flex items-center gap-2">
                     <i className="fa-solid fa-rotate fa-spin" />
+                    {/* No "of N" any more: reconnection does not stop, so a
+                        denominator would be a promise the app cannot keep. */}
                     {t("session.retryAttempt", {
                       attempt: state.retry.attempts,
-                      max: state.retry.maxAttempts,
                     })}
                   </div>
                 )}
