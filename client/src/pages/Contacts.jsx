@@ -109,13 +109,6 @@ function ValidationBadge({ validated }) {
   );
 }
 
-function greetingKey() {
-  const hour = new Date().getHours();
-  if (hour < 12) return "contacts.goodMorning";
-  if (hour < 18) return "contacts.goodAfternoon";
-  return "contacts.goodEvening";
-}
-
 export default function Contacts() {
   const { t } = useTranslation();
   const contactModal = useRef(null);
