@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { formatCount } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 
 const ALERT_CLASS = {
@@ -24,6 +25,15 @@ const ICON = {
 
 /** How long a toast stays up. Errors are excluded on purpose — see below. */
 const AUTO_DISMISS_MS = 4000;
+
+/**
+ * How many toasts may be on screen at once.
+ *
+ * The stack sits over the page, so an unbounded one is a way to make the app
+ * unusable by accident — five identical "Connection started" toasts already
+ * reached down past the header.
+ */
+const MAX_VISIBLE = 4;
 
 const ToastContext = createContext(null);
 
@@ -60,14 +70,57 @@ export function ToastProvider({ children }) {
   const notify = useCallback(
     (message, type = "info") => {
       if (!message) return;
-      const id = nextId.current++;
-      setToasts((current) => [...current, { id, message, type }]);
-      if (type !== "error") {
-        timers.current.set(
-          id,
-          window.setTimeout(() => dismiss(id), AUTO_DISMISS_MS),
+
+      let id = null;
+      setToasts((current) => {
+        // The same message again is one event repeating, not several worth
+        // reading: clicking Connect five times raised five identical toasts
+        // that filled the corner and buried the ones underneath. It counts up
+        // in place instead.
+        const existing = current.find(
+          (toast) => toast.message === message && toast.type === type,
         );
-      }
+        if (existing) {
+          id = existing.id;
+          return current.map((toast) =>
+            toast.id === existing.id
+              ? { ...toast, count: (toast.count ?? 1) + 1 }
+              : toast,
+          );
+        }
+
+        id = nextId.current++;
+        const next = [...current, { id, message, type, count: 1 }];
+        // A burst must never grow tall enough to cover the page. The oldest go
+        // first, and an error is kept over an info: it is the one that still
+        // needs reading.
+        if (next.length <= MAX_VISIBLE) return next;
+        const surplus = next.length - MAX_VISIBLE;
+        const droppable = next.filter((toast) => toast.type !== "error");
+        const dropped = new Set(
+          (droppable.length >= surplus ? droppable : next)
+            .slice(0, surplus)
+            .map((toast) => toast.id),
+        );
+        for (const gone of dropped) {
+          const timer = timers.current.get(gone);
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            timers.current.delete(gone);
+          }
+        }
+        return next.filter((toast) => !dropped.has(toast.id));
+      });
+
+      if (id === null || type === "error") return;
+      // Repeating restarts the clock, so a message that keeps arriving stays
+      // up while it is still happening.
+      const running = timers.current.get(id);
+      if (running !== undefined) window.clearTimeout(running);
+      timers.current.set(
+        id,
+        window.setTimeout(() => dismiss(id), AUTO_DISMISS_MS),
+      );
     },
     [dismiss],
   );
@@ -169,6 +222,11 @@ export default function ToastHost({ toasts, onDismiss }) {
         >
           <i className={`fa-solid ${ICON[toast.type] || ICON.info}`} />
           <span className="text-sm break-words">{toast.message}</span>
+          {toast.count > 1 && (
+            <span className="badge badge-sm shrink-0">
+              {formatCount(toast.count)}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-xs btn-ghost"
