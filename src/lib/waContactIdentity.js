@@ -93,6 +93,46 @@ export function resolveContactIdentity(source = {}) {
 }
 
 /**
+ * Where to write a contact, given what the payload managed to say about it.
+ *
+ * `{jid: identity.jid}` is not good enough as a filter, because plenty of
+ * payloads name only the LID: a `picture` notification is
+ * `{id: <lid>, imgUrl}`, and the `contacts.update` Baileys emits beside every
+ * inbound message is `{id: jidNormalizedUser(participant ?? remoteJid), notify}`.
+ * Keyed on the LID alone, each of those upserts a second nameless, numberless
+ * row beside the one the history sync already established under the phone
+ * number — the exact split this module exists to prevent, arriving through the
+ * back door.
+ *
+ * So a LID-only payload matches on the stored `lid` as well (indexed, sparse),
+ * and does **not** rewrite the key of whatever it finds — re-keying a
+ * phone-number row to a LID would undo the sync. The mirror case does rewrite:
+ * when the number turns up for a row we only ever knew by LID, that row is
+ * re-keyed in place, which is the "upgraded in place" this file's header
+ * promises. If both rows somehow exist the re-key raises a duplicate key and
+ * the phone-number row wins, which is the right survivor.
+ *
+ * @param {{jid?: string|null, phoneJid?: string|null, lid?: string|null}} identity
+ * @returns {{filter: object, rekeyTo: string|null}|null} null when the
+ *   identity names nothing to write
+ */
+export function contactWriteTarget(identity) {
+  const key = jid(identity?.jid);
+  const phoneJid = jid(identity?.phoneJid) ?? (isPhoneJid(key) ? key : null);
+  const lid = jid(identity?.lid) ?? (isLidJid(key) ? key : null);
+
+  if (phoneJid && lid) {
+    return {
+      filter: { $or: [{ jid: phoneJid }, { jid: lid }] },
+      rekeyTo: phoneJid,
+    };
+  }
+  if (phoneJid) return { filter: { jid: phoneJid }, rekeyTo: null };
+  if (lid) return { filter: { $or: [{ jid: lid }, { lid }] }, rekeyTo: null };
+  return null;
+}
+
+/**
  * What an inbound message tells us about the sender's contact record.
  *
  * `pushName` is the only name a message envelope carries — the address-book
@@ -151,6 +191,7 @@ function phoneJidFrom(source) {
 }
 
 export default {
+  contactWriteTarget,
   isIndividualJid,
   isLidJid,
   isPhoneJid,

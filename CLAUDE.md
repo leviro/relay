@@ -492,6 +492,19 @@ kept, and the document key is the phone JID when known so the pickers and the
 send path resolve against it. A filter that tests `endsWith("@s.whatsapp.net")`
 is a bug — it drops every LID-addressed chat.
 
+**Which row to write is `contactWriteTarget`, not `{jid: identity.jid}`.**
+Several Baileys payloads name only the LID — a `picture` notification is
+`{id: <lid>, imgUrl}`, and the `contacts.update` emitted beside every inbound
+message is `{id: jidNormalizedUser(participant ?? remoteJid), notify}` — so
+filtering on the resolved key alone upserted a second nameless, numberless row
+beside the one the history sync had already built under the number, which is
+the split this module exists to prevent arriving through the back door. A
+LID-only write therefore also matches the stored `lid` (indexed, sparse) and
+leaves the found row's key alone; the mirror case, a number turning up for a
+row only ever known by LID, **re-keys that row in place** rather than forking
+it. `imgUrl` is a sentinel on that path, never a URL: `"changed"` says only
+that it changed and is ignored, `"removed"` clears the stored value.
+
 **A message envelope has no name but `pushName`.** The address-book name lives
 on the phone and never travels, so `pushName` is stored as `notify` (the same
 field a contact sync fills) and the UI renders `name || notify`. It never
@@ -506,6 +519,57 @@ flag, and an account with nothing left to send simply stops sending batches —
 which left the page spinning "Syncing Data…" for the rest of the session. A
 quiet-period watchdog in `whatsapp.js` finalizes the sync as well, and it
 refuses to declare completion while `directorySyncing` is still true.
+
+### A group has two identities too, and `groups.update` is a partial
+
+[src/lib/waGroupIdentity.js](src/lib/waGroupIdentity.js) is to `WaGroup` what
+`waContactIdentity.js` is to `WaContact`, and it exists because both halves of
+`updateGroups` were wrong in ways that only showed up in the pickers.
+
+**`userIsAdmin` was false for every group.** A participant is addressed by LID
+as often as by phone number, so `participant.id` is frequently not comparable
+to `sock.user.id` at all — the PN arrives beside it as
+`participant.phoneNumber` when the server sends one, and this account's own LID
+is `sock.user.lid`. The device suffix is the other half: `sock.user.id` is
+`<msisdn>:<device>@s.whatsapp.net` and a participant id never carries a device,
+so `id.split(":")[0]` returned the whole JID on one side and a bare number on
+the other and could never match. Both sides now reduce to `<user>@<domain>`;
+the domain stays in the key because a LID and a phone number that share digits
+are two different accounts.
+
+**`groups.update` is a `Partial<GroupMetadata>`** — `{id, subject}` for a
+rename, `{id, announce}` for a permission flip, `{id, desc}` for a description
+edit. Writing every column on each event blanked the name, the owner, the
+creation time and the participant count, and reset `isAnnounce`, so renaming an
+announcement group re-advertised it as sendable. `buildGroupUpdate` writes only
+what the payload carried. Full metadata — anything with a `participants` array,
+so `groups.upsert`, `groupMetadata()` and `groupFetchAllParticipating()` — is
+still authoritative and does clear what it omits. **A partial never upserts**:
+it names a group we may not have, and `{id, inviteCode}` would otherwise put a
+nameless row in every picker.
+
+Consequently `canSend` (announcement group ⟹ admins only) is derived by an
+**aggregation-pipeline update**, not a `$set`: a partial supplies at most one
+of the two columns it depends on, so only the server can see the other one's
+stored value. `computeCanSend` is the same rule in JavaScript for the callers
+that need it, and `tests/waGroupIdentity.test.js` evaluates the pipeline to
+hold the two spellings together. The pipeline also carries `createdAt`/
+`updatedAt` via `$$NOW`, because Mongoose cannot add timestamps to one — hence
+`bulkWrite(..., { timestamps: false })`.
+
+`groups.upsert` is a separate event from `groups.update` and both are needed:
+it is the only announcement that this account was added to (or created) a
+group, so without it a new group stayed invisible until the next reconnect.
+
+**Leaving a group deletes the row.** Baileys folds leaving into
+`group-participants.update` with `action: "remove"`, and the handler's usual
+answer — refetch `groupMetadata()` — is not available once it is us who left:
+the call answers 403, so the row kept its old `canSend` and went on offering a
+group WhatsApp will refuse. No resync clears it either, because
+`groupFetchAllParticipating()` only returns groups this account is still in.
+
+Baileys 7 reports participants as **objects** (`{id, phoneNumber, lid, admin}`),
+not JID strings, so anything logging them needs `participantLabel`.
 
 ### Channel avatars come from `direct_path`
 

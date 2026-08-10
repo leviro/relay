@@ -383,7 +383,7 @@ export default function Session() {
                     alt={t("session.qrAlt")}
                     className="max-w-70 mx-auto border-4 border-primary/20 rounded-xl shadow-lg"
                   />
-                  <p className="text-sm text-base-content/60 mt-4 flex items-center justify-center gap-2">
+                  <p className="text-sm text-center text-base-content/60 mt-4 flex items-center justify-center gap-2">
                     <i className="fa-brands fa-whatsapp text-success" />
                     {t("session.qrHint")}
                   </p>
@@ -394,8 +394,10 @@ export default function Session() {
                   <div className="text-success mb-4">
                     <i className="fa-solid fa-circle-check text-7xl animate-bounce-in" />
                   </div>
-                  <p className="text-lg font-semibold">{t("session.active")}</p>
-                  <p className="text-sm text-base-content/60 mt-2">
+                  <p className="text-lg text-center font-semibold">
+                    {t("session.active")}
+                  </p>
+                  <p className="text-sm text-center text-base-content/60 mt-2">
                     {t("session.activeHint")}
                   </p>
                 </div>
@@ -403,10 +405,10 @@ export default function Session() {
               {state.status === "connecting" && (
                 <div className="py-8">
                   <span className="loading loading-spinner loading-lg text-primary" />
-                  <p className="mt-4 font-medium">
+                  <p className="mt-4 font-medium text-center">
                     {t("session.connectingTitle")}
                   </p>
-                  <p className="text-sm text-base-content/60 mt-2">
+                  <p className="text-sm text-center text-base-content/60 mt-2">
                     {t("session.connectingHint")}
                   </p>
                 </div>
@@ -414,8 +416,12 @@ export default function Session() {
               {["disconnected", "logged_out"].includes(state.status) && (
                 <div className="py-8 text-base-content/60">
                   <i className="fa-solid fa-plug-circle-xmark text-6xl opacity-30 mb-4" />
-                  <p className="font-medium">{t("session.noSession")}</p>
-                  <p className="text-sm mt-2">{t("session.noSessionHint")}</p>
+                  <p className="font-medium text-center">
+                    {t("session.noSession")}
+                  </p>
+                  <p className="text-sm text-center mt-2">
+                    {t("session.noSessionHint")}
+                  </p>
                 </div>
               )}
             </div>
