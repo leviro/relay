@@ -668,8 +668,15 @@ export default function Contacts() {
                   </button>
                 </div>
 
-                <ul className="menu bg-base-200 w-full rounded-box gap-2">
-                  <li>
+                {/* `flex-nowrap` is load-bearing: daisyUI's `.menu` is
+                    `flex-flow: column wrap`, and a wrapping column's single
+                    flex line takes the width of its widest item — so one long
+                    group name pushed the whole list past the page and no
+                    `min-w-0`/`truncate` below could resolve against it. The
+                    sidebar's nav menu carries the same class for the same
+                    reason. */}
+                <ul className="menu w-full min-w-0 flex-nowrap gap-2 rounded-box bg-base-200">
+                  <li className="min-w-0">
                     <button
                       type="button"
                       onClick={() => setSelectedGroup(null)}
@@ -683,14 +690,14 @@ export default function Contacts() {
                     </button>
                   </li>
                   {groups.map((group) => (
-                    <li key={group.id} className="ps-6">
+                    <li key={group.id} className="min-w-0 ps-6">
                       <div
-                        className={`flex items-center gap-2 w-full relative ${selectedGroup === group.id ? "menu-active" : ""}`}
+                        className={`relative flex w-full min-w-0 items-center gap-2 ${selectedGroup === group.id ? "menu-active" : ""}`}
                       >
                         <button
                           type="button"
                           onClick={() => setSelectedGroup(group.id)}
-                          className="gap-2 flex-1 flex items-center"
+                          className="flex min-w-0 flex-1 items-center gap-2"
                         >
                           <i className="fa-solid fa-folder-open" />
                           <span className="flex-1 truncate">{group.name}</span>

@@ -613,6 +613,7 @@ export default {
     dayEmpty: "Nothing scheduled for this day",
     dayEmptyHint: "Choose another date or create a new schedule.",
     manageSchedules: "Manage schedules",
+    eventTitle: "{type} to {recipient}",
     eventLabel: "{time} message to {recipient}",
     loadFailed: "Failed to load calendar events",
     initFailed: "Could not initialize the calendar",
@@ -628,6 +629,7 @@ export default {
 
   campaign: {
     detailsTitle: "Campaign details",
+    notFound: "That campaign no longer exists",
     subtitle: "Bulk broadcasts with smart delivery controls.",
     newCampaign: "New Campaign",
     createCampaign: "Create Campaign",

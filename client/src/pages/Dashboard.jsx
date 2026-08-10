@@ -13,7 +13,7 @@ import useWhatsAppSession from "../hooks/useWhatsAppSession.js";
 import { apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime, formatRelative } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
-import { recipientIdentity } from "../lib/recipientIdentity.js";
+import { recipientLabel } from "../lib/recipientIdentity.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -329,7 +329,7 @@ export default function Dashboard() {
                     {/* The name when known; the raw jid stays in the details
                         dialog with the rest of the technical fields. */}
                     <td className="max-w-[150px] truncate text-sm">
-                      {recipientIdentity(job).primary}
+                      {recipientLabel(job, t)}
                     </td>
                     <td>
                       <span className="badge badge-sm badge-outline">

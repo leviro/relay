@@ -30,6 +30,7 @@ import {
 } from "../lib/interactive.js";
 import { unsupportedReason } from "../lib/messageCapabilities.js";
 import { headerSubtitle } from "../lib/recipientHeader.js";
+import { chatKindKey } from "../lib/recipientIdentity.js";
 import { toWhatsApp } from "../lib/richText.js";
 import {
   messageTypeForFiles,
@@ -1285,7 +1286,7 @@ export default function Compose() {
                                         key={c.jid}
                                         className="badge badge-sm badge-ghost"
                                       >
-                                        {c.name || c.jid}
+                                        {c.name || t(chatKindKey(c.jid))}
                                       </span>
                                     ))}
                                   </div>
@@ -1963,10 +1964,23 @@ export default function Compose() {
             <div
               className={`rounded-[1.05rem] p-[3px] ${destinationFrameClass}`}
             >
-              <div className="mockup-phone rounded-xl! border-transparent shadow-2xl">
-                <div className="display h-full w-full">
+              {/* `.mockup-phone` is an `inline-grid` whose one row is `auto`,
+                  so a long message made the *frame itself* grow to thousands of
+                  pixels instead of scrolling inside a phone-shaped box.
+                  `minmax(0, 1fr)` pins the row to the height the element's own
+                  `aspect-ratio` gives it, and the `min-h-0` below lets the
+                  content be shorter than its own max-content — which is what
+                  makes the chat area scrollable rather than clipped. */}
+              <div className="mockup-phone grid-rows-[minmax(0,1fr)] rounded-xl! border-transparent shadow-2xl">
+                <div className="display h-full min-h-0 w-full">
+                  {/* `flex flex-col` is doing real work: daisyUI 5 dropped the
+                      `artboard` classes, so this was a plain block and the
+                      `flex-1` on the chat area below resolved to nothing —
+                      which is why a long message ran past the bottom of the
+                      frame and was silently clipped by `overflow-hidden`
+                      instead of scrolling. */}
                   <div
-                    className={`artboard h-full artboard-demo phone-1 justify-start pt-12 px-2 relative overflow-hidden ${
+                    className={`artboard artboard-demo phone-1 relative flex h-full flex-col justify-start overflow-hidden px-2 pt-12 ${
                       isTelegramPreview ? "tg-chat-bg" : "whatsapp-bg"
                     }`}
                   >
@@ -2027,8 +2041,13 @@ export default function Compose() {
                       </div>
                     )}
 
+                    {/* `min-h-0` + `overflow-y-auto`: the phone artboard is a
+                        fixed size with `overflow-hidden`, so a long message used
+                        to run off the bottom of the frame and simply vanish —
+                        the preview stopped showing what would be sent. It now
+                        scrolls, which is what the real chat does. */}
                     {targetType !== "status" && (
-                      <div className="w-full flex-1 pt-2 flex flex-col gap-2 pb-4">
+                      <div className="w-full min-h-0 flex-1 overflow-y-auto pt-2 flex flex-col gap-2 pb-4">
                         <div className="flex justify-center my-2">
                           <span
                             className={`text-[10px] px-2 py-0.5 rounded shadow-sm ${

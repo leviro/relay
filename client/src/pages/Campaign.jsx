@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
@@ -18,7 +18,7 @@ import { useToast } from "../components/Toast.jsx";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
-import { looksLikePhone } from "../lib/recipientIdentity.js";
+import { chatKindKey, looksLikePhone } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
 
 const SOURCE_ICONS = {
@@ -89,6 +89,11 @@ function recipientLabel(item, fallback) {
 
 export default function Campaign() {
   const { t } = useTranslation();
+  // Set when the page was reached as `/campaign/<id>` — from a queue row, a
+  // scheduled row or the dashboard, all of which stand for a whole campaign
+  // and hand it off here rather than offering a single message's verbs.
+  const { campaignId } = useParams();
+  const navigate = useNavigate();
   const modal = useRef(null);
   const workingHoursModal = useRef(null);
   const revisionModal = useRef(null);
@@ -188,6 +193,50 @@ export default function Campaign() {
       socket.off("wa:sync:progress", onSync);
     };
   }, [load]);
+
+  /**
+   * Open the campaign named in the URL.
+   *
+   * Fetched by id rather than looked up in `data.campaigns`: that list is one
+   * page of twenty, so anything older would have reported itself deleted. A
+   * real 404 is the only thing that says it is gone.
+   *
+   * `recipientLimit=1` because the dialog shows counts, not names — the full
+   * list is the slowest response in the app and nothing here reads it.
+   */
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    let active = true;
+
+    apiJson(`/campaign/${campaignId}?recipientLimit=1`)
+      .then((result) => {
+        if (!active) return;
+        setDetails(result.campaign);
+        detailsModal.current?.showModal();
+      })
+      .catch(() => {
+        if (!active) return;
+        notify(t("campaign.notFound"), "error");
+        navigate("/campaign", { replace: true });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [campaignId, navigate, notify, t]);
+
+  /**
+   * Closing the dialog puts the URL back, so re-opening the same campaign from
+   * the same queue row works a second time — a `/campaign/<id>` URL that stays
+   * put after the dialog is gone makes the next click a no-op navigation.
+   */
+  useEffect(() => {
+    const dialog = detailsModal.current;
+    if (!dialog || !campaignId) return undefined;
+    const onClose = () => navigate("/campaign", { replace: true });
+    dialog.addEventListener("close", onClose);
+    return () => dialog.removeEventListener("close", onClose);
+  }, [campaignId, navigate]);
 
   const isSelected = (jid) =>
     form.recipients.some((recipient) => recipient.jid === jid);
@@ -990,9 +1039,11 @@ export default function Campaign() {
                     </p>
                   )}
                   {pickerItems.map((item) => {
+                    // Never the JID: an unnamed group reads as "Group", not as
+                    // the eighteen digits that address it.
                     const label = recipientLabel(
                       item,
-                      t("calendar.unknownRecipient"),
+                      t(chatKindKey(item.jid)),
                     );
                     const phone = recipientPhone(item);
                     return (
@@ -1029,7 +1080,7 @@ export default function Campaign() {
                       key={recipient.jid}
                       className="badge badge-primary gap-1"
                     >
-                      {recipient.name || recipient.jid}
+                      {recipient.name || t(chatKindKey(recipient.jid))}
                       <button
                         type="button"
                         onClick={() => toggleRecipient(recipient.jid)}

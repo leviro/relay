@@ -629,6 +629,7 @@ export default {
     dayEmpty: "لا توجد رسائل مجدولة في هذا اليوم",
     dayEmptyHint: "اختر تاريخًا آخر أو أنشئ جدولًا جديدًا.",
     manageSchedules: "إدارة الجداول",
+    eventTitle: "{type} إلى {recipient}",
     eventLabel: "رسالة الساعة {time} إلى {recipient}",
     loadFailed: "تعذّر تحميل أحداث التقويم",
     initFailed: "تعذّر تهيئة التقويم",
@@ -644,6 +645,7 @@ export default {
 
   campaign: {
     detailsTitle: "تفاصيل الحملة",
+    notFound: "هذه الحملة لم تعد موجودة",
     subtitle: "بث جماعي للرسائل مع أدوات تحكم ذكية في الإرسال.",
     newCampaign: "حملة جديدة",
     createCampaign: "إنشاء الحملة",

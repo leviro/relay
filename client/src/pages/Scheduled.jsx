@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { rowClickProps } from "../components/DetailsModal.jsx";
+import { JobActionMenu, useJobActions } from "../components/JobActions.jsx";
 import JobDetails from "../components/JobDetails.jsx";
 import { apiJson } from "../lib/api.js";
 import {
@@ -12,7 +13,7 @@ import {
   parseDate,
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
-import { recipientIdentity } from "../lib/recipientIdentity.js";
+import { recipientLabel } from "../lib/recipientIdentity.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -68,18 +69,27 @@ export default function Scheduled() {
     detailsModal.current?.showModal();
   }
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const data = await apiJson("/scheduled");
-        setUpcoming(data.upcoming || []);
-        setCountByDate(data.countByDate || []);
-      } catch (err) {
-        setError(err.message || t("scheduled.loadFailed"));
-      }
+  const load = useCallback(async () => {
+    try {
+      const data = await apiJson("/scheduled");
+      setUpcoming(data.upcoming || []);
+      setCountByDate(data.countByDate || []);
+    } catch (err) {
+      setError(err.message || t("scheduled.loadFailed"));
     }
-    load();
   }, [t]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Listing a scheduled send with no way to move, change or cancel it is a
+  // dead end — the operator had to find the same message again in the queue.
+  // Same menu, same endpoints. See `components/JobActions.jsx`.
+  const { handlers, dialogs } = useJobActions({
+    reload: load,
+    onError: setError,
+  });
 
   return (
     <DashboardLayout>
@@ -109,8 +119,13 @@ export default function Scheduled() {
           </div>
         )}
 
+        {/* `min-w-0` on the grid children: a grid track is `minmax(auto, 1fr)`,
+            and `auto` means min-*content* — so one long unbroken message made
+            the whole column wider than the page and every `truncate` below it a
+            no-op. The clamp has to be able to resolve against a definite width
+            to do anything at all. */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-          <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
+          <div className="card min-w-0 bg-base-100 shadow-xl card-hover animate-fade-in-up">
             <div className="card-body">
               <h2 className="card-title gap-2">
                 <i className="fa-solid fa-calendar-days text-info" />
@@ -121,7 +136,7 @@ export default function Scheduled() {
                   {/* A summary, not an index: a weekly schedule produces a
                       year of dates, and the calendar link below is where the
                       rest belongs. */}
-                  <ul className="menu mt-4 bg-base-200/50 rounded-lg">
+                  <ul className="menu mt-4 w-full flex-nowrap rounded-lg bg-base-200/50">
                     {countByDate.slice(0, OVERVIEW_DAYS).map((item) => (
                       <li key={item.date}>
                         <div className="flex justify-between items-center">
@@ -159,9 +174,9 @@ export default function Scheduled() {
             </div>
           </div>
 
-          <div className="xl:col-span-2">
-            <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
-              <div className="card-body">
+          <div className="min-w-0 xl:col-span-2">
+            <div className="card min-w-0 bg-base-100 shadow-xl card-hover animate-fade-in-up">
+              <div className="card-body min-w-0">
                 <h2 className="card-title gap-2">
                   <i className="fa-solid fa-list-ol text-warning" />
                   {t("scheduled.upcoming")}
@@ -171,17 +186,30 @@ export default function Scheduled() {
                     {upcoming.map((job) => (
                       <div
                         key={job.job_id}
-                        className="card cursor-pointer bg-base-200 hover:bg-base-300 transition-colors animate-fade-in-up"
+                        className="card min-w-0 cursor-pointer bg-base-200 hover:bg-base-300 transition-colors animate-fade-in-up"
                         {...rowClickProps(() => openDetails(job))}
                       >
-                        <div className="card-body p-4">
-                          <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-                            <div className="flex-1">
-                              <p className="font-semibold font-mono text-sm flex items-center gap-2">
-                                <i className="fa-solid fa-user text-primary" />
-                                {recipientIdentity(job).primary}
+                        <div className="card-body min-w-0 p-4">
+                          {/* `min-w-0` on both columns: a flex item defaults to
+                              `min-width: auto`, so a long message — Arabic
+                              especially, which does not break at spaces the way
+                              the truncation assumed — pushed the card wider
+                              than the grid and out past the page. */}
+                          {/* `items-stretch` while the row is stacked: with
+                              `items-start` a column flex container sizes each
+                              child to its *max-content* width, so the card grew
+                              to fit the longest message and every `truncate`
+                              inside it clamped nothing. `items-start` still
+                              applies once the two columns sit side by side. */}
+                          <div className="flex flex-col items-stretch justify-between gap-4 sm:flex-row sm:items-start">
+                            <div className="min-w-0 flex-1">
+                              <p className="flex items-center gap-2 text-sm font-semibold">
+                                <i className="fa-solid fa-user text-primary shrink-0" />
+                                <span className="truncate">
+                                  {recipientLabel(job, t)}
+                                </span>
                               </p>
-                              <p className="text-sm text-base-content/60 mt-2 flex items-center gap-2">
+                              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-base-content/60">
                                 <span className="badge badge-sm badge-outline gap-1">
                                   <i
                                     className={`fa-solid ${typeIcon[job.type] || "fa-message"}`}
@@ -198,36 +226,56 @@ export default function Scheduled() {
                                     })}
                                   </span>
                                 )}
-                                {job.text && (
-                                  <span className="truncate max-w-xs">
-                                    {job.text.substring(0, 50)}
-                                    {job.text.length > 50 ? "..." : ""}
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                            <div className="shrink-0 text-start sm:text-end">
-                              <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
-                                <i className="fa-solid fa-clock text-warning" />
-                                {formatDateTime(job.schedule_at)}
-                              </p>
-                              <p className="text-xs text-base-content/60 mt-1">
-                                <CountdownBadge scheduleAt={job.schedule_at} />
-                              </p>
-                              {/* One row per schedule, so the row itself has
-                                  to say when it repeats. The date above is the
-                                  next send; this is the one after it. */}
-                              {job.nextOccurrenceAt && (
-                                <p className="mt-1 text-xs text-primary">
-                                  {t("scheduled.thenOn", {
-                                    when: formatDateTime(job.nextOccurrenceAt),
-                                  })}
+                              </div>
+                              {/* One line of it, clamped by the box rather
+                                  than by a character count: 50 characters of
+                                  Arabic and 50 of English are not the same
+                                  width, and the details dialog holds the rest. */}
+                              {job.text && (
+                                <p className="mt-2 truncate text-sm text-base-content/60">
+                                  {job.text}
                                 </p>
                               )}
-                              {job.projected && (
-                                <p className="mt-1 text-xs text-primary">
-                                  {t("scheduled.projected")}
+                            </div>
+                            <div className="flex w-full shrink-0 items-start justify-between gap-2 text-start sm:w-auto sm:justify-end sm:text-end">
+                              <div>
+                                <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
+                                  <i className="fa-solid fa-clock text-warning" />
+                                  {formatDateTime(job.schedule_at)}
                                 </p>
+                                <p className="text-xs text-base-content/60 mt-1">
+                                  <CountdownBadge
+                                    scheduleAt={job.schedule_at}
+                                  />
+                                </p>
+                                {/* One row per schedule, so the row itself has
+                                    to say when it repeats. The date above is
+                                    the next send; this is the one after it. */}
+                                {job.nextOccurrenceAt && (
+                                  <p className="mt-1 text-xs text-primary">
+                                    {t("scheduled.thenOn", {
+                                      when: formatDateTime(
+                                        job.nextOccurrenceAt,
+                                      ),
+                                    })}
+                                  </p>
+                                )}
+                                {job.projected && (
+                                  <p className="mt-1 text-xs text-primary">
+                                    {t("scheduled.projected")}
+                                  </p>
+                                )}
+                              </div>
+                              {/* A projected occurrence is not a row the
+                                  server holds — it is the next repeat computed
+                                  from the series, and there is no job id to
+                                  cancel or move. The series itself is the one
+                                  above it in this same list. */}
+                              {!job.projected && (
+                                <JobActionMenu
+                                  job={job}
+                                  handlers={handlers(job)}
+                                />
                               )}
                             </div>
                           </div>
@@ -252,6 +300,8 @@ export default function Scheduled() {
             </div>
           </div>
         </div>
+
+        {dialogs}
 
         <JobDetails modalRef={detailsModal} job={details} />
       </div>

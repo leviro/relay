@@ -1,34 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import ActionMenu from "../components/ActionMenu.jsx";
-import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import DataTable from "../components/DataTable.jsx";
 import {
   CLICKABLE_ROW_CLASS,
   rowClickProps,
 } from "../components/DetailsModal.jsx";
-import InteractiveBuilder, {
-  emptyInteractive,
-} from "../components/InteractiveBuilder.jsx";
+import { JobActionMenu, useJobActions } from "../components/JobActions.jsx";
 import JobDetails from "../components/JobDetails.jsx";
-import MarkdownEditor from "../components/MarkdownEditor.jsx";
-import MessagePreview, {
-  PreviewFrame,
-  PreviewPlatformToggle,
-} from "../components/MessagePreview.jsx";
-import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
-import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
-import {
-  formatCount,
-  formatDateTime,
-  parseDate,
-  toDateTimeLocalValue,
-} from "../lib/date.js";
+import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
-import { isInteractiveComplete } from "../lib/interactive.js";
 import { recipientIdentity } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
 
@@ -96,16 +79,8 @@ const STATS = [
 export default function Queue() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const modal = useRef(null);
-  const editModal = useRef(null);
   const detailsModal = useRef(null);
   const [details, setDetails] = useState(null);
-  const [editing, setEditing] = useState(null);
-  const [editText, setEditText] = useState("");
-  // A poll edited through a text box would silently lose its options, so the
-  // dialog opens whichever editor matches the message it is editing.
-  const [editInteractive, setEditInteractive] = useState(null);
-  const [editPreviewPlatform, setEditPreviewPlatform] = useState("whatsapp");
   const [data, setData] = useState({
     jobs: [],
     stats: {},
@@ -113,11 +88,6 @@ export default function Queue() {
     currentStatus: "all",
   });
   const [error, setError] = useState(null);
-  const [selectedJobId, setSelectedJobId] = useState(null);
-  const [selectedPlatform, setSelectedPlatform] = useState("whatsapp");
-  const [rescheduleDate, setRescheduleDate] = useState("");
-  const { notify } = useToast();
-  const { confirm } = useAppDialog();
 
   const status = searchParams.get("status") || "all";
   const platform = searchParams.get("platform") || "all";
@@ -177,135 +147,18 @@ export default function Queue() {
     setSearchParams(params);
   }
 
-  async function mutate(path, options, successMessage) {
-    try {
-      const response = await api(path, options);
-      const result = await response.json();
-      if (!result.success)
-        throw new Error(result.error || t("queue.requestFailed"));
-      setError(null);
-      await loadQueue();
-      if (successMessage) notify(successMessage, "success");
-    } catch (mutationError) {
-      setError(mutationError.message);
-      notify(mutationError.message, "error");
-    }
-  }
-
-  async function confirmMutation({
-    title,
-    message,
-    confirmLabel,
-    path,
-    options,
-    successMessage,
-  }) {
-    const accepted = await confirm({
-      title,
-      message,
-      confirmLabel,
-      tone: "danger",
-    });
-    if (accepted) await mutate(path, options, successMessage);
-  }
-
   function openDetails(job) {
     setDetails(job);
     detailsModal.current?.showModal();
   }
 
-  function openReschedule(job) {
-    setSelectedJobId(job.job_id);
-    setSelectedPlatform(job.platform || "whatsapp");
-    setRescheduleDate(toDateTimeLocalValue(new Date()));
-    modal.current?.showModal();
-  }
-
-  function submitReschedule() {
-    if (!rescheduleDate) {
-      notify(t("queue.pickDateTime"), "error");
-      return;
-    }
-    modal.current?.close();
-    const path =
-      selectedPlatform === "telegram"
-        ? `/telegram/messages/${selectedJobId}/reschedule`
-        : `/queue/${selectedJobId}/reschedule`;
-    mutate(
-      path,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scheduleAt: parseDate(rescheduleDate)?.toISOString(),
-        }),
-      },
-      t("queue.rescheduled"),
-    );
-  }
-
-  function openEdit(job) {
-    setEditing(job);
-    setEditPreviewPlatform("whatsapp");
-
-    if (job.revision?.editKind === "interactive") {
-      // `interactive` is the stored, already-normalized payload; falling back
-      // to an empty one keeps the builder usable for a row written before the
-      // field existed rather than rendering a blank form with no structure.
-      setEditInteractive(job.interactive || emptyInteractive(job.type));
-      setEditText("");
-    } else {
-      // The body lives in `text` for a text message and in `caption` for media
-      // — whichever one the send path will actually use is the one to show.
-      setEditInteractive(null);
-      setEditText((job.type === "text" ? job.text : job.caption) || "");
-    }
-    editModal.current?.showModal();
-  }
-
-  function submitEdit() {
-    const job = editing;
-    const interactiveEdit = job?.revision?.editKind === "interactive";
-
-    if (interactiveEdit) {
-      if (!isInteractiveComplete(job.type, editInteractive)) {
-        notify(t("queue.editIncomplete"), "error");
-        return;
-      }
-    } else if (!editText.trim()) {
-      notify(t("queue.editEmpty"), "error");
-      return;
-    }
-
-    editModal.current?.close();
-    mutate(
-      `/queue/${job.job_id}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          interactiveEdit
-            ? { interactive: editInteractive }
-            : job.type === "text"
-              ? { text: editText }
-              : { caption: editText },
-        ),
-      },
-      job.revision?.queued ? t("queue.editedQueued") : t("queue.editedSent"),
-    );
-  }
-
-  function canDeleteStatus(job) {
-    return (
-      job.jid === "status@broadcast" &&
-      job.hasMessageKey &&
-      job.status === "completed" &&
-      !job.status_deleted &&
-      (parseDate(job.created_at)
-        ? (Date.now() - parseDate(job.created_at).getTime()) / 36e5
-        : Number.POSITIVE_INFINITY) <= 24
-    );
-  }
+  // Cancel / reschedule / edit / recall / delete, and the dialogs they open,
+  // are shared with every other surface that lists a job. See
+  // `components/JobActions.jsx`.
+  const { handlers, dialogs } = useJobActions({
+    reload: loadQueue,
+    onError: setError,
+  });
 
   return (
     <DashboardLayout>
@@ -415,71 +268,14 @@ export default function Queue() {
               containerClassName="flex-1 overflow-x-auto px-2 sm:px-6"
               tableClassName="table table-zebra w-full"
             >
-              {data.jobs.map((job) => {
-                const isTelegram = job.platform === "telegram";
-                return (
-                  <JobRow
-                    key={job.job_id}
-                    job={job}
-                    onOpenDetails={() => openDetails(job)}
-                    onCancel={() =>
-                      confirmMutation({
-                        title: job.recurrence
-                          ? t("queue.cancelSeriesTitle")
-                          : t("queue.cancelTitle"),
-                        message: job.recurrence
-                          ? t("queue.cancelSeriesBody")
-                          : t("queue.cancelBody"),
-                        confirmLabel: t("queue.cancelConfirm"),
-                        path: isTelegram
-                          ? `/telegram/messages/${job.job_id}/cancel`
-                          : `/queue/${job.job_id}/cancel`,
-                        options: { method: "POST" },
-                        successMessage: t("queue.cancelled"),
-                      })
-                    }
-                    // Telegram has no delete-record endpoint yet (its own
-                    // Messages tab doesn't offer one either) — only WhatsApp
-                    // jobs can be deleted here.
-                    onDelete={
-                      isTelegram
-                        ? null
-                        : () =>
-                            confirmMutation({
-                              title: t("queue.deleteTitle"),
-                              message: t("queue.deleteBody"),
-                              confirmLabel: t("queue.deleteConfirm"),
-                              path: `/queue/${job.job_id}`,
-                              options: { method: "DELETE" },
-                              successMessage: t("queue.deleted"),
-                            })
-                    }
-                    onStatusDelete={() =>
-                      confirmMutation({
-                        title: t("queue.deleteStatusTitle"),
-                        message: t("queue.deleteStatusBody"),
-                        confirmLabel: t("queue.deleteStatusConfirm"),
-                        path: `/queue/${job.job_id}/status`,
-                        options: { method: "DELETE" },
-                        successMessage: t("queue.statusDeleted"),
-                      })
-                    }
-                    onReschedule={() => openReschedule(job)}
-                    onEdit={() => openEdit(job)}
-                    onRevoke={() =>
-                      confirmMutation({
-                        title: t("queue.revokeTitle"),
-                        message: t("queue.revokeBody"),
-                        confirmLabel: t("queue.revokeConfirm"),
-                        path: `/queue/${job.job_id}/message`,
-                        options: { method: "DELETE" },
-                        successMessage: t("queue.revoked"),
-                      })
-                    }
-                    showStatusDelete={canDeleteStatus(job)}
-                  />
-                );
-              })}
+              {data.jobs.map((job) => (
+                <JobRow
+                  key={job.job_id}
+                  job={job}
+                  onOpenDetails={() => openDetails(job)}
+                  handlers={handlers(job)}
+                />
+              ))}
             </DataTable>
             {data.jobs.length > 0 ? (
               <div className="flex justify-center py-4 border-t border-base-200">
@@ -518,125 +314,7 @@ export default function Queue() {
           </div>
         </div>
 
-        <dialog ref={modal} className="modal modal-bottom sm:modal-middle">
-          <div className="modal-box">
-            <h3 className="font-bold text-lg flex items-center gap-2">
-              <i className="fa-solid fa-calendar-pen text-primary" />
-              {t("queue.rescheduleTitle")}
-            </h3>
-            <div className="form-control mt-4">
-              <label htmlFor="new-schedule-time" className="label">
-                <span>{t("queue.newScheduleTime")}</span>
-              </label>
-              <input
-                autoComplete="off"
-                id="new-schedule-time"
-                type="datetime-local"
-                className="input "
-                value={rescheduleDate}
-                min={toDateTimeLocalValue(new Date())}
-                onChange={(event) => setRescheduleDate(event.target.value)}
-              />
-            </div>
-            <div className="modal-action">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => modal.current?.close()}
-              >
-                {t("common.cancel")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary gap-2"
-                onClick={submitReschedule}
-              >
-                <i className="fa-solid fa-check" />
-                {t("queue.reschedule")}
-              </button>
-            </div>
-          </div>
-          <ModalBackdrop modalRef={modal} label={t("queue.closeReschedule")} />
-        </dialog>
-
-        <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
-          <div className="modal-box max-w-4xl">
-            <h3 className="font-bold text-lg flex items-center gap-2">
-              <i className="fa-solid fa-pen text-primary" />
-              {editing?.revision?.queued
-                ? t("queue.editBeforeSending")
-                : t("queue.editSent")}
-            </h3>
-            <p className="text-sm text-base-content/70 mt-1">
-              {editing?.revision?.queued
-                ? t("queue.editQueuedHint")
-                : t("queue.editSentHint")}
-            </p>
-            <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-              <div className="min-w-0">
-                {editing?.revision?.editKind === "interactive" ? (
-                  <InteractiveBuilder
-                    type={editing.type}
-                    value={editInteractive ?? {}}
-                    onChange={setEditInteractive}
-                  />
-                ) : (
-                  <MarkdownEditor
-                    value={editText}
-                    onChange={setEditText}
-                    rows={5}
-                    platform="whatsapp"
-                    label={t("queue.editLabel")}
-                  />
-                )}
-              </div>
-
-              {/* The same preview the compose page shows, so "what will this
-                  look like after the edit" is answered here rather than after
-                  the message has gone. */}
-              <div className="hidden lg:flex lg:flex-col lg:gap-2">
-                <div className="flex justify-end">
-                  <PreviewPlatformToggle
-                    value={editPreviewPlatform}
-                    onChange={setEditPreviewPlatform}
-                  />
-                </div>
-                <div className="h-80">
-                  <PreviewFrame
-                    platform={editPreviewPlatform}
-                    title={editing?.recipient_name || t("common.unknown")}
-                  >
-                    <MessagePreview
-                      platform={editPreviewPlatform}
-                      type={editing?.type || "text"}
-                      text={editText}
-                      caption={editText}
-                      interactive={editInteractive}
-                    />
-                  </PreviewFrame>
-                </div>
-              </div>
-            </div>
-            <div className="modal-action">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => editModal.current?.close()}
-              >
-                {t("common.cancel")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary gap-2"
-                onClick={submitEdit}
-              >
-                <i className="fa-solid fa-check" />
-                {t("common.save")}
-              </button>
-            </div>
-          </div>
-          <ModalBackdrop modalRef={editModal} label={t("queue.closeEdit")} />
-        </dialog>
+        {dialogs}
 
         <JobDetails modalRef={detailsModal} job={details} />
       </div>
@@ -644,19 +322,8 @@ export default function Queue() {
   );
 }
 
-function JobRow({
-  job,
-  onOpenDetails,
-  onCancel,
-  onDelete,
-  onStatusDelete,
-  onReschedule,
-  onEdit,
-  onRevoke,
-  showStatusDelete,
-}) {
+function JobRow({ job, onOpenDetails, handlers }) {
   const { t } = useTranslation();
-  const revision = job.revision || {};
   const identity = recipientIdentity(job);
 
   return (
@@ -670,14 +337,16 @@ function JobRow({
             {job.job_id.substring(0, 8)}...
           </span>
         </td>
-        <td className="max-w-[160px] sm:max-w-[200px] truncate font-mono text-sm">
+        {/* Not `font-mono`: this column holds a person's or a group's name
+            now, and a monospace face is what an identifier column looks like. */}
+        <td className="max-w-[160px] sm:max-w-[200px] truncate text-sm">
           <div className="flex flex-col gap-1">
             <span className="flex items-center gap-1.5 truncate">
               <i
                 className={`fa-brands ${job.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs shrink-0`}
                 title={job.platform === "telegram" ? "Telegram" : "WhatsApp"}
               />
-              {identity.primary || t("common.unknown")}
+              {identity.primary || t(identity.fallbackKey)}
             </span>
             {/* A campaign row stands for many sends, so it shows how many
                 rather than a recipient it does not have, and links to the
@@ -769,101 +438,7 @@ function JobRow({
           {formatDateTime(job.created_at)}
         </td>
         <td className="text-end">
-          <ActionMenu label={t("queue.rowActions", { id: job.job_id })}>
-            {/* A campaign row stands for many sends: cancelling or rescheduling
-                "it" is a campaign operation, and the campaign page is where
-                those verbs live and where the per-recipient state is. */}
-            {job.campaign && (
-              <li>
-                <Link to={`/campaign/${job.campaignId}`} className="gap-2">
-                  <i className="fa-solid fa-bullhorn text-accent" />
-                  {t("queue.openCampaign")}
-                </Link>
-              </li>
-            )}
-            {!job.campaign && ["pending", "scheduled"].includes(job.status) && (
-              <>
-                <li>
-                  <button type="button" className="gap-2" onClick={onCancel}>
-                    <i className="fa-solid fa-ban text-warning" />
-                    {t("common.cancel")}
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    className="gap-2"
-                    onClick={onReschedule}
-                  >
-                    <i className="fa-solid fa-calendar-pen text-info" />
-                    {t("queue.reschedule")}
-                  </button>
-                </li>
-              </>
-            )}
-            {revision.canEdit && (
-              <li>
-                <button type="button" className="gap-2" onClick={onEdit}>
-                  <i className="fa-solid fa-pen text-primary" />
-                  {revision.queued
-                    ? t("queue.editBeforeSending")
-                    : t("queue.editSent")}
-                </button>
-              </li>
-            )}
-            {/* Shown disabled rather than omitted when there is a reason worth
-                giving. A missing action leaves the operator wondering whether
-                the app is broken; "polls can't be edited after sending" is an
-                answer. Rows with no reason at all (a failed job) still show
-                nothing. */}
-            {!revision.canEdit && revision.editBlockedReason && (
-              <li className="menu-disabled">
-                <span
-                  className="gap-2"
-                  title={t(`queue.editBlocked.${revision.editBlockedReason}`)}
-                >
-                  <i className="fa-solid fa-pen-slash" />
-                  {t(`queue.editBlocked.${revision.editBlockedReason}`)}
-                </span>
-              </li>
-            )}
-            {revision.canRevoke && (
-              <li>
-                <button
-                  type="button"
-                  className="gap-2 text-warning"
-                  onClick={onRevoke}
-                >
-                  <i className="fa-solid fa-rotate-left" />
-                  {t("queue.revoke")}
-                </button>
-              </li>
-            )}
-            {showStatusDelete && (
-              <li>
-                <button
-                  type="button"
-                  className="gap-2 text-warning"
-                  onClick={onStatusDelete}
-                >
-                  <i className="fa-solid fa-eye-slash" />
-                  {t("queue.deleteStatus")}
-                </button>
-              </li>
-            )}
-            {onDelete && !job.campaign && (
-              <li>
-                <button
-                  type="button"
-                  className="gap-2 text-error"
-                  onClick={onDelete}
-                >
-                  <i className="fa-solid fa-trash" />
-                  {t("common.delete")}
-                </button>
-              </li>
-            )}
-          </ActionMenu>
+          <JobActionMenu job={job} handlers={handlers} />
         </td>
       </tr>
       {job.last_error && (

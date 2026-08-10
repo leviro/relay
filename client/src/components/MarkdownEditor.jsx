@@ -27,6 +27,11 @@ const BUBBLE_PLATFORMS = [
 /** Keyboard shortcut → marker style, checked against the platform modifier key. */
 const SHORTCUT_STYLES = { b: "bold", i: "italic", e: "code" };
 
+/** How much of the viewport the auto-growing textarea may ever take. */
+const MAX_HEIGHT_RATIO = 0.45;
+/** …but never less than this, or a short viewport leaves two visible lines. */
+const MIN_MAX_HEIGHT_PX = 180;
+
 /**
  * The canonical syntax, shown under the toolbar so it is never a guess.
  *
@@ -103,7 +108,11 @@ export default function MarkdownEditor({
     [value],
   );
 
-  const bubbleClassName = `markdown-preview ms-auto max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm ${
+  // `max-h`/`overflow-y-auto` for the same reason the textarea is capped: the
+  // preview is a sample of the message, and a thousand-word one should not push
+  // the rest of the form off the screen. `break-words` because a pasted URL has
+  // no space to wrap at and would otherwise widen the bubble past the card.
+  const bubbleClassName = `markdown-preview ms-auto max-h-64 max-w-[85%] overflow-y-auto break-words rounded-lg px-3 py-2 text-sm shadow-sm ${
     activeBubble === "telegram"
       ? "telegram-outgoing-bubble"
       : "whatsapp-outgoing-bubble"
@@ -115,7 +124,13 @@ export default function MarkdownEditor({
   const rawPlatform = activeBubble;
 
   /**
-   * Auto-grow: the box should fit what's typed, not clip it behind a scrollbar.
+   * Auto-grow, up to a point: the box should fit what's typed, not clip it
+   * behind a scrollbar — but not grow without limit either. A long message used
+   * to push the format toolbar, the send button and the preview clean off the
+   * screen, leaving an operator scrolling the page to find the controls for the
+   * text they were in the middle of writing. Past `MAX_HEIGHT_RATIO` of the
+   * viewport the textarea stops growing and scrolls its own content, which is
+   * what every other composer does.
    *
    * Clearing `height` first (rather than setting `auto`) hands the sizing back
    * to the `rows` attribute, which matters when the editor is mounted inside a
@@ -128,7 +143,13 @@ export default function MarkdownEditor({
     if (!textarea) return;
     textarea.style.height = "";
     if (textarea.scrollHeight > textarea.clientHeight) {
-      textarea.style.height = `${textarea.scrollHeight}px`;
+      // The floor matters on a short viewport (a phone in landscape), where
+      // 45% of the height is only a couple of lines.
+      const cap = Math.max(
+        MIN_MAX_HEIGHT_PX,
+        Math.round(window.innerHeight * MAX_HEIGHT_RATIO),
+      );
+      textarea.style.height = `${Math.min(textarea.scrollHeight, cap)}px`;
     }
   }, []);
 
@@ -256,7 +277,7 @@ export default function MarkdownEditor({
       <textarea
         id={editorId}
         ref={textareaRef}
-        className="textarea w-full resize-none text-sm leading-relaxed"
+        className="textarea w-full resize-none overflow-y-auto text-sm leading-relaxed"
         rows={rows}
         placeholder={placeholder ?? t("editor.placeholder")}
         value={value}

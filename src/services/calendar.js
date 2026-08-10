@@ -6,10 +6,12 @@
 
 import { JOB_SUMMARY_PROJECTION } from "../dto/index.js";
 import { TELEGRAM_MESSAGE_PROJECTION } from "../dto/telegram.js";
+import { telegramChatKind, waChatKind } from "../lib/chatKind.js";
 import { toDate, toIso } from "../lib/dates.js";
 import { createLogger } from "../lib/logger.js";
 import { getOccurrencesInRange } from "../lib/recurrence.js";
 import { MessageQueue } from "../models/MessageQueue.js";
+import { TelegramChat } from "../models/TelegramChat.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 
@@ -69,19 +71,28 @@ function projectedCalendarJobs(jobs, now = new Date()) {
 /**
  * Build a FullCalendar event from a job row.
  *
+ * `recipient` is a **name or nothing** — never the JID's local part. Only a
+ * personal chat is addressed by a phone number; a group, channel or newsletter
+ * id is eighteen digits that told the operator nothing when they appeared as
+ * the recipient of every scheduled send. The client renders the `chatKind`
+ * label instead, and the id keeps its labelled row in the details dialog.
+ *
+ * The title is left to the client for the same reason it renders the fallback:
+ * both are user-facing copy, and the catalogue is over there.
+ *
  * @param {object} job
  * @param {Map<string, string>} recipientNames
  * @returns {object}
  */
 function toCalendarEvent(job, recipientNames) {
-  const phoneOrGroup = recipientPhone(job.jid) || "Unknown";
-  const isGroup = Boolean(job.jid?.includes("@g.us"));
+  const kind = waChatKind(job.jid);
+  const phone = kind === "person" ? recipientPhone(job.jid) : null;
   const contactName = recipientNames.get(job.jid) || null;
-  const displayName = contactName || phoneOrGroup;
+  const displayName = contactName || phone || null;
 
   return {
     id: job._id?.toString() || job.jobId,
-    title: `${String(job.type || "text").toUpperCase()} to ${displayName}`,
+    title: displayName || "",
     start: toIso(job.scheduleAt),
     extendedProps: {
       platform: "whatsapp",
@@ -90,9 +101,10 @@ function toCalendarEvent(job, recipientNames) {
       recurrence: job.recurrence || null,
       projected: Boolean(job.projected),
       recipient: displayName,
-      recipientPhone: phoneOrGroup,
+      recipientPhone: phone,
       recipientName: contactName,
-      isGroup,
+      chatKind: kind,
+      isGroup: kind === "group" || kind === "channel",
       messageType: job.type,
       messageText: job.text || job.caption || "",
       createdAt: toIso(job.createdAt),
@@ -106,15 +118,24 @@ function toCalendarEvent(job, recipientNames) {
  * messages have no recurrence field, so unlike `toCalendarEvent` there's no
  * projected-occurrence step for this side.
  *
+ * `doc.type` is the **message** type (text/image/poll…), not the chat's — the
+ * kind of chat lives on `TelegramChat`, which is why it is passed in. Reading
+ * the message type as a chat type is what made every Telegram event render
+ * with the group icon.
+ *
  * @param {object} doc a lean TelegramMessage document
+ * @param {Map<string, string>} chatKinds chatId → `src/lib/chatKind.js` kind
  * @returns {object}
  */
-function toTelegramCalendarEvent(doc) {
-  const displayName = doc.chatLabel || String(doc.chatId ?? "Unknown");
+function toTelegramCalendarEvent(doc, chatKinds) {
+  // A numeric chat id is as unreadable as a newsletter JID, so it is not a
+  // fallback here either.
+  const displayName = doc.chatLabel || null;
+  const kind = chatKinds.get(String(doc.chatId ?? "")) || "unknown";
 
   return {
     id: doc._id?.toString() || doc.jobId,
-    title: `${String(doc.type || "text").toUpperCase()} to ${displayName}`,
+    title: displayName || "",
     start: toIso(doc.scheduleAt),
     extendedProps: {
       platform: "telegram",
@@ -125,13 +146,33 @@ function toTelegramCalendarEvent(doc) {
       recipient: displayName,
       recipientPhone: null,
       recipientName: displayName,
-      isGroup: doc.type !== "private",
+      chatKind: kind,
+      isGroup: kind === "group" || kind === "channel",
       messageType: doc.type,
       messageText: doc.text || doc.caption || "",
       createdAt: toIso(doc.createdAt),
     },
     className: getStatusClassName(doc.status),
   };
+}
+
+/**
+ * @param {object[]} messages lean TelegramMessage documents
+ * @returns {Promise<Map<string, string>>}
+ */
+async function telegramChatKinds(messages) {
+  const chatIds = [
+    ...new Set(messages.map((doc) => String(doc.chatId ?? "")).filter(Boolean)),
+  ];
+  if (!chatIds.length) return new Map();
+
+  const chats = await TelegramChat.find({ chatId: { $in: chatIds } })
+    .select("chatId type")
+    .lean();
+
+  return new Map(
+    chats.map((chat) => [String(chat.chatId), telegramChatKind(chat.type)]),
+  );
 }
 
 /**
@@ -159,13 +200,14 @@ export async function getCalendarEvents({ from, to } = {}) {
   ]);
 
   const calendarJobs = [...jobs, ...projectedCalendarJobs(jobs, now)];
-  const recipientNames = await getRecipientNameMap(
-    calendarJobs.map((job) => job.jid),
-  );
+  const [recipientNames, chatKinds] = await Promise.all([
+    getRecipientNameMap(calendarJobs.map((job) => job.jid)),
+    telegramChatKinds(telegramMessages),
+  ]);
 
   return [
     ...calendarJobs.map((job) => toCalendarEvent(job, recipientNames)),
-    ...telegramMessages.map(toTelegramCalendarEvent),
+    ...telegramMessages.map((doc) => toTelegramCalendarEvent(doc, chatKinds)),
   ];
 }
 
