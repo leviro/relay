@@ -78,17 +78,22 @@ export async function getPreferences(_req, res) {
     );
 
     const fcm = settings.push?.fcm ?? {};
-    const [deviceCount] = await Promise.all([
+    const [deviceCount, hasKey] = await Promise.all([
       PushToken.estimatedDocumentCount(),
+      hasStoredPrivateKey(),
     ]);
 
     return sendSuccess(res, {
       types,
       groups: NOTIFICATION_GROUPS,
       push: {
-        // "Configured" needs the server half too; a web config alone would let
-        // the browser register for pushes nothing could ever send.
-        enabled: Boolean(fcm.enabled && fcm.projectId && fcm.clientEmail),
+        // "Configured" means the server could actually send: a project id and
+        // a client email with no signing key is a card that says "Push is set
+        // up" over a service that cannot send a single message, which is
+        // precisely how a silent misconfiguration stayed invisible.
+        enabled: Boolean(
+          fcm.enabled && fcm.projectId && fcm.clientEmail && hasKey,
+        ),
         webConfig: fcm.webConfig ?? {},
         vapidKey: fcm.vapidKey ?? "",
         projectId: fcm.projectId ?? "",

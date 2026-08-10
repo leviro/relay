@@ -26,11 +26,53 @@ jest.unstable_mockModule("../src/lib/secretCrypto.js", () => ({
 jest.unstable_mockModule("../src/models/PushToken.js", () => ({
   PushToken: {},
 }));
+
+/**
+ * A Settings collection that behaves the way Mongoose does: the
+ * `select: false` field is absent unless it was asked for by name.
+ */
+const storedSettings = {
+  push: {
+    fcm: {
+      enabled: true,
+      projectId: "wa-schedular",
+      clientEmail: "sender@wa-schedular.iam.gserviceaccount.com",
+      privateKeyEncrypted: "ciphertext",
+    },
+  },
+};
+
+function settingsQuery() {
+  let selected = false;
+  const query = {
+    select(path) {
+      if (path === "+push.fcm.privateKeyEncrypted") selected = true;
+      return query;
+    },
+    async lean() {
+      const { privateKeyEncrypted, ...rest } = storedSettings.push.fcm;
+      return {
+        push: {
+          fcm: selected ? { ...rest, privateKeyEncrypted } : { ...rest },
+        },
+      };
+    },
+  };
+  return query;
+}
+
 jest.unstable_mockModule("../src/models/Settings.js", () => ({
-  getSettings: jest.fn(),
+  Settings: { findOne: () => settingsQuery() },
+  getSettings: async () => ({
+    push: {
+      fcm: { ...storedSettings.push.fcm, privateKeyEncrypted: undefined },
+    },
+  }),
 }));
 
-const { fcmLink } = await import("../src/services/pushFcm.js");
+const { fcmLink, isPushConfigured } = await import(
+  "../src/services/pushFcm.js"
+);
 
 describe("the link FCM will accept", () => {
   test("a relative link becomes an absolute one on the app's own origin", () => {
@@ -72,10 +114,21 @@ describe("when there is no valid link to send", () => {
       PushToken: {},
     }));
     jest.unstable_mockModule("../src/models/Settings.js", () => ({
+      Settings: { findOne: () => settingsQuery() },
       getSettings: jest.fn(),
     }));
 
     const local = await import("../src/services/pushFcm.js");
     expect(local.fcmLink("/queue")).toBeNull();
+  });
+});
+
+describe("reading the service-account key", () => {
+  test("push counts as configured, because the key is asked for by name", async () => {
+    // `privateKeyEncrypted` is `select: false`. Reading the settings document
+    // without naming it leaves the field undefined, which made every send bail
+    // out before it started — push was configured, said so, and had never
+    // delivered a single message.
+    await expect(isPushConfigured()).resolves.toBe(true);
   });
 });

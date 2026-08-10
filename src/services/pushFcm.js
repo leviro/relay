@@ -18,7 +18,7 @@ import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { decryptSecret } from "../lib/secretCrypto.js";
 import { PushToken } from "../models/PushToken.js";
-import { getSettings } from "../models/Settings.js";
+import { Settings } from "../models/Settings.js";
 
 const logger = createLogger("push-fcm");
 
@@ -102,8 +102,15 @@ async function accessToken(credentials) {
  * @returns {Promise<{projectId: string, clientEmail: string, privateKey: string}|null>}
  */
 async function loadCredentials() {
-  const settings = await getSettings();
-  const fcm = settings.push?.fcm;
+  // `privateKeyEncrypted` is `select: false`, so a plain read of the settings
+  // document leaves it `undefined` — which is how push came to be configured,
+  // reported as configured, and yet never send anything at all: this function
+  // returned null on every call and every send was skipped before it started.
+  // The field has to be asked for by name.
+  const settings = await Settings.findOne({ key: "default" })
+    .select("+push.fcm.privateKeyEncrypted")
+    .lean();
+  const fcm = settings?.push?.fcm;
   if (
     !fcm?.enabled ||
     !fcm.projectId ||
