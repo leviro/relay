@@ -141,7 +141,14 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute end-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-box border border-base-300 bg-base-100 shadow-xl">
+        // On a phone this is a sheet pinned to the viewport, not a dropdown
+        // pinned to the bell. `absolute end-0` aligned its trailing edge with
+        // the button's, and the button is not the last control in the header —
+        // so a 20rem panel started well off the start edge of a 390px screen
+        // and the left third of every notification was unreadable. `max-width`
+        // could not save it: the panel was the right width in the wrong place.
+        // From `sm:` up there is room, and it goes back to being a dropdown.
+        <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+4.5rem)] z-50 rounded-box border border-base-300 bg-base-100 shadow-xl sm:absolute sm:inset-x-auto sm:end-0 sm:top-full sm:mt-2 sm:w-80">
           <div className="flex items-center justify-between border-b border-base-200 px-4 py-2">
             <span className="text-sm font-semibold">
               {t("notifications.title")}

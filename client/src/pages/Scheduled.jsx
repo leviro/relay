@@ -136,7 +136,7 @@ export default function Scheduled() {
                   {/* A summary, not an index: a weekly schedule produces a
                       year of dates, and the calendar link below is where the
                       rest belongs. */}
-                  <ul className="menu mt-4 bg-base-200/50 rounded-lg">
+                  <ul className="menu mt-4 w-full flex-nowrap rounded-lg bg-base-200/50">
                     {countByDate.slice(0, OVERVIEW_DAYS).map((item) => (
                       <li key={item.date}>
                         <div className="flex justify-between items-center">

@@ -238,9 +238,12 @@ export default function Webhooks() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {webhooks.map((webhook) => (
+              // `min-w-0`: a grid track is `minmax(auto, 1fr)`, and `auto`
+              // means min-*content* — so a long destination URL widened the
+              // card past the page and the `truncate` on it never fired.
               <article
                 key={webhook.id}
-                className="card bg-base-100 shadow-xl animate-fade-in-up"
+                className="card min-w-0 bg-base-100 shadow-xl animate-fade-in-up"
               >
                 <div className="card-body gap-4">
                   <div className="flex items-start justify-between gap-3">

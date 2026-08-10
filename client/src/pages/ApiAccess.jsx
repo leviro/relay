@@ -233,8 +233,11 @@ export default function ApiAccess() {
   return (
     <DashboardLayout>
       <div className="w-full py-2 sm:py-4">
-        <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
+        {/* Three buttons plus a heading do not fit on one line at tablet
+            width, and `sm:flex-row` put them there anyway — so the row grew
+            past the page. It wraps now, and the heading can shrink. */}
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="min-w-0">
             <h1 className="flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <i className="fa-solid fa-key text-primary" />
               {t("nav.apiAccess")}
@@ -243,7 +246,7 @@ export default function ApiAccess() {
               {t("apiAccess.subtitle")}
             </p>
           </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
             {/* A plain anchor, not a router link: the reference is a server
                 rendered page outside the SPA, and it is public so it can be
                 handed to whoever is writing the integration. */}
@@ -392,7 +395,12 @@ export default function ApiAccess() {
               empty={tokens.length === 0}
               emptyIcon="fa-key"
               emptyText={t("apiAccess.empty")}
-              containerClassName="overflow-visible"
+              // `overflow-x-auto` like every other table. This was
+              // `overflow-visible` back when the row menu was a CSS-anchored
+              // dropdown that a scroll box clipped; `ActionMenu` portals to
+              // `document.body` now, so the only thing that survived was a
+              // six-column table pushing the whole page sideways on a tablet.
+              containerClassName="overflow-x-auto"
             >
               {tokens.map((token) => (
                 <tr
