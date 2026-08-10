@@ -635,6 +635,45 @@ main bundle. Notification **titles are localized on the client** from the type
 dots); the server's English title is the fallback and is what a push carries,
 since a service worker has no translator.
 
+### Reconnecting is unconditional
+
+Baileys' contract is one line: **when the socket closes, open a new one unless
+the reason was `loggedOut`.** [src/services/retry.js](src/services/retry.js)
+implements exactly that, and nothing else may add a condition in front of it.
+
+Two things used to. The reconnect ran only `if (isManualStart)` — true only for
+a session somebody had started by clicking Connect in *this process's*
+lifetime. A session restored on worker start-up goes through
+`startConnection(false)`, so the flag was false for the one case that matters:
+the long-lived production connection. The first dropped frame ended it, the log
+said "Auto-connect failed, waiting for user…" about a connection that had been
+sending for hours, and the queue stalled until somebody noticed. On top of that
+it gave up after five attempts — fifty seconds — and waited for a human.
+
+So: **no attempt ceiling.** Backoff doubles from `RECONNECT_BASE_DELAY_MS` and
+caps at five minutes, forever. `MAX_RECONNECT_ATTEMPTS` is now the point at
+which the operator is *told* it is still down, not the point at which trying
+stops; the Connections page prints "attempt N" with no denominator, because a
+denominator would be a promise the app cannot keep.
+
+Three details that are easy to lose:
+
+- **A throw re-arms the loop itself.** A failed `startConnection` creates no
+  socket, so no `close` event will arrive to schedule the next attempt. Both
+  the timer callback and `initWhatsApp`'s start-up path call
+  `handleConnectionFailure` on the throw, or the loop ends silently on the
+  first synchronous failure (a machine rebooting before its network is up).
+- **`515` reconnects immediately**, everything else backs off. That is
+  `restartRequired`, which WhatsApp sends right after pairing.
+- **A deliberate disconnect cancels the timer.** `deleteSession`, `reconnect()`
+  and a manual `startConnection` all call `cancelRetry()`, or a pending attempt
+  opens a second socket — with credentials `deleteSession` is mid-way through
+  erasing.
+
+The disconnect notification and webhook fire once per *outage*, not per
+attempt: a failed reconnect closes the socket again, so an overnight outage
+would otherwise be a hundred identical notifications describing one event.
+
 ### The WhatsApp connection's proxy
 
 Which IP the connection opens from is one decision with **one source of

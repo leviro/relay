@@ -1565,7 +1565,7 @@ export default {
     subtitle:
       "كل حساب يمكن للتطبيق الإرسال منه \u2014 حساب WhatsApp وهويّتا Telegram \u2014 مُتصلة ومُدارة في مكان واحد.",
     connectionStatus: "حالة الاتصال",
-    retryAttempt: "محاولة إعادة الاتصال {attempt}/{max}",
+    retryAttempt: "جارٍ إعادة الاتصال\u2026 (المحاولة {attempt})",
     phone: "الهاتف:",
     nameLabel: "الاسم:",
     connectedAt: "وقت الاتصال:",

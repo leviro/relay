@@ -1,10 +1,22 @@
 /**
- * Retry Connection System
+ * Reconnecting the WhatsApp socket.
  *
- * Robust connection retry mechanism with exponential backoff
- * - Maximum 5 retry attempts
- * - Delay increases by 5 seconds each attempt: 0s → 5s → 10s → 15s → 20s
- * - Stops immediately on "logged out" error
+ * Baileys' contract is one line: **when the socket closes, open a new one
+ * unless the reason was `loggedOut`.** Everything else — a dropped Wi-Fi, a
+ * server-side 503, the `restartRequired` WhatsApp sends right after pairing —
+ * is a transport event, not a decision. The credentials are still good and
+ * nothing but a reconnect is required.
+ *
+ * So there is no attempt ceiling here. A scheduler whose socket is down stops
+ * sending, and "gave up after five tries, waiting for a human to click
+ * Connect" is indistinguishable from the app being broken — at 3am it *is*
+ * the app being broken. It backs off instead: fast at first, then slower, up
+ * to a ceiling, forever. `MAX_RECONNECT_ATTEMPTS` still matters, but it is now
+ * the point at which the operator is *told* it is still down, not the point at
+ * which trying stops.
+ *
+ * The two things that do stop it are a logout (a QR scan is genuinely needed)
+ * and an explicit `cancelRetry()` from a deliberate disconnect.
  */
 
 import { config } from "../lib/config.js";
@@ -13,14 +25,25 @@ import { sendTelegramNotification } from "./telegram.js";
 
 const logger = createLogger("retry");
 
+/**
+ * Baileys' `restartRequired`. WhatsApp closes the socket itself and expects an
+ * immediate new one — most often right after a successful pairing, where a
+ * five-second pause would just be five seconds of an unusable session.
+ */
+const RESTART_REQUIRED = 515;
+
+/** The longest gap between attempts. Beyond this, backing off further buys nothing. */
+const MAX_DELAY_MS = 5 * 60 * 1000;
+
 // Retry state management
 const retryState = {
   attempts: 0,
-  maxAttempts: config.reconnect.maxAttempts,
+  attemptsBeforeAlert: config.reconnect.maxAttempts,
   baseDelayMs: config.reconnect.baseDelayMs,
   isRetrying: false,
   lastError: null,
   timer: null,
+  alerted: false,
 };
 
 /**
@@ -47,14 +70,23 @@ export function isLoggedOutError(error) {
 }
 
 /**
- * Calculate delay for current attempt
- * Delay increases by 5 seconds each attempt: 0s → 5s → 10s → 15s → 20s
+ * How long to wait before attempt `attempt` (0-indexed).
+ *
+ * Doubling rather than the old fixed +5s: the point of backing off is to stop
+ * hammering a service that is down, and a linear ramp that tops out at twenty
+ * seconds never really does. Capped so a connection that has been down all
+ * night still retries every five minutes rather than every four hours.
+ *
+ * The first attempt is immediate — most closes are a single dropped frame and
+ * come straight back.
+ *
  * @param {number} attempt - Current attempt number (0-indexed)
  * @returns {number} - Delay in milliseconds
  */
 export function calculateDelay(attempt) {
-  // First attempt is immediate (0s), then +5s each time
-  return attempt * retryState.baseDelayMs;
+  if (attempt <= 0) return 0;
+  const delay = retryState.baseDelayMs * 2 ** (attempt - 1);
+  return Math.min(delay, MAX_DELAY_MS);
 }
 
 /**
@@ -64,6 +96,7 @@ export function resetRetryState() {
   retryState.attempts = 0;
   retryState.isRetrying = false;
   retryState.lastError = null;
+  retryState.alerted = false;
   if (retryState.timer) {
     clearTimeout(retryState.timer);
     retryState.timer = null;
@@ -78,24 +111,41 @@ export function resetRetryState() {
 export function getRetryState() {
   return {
     attempts: retryState.attempts,
-    maxAttempts: retryState.maxAttempts,
+    // Kept under the old name so the session DTO and the Connections page do
+    // not have to change: it is what the page prints as "attempt N of M", and
+    // it is still the number that matters — after it, the operator is told.
+    maxAttempts: retryState.attemptsBeforeAlert,
     isRetrying: retryState.isRetrying,
+    nextAttemptInMs: retryState.isRetrying
+      ? calculateDelay(retryState.attempts)
+      : null,
     lastError: retryState.lastError?.message || null,
   };
 }
 
 /**
- * Handle connection failure and schedule retry if appropriate
+ * Handle connection failure and schedule the next attempt.
+ *
+ * Returns false only when the session is genuinely finished (logged out);
+ * every other close schedules another attempt and returns true.
+ *
  * @param {Error} error - The error that caused disconnection
  * @param {Function} reconnectFn - Function to call for reconnection
  * @param {Function} onLoggedOut - Callback when session is logged out
- * @returns {Promise<boolean>} - True if retry scheduled, false otherwise
+ * @param {{statusCode?: number|null}} [options]
+ * @returns {Promise<boolean>} - True if a retry was scheduled
  */
-export async function handleConnectionFailure(error, reconnectFn, onLoggedOut) {
+export async function handleConnectionFailure(
+  error,
+  reconnectFn,
+  onLoggedOut,
+  { statusCode = null } = {},
+) {
   retryState.lastError = error;
 
-  // Check if logged out - stop immediately
-  if (isLoggedOutError(error)) {
+  // Logged out is the one terminal state: the credentials are gone, and
+  // reconnecting with them would only produce the same 401 forever.
+  if (isLoggedOutError(error) || statusCode === 401) {
     logger.warn(
       "Session logged out detected - stopping all reconnection attempts",
     );
@@ -118,48 +168,55 @@ export async function handleConnectionFailure(error, reconnectFn, onLoggedOut) {
     return false;
   }
 
-  // Check if max attempts reached
-  if (retryState.attempts >= retryState.maxAttempts) {
-    logger.error(
-      `Maximum reconnection attempts (${retryState.maxAttempts}) reached`,
-    );
-
-    // Notify admin via Telegram
-    await sendTelegramNotification(
-      "⚠️ *WhatsApp Connection Failed*\n\n" +
-        `Maximum reconnection attempts (${retryState.maxAttempts}) reached.\n` +
-        `Last error: ${error.message}\n\n` +
-        "Please check the connection from the admin panel.",
-      "error",
-    );
-
-    resetRetryState();
-    return false;
+  // A pending attempt already covers this close — a socket can emit more than
+  // one `close` for the same failure, and two timers would open two sockets.
+  if (retryState.timer) {
+    logger.debug("Reconnection already scheduled, ignoring duplicate close");
+    return true;
   }
 
-  // Schedule retry
-  const delay = calculateDelay(retryState.attempts);
+  const delay =
+    statusCode === RESTART_REQUIRED ? 0 : calculateDelay(retryState.attempts);
   retryState.attempts++;
   retryState.isRetrying = true;
 
+  // Told once, when it stops looking like a blip. Every attempt after that is
+  // a log line — an alert per attempt, forever, is not a warning, it is noise.
+  if (
+    !retryState.alerted &&
+    retryState.attempts > retryState.attemptsBeforeAlert
+  ) {
+    retryState.alerted = true;
+    await sendTelegramNotification(
+      "⚠️ *WhatsApp Still Disconnected*\n\n" +
+        `${retryState.attempts} reconnection attempts so far.\n` +
+        `Last error: ${error?.message || "unknown"}\n\n` +
+        "Reconnection continues automatically; check the admin panel if this persists.",
+      "error",
+    );
+  }
+
   logger.warn(
-    `Scheduling reconnection attempt ${retryState.attempts}/${retryState.maxAttempts} ` +
-      `in ${delay / 1000} seconds...`,
+    `Scheduling reconnection attempt ${retryState.attempts} in ${delay / 1000}s`,
   );
 
   retryState.timer = setTimeout(async () => {
-    logger.info(
-      `Attempting reconnection (${retryState.attempts}/${retryState.maxAttempts})...`,
-    );
+    retryState.timer = null;
+    logger.info(`Attempting reconnection (${retryState.attempts})...`);
 
     try {
       await reconnectFn();
-      // On success, reset will be called by the connection handler
+      // On success `resetRetryState` is called by the connection handler.
     } catch (retryError) {
       logger.error("Reconnection attempt failed:", retryError);
-      // Next retry will be scheduled by the connection update handler
+      // A throw here means no socket was created, so no `close` event will
+      // arrive to schedule the next attempt — this has to do it itself, or the
+      // loop ends silently on the first synchronous failure.
+      await handleConnectionFailure(retryError, reconnectFn, onLoggedOut);
     }
   }, delay);
+  // Never hold the process open for a reconnect timer.
+  retryState.timer.unref?.();
 
   return true;
 }

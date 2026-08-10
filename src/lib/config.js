@@ -175,7 +175,8 @@ const envSchema = z.object({
       "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,audio/mp4,audio/aac,audio/flac,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/rtf,application/zip,application/x-zip-compressed,application/x-7z-compressed,application/x-rar-compressed,application/vnd.rar,application/gzip,application/x-tar,application/json,application/xml,text/xml,text/plain,text/csv,text/markdown",
     ),
 
-  // Connection retry
+  // Connection retry. Reconnection is unbounded (see services/retry.js); this
+  // is how many attempts pass before the operator is told it is still down.
   MAX_RECONNECT_ATTEMPTS: z.string().default("5").transform(Number),
   RECONNECT_BASE_DELAY_MS: z.string().default("5000").transform(Number),
 
