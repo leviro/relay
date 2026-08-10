@@ -392,6 +392,19 @@ form and the sudo-password prompt use a real credential token; a bot token or
 an S3 secret in a masked field is not a website password, and inviting the
 browser to save it under this origin is worse than the masking is worth.
 
+### FCM: two things that made push silently never send
+
+**`privateKeyEncrypted` is `select: false`.** It was read through the generic
+`getSettings()` helper, which does a plain `findOne().lean()` — so the field
+was always `undefined`, `loadCredentials()` returned null on every call, and
+every send was skipped before it started. Push was configured, the settings
+page said "Push is set up · 2 devices registered", and not one message had
+ever left the server. `loadCredentials()` now asks for the field by name
+(`.select("+push.fcm.privateKeyEncrypted")`), the way every other deselected
+field in this repo is read, and `GET /notifications/settings` only reports
+`enabled` when the key is actually there — a card claiming "set up" over a
+service that cannot send is what kept this invisible.
+
 ### FCM: `fcm_options.link` must be absolute https
 
 The field cannot take the app's own relative links (`/queue`, `/`) — FCM
