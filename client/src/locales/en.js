@@ -629,6 +629,7 @@ export default {
 
   campaign: {
     detailsTitle: "Campaign details",
+    notFound: "That campaign no longer exists",
     subtitle: "Bulk broadcasts with smart delivery controls.",
     newCampaign: "New Campaign",
     createCampaign: "Create Campaign",

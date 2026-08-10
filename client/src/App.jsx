@@ -105,6 +105,11 @@ export default function App() {
                 <Route path="/logs" element={<Logs />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/campaign" element={<Campaign />} />
+                {/* The same page, opened on one campaign's details. Every row
+                    that stands for a campaign links here — the queue, the
+                    scheduled list, the dashboard — and without this route they
+                    all landed on the 404 page. */}
+                <Route path="/campaign/:campaignId" element={<Campaign />} />
                 <Route
                   path="/templates-v2"
                   element={<Navigate to="/templates" replace />}

@@ -645,6 +645,7 @@ export default {
 
   campaign: {
     detailsTitle: "تفاصيل الحملة",
+    notFound: "هذه الحملة لم تعد موجودة",
     subtitle: "بث جماعي للرسائل مع أدوات تحكم ذكية في الإرسال.",
     newCampaign: "حملة جديدة",
     createCampaign: "إنشاء الحملة",
