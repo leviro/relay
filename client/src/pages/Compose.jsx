@@ -1925,10 +1925,24 @@ export default function Compose() {
 
                   <div className="divider my-0" />
 
+                  {/* The label is also the accessible name, and while
+                      `loading` the visible content is a bare spinner — so
+                      without `aria-label` the submit button announces itself
+                      as nothing at all for the whole time the send is in
+                      flight, which is exactly when somebody wants to know what
+                      it is doing. `aria-busy` says why. */}
                   <button
                     type="submit"
                     className="btn btn-primary w-full shadow-lg h-12 text-lg gap-2 hover-lift"
                     disabled={loading || !isValid}
+                    aria-busy={loading}
+                    aria-label={
+                      isScheduled
+                        ? t("compose.scheduleMessage")
+                        : willQueueOffline
+                          ? t("compose.queueOffline")
+                          : t("compose.sendNow")
+                    }
                   >
                     {!loading ? (
                       <span className="flex items-center gap-2">

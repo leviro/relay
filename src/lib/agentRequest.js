@@ -181,6 +181,37 @@ function singleRequest(url, options) {
     agent ?? (lookup ? new transport.Agent({ keepAlive: false }) : undefined);
 
   return new Promise((resolve, reject) => {
+    /**
+     * The deadline, armed twice on purpose.
+     *
+     * `request.setTimeout` is documented as taking effect "once a socket is
+     * assigned to this request **and is connected**". So it covers a server
+     * that accepts the connection and then says nothing, and does not cover a
+     * host that never completes the handshake at all: a destination that
+     * black-holes the SYN — a firewall that drops rather than rejects, an
+     * address that routes nowhere — waited on the operating system's own TCP
+     * timeout instead, about two minutes on Linux.
+     *
+     * Inside a queue handler that is not a slow delivery, it is a stalled job:
+     * BullMQ stops waiting and runs the same webhook a second time. So a plain
+     * timer covers the connect phase and `setTimeout` still covers idleness
+     * once there is a connection to be idle on.
+     */
+    const deadline = setTimeout(() => {
+      request.destroy(new Error("Timed out"));
+    }, timeoutMs);
+    // Never keep the process alive for a deadline nobody is waiting on.
+    deadline.unref?.();
+
+    const succeed = (value) => {
+      clearTimeout(deadline);
+      resolve(value);
+    };
+    const failWith = (error) => {
+      clearTimeout(deadline);
+      reject(error);
+    };
+
     const request = transport.request(
       parsed,
       { method, headers, agent: connectionAgent, lookup },
@@ -198,9 +229,9 @@ function singleRequest(url, options) {
           }
           chunks.push(chunk);
         });
-        response.on("error", reject);
+        response.on("error", failWith);
         response.on("end", () =>
-          resolve({
+          succeed({
             statusCode: response.statusCode ?? 0,
             headers: response.headers,
             body: Buffer.concat(chunks),
@@ -213,7 +244,7 @@ function singleRequest(url, options) {
     request.setTimeout(timeoutMs, () => {
       request.destroy(new Error("Timed out"));
     });
-    request.on("error", reject);
+    request.on("error", failWith);
     if (body !== undefined) request.write(body);
     request.end();
   });

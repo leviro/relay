@@ -81,6 +81,17 @@ if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = function scrollIntoView() {};
 }
 
+// Object URLs, which jsdom does not implement at all. Every page that previews
+// a picked file calls `createObjectURL` the moment the file lands, so without
+// this a file-upload test dies inside the change handler with a `TypeError`
+// blamed on the component. The counter makes each URL distinct, because code
+// that revokes the previous one is checking exactly that.
+if (!URL.createObjectURL) {
+  let objectUrlCount = 0;
+  URL.createObjectURL = () => `blob:jest/${++objectUrlCount}`;
+  URL.revokeObjectURL = () => {};
+}
+
 // No component test should ever reach the network. A test that needs a
 // response mocks `fetch` itself; one that does not gets a loud failure rather
 // than a hung promise or a real request.

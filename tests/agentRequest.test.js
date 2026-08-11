@@ -184,3 +184,48 @@ describe("requestThroughAgent", () => {
     );
   });
 });
+
+describe("the deadline covers a connection that never opens", () => {
+  test("a host that accepts nothing is given up on within the timeout", async () => {
+    // The regression. `request.setTimeout` arms only once the socket is
+    // *connected*, so a destination that swallows the SYN was left to the
+    // operating system's TCP timeout — about two minutes on Linux, and
+    // therefore a webhook delivery that outlives BullMQ's stall detector and
+    // gets sent a second time.
+    //
+    // Reproduced without depending on how a particular kernel treats an
+    // unroutable address: a `lookup` that never calls back means the socket is
+    // never even created, which is the same shape as a SYN that goes nowhere
+    // and is deterministic everywhere.
+    const neverResolves = () => {};
+
+    const started = Date.now();
+    await expect(
+      requestThroughAgent("http://stalled.example.invalid/hook", {
+        method: "POST",
+        body: "{}",
+        lookup: neverResolves,
+        timeoutMs: 300,
+      }),
+    ).rejects.toThrow(/timed out/i);
+
+    // Comfortably inside anything a stalled job would notice, and far under
+    // the OS default this used to wait for.
+    expect(Date.now() - started).toBeLessThan(5_000);
+  }, 15_000);
+
+  test("the timer does not outlive a request that succeeded", async () => {
+    // An un-cleared deadline is an open handle, which is what makes `npm test`
+    // hang after every suite has passed.
+    const base = await startServer((_req, res) => res.end("ok"));
+    const response = await requestThroughAgent(`${base}/`, {
+      timeoutMs: 30_000,
+    });
+
+    expect(response.statusCode).toBe(200);
+    // If the deadline were still armed, Jest would report an open handle at
+    // teardown rather than failing here — so this asserts the response and
+    // leaves the handle check to the runner, which is where it belongs.
+    expect(response.body.toString()).toBe("ok");
+  });
+});

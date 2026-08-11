@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { glob } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { filesWithExtension } from "./support/sourceFiles.js";
 
 /**
  * Two layout traps that cost a page-wide horizontal scrollbar each, and are
@@ -25,13 +25,7 @@ function* classNames(source) {
   }
 }
 
-async function jsxFiles() {
-  const found = [];
-  for await (const entry of glob("**/*.jsx", { cwd: clientDir })) {
-    found.push(path.join(clientDir, entry));
-  }
-  return found.sort();
-}
+const jsxFiles = () => filesWithExtension(clientDir, ".jsx");
 
 let files;
 
