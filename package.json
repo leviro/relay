@@ -35,7 +35,9 @@
     "lint:fix": "biome check . --write",
     "complexity": "node scripts/complexity-budget.mjs",
     "complexity:update": "node scripts/complexity-budget.mjs --update",
-    "format": "biome format . --write"
+    "format": "biome format . --write",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "keywords": [
     "whatsapp",

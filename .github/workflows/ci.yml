@@ -200,3 +200,59 @@ jobs:
             public/app/
             public/css/output.css
           retention-days: 7
+
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the client
+        # The E2E server serves the built SPA out of `public/app`, so there is
+        # nothing to test without this.
+        run: npm run build
+
+      - name: Install redis-server
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Install Chromium
+        # Only Chromium: Web Share Target is Chromium-only anyway, and three
+        # browsers would triple the run for a dashboard that is not being
+        # tested for cross-engine rendering.
+        run: npx playwright install --with-deps chromium
+
+      - name: Run
+        # No WhatsApp account is involved and none should be:
+        # `scripts/e2e-server.mjs` starts the API with `WORKER_MODE=separate`,
+        # so Baileys is never loaded and every screen renders the disconnected
+        # state — which is the state a fresh install is in.
+        run: npm run test:e2e
+        env:
+          MONGOMS_DOWNLOAD_DIR: ~/.cache/mongodb-binaries
+
+      - name: Upload the report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          # Traces and screenshots for the failures only — `trace:
+          # retain-on-failure` in playwright.config.js keeps this small.
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

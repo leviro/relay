@@ -27,7 +27,6 @@ describe("rowClickProps: a clickable row that does not eat its own controls", ()
   /** A row shaped like the ones the tables build. */
   function Row({ onOpen }) {
     return (
-      // biome-ignore lint/a11y/useKeyWithClickEvents: the kit supplies onKeyDown
       <tr className={CLICKABLE_ROW_CLASS} {...rowClickProps(onOpen)}>
         <td>Sara</td>
         <td>
