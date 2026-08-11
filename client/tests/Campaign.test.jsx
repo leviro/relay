@@ -48,7 +48,12 @@ const PAGE = {
   campaigns: CAMPAIGNS,
   groups: [{ id: "g1", jid: "120363@g.us", name: "Team", participants: 12 }],
   contacts: [
-    { id: "c1", name: "Sara", phoneNumber: "+201000000001", jid: "1@s.whatsapp.net" },
+    {
+      id: "c1",
+      name: "Sara",
+      phoneNumber: "+201000000001",
+      jid: "1@s.whatsapp.net",
+    },
   ],
   channels: [],
   labels: [],
@@ -160,7 +165,9 @@ describe("the campaign list", () => {
     await renderCampaign();
 
     const draft = screen.getByText("Launch").closest("tr");
-    expect(within(draft).getByRole("button", { name: /queue/i })).toBeInTheDocument();
+    expect(
+      within(draft).getByRole("button", { name: /queue/i }),
+    ).toBeInTheDocument();
 
     const done = screen.getByText("Follow up").closest("tr");
     expect(within(done).queryByRole("button", { name: /^queue$/i })).toBeNull();
@@ -177,7 +184,9 @@ describe("the campaign list", () => {
   test("an account with no campaigns renders an empty state, not a broken table", async () => {
     await renderCampaign({ page: { campaigns: [] } });
     expect(screen.queryByText("Launch")).toBeNull();
-    expect(screen.getByRole("heading", { name: /campaigns/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /campaigns/i }),
+    ).toBeInTheDocument();
   });
 
   test("a failed load says why", async () => {
@@ -210,9 +219,9 @@ describe("building a campaign", () => {
 
     expect(await screen.findByText(/name is required/i)).toBeInTheDocument();
     // And nothing was sent.
-    expect(
-      apiJson.mock.calls.some(([, init]) => init?.method === "POST"),
-    ).toBe(false);
+    expect(apiJson.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+      false,
+    );
   });
 
   test("with a name but no recipients, it says so instead of the name", async () => {
@@ -399,7 +408,12 @@ describe("editing and recalling a sent campaign", () => {
     await renderCampaign({
       page: {
         campaigns: [
-          { ...CAMPAIGNS[0], status: "completed", sentCount: 3, personalized: false },
+          {
+            ...CAMPAIGNS[0],
+            status: "completed",
+            sentCount: 3,
+            personalized: false,
+          },
         ],
       },
     });
@@ -430,7 +444,9 @@ describe("deleting", () => {
     await renderCampaign();
 
     const row = screen.getByText("Launch").closest("tr");
-    const remove = within(row).queryByRole("button", { name: /delete|remove/i });
+    const remove = within(row).queryByRole("button", {
+      name: /delete|remove/i,
+    });
     if (!remove) return;
     await user.click(remove);
 
