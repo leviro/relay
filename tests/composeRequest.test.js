@@ -58,7 +58,9 @@ describe("when a send is allowed", () => {
   });
 
   test("a status needs no target of its own", () => {
-    expect(canSendCompose(form({ targetType: "status", target: "" }))).toBe(true);
+    expect(canSendCompose(form({ targetType: "status", target: "" }))).toBe(
+      true,
+    );
   });
 
   test("a manual number must be valid, not merely present", () => {
@@ -67,7 +69,9 @@ describe("when a send is allowed", () => {
     // WhatsApp" for a contact the operator can see in their phone.
     const manual = { targetType: "custom", target: "", customNumber: "+2010" };
     expect(canSendCompose(form({ ...manual, isPhoneValid: true }))).toBe(true);
-    expect(canSendCompose(form({ ...manual, isPhoneValid: false }))).toBe(false);
+    expect(canSendCompose(form({ ...manual, isPhoneValid: false }))).toBe(
+      false,
+    );
   });
 
   test("a media message needs an attachment, from either source", () => {
@@ -83,14 +87,20 @@ describe("when a send is allowed", () => {
     // `interactive` — so gating it on those left every poll permanently
     // incomplete however many fields were filled in.
     const poll = { messageType: "poll", text: "", attachmentCount: 0 };
-    expect(canSendCompose(form({ ...poll, interactiveReady: false }))).toBe(false);
-    expect(canSendCompose(form({ ...poll, interactiveReady: true }))).toBe(true);
+    expect(canSendCompose(form({ ...poll, interactiveReady: false }))).toBe(
+      false,
+    );
+    expect(canSendCompose(form({ ...poll, interactiveReady: true }))).toBe(
+      true,
+    );
   });
 
   test("a Telegram send needs a chat, whatever WhatsApp has", () => {
     const both = { wantsTelegram: true, sendPlatforms: "both" };
     expect(canSendCompose(form({ ...both, telegramChatId: "" }))).toBe(false);
-    expect(canSendCompose(form({ ...both, telegramChatId: "-100" }))).toBe(true);
+    expect(canSendCompose(form({ ...both, telegramChatId: "-100" }))).toBe(
+      true,
+    );
   });
 });
 

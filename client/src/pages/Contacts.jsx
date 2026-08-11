@@ -563,6 +563,42 @@ export default function Contacts() {
     }
   }
 
+  /**
+   * The ids in the sidebar-selected group, for the list filter above.
+   *
+   * Kept apart from `currentGroupMembers`, which belongs to the management
+   * dialog: opening that dialog for one group while the list is filtered by
+   * another would otherwise silently re-filter the list underneath the
+   * operator.
+   */
+  const [selectedGroupMemberIds, setSelectedGroupMemberIds] = useState(
+    () => new Set(),
+  );
+
+  useEffect(() => {
+    if (!selectedGroup) {
+      setSelectedGroupMemberIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await apiJson(`/contacts/groups/${selectedGroup}/members`);
+        if (cancelled) return;
+        setSelectedGroupMemberIds(
+          new Set((data.members || []).map((member) => contactId(member))),
+        );
+      } catch {
+        // An unreadable group shows nothing rather than silently showing
+        // everything, which would look like the filter had been cleared.
+        if (!cancelled) setSelectedGroupMemberIds(new Set());
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGroup]);
+
   async function manageGroupMembers(groupId) {
     setCurrentGroupId(groupId);
     setCurrentGroupMembers([]);
@@ -621,7 +657,25 @@ export default function Contacts() {
     }
   }
 
-  const visibleContacts = contacts.filter(filterContact);
+  /**
+   * The rows on screen: the search, and the selected group.
+   *
+   * The group half was missing entirely. Picking a group in the sidebar set
+   * `selectedGroup`, which was read by nothing except the highlight class — so
+   * the control sat beside "All Contacts", showed a member count, lit up when
+   * clicked, and left the list exactly as it was. An operator reads that as an
+   * empty group or a broken filter; there is no way to read it as "this is not
+   * a filter".
+   *
+   * A contact DTO carries no group membership (see `dto/contact.js`), so the
+   * ids come from the group's own members endpoint — the same one the
+   * management dialog uses.
+   */
+  const visibleContacts = contacts.filter((contact) => {
+    if (!filterContact(contact)) return false;
+    if (!selectedGroup) return true;
+    return selectedGroupMemberIds.has(contactId(contact));
+  });
 
   return (
     <DashboardLayout>

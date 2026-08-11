@@ -27,7 +27,7 @@ import { jest } from "@jest/globals";
 /**
  * Install the page-level module mocks. Call before importing the page.
  *
- * @returns {{api: jest.Mock, apiJson: jest.Mock, telInput: {number: string}}}
+ * @returns {{api: jest.Mock, apiJson: jest.Mock, telInput: {number: string}, socket: object}}
  */
 export function mockPageBoundaries() {
   const api = jest.fn();
@@ -49,6 +49,38 @@ export function mockPageBoundaries() {
     default: ({ children }) => children,
   }));
 
+  // The realtime channel, which is a network boundary like `api()` — pages
+  // subscribe to worker events on it (validation progress, session updates).
+  // Real, it opens a WebSocket to nothing and retries for the length of the
+  // run; doubled, a test can push an event and assert what the page does with
+  // it, which is the half worth exercising.
+  const socketHandlers = new Map();
+  const socket = {
+    connect: jest.fn(),
+    disconnect: jest.fn(),
+    on: jest.fn((event, handler) => {
+      socketHandlers.set(event, [
+        ...(socketHandlers.get(event) ?? []),
+        handler,
+      ]);
+    }),
+    off: jest.fn((event, handler) => {
+      socketHandlers.set(
+        event,
+        (socketHandlers.get(event) ?? []).filter((h) => h !== handler),
+      );
+    }),
+    emit: jest.fn(),
+    /** Deliver a worker event to whatever the page subscribed with. */
+    __emit: (event, payload) => {
+      for (const handler of socketHandlers.get(event) ?? []) handler(payload);
+    },
+  };
+  jest.unstable_mockModule("../src/lib/socket.js", () => ({
+    default: socket,
+    socket,
+  }));
+
   // The widget's whole surface, as this page uses it.
   const telInput = { number: "" };
   jest.unstable_mockModule("intl-tel-input", () => ({
@@ -66,7 +98,7 @@ export function mockPageBoundaries() {
   }));
   jest.unstable_mockModule("intl-tel-input/styles", () => ({}));
 
-  return { api, apiJson, telInput };
+  return { api, apiJson, telInput, socket };
 }
 
 /**
