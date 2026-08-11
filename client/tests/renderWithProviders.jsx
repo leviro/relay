@@ -1,0 +1,56 @@
+import { render } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { I18nProvider } from "../src/lib/i18n.jsx";
+
+/**
+ * Render a component the way the app renders it.
+ *
+ * The real `I18nProvider` rather than a stub that returns keys: `t()` is how
+ * every visible string reaches the DOM, so a test that stubbed it would be
+ * asserting against `"compose.searchContacts"` instead of against what an
+ * operator reads — and would keep passing after a catalogue entry was deleted.
+ * A real router for the same reason: half these components render a `<Link>`,
+ * and a missing router is a crash rather than a difference.
+ *
+ * @param {import("react").ReactElement} ui
+ * @param {{route?: string} & import("@testing-library/react").RenderOptions} [options]
+ */
+export function renderWithProviders(ui, { route = "/", ...options } = {}) {
+  function Providers({ children }) {
+    return (
+      <I18nProvider>
+        <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+      </I18nProvider>
+    );
+  }
+  return render(ui, { wrapper: Providers, ...options });
+}
+
+/**
+ * A `fetch` stub that answers this app's `{success, data}` envelope.
+ *
+ * Routes are matched as substrings of the URL, in the order given, so a test
+ * can say "this endpoint answers this" without rebuilding the whole API.
+ *
+ * @param {Array<[string, unknown]>} routes `[urlFragment, payload]` pairs
+ * @returns {jest.Mock}
+ */
+export function stubApi(jest, routes) {
+  return jest.fn(async (url) => {
+    const match = routes.find(([fragment]) => String(url).includes(fragment));
+    if (!match) {
+      throw new Error(`No stub for ${url}`);
+    }
+    const [, payload] = match;
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        payload && typeof payload === "object" && "success" in payload
+          ? payload
+          : { success: true, data: payload },
+    };
+  });
+}
+
+export default { renderWithProviders, stubApi };
