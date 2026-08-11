@@ -54,7 +54,9 @@ describe("telegramPresence", () => {
   });
 
   test("accepts the serialized `_` form as well as a class instance", () => {
-    expect(telegramPresence({ _: "UserStatusOnline" })?.presence).toBe("online");
+    expect(telegramPresence({ _: "UserStatusOnline" })?.presence).toBe(
+      "online",
+    );
   });
 });
 

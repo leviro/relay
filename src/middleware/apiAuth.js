@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from "../lib/logger.js";
-import { incrementTokenUsage, validateToken } from "../services/apiTokens.js";
+import { validateToken } from "../services/apiTokens.js";
 import { ApiErrorCodes } from "./apiResponse.js";
 import { countHit } from "./rateLimitStore.js";
 
@@ -61,6 +61,10 @@ export async function requireApiKey(req, res, next) {
     // constrains browsers and nothing else — exactly the wrong threat model
     // for a server-side key. This needs `trust proxy` configured correctly or
     // every request appears to come from the load balancer.
+    //
+    // This also claims one unit of the key's lifetime quota, atomically. It
+    // used to be a separate increment after the check, which let concurrent
+    // requests all read the same pre-limit count and all pass.
     const token = await validateToken(apiKey, req.ip);
 
     if (!token) {
@@ -81,9 +85,6 @@ export async function requireApiKey(req, res, next) {
       );
     }
 
-    // Usage persistence is part of authentication accounting. Awaiting it
-    // prevents requests from escaping limits when the database update fails.
-    await incrementTokenUsage(token.id);
     req.apiToken = token;
     return next();
   } catch (error) {

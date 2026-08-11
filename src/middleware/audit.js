@@ -5,34 +5,23 @@
 
 import { writeAudit } from "../models/AuditLog.js";
 
-// Fields to scrub from request bodies (never log these)
-const SENSITIVE_FIELDS = new Set([
-  "password",
-  "token",
-  "secret",
-  "csrf",
-  "_csrf",
-  "authorization",
-  "cookie",
-  "sessionid",
-  "jwt",
-]);
+/**
+ * Routes whose body is a credential from end to end — the current password and
+ * the new one, nothing else. Per-key redaction would already cover them, but
+ * "which fields were sent" is the entire audit value here, so the values are
+ * never copied out of the request at all.
+ */
+const CREDENTIAL_PATHS = /^\/api\/auth\//;
 
-function scrub(obj, maxDepth = 2) {
-  if (!obj || typeof obj !== "object" || maxDepth < 0) return obj;
-  const out = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (SENSITIVE_FIELDS.has(k.toLowerCase())) {
-      out[k] = "[REDACTED]";
-    } else if (typeof v === "object" && v !== null) {
-      out[k] = scrub(v, maxDepth - 1);
-    } else {
-      // Truncate very long strings
-      out[k] =
-        typeof v === "string" && v.length > 500 ? `${v.slice(0, 500)}…` : v;
-    }
-  }
-  return out;
+/**
+ * The field names, in order, with no values. Enough to tell a change-password
+ * attempt from a change-username one in the log.
+ *
+ * @param {object} body
+ * @returns {{fields: string[]}}
+ */
+function shapeOnly(body) {
+  return { fields: Object.keys(body) };
 }
 
 /** Infer category from URL */
@@ -87,14 +76,17 @@ export function auditMiddleware(req, res, next) {
       ip: req.ip || req.socket?.remoteAddress || "unknown",
       userAgent: req.get("user-agent") || "",
       duration,
+      // Redaction is `writeAudit`'s job — every caller needs it, not just this
+      // one. What is decided here is the narrower question of whether a body
+      // is worth copying at all.
       details: {
         query:
-          req.query && Object.keys(req.query).length
-            ? scrub(req.query)
-            : undefined,
+          req.query && Object.keys(req.query).length ? req.query : undefined,
         body:
           req.body && Object.keys(req.body).length
-            ? scrub(req.body)
+            ? CREDENTIAL_PATHS.test(req.path)
+              ? shapeOnly(req.body)
+              : req.body
             : undefined,
         params:
           req.params && Object.keys(req.params).length ? req.params : undefined,

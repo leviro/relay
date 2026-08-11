@@ -12,9 +12,20 @@ import { jest } from "@jest/globals";
 
 const findById = jest.fn();
 const verifyPassword = jest.fn();
+const countPasswordAttempt = jest.fn(async () => ({
+  allowed: true,
+  retryAfterSeconds: 0,
+}));
+const clearPasswordAttempts = jest.fn(async () => {});
 
 jest.unstable_mockModule("../src/models/AdminUser.js", () => ({
   AdminUser: { findById },
+}));
+// The real one opens a Redis connection; the budget's own arithmetic is
+// covered in tests/passwordAttempts.test.js.
+jest.unstable_mockModule("../src/lib/passwordAttempts.js", () => ({
+  countPasswordAttempt,
+  clearPasswordAttempts,
 }));
 jest.unstable_mockModule("../src/services/auth.js", () => ({
   verifyPassword,
@@ -36,8 +47,13 @@ function makeRes() {
     statusCode: null,
     body: null,
     cookies: {},
+    headers: {},
     cookie(name, value) {
       res.cookies[name] = value;
+    },
+    set(name, value) {
+      res.headers[name] = value;
+      return res;
     },
     status(code) {
       res.statusCode = code;
@@ -54,7 +70,13 @@ function makeRes() {
 beforeEach(() => {
   findById.mockReset();
   verifyPassword.mockReset();
+  countPasswordAttempt.mockReset();
+  clearPasswordAttempts.mockReset();
   findById.mockReturnValue({ lean: async () => ({ passwordHash: "hash" }) });
+  countPasswordAttempt.mockResolvedValue({
+    allowed: true,
+    retryAfterSeconds: 0,
+  });
 });
 
 describe("satisfying the guard", () => {
@@ -140,6 +162,49 @@ describe("refusing the guard", () => {
     const res = makeRes();
     await requirePassword(req, res, jest.fn());
     expect(res.body.error).toBe("PASSWORD_REQUIRED");
+  });
+
+  test("guessing is capped, and the hash never runs once it is", async () => {
+    countPasswordAttempt.mockResolvedValue({
+      allowed: false,
+      retryAfterSeconds: 42,
+    });
+    const res = makeRes();
+    const next = jest.fn();
+
+    await requirePassword(
+      { user: { userId: "u1" }, body: { password: "guess" } },
+      res,
+      next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(429);
+    expect(res.body.error).toBe("PASSWORD_RATE_LIMITED");
+    expect(res.headers["Retry-After"]).toBe("42");
+    // The point is the CPU as much as the guess: Argon2id at 64 MB is not run
+    // for an attempt that was already over budget.
+    expect(verifyPassword).not.toHaveBeenCalled();
+  });
+
+  test("a correct password clears the budget it spent", async () => {
+    verifyPassword.mockResolvedValue(true);
+    await requirePassword(
+      { user: { userId: "u1" }, body: { password: "correct" } },
+      makeRes(),
+      jest.fn(),
+    );
+    expect(clearPasswordAttempts).toHaveBeenCalledTimes(1);
+  });
+
+  test("a wrong password does not clear it", async () => {
+    verifyPassword.mockResolvedValue(false);
+    await requirePassword(
+      { user: { userId: "u1" }, body: { password: "nope" } },
+      makeRes(),
+      jest.fn(),
+    );
+    expect(clearPasswordAttempts).not.toHaveBeenCalled();
   });
 
   test("a forged cookie is not a grant", async () => {

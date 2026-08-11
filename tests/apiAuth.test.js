@@ -1,11 +1,9 @@
 import { jest } from "@jest/globals";
 
 const validateToken = jest.fn();
-const incrementTokenUsage = jest.fn();
 
 jest.unstable_mockModule("../src/services/apiTokens.js", () => ({
   validateToken,
-  incrementTokenUsage,
 }));
 
 jest.unstable_mockModule("../src/lib/logger.js", () => ({
@@ -71,7 +69,6 @@ describe("API key middleware", () => {
       "Invalid or expired API key",
       401,
     );
-    expect(incrementTokenUsage).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -80,7 +77,6 @@ describe("API key middleware", () => {
     // server-side key — the address the network reports is what gets checked.
     const token = { id: "token-1", rateLimit: 10 };
     validateToken.mockResolvedValue(token);
-    incrementTokenUsage.mockResolvedValue();
     const req = request("wask_valid", "203.0.113.42");
     const res = response();
     const next = jest.fn();
@@ -89,7 +85,9 @@ describe("API key middleware", () => {
 
     expect(validateToken).toHaveBeenCalledWith("wask_valid", "203.0.113.42");
     expect(req.get).not.toHaveBeenCalled();
-    expect(incrementTokenUsage).toHaveBeenCalledWith("token-1");
+    // The lifetime quota is claimed inside `validateToken`, in the same
+    // conditional update that authenticates — there is no second increment to
+    // race against it here.
     expect(req.apiToken).toBe(token);
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.apiError).not.toHaveBeenCalled();
@@ -98,7 +96,6 @@ describe("API key middleware", () => {
   it("enforces the stored camelCase rate limit", async () => {
     const token = { id: "token-rate-limit", rateLimit: 1 };
     validateToken.mockResolvedValue(token);
-    incrementTokenUsage.mockResolvedValue();
     const firstResponse = response();
     const secondResponse = response();
 
@@ -111,7 +108,6 @@ describe("API key middleware", () => {
       429,
       { limit: 1, window: "1m" },
     );
-    expect(incrementTokenUsage).toHaveBeenCalledTimes(1);
   });
 
   it("keeps serving when the rate-limit counter is unreachable", async () => {
@@ -119,7 +115,6 @@ describe("API key middleware", () => {
     // already run, so a Redis blip must not become a total API outage.
     countHit.failing = true;
     validateToken.mockResolvedValue({ id: "token-2", rateLimit: 1 });
-    incrementTokenUsage.mockResolvedValue();
     const res = response();
     const next = jest.fn();
 

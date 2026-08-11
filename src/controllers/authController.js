@@ -7,6 +7,10 @@
 import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import {
+  clearPasswordAttempts,
+  countPasswordAttempt,
+} from "../lib/passwordAttempts.js";
+import {
   sendError,
   sendSuccess,
   sendUnauthorized,
@@ -19,6 +23,7 @@ import {
   changeUsername,
   verifyPassword,
 } from "../services/auth.js";
+import { revokeSessions } from "../services/sessionVersion.js";
 
 const logger = createLogger("auth-controller");
 
@@ -74,6 +79,31 @@ export function logoutAndRedirect(_req, res) {
 }
 
 /**
+ * POST /auth/logout-all — end every session, on every device.
+ *
+ * Ordinary logout clears one browser's cookie, which is all it can do: the
+ * token itself keeps working wherever a copy of it went. This is the answer to
+ * "I think somebody has my session" that does not require changing the
+ * password — it bumps the counter every issued token is checked against, so
+ * the caller's own token dies here too and they log in again.
+ */
+export async function logoutEverywhere(req, res) {
+  try {
+    await revokeSessions(req.user.userId);
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+    revokeSudo(res);
+    logger.info(
+      { userId: req.user.userId },
+      "All sessions revoked at the operator's request",
+    );
+    return sendSuccess(res, null, "Signed out on every device");
+  } catch (error) {
+    logger.error({ err: error }, "Failed to revoke sessions");
+    return sendError(res, "Could not sign out the other devices", 500);
+  }
+}
+
+/**
  * GET /auth/password-confirmed — has this session already confirmed?
  *
  * Lets the UI decide whether to show the password field before the operator
@@ -94,6 +124,20 @@ export async function confirmPassword(req, res) {
   if (!password) {
     return sendError(res, "PASSWORD_REQUIRED", 400);
   }
+
+  // The one endpoint whose whole job is to test a password. Counted before the
+  // Argon2 verify so a caller cannot spend the CPU either — see
+  // lib/passwordAttempts.js.
+  const attempt = await countPasswordAttempt(req);
+  if (!attempt.allowed) {
+    res.set("Retry-After", String(attempt.retryAfterSeconds));
+    logger.warn(
+      { userId: req.user.userId, ip: req.ip },
+      "Password confirmation rate limit exceeded",
+    );
+    return sendError(res, "PASSWORD_RATE_LIMITED", 429);
+  }
+
   const user = await AdminUser.findById(req.user.userId, {
     passwordHash: 1,
   }).lean();
@@ -102,7 +146,8 @@ export async function confirmPassword(req, res) {
     // language rather than showing an English string from the server.
     return sendError(res, "PASSWORD_INVALID", 401);
   }
-  grantSudo(res, req.user.userId);
+  await clearPasswordAttempts(req);
+  grantSudo(res, req.user.userId, req.user.sv);
   return sendSuccess(res, { confirmed: true });
 }
 
@@ -167,6 +212,7 @@ export default {
   showLoginPage,
   processLogin,
   logoutAndRedirect,
+  logoutEverywhere,
   getPasswordConfirmation,
   confirmPassword,
   getCurrentUser,

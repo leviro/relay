@@ -127,6 +127,14 @@ Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/mes
 - **Campaigns** use `addBulk` with a deterministic `jobId` (`campaign-<id>-<index>`) so re-queueing is idempotent.
 - Default retry: 5 attempts, exponential backoff starting at configurable `QUEUE_RETRY_DELAY_MS` (5s by default). Campaign jobs override to 3 attempts / fixed 60s.
 - A failing job that throws `"WhatsApp is not connected"` is intentional — BullMQ will retry it once the worker reconnects.
+- **`reconcileBullMessageJobs` walks every active record**, in `_id`-keyed
+  batches, not the first 1,000. Capping it was fine on an ordinary restart and
+  exactly wrong in the case it exists for: after Redis is lost the drift *is*
+  the whole backlog, and anything past the cap stayed visible in the dashboard,
+  absent from BullMQ, and was never picked up again — the pass runs once, at
+  worker start. Its recurring half decides "latest occurrence per series" while
+  scanning, since paging and ordering cannot both be keyed on `_id`; that costs
+  one entry per schedule, not per occurrence.
 
 ### DTO layer
 
@@ -674,6 +682,14 @@ The disconnect notification and webhook fire once per *outage*, not per
 attempt: a failed reconnect closes the socket again, so an overnight outage
 would otherwise be a hundred identical notifications describing one event.
 
+The delay carries **±25% jitter**, so installations that lost the same upstream
+do not retry in a synchronized wave — which is what turns a brief outage into a
+sustained one. Not full jitter: the Connections page prints the time to the
+next attempt, and a number jumping between zero and the ceiling reads as a bug.
+Consequently the page's countdown comes from a stored `nextAttemptAt` rather
+than being recomputed from the attempt counter, which was a step ahead anyway
+(the counter is incremented after the delay is chosen).
+
 ### The WhatsApp connection's proxy
 
 Which IP the connection opens from is one decision with **one source of
@@ -801,11 +817,103 @@ consequences that are easy to get wrong:
 
 ### Configuration
 
-[src/lib/config.js](src/lib/config.js) parses `process.env` through a Zod schema and exits in production if required secrets are missing. In dev it falls back to hardcoded defaults so the app boots without an `.env`. Add new config by extending the Zod schema **and** the exported `config` object — don't read `process.env` ad-hoc elsewhere (Redis/Mongo URIs are the existing exceptions).
+[src/lib/config.js](src/lib/config.js) parses `process.env` through a Zod schema and **fails closed** when it does not validate. Substitution happens only when `NODE_ENV` is explicitly `development` or `test` — an unset `NODE_ENV` exits non-zero rather than guessing, because "not production" was how `admin`/`admin123` and a pair of secrets printed in this repository could end up serving the internet with CORS open.
+
+What a development install gets is **generated**, not known: a random `JWT_SECRET`, `SESSION_SECRET` and admin password written once to `data/.dev-secrets.json` (gitignored, `0600`) and reused on every later boot — they have to be stable, because `SESSION_SECRET` is what the stored Baileys credentials are encrypted under and a fresh one each boot would force a re-pair. The generated password is printed at start-up, and `ensureAdminExists` re-applies it, so the banner is never stale. Anything else the developer *did* set is preserved: the fallback re-parses `process.env` with the missing secrets filled in rather than replacing the whole environment with a literal.
+
+Add new config by extending the Zod schema **and** the exported `config` object — don't read `process.env` ad-hoc elsewhere (Redis/Mongo URIs are the existing exceptions).
 
 ### Security middleware order matters
 
 In [src/index.js](src/index.js): helmet → cors → body parsers → cookie-parser → `sanitizeBody()` → CSRF (skipped only for `/api/v1/*`) → audit logging → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
+
+**Body limits are two sizes, and the small one is the default.** The global
+parser used to accept 50 MB — before authentication, before CSRF and before
+any route's own limiter — so an anonymous client could make this process
+receive and parse 50 MB of JSON repeatedly and only then be told 401. Media
+never travelled that way (uploads are multipart, bounded by multer's own
+`limits`), so the global pair is 256 KB and a named list of bulk paths
+(`/api/campaign`, `/api/contacts`, `/api/telegram`, `/api/compose`, `/api/v1`)
+is mounted ahead of it at 4 MB — enough for a 5,000-recipient campaign, which
+is the largest legitimate JSON this app takes. A body over the limit answers
+413 by name rather than falling into the generic 500.
+
+### A session can be revoked
+
+A JWT is valid until it expires, so "log out" and "change your password"
+reached only the browser that asked — a copy taken beforehand kept working for
+the rest of its 24 hours, over REST *and* over the Socket.IO channel that
+carries the pairing QR. [src/services/sessionVersion.js](src/services/sessionVersion.js)
+is the counter that fixes it: every token carries the generation it was minted
+under (`sv`), `requireAuth` and `requireSocketAuth` check it, and bumping the
+stored one orphans every earlier token at once. Password change, username
+change and `POST /api/auth/logout-all` all bump.
+
+Three things to keep:
+
+- **A token with no `sv` reads as 0**, which is what a fresh `AdminUser` has —
+  so upgrading does not sign anybody out, while the first revocation does.
+- **The lookup is cached for five seconds**, and the bump drops the entry, so
+  revocation is immediate in the process that performed it. Weigh the residual
+  staleness against the 24 hours it replaces.
+- **An unreachable database is a 503, never a 401.** "We cannot tell" is not
+  the same statement as "you are signed out", and the second sends the operator
+  to a login page that cannot work either.
+
+The sudo grant carries `sv` too and is compared against `req.user.sv` — no
+extra read, because `requireAuth` has already checked that against the store.
+
+### The audit log redacts before it writes
+
+[src/lib/redactSecrets.js](src/lib/redactSecrets.js) is the one decision about
+what counts as a secret, applied inside `writeAudit` — the single function
+every path into the collection goes through, so `auditAction()` in a controller
+is covered by the same rule as the request logger. It matches key names as
+**case-insensitive substrings** at any depth, because the old scrubber's list
+of exact names two levels deep missed `currentPassword`, `newPassword`,
+`botToken`, `clientSecret` and `privateKey` — all of which were written to
+MongoDB in the clear and carried into every backup archive. `dto/audit.js`
+applies the same module on the way out, for rows written by older code.
+
+Over-redaction is the intended failure mode. Long arrays are summarized as
+well: a campaign body carries up to 5,000 recipients and the collection is
+capped at 50 MB, so copying one whole would evict a slice of the history.
+
+### An upload is checked against its own bytes
+
+`fileFilter` can only test `file.mimetype`, and that is a header the *client*
+wrote — `curl -F "media=@shell.html;type=image/png"` satisfies it. So the
+allowlist alone answered a question nobody was asking.
+[src/lib/fileSignature.js](src/lib/fileSignature.js) is the other half, run by
+`handleUploadErrors` after multer has written the file; it mirrors the rules
+[client/src/lib/fileSignature.js](client/src/lib/fileSignature.js) already
+needed for the share target, with the server authoritative.
+
+`verifyContent` defaults to **on**, so a new mount inherits it. The two
+spreadsheet imports turn it off: their allowlist is by extension because
+Windows sends `application/vnd.ms-excel` for a plain `.csv`, a CSV has no
+signature to check, and the parser they feed is the real validation. A
+container signature (ZIP for `.docx`, OLE for `.doc`) is not a contradiction;
+a *missing* signature for a format that has one is.
+
+### Health is three answers, not one
+
+[src/services/health.js](src/services/health.js) and
+[src/routes/health.js](src/routes/health.js). The Docker check used to request
+`/` — the SPA's static shell, served off disk with no MongoDB, no Redis and no
+worker — so a container whose database had gone away reported healthy while
+every request 500'd, and the worker's check was `disable: true`.
+
+`/health/live` checks nothing external (a liveness failure means restart me,
+and restarting cannot fix someone else's database). `/health/ready` pings Mongo
+and Redis. `/health/worker` reads a heartbeat the worker writes to Redis every
+15 seconds — separate, because the API is genuinely fine without a worker and
+pulling the dashboard out of the load balancer would hide the one screen
+showing the problem. WhatsApp's own connection is in none of them: it drops for
+reasons outside the operator's control and reconnects by itself.
+
+Unauthenticated, so the payload is booleans — never a connection string, a
+driver message or a version.
 
 ### Guardrails skill
 
@@ -841,3 +949,24 @@ Things the last audit against it established, so they don't get re-litigated:
 ### Tests
 
 Jest runs with ESM enabled via `node --experimental-vm-modules`. [tests/setup.js](tests/setup.js) sets `NODE_ENV=test` and dummy secrets before any module loads — do not import app code at the top of a test file in a way that triggers config validation before setup runs.
+
+**`npm test` must exit on its own.** It did not: the shared ioredis client in
+[src/config/redis.js](src/config/redis.js) connected eagerly and retried a
+refused connection for ever, so every suite passed and then Jest sat there
+holding an open handle — and the ECONNREFUSED lines buried anything real in
+the output. Under `NODE_ENV=test` that client is lazy (a suite that never
+speaks to Redis opens no socket) and gives up immediately, which is also the
+degrade-to-memory path `middleware/rateLimitStore.js` documents.
+
+Two rules that follow, and one they explain:
+
+- **No `--forceExit`.** It hides exactly the workers, sockets and timers a
+  leaking test left behind. `.github/workflows/ci.yml` runs
+  `npm test -- --runInBand` bare, and that is the gate.
+- **Anything fire-and-forget needs mocking.** `sendError` and `res.apiError`
+  report 5xx through `services/notifications.js` without awaiting it, so a
+  test that provokes one has to stub that module or the write lands after
+  teardown — see [tests/responseHelpers.test.js](tests/responseHelpers.test.js).
+- `src/lib/config.js` **throws** rather than calling `process.exit` when
+  `NODE_ENV=test`: a config module that kills the process takes the Jest
+  worker with it and reports as an unexplained crash.

@@ -4,7 +4,21 @@
  * the one place every error response goes through.
  */
 
-import { sendError } from "../src/lib/responseHelpers.js";
+import { jest } from "@jest/globals";
+
+// `sendError` reports every 5xx through the notification service, lazily
+// imported and deliberately never awaited — so without this the writes it
+// starts land after Jest has torn the environment down, and the run fails on
+// "you are trying to require a file after the Jest environment has been torn
+// down" with no failing test to point at.
+const notify = jest.fn().mockResolvedValue(null);
+jest.unstable_mockModule("../src/services/notifications.js", () => ({
+  notify,
+  isEnabled: jest.fn().mockResolvedValue(false),
+  setNotificationPublisher: jest.fn(),
+}));
+
+const { sendError } = await import("../src/lib/responseHelpers.js");
 
 function fakeRes() {
   return {

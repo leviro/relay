@@ -156,6 +156,7 @@ export default function Settings() {
   const [usernamePassword, setUsernamePassword] = useState("");
   const [usernameResult, setUsernameResult] = useState(null);
   const [usernameLoading, setUsernameLoading] = useState(false);
+  const [signOutLoading, setSignOutLoading] = useState(false);
 
   useEffect(() => {
     api("/settings")
@@ -211,6 +212,33 @@ export default function Settings() {
       setPasswordResult({ success: false, message: t("common.genericError") });
     } finally {
       setLoading(false);
+    }
+  }
+
+  /**
+   * Revoke every session, this browser's included — so the redirect to the
+   * login page is the expected outcome, not an error.
+   */
+  async function signOutEverywhere() {
+    setSignOutLoading(true);
+    try {
+      const response = await api("/auth/logout-all", { method: "POST" });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error);
+      setPasswordResult({
+        success: true,
+        message: t("settings.signOutEverywhereDone"),
+      });
+      window.setTimeout(() => {
+        navigate("/auth/login", { replace: true });
+      }, 1500);
+    } catch (err) {
+      setPasswordResult({
+        success: false,
+        message: err.message || t("common.genericError"),
+      });
+    } finally {
+      setSignOutLoading(false);
     }
   }
 
@@ -352,6 +380,24 @@ export default function Settings() {
                         {formatCount(security.activeSessions || 0)}
                       </span>
                     </div>
+                  </div>
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-warning btn-sm gap-2"
+                      onClick={signOutEverywhere}
+                      disabled={signOutLoading}
+                    >
+                      {signOutLoading ? (
+                        <span className="loading loading-spinner loading-xs" />
+                      ) : (
+                        <i className="fa-solid fa-right-from-bracket" />
+                      )}
+                      {t("settings.signOutEverywhere")}
+                    </button>
+                    <p className="text-xs text-base-content/60 mt-2">
+                      {t("settings.signOutEverywhereHint")}
+                    </p>
                   </div>
                 </div>
               </div>

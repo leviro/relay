@@ -1,0 +1,71 @@
+# The gate the repository did not have.
+#
+# Every one of these commands is one somebody was already expected to run by
+# hand, which is another way of saying nothing enforced them: a change that did
+# not lint, did not build, or broke a test could be merged, and the way anyone
+# found out was in production.
+#
+# `npm ci`, not `npm install` — the lockfile is the point of running this at
+# all. No service containers: the suite mocks MongoDB and Redis, and needing a
+# database to run the unit tests would be a finding of its own.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push to the same branch makes the first run's answer irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          # Matches the `engines` floor in package.json, so CI cannot pass on a
+          # runtime the project does not claim to support.
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build
+
+      - name: Tests
+        # No `--forceExit`: it hides workers, sockets and timers a test left
+        # running, which is exactly the class of bug this job exists to catch.
+        run: npm test -- --runInBand
+
+      - name: Audit runtime dependencies
+        # `--omit=dev` because a advisory in the build chain does not ship to
+        # anyone. Build-time findings are still visible in `npm audit`; they
+        # just do not block a merge.
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Refuse to start on an invalid environment
+        # CONFIG-01: an unset NODE_ENV used to boot with a known admin
+        # password, published secrets and CORS open to every origin. This
+        # asserts the process now exits instead.
+        run: |
+          if node -e 'import("./src/lib/config.js")' 2>/dev/null; then
+            echo "config.js booted without any secrets set — it must fail closed"
+            exit 1
+          fi
+        env:
+          NODE_ENV: ""

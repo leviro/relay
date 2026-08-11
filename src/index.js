@@ -45,6 +45,7 @@ import contactsRoutes from "./routes/contacts.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import docsRoutes from "./routes/docs.js";
 import galleryRoutes from "./routes/gallery.js";
+import healthRoutes, { markShuttingDown } from "./routes/health.js";
 import mediaRoutes from "./routes/media.js";
 import notificationsRoutes from "./routes/notifications.js";
 import sessionRoutes from "./routes/session.js";
@@ -133,9 +134,43 @@ app.use(
   }),
 );
 
-// Body parsing
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+/**
+ * Body parsing, in two sizes.
+ *
+ * The global limit used to be 50 MB, applied before authentication, before
+ * CSRF and before any route's own rate limiter — so an anonymous client could
+ * make this process receive and parse 50 MB of JSON, repeatedly, and only then
+ * be told 401. A handful of concurrent requests is enough to matter, and the
+ * audit middleware then took a copy of whatever was parsed.
+ *
+ * Media never travelled this way in the first place: uploads are multipart and
+ * are bounded by multer's own `limits`. What is left is ordinary JSON, and the
+ * only endpoints where that legitimately gets large are the bulk ones — a
+ * campaign carries up to 5,000 recipients (see `MAX_API_RECIPIENTS`), which is
+ * a few hundred KB. They are listed here explicitly and everything else lives
+ * inside 256 KB.
+ *
+ * These parsers run first and mark the request as read, so the small global
+ * pair below is a no-op for them rather than a second, conflicting limit.
+ */
+const BULK_JSON_LIMIT = "4mb";
+const BULK_JSON_PATHS = [
+  "/api/campaign",
+  "/api/contacts",
+  "/api/telegram",
+  "/api/compose",
+  "/api/v1",
+];
+for (const mountPath of BULK_JSON_PATHS) {
+  app.use(mountPath, express.json({ limit: BULK_JSON_LIMIT }));
+  app.use(
+    mountPath,
+    express.urlencoded({ extended: true, limit: BULK_JSON_LIMIT }),
+  );
+}
+
+app.use(express.json({ limit: "256kb" }));
+app.use(express.urlencoded({ extended: true, limit: "256kb" }));
 app.use(cookieParser(config.sessionSecret));
 
 // Input sanitization (XSS protection)
@@ -218,6 +253,12 @@ app.use("/api/backups/oauth", backupOauthRoutes);
 // third-party developer opens in a browser, not an app endpoint.
 app.use("/docs", docsRoutes);
 
+// Liveness/readiness, for the container runtime. Ahead of the audit log
+// because a probe every ten seconds would otherwise be most of what the
+// collection holds, and unauthenticated because a probe has no session — see
+// src/routes/health.js for what that means for the payload.
+app.use("/health", healthRoutes);
+
 // Audit logging — logs every API/mutation request to MongoDB
 app.use(auditMiddleware);
 app.use("/api", responseEnvelope);
@@ -258,6 +299,21 @@ app.get("/{*splat}", (_req, res) => {
 
 // Error handling middleware
 app.use((err, req, res, _next) => {
+  // A body over the limit is the client's problem and it has a fix — saying
+  // "internal server error" to it sends the operator looking at the wrong
+  // half of the system, and the payload never reached a handler so there is
+  // nothing to hide.
+  if (err?.type === "entity.too.large") {
+    logger.warn(
+      { url: req.originalUrl, limit: err.limit, length: err.length },
+      "Rejected an oversized request body",
+    );
+    return res.status(413).json({
+      success: false,
+      error: "Request body is too large",
+    });
+  }
+
   // Ensure err is an Error instance for proper serialization
   let error = err;
   if (!(err instanceof Error)) {
@@ -446,6 +502,9 @@ async function shutdown(signal) {
     process.exit(1);
   }
   shuttingDown = true;
+  // Readiness starts failing before the socket closes, so a load balancer
+  // stops sending new requests here while the in-flight ones finish.
+  markShuttingDown();
   logger.info({ signal }, "API shutting down gracefully...");
 
   const results = await Promise.allSettled([

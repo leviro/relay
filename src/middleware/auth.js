@@ -8,6 +8,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
+import { isSessionCurrent } from "../services/sessionVersion.js";
 import { createRateLimitStore } from "./rateLimitStore.js";
 
 const logger = createLogger("auth-middleware");
@@ -24,18 +25,29 @@ export function loginRateLimitKey(req) {
 }
 
 /**
- * Middleware to require admin authentication (JWT in cookie or header)
+ * The bearer token on this request, from the cookie or the header.
+ *
+ * @param {import("express").Request} req
+ * @returns {string|null}
  */
-export function requireAuth(req, res, next) {
-  // Try to get token from cookie first, then from header
-  let token = req.cookies?.[AUTH_COOKIE_NAME];
+function tokenFromRequest(req) {
+  const fromCookie = req.cookies?.[AUTH_COOKIE_NAME];
+  if (fromCookie) return fromCookie;
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith("Bearer ")) return authHeader.substring(7);
+  return null;
+}
 
-  if (!token) {
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith("Bearer ")) {
-      token = authHeader.substring(7);
-    }
-  }
+/**
+ * Middleware to require admin authentication (JWT in cookie or header)
+ *
+ * A valid signature is necessary and no longer sufficient: the token's session
+ * version has to still match the user's, or a copy taken before a password
+ * change would keep working for the rest of its 24 hours. See
+ * services/sessionVersion.js.
+ */
+export async function requireAuth(req, res, next) {
+  const token = tokenFromRequest(req);
 
   if (!token) {
     return res.status(401).json({
@@ -54,6 +66,28 @@ export function requireAuth(req, res, next) {
     });
   }
 
+  let current;
+  try {
+    current = await isSessionCurrent(decoded);
+  } catch (error) {
+    // The database is unreachable, so whether this session is live is
+    // unknown — and "unknown" must not be reported as "you are signed out",
+    // which would send the operator to a login page that cannot work either.
+    logger.error({ err: error }, "Could not check the session version");
+    return res.status(503).json({
+      success: false,
+      error: "Service temporarily unavailable",
+    });
+  }
+
+  if (!current) {
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+    return res.status(401).json({
+      success: false,
+      error: "Session has been revoked. Please log in again.",
+    });
+  }
+
   req.user = decoded;
   next();
 }
@@ -61,19 +95,14 @@ export function requireAuth(req, res, next) {
 /**
  * Middleware for optional authentication (sets req.user if authenticated)
  */
-export function optionalAuth(req, _res, next) {
-  let token = req.cookies?.[AUTH_COOKIE_NAME];
-
-  if (!token) {
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith("Bearer ")) {
-      token = authHeader.substring(7);
-    }
-  }
+export async function optionalAuth(req, _res, next) {
+  const token = tokenFromRequest(req);
 
   if (token) {
     const decoded = verifyToken(token);
-    if (decoded) {
+    // A revoked session is treated as no session at all, never as an error:
+    // this middleware's contract is that the request continues either way.
+    if (decoded && (await isSessionCurrent(decoded).catch(() => false))) {
       req.user = decoded;
     }
   }

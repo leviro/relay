@@ -10,7 +10,7 @@ import multer from "multer";
 import apiController from "../controllers/apiController.js";
 import apiExtras from "../controllers/apiExtrasController.js";
 import { config } from "../lib/config.js";
-import { handleUploadErrors } from "../lib/uploadErrors.js";
+import { handleUploadErrors, mimeTypeFilter } from "../lib/uploadErrors.js";
 import { requireApiKey } from "../middleware/apiAuth.js";
 import { apiResponse } from "../middleware/apiResponse.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -38,6 +38,10 @@ const API_MAX_UPLOAD_BYTES = config.upload.maxFileSize;
 const upload = multer({
   storage: storage,
   limits: { fileSize: API_MAX_UPLOAD_BYTES },
+  // The public surface had no filter at all, so it accepted any declared type
+  // the caller cared to name. The bytes are checked separately, after the file
+  // is written — see `handleUploadErrors`.
+  fileFilter: mimeTypeFilter(),
 });
 
 // Apply standard response helper to all API routes

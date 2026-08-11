@@ -6,13 +6,28 @@
  * security assertion, not a nicety.
  */
 
+import { jest } from "@jest/globals";
 import jwt from "jsonwebtoken";
-import { config } from "../src/lib/config.js";
-import {
-  originGuard,
-  requireSocketAuth,
-} from "../src/middleware/socketAuth.js";
-import { generateToken } from "../src/services/auth.js";
+
+// The handshake now also asks whether the token's session generation is still
+// the live one, which is a database read. Stubbed here so these tests keep
+// asserting what they are about — signature, issuer, algorithm, cookie
+// parsing — with the revocation path covered by tests/sessionVersion.test.js.
+const isSessionCurrent = jest.fn(async () => true);
+jest.unstable_mockModule("../src/services/sessionVersion.js", () => ({
+  isSessionCurrent,
+  // `services/auth.js` is in this graph too and reads the revocation half.
+  revokeSessions: jest.fn(async () => 1),
+  invalidateSessionVersion: jest.fn(),
+  clearSessionVersionCache: jest.fn(),
+  currentSessionVersion: jest.fn(async () => 0),
+}));
+
+const { config } = await import("../src/lib/config.js");
+const { originGuard, requireSocketAuth } = await import(
+  "../src/middleware/socketAuth.js"
+);
+const { generateToken } = await import("../src/services/auth.js");
 
 /**
  * @param {{cookie?: string, auth?: object, origin?: string}} handshake
@@ -37,6 +52,30 @@ function runGuard(socket) {
 }
 
 describe("socket handshake authentication", () => {
+  beforeEach(() => {
+    isSessionCurrent.mockReset();
+    isSessionCurrent.mockResolvedValue(true);
+  });
+
+  test("a revoked session cannot open a socket, however valid its signature", async () => {
+    // `wa:qr` is broadcast to every connected socket, so a token that survived
+    // a password change would still be able to pair a device.
+    isSessionCurrent.mockResolvedValue(false);
+    const token = generateToken({ userId: "abc", username: "admin", sv: 0 });
+    const socket = fakeSocket({ cookie: `auth_token=${token}` });
+
+    expect(await runGuard(socket)).toBeInstanceOf(Error);
+    expect(socket.data.user).toBeUndefined();
+  });
+
+  test("an unreachable database refuses the connection rather than allowing it", async () => {
+    isSessionCurrent.mockRejectedValue(new Error("no primary"));
+    const token = generateToken({ userId: "abc", username: "admin" });
+    expect(
+      await runGuard(fakeSocket({ cookie: `auth_token=${token}` })),
+    ).toBeInstanceOf(Error);
+  });
+
   test("rejects a connection with no credentials at all", async () => {
     const error = await runGuard(fakeSocket());
     expect(error).toBeInstanceOf(Error);

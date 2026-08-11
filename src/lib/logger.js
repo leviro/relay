@@ -198,37 +198,64 @@ function reqSerializer(req) {
 }
 
 /**
+ * A rolling file stream.
+ *
+ * `pino.destination` is a single append-only file and never rotates, so
+ * `app.log` grew without limit — and `cleanOldLogs` could not help, because it
+ * deletes by mtime and the *active* file's mtime is always now. A busy install
+ * filled its volume, and on a single-volume deployment that takes MongoDB and
+ * Redis down with it.
+ *
+ * Rotated names come out as `app.2026-08-11.1.log`: the date first so a
+ * directory listing sorts chronologically, and the extension last because the
+ * Logs page will only open a file ending in `.log`
+ * (`services/logs.js:resolveLogFilePath`).
+ *
+ * `limit.count` bounds the directory even if nothing ever sweeps it, which is
+ * the property the old setup was missing. `cleanOldLogs` still runs and is now
+ * a second line rather than the only one — and it is what eventually removes
+ * the unrotated `app.log`/`error.log` an upgraded install is left holding,
+ * since nothing writes to them any more and their mtime finally stops moving.
+ *
+ * @param {string} name base file name, without an extension
+ * @returns {import("node:stream").Writable}
+ */
+function rollingFile(name) {
+  return pino.transport({
+    target: "pino-roll",
+    options: {
+      file: path.join(LOGS_DIR, name),
+      extension: ".log",
+      // Both, because either alone leaves a hole: a quiet week would keep one
+      // file open for days, and a burst can fill a day's file in an hour.
+      frequency: "daily",
+      size: "20m",
+      dateFormat: "yyyy-MM-dd",
+      mkdir: true,
+      limit: { count: 14 },
+    },
+  });
+}
+
+/**
  * Create multi-stream logger
  */
 const streams = [];
 
-// Production: Write to files
-if (!config.isDev) {
-  // All logs (info and above) - using pino.destination for rotation
-  streams.push({
-    level: "info",
-    stream: pino.destination({
-      dest: path.join(LOGS_DIR, "app.log"),
-      sync: false, // Async for better performance
-      mkdir: true,
-    }),
-  });
-
-  // Error logs only
-  streams.push({
-    level: "error",
-    stream: pino.destination({
-      dest: path.join(LOGS_DIR, "error.log"),
-      sync: false,
-      mkdir: true,
-    }),
-  });
+// Files everywhere except development (pretty console) and test, where a
+// transport is a worker thread that outlives the run and writes noise into
+// the repository's own logs directory.
+if (!config.isDev && config.nodeEnv !== "test") {
+  streams.push({ level: "info", stream: rollingFile("app") });
+  streams.push({ level: "error", stream: rollingFile("error") });
 
   // Also output to console in production (for Docker/systemd)
   streams.push({
     level: config.logLevel,
     stream: process.stdout,
   });
+} else if (config.nodeEnv === "test") {
+  streams.push({ level: config.logLevel, stream: process.stdout });
 } else {
   // Development: Pretty print to console
   streams.push({
@@ -297,6 +324,9 @@ export function getLogsDir() {
 
 /**
  * Clean old log files (older than 30 days)
+ *
+ * A backstop behind `pino-roll`'s own `limit.count`, not the rotation itself:
+ * an active file's mtime is always current, so this can never bound one.
  */
 export function cleanOldLogs(daysToKeep = 30) {
   try {

@@ -17,6 +17,7 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { extensionFilter, mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { queueCampaign } from "../services/campaign.js";
 import {
@@ -56,7 +57,22 @@ const storage = multer.diskStorage({
 });
 export const uploadTemplateFiles = multer({
   storage,
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: config.upload.maxFileSize },
+  fileFilter: mimeTypeFilter(),
+});
+
+/**
+ * The bulk-send import, which is a spreadsheet rather than media.
+ *
+ * By extension, not mime type, for the same reason the contacts import is:
+ * a Windows machine with Excel installed sends `application/vnd.ms-excel`
+ * for a plain `.csv`, so filtering that upload by its declared type rejects
+ * exactly the file it wants.
+ */
+export const uploadTemplateSpreadsheet = multer({
+  storage,
+  limits: { fileSize: config.upload.maxFileSize },
+  fileFilter: extensionFilter([".xlsx", ".xls", ".csv"]),
 });
 
 function actorOf(req) {

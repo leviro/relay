@@ -217,6 +217,22 @@ Public endpoints:
 Read the complete [API Reference](docs/API.md) or import the
 [Postman collection](docs/WhatsApp_Scheduler_API.postman_collection.json).
 
+### Health endpoints
+
+Unauthenticated, for load balancers and container runtimes. They answer with
+booleans only — never a connection string, a driver message or a version.
+
+| Method | Endpoint | 200 when | Use it for |
+| --- | --- | --- | --- |
+| `GET` | `/health/live` | The process is running | Liveness / restart policy |
+| `GET` | `/health/ready` | MongoDB and Redis both answer | Load balancer membership |
+| `GET` | `/health/worker` | A worker sent a heartbeat in the last minute | Alerting |
+
+`/health/live` deliberately checks nothing external: a liveness failure means
+"restart me", and restarting cannot fix a database that is down. A dead worker
+likewise fails only `/health/worker` — the dashboard is still worth serving, it
+just cannot send anything.
+
 ## Documentation
 
 - [User Guide](docs/USAGE.md) — pairing, contacts, compose, scheduling,
@@ -234,6 +250,14 @@ Read the complete [API Reference](docs/API.md) or import the
 - Uploaded media is stored under `uploads/` and may be required until a queued
   job completes.
 - Production logs are written under `logs/` and emitted to container stdout.
+  They roll daily or at 20 MB, keeping the last 14 files.
+- Signing out changes the password, and changing the password ends every
+  session everywhere — including any copy of the token somebody else took.
+  **Settings → Security → Sign out on every device** does the same without a
+  password change.
+- Uploads are checked against their own leading bytes, not the type the client
+  declared, and anything that is not an image, video or audio file is served
+  with `Content-Disposition: attachment`.
 - The Compose stack does not publish MongoDB or Redis ports to the host.
 - Place production deployments behind HTTPS and never commit `.env` or API
   keys.

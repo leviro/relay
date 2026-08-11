@@ -28,6 +28,24 @@ const CACHE_CONTROL = "private, max-age=86400, stale-while-revalidate=604800";
 const DATA_URI = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s;
 
 /**
+ * `inline` only for the kinds the gallery actually previews.
+ *
+ * Everything else — a PDF, an XML file, an archive — is downloaded rather than
+ * rendered in the origin's own context. `nosniff` (from helmet) stops the
+ * browser second-guessing the type, and `attachment` stops it treating a
+ * stored document as a page of this site.
+ *
+ * @param {string} mimeType
+ * @param {string} originalName
+ * @returns {string}
+ */
+function contentDisposition(mimeType, originalName) {
+  const previewable = /^(image|video|audio)\//.test(mimeType || "");
+  const kind = previewable ? "inline" : "attachment";
+  return `${kind}; filename="${encodeURIComponent(originalName)}"`;
+}
+
+/**
  * Split a stored `data:` URI into a content type and a decoded buffer.
  *
  * @param {string} value
@@ -119,7 +137,10 @@ router.get("/gallery/:id/file", requireAuth, async (req, res) => {
         "Content-Type": item.mimeType,
         // Gallery files are immutable: editing produces a new item.
         "Cache-Control": "private, max-age=604800, immutable",
-        "Content-Disposition": `inline; filename="${encodeURIComponent(item.originalName)}"`,
+        "Content-Disposition": contentDisposition(
+          item.mimeType,
+          item.originalName,
+        ),
       },
     });
   } catch (error) {

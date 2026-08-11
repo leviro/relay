@@ -15,7 +15,8 @@
       "!docs",
       "!data",
       "!logs",
-      "!uploads"
+      "!uploads",
+      "!public/emoji"
     ]
   },
   "formatter": {

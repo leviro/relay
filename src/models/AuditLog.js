@@ -5,6 +5,7 @@
 
 import mongoose from "mongoose";
 import { toDate } from "../lib/dates.js";
+import { redactSecrets, redactUrlSecrets } from "../lib/redactSecrets.js";
 
 const { Schema, model } = mongoose;
 
@@ -70,6 +71,12 @@ export const AuditLog = model("AuditLog", AuditLogSchema);
 
 /**
  * Write an audit log entry (fire-and-forget, never throws)
+ *
+ * Redaction happens **here** rather than at each call site, because this is the
+ * one function every path into the collection goes through: the request logger,
+ * `auditAction()` in a controller, and the services that record their own
+ * events. A caller that hands over a credential in `details` is covered by the
+ * same rule as one that does not know it did.
  */
 export async function writeAudit(entry) {
   try {
@@ -77,6 +84,8 @@ export async function writeAudit(entry) {
     // can never be persisted as `Invalid Date`.
     await AuditLog.create({
       ...entry,
+      url: redactUrlSecrets(entry?.url),
+      details: redactSecrets(entry?.details ?? {}),
       timestamp: toDate(entry?.timestamp) ?? new Date(),
     });
   } catch {

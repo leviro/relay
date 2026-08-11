@@ -258,6 +258,90 @@ describe("message queue orchestration", () => {
     });
   });
 
+  test("restores every active record, not just the first page", async () => {
+    // This is the case reconciliation exists for: Redis lost with a backlog
+    // in MongoDB. Stopping at one page left the remainder visible in the
+    // dashboard, absent from BullMQ, and never picked up again — the pass
+    // runs once, at worker start.
+    const total = 1200;
+    const records = Array.from({ length: total }, (_, index) => ({
+      _id: index + 1,
+      jobId: `job-${index}`,
+      jid: "201000000000@s.whatsapp.net",
+      type: "text",
+      text: "hello",
+      status: "pending",
+    }));
+
+    /** Answers a keyset page, and an empty page for the recurring pass. */
+    find.mockImplementation((filter) => {
+      const isRecurring = filter?.recurrence !== undefined;
+      const after = filter?._id?.$gt ?? 0;
+      return {
+        sort: () => ({
+          limit: (size) => ({
+            lean: async () =>
+              isRecurring
+                ? []
+                : records.filter((r) => r._id > after).slice(0, size),
+          }),
+        }),
+      };
+    });
+    inspectStoredMessageJob.mockResolvedValue(null);
+
+    const result = await reconcileBullMessageJobs({ batchSize: 100 });
+
+    expect(result.checked).toBe(total);
+    expect(result.restored).toBe(total);
+    expect(addStoredMessageJob).toHaveBeenCalledTimes(total);
+  });
+
+  test("picks the latest occurrence per series whatever order it scans in", async () => {
+    // Paging is keyed on `_id`, so "latest" can no longer come from the
+    // query's sort — an older occurrence arriving after a newer one must not
+    // win and re-create an occurrence that already exists.
+    const series = (jobId, scheduleAt, status) => ({
+      _id: jobId,
+      jobId,
+      seriesId: "series-root",
+      jid: "201000000000@s.whatsapp.net",
+      type: "text",
+      text: "hello",
+      status,
+      recurrence: "daily",
+      recurrenceAnchor: new Date(scheduleAt),
+      scheduleAt: new Date(scheduleAt),
+    });
+
+    find.mockImplementation((filter) => {
+      const isRecurring = filter?.recurrence !== undefined;
+      const seen = filter?._id?.$gt !== undefined;
+      return {
+        sort: () => ({
+          limit: () => ({
+            lean: async () =>
+              isRecurring && !seen
+                ? [
+                    series("older", "2099-08-02T10:00:00.000Z", "completed"),
+                    series("newer", "2099-08-03T10:00:00.000Z", "scheduled"),
+                  ]
+                : [],
+          }),
+        }),
+      };
+    });
+    findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    create.mockImplementation(async (input) => persisted(input));
+
+    const result = await reconcileBullMessageJobs();
+
+    // The newest occurrence is still scheduled, so the series is healthy and
+    // nothing should be created.
+    expect(result.recurringRestored).toBe(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   test("repairs a recurring series interrupted after terminal persistence", async () => {
     const emptyQuery = {
       sort: jest.fn().mockReturnValue({

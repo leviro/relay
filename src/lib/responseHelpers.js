@@ -74,6 +74,28 @@ function describeError(error) {
 }
 
 /**
+ * The message a client may see for this error.
+ *
+ * Exported so the `/api/v1` envelope in `middleware/apiResponse.js` applies
+ * the same rule. That surface used to return whatever string the controller
+ * passed — and its controllers pass `error.message` in dozens of catch blocks,
+ * so a driver error's own text went straight out over the public API,
+ * bypassing the global handler that redacts everything else.
+ *
+ * Outside production nothing is redacted: a developer debugging a 500 needs
+ * the driver's own words.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function clientSafeMessage(error) {
+  const raw =
+    typeof error === "string" ? error : error?.message || "An error occurred";
+  if (process.env.NODE_ENV !== "production") return raw;
+  return describeError(error).message;
+}
+
+/**
  * Send an error response.
  *
  * Messages are specific in the logs and generic in the response: a controller
@@ -229,6 +251,7 @@ export function createResponder(res) {
 }
 
 export default {
+  clientSafeMessage,
   sendSuccess,
   sendError,
   sendValidationError,

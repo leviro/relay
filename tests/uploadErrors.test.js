@@ -152,9 +152,14 @@ describe("handleUploadErrors", () => {
     expect(res.statusCode).toBeNull();
   });
 
-  test("continues to the handler when nothing went wrong", () => {
-    const next = jest.fn();
-    handleUploadErrors((_req, _res, done) => done())({}, fakeRes(), next);
-    expect(next).toHaveBeenCalledWith();
+  test("continues to the handler when nothing went wrong", async () => {
+    // The success path is async now — it reads what multer wrote before
+    // letting the request through — so the assertion has to wait for it.
+    const reached = await new Promise((resolve) => {
+      handleUploadErrors((_req, _res, done) => done())({}, fakeRes(), () =>
+        resolve(true),
+      );
+    });
+    expect(reached).toBe(true);
   });
 });

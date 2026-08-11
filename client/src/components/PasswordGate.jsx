@@ -107,11 +107,11 @@ export function PasswordGateProvider({ children }) {
       if (!payload.success) {
         // The server answers with a bare code, never prose, so the wording
         // here is the operator's own language.
-        setError(
-          payload.error === "PASSWORD_INVALID"
-            ? t("password.wrong")
-            : t("password.failed"),
-        );
+        const codes = {
+          PASSWORD_INVALID: "password.wrong",
+          PASSWORD_RATE_LIMITED: "password.tooManyAttempts",
+        };
+        setError(t(codes[payload.error] ?? "password.failed"));
         return;
       }
       writeHint(true);

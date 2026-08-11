@@ -21,6 +21,7 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { getSettings } from "../models/Settings.js";
 import { TelegramAccount } from "../models/TelegramAccount.js";
 import { TelegramUserChat } from "../models/TelegramUserChat.js";
@@ -63,6 +64,11 @@ const storage = multer.diskStorage({
 export const uploadCampaign = multer({
   storage,
   limits: { fileSize: config.upload.maxFileSize },
+  // The declared type, checked here so an unacceptable file is refused before
+  // it is written. What it *contains* is checked afterwards by
+  // `handleUploadErrors`, because this filter only ever sees a header the
+  // client wrote.
+  fileFilter: mimeTypeFilter(),
 });
 
 /**

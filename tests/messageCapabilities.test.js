@@ -38,7 +38,14 @@ describe("WhatsApp targets", () => {
   });
 
   test("an ordinary chat takes every type, documents included", () => {
-    for (const type of ["text", "image", "video", "audio", "document", "poll"]) {
+    for (const type of [
+      "text",
+      "image",
+      "video",
+      "audio",
+      "document",
+      "poll",
+    ]) {
       expect(isTypeSupported(type, wa("contact"))).toBe(true);
     }
   });

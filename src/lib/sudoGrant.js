@@ -36,10 +36,17 @@ const SUDO_COOKIE_OPTIONS = {
 /**
  * @param {import("express").Response} res
  * @param {string} userId
+ * @param {number} [sessionVersion] the session counter this grant belongs to,
+ *   so a password change revokes the confirmation along with the token that
+ *   earned it — otherwise re-logging in after a change silently inherits it
  */
-export function grantSudo(res, userId) {
+export function grantSudo(res, userId, sessionVersion = 0) {
   const token = jwt.sign(
-    { sub: String(userId), scope: "sudo" },
+    {
+      sub: String(userId),
+      scope: "sudo",
+      sv: Number(sessionVersion) || 0,
+    },
     config.jwtSecret,
     {
       expiresIn: SUDO_TTL_SECONDS,
@@ -58,10 +65,14 @@ export function hasSudo(req) {
   if (!token) return false;
   try {
     const payload = jwt.verify(token, config.jwtSecret);
-    // Bound to the user: a grant does not survive logging in as someone else.
+    // Bound to the user *and* to the session generation: a grant does not
+    // survive logging in as someone else, nor a revocation. `req.user` has
+    // already been checked against the stored counter by `requireAuth`, so
+    // comparing against it needs no second database read.
     return (
       payload.scope === "sudo" &&
-      String(payload.sub) === String(req.user?.userId)
+      String(payload.sub) === String(req.user?.userId) &&
+      Number(payload.sv ?? 0) === Number(req.user?.sv ?? 0)
     );
   } catch {
     return false;

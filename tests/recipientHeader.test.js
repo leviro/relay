@@ -6,15 +6,15 @@ import { headerSubtitle } from "../client/src/lib/recipientHeader.js";
  * cannot tell a plausible guess from a fact.
  */
 
-const t = (key, values) =>
-  values ? `${key}:${JSON.stringify(values)}` : key;
+const t = (key, values) => (values ? `${key}:${JSON.stringify(values)}` : key);
 const formatTime = () => "10:30";
 
 describe("presence wins when it is known", () => {
   test("online renders as online, and is flagged so the header can brighten it", () => {
-    expect(
-      headerSubtitle({ presence: "online" }, { t, formatTime }),
-    ).toEqual({ subtitle: "preview.presenceOnline", online: true });
+    expect(headerSubtitle({ presence: "online" }, { t, formatTime })).toEqual({
+      subtitle: "preview.presenceOnline",
+      online: true,
+    });
   });
 
   test("offline with a shared timestamp shows the time", () => {
@@ -87,7 +87,8 @@ describe("silence is the default", () => {
   });
 
   test("a zero member count is not rendered as '0 members'", () => {
-    expect(headerSubtitle({ kind: "group", memberCount: 0 }, { t }).subtitle)
-      .toBeNull();
+    expect(
+      headerSubtitle({ kind: "group", memberCount: 0 }, { t }).subtitle,
+    ).toBeNull();
   });
 });

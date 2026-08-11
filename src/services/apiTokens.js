@@ -67,6 +67,24 @@ export async function createToken({
   };
 }
 
+/**
+ * Authenticate a key **and** claim one unit of its lifetime quota.
+ *
+ * The claim is a single conditional update rather than a read followed by an
+ * increment. `maxRequests` is a promise to whoever was sold the key, and the
+ * old shape — compare `usageCount`, return, increment somewhere else — let
+ * every concurrent request read the same pre-limit count and all pass. Ten
+ * parallel calls against a key with one unit left spent eleven.
+ *
+ * The read above it stays because it answers questions the update cannot: why
+ * a key was refused (expired, spent, wrong address) and, importantly, whether
+ * the caller's address is allowed — that check has to happen *before* anything
+ * is charged to the quota, or a rejected request still costs its owner a unit.
+ *
+ * @param {string} token
+ * @param {string|null} clientIp
+ * @returns {Promise<object|null>}
+ */
 export async function validateToken(token, clientIp = null) {
   if (!token?.startsWith(TOKEN_PREFIX)) return null;
   const hash = crypto.createHash("sha256").update(token).digest("hex");
@@ -90,17 +108,48 @@ export async function validateToken(token, clientIp = null) {
     );
     return null;
   }
+
+  const claimed = await claimTokenUse(hash);
+  if (!claimed) {
+    // Between the read and here, concurrent requests spent what was left — or
+    // the key was revoked. Either way this request does not get to run.
+    logger.warn({ keyId: key._id }, "API key usage limit reached");
+    return null;
+  }
+
   // The stored hash stays in this function; callers only get what they need to
   // enforce limits and attribute the request.
-  const { keyHash: _keyHash, ...safe } = key;
-  return { ...safe, id: key._id.toString() };
+  const { keyHash: _keyHash, ...safe } = claimed;
+  return { ...safe, id: claimed._id.toString() };
 }
 
-export async function incrementTokenUsage(id) {
-  await ApiKey.updateOne(
-    { _id: id },
-    { $inc: { usageCount: 1 }, $set: { lastUsed: new Date() } },
-  );
+/**
+ * Increment `usageCount` only if the key is still live and still under its
+ * limit, in one operation, and return what it became.
+ *
+ * @param {string} hash
+ * @returns {Promise<object|null>}
+ */
+async function claimTokenUse(hash) {
+  const now = new Date();
+  return ApiKey.findOneAndUpdate(
+    {
+      keyHash: hash,
+      isActive: true,
+      $and: [
+        // `null` also matches a document where the field is absent.
+        { $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] },
+        {
+          $or: [
+            { maxRequests: null },
+            { $expr: { $lt: ["$usageCount", "$maxRequests"] } },
+          ],
+        },
+      ],
+    },
+    { $inc: { usageCount: 1 }, $set: { lastUsed: now } },
+    { returnDocument: "after" },
+  ).lean();
 }
 
 export async function listTokens() {
@@ -158,7 +207,6 @@ export async function updateToken(
 export default {
   createToken,
   validateToken,
-  incrementTokenUsage,
   listTokens,
   regenerateKey,
   deleteToken,

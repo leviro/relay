@@ -39,8 +39,16 @@ services:
   worker:
     <<: *app
     command: ["node", "src/worker.js"]
+    # The worker serves no HTTP, so it cannot answer the image's own check —
+    # which is why this used to be `disable: true`, and why a dead worker still
+    # showed as up while the queue stopped draining. It does publish a
+    # heartbeat to Redis, so that is what gets read.
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "scripts/worker-healthcheck.mjs"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   mongodb:
     image: mongo:8.0

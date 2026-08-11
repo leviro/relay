@@ -1220,6 +1220,7 @@ export default {
     confirm: "تأكيد",
     onceHint: "لن يُطلب منك ذلك مجددًا خلال هذه الجلسة.",
     wrong: "كلمة المرور غير صحيحة.",
+    tooManyAttempts: "محاولات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.",
     failed: "تعذّر تأكيد كلمة المرور. حاول مرة أخرى.",
   },
   proxy: {
@@ -1261,6 +1262,10 @@ export default {
     lastLoginIp: "عنوان IP لآخر تسجيل دخول:",
     passwordChanged: "آخر تغيير لكلمة المرور:",
     activeSessions: "الجلسات النشطة:",
+    signOutEverywhere: "تسجيل الخروج من كل الأجهزة",
+    signOutEverywhereHint:
+      "ينهي كل جلسة مسجَّلة الدخول، بما فيها هذه. استخدمه إذا كنت تشك في وصول شخص آخر إلى حسابك.",
+    signOutEverywhereDone: "تم تسجيل الخروج من كل الأجهزة.",
     notAvailable: "غير متاح",
     today: "اليوم",
     yesterday: "أمس",

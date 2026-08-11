@@ -534,30 +534,74 @@ export async function markBullJobFailed(jobId, error, attempts, willRetry) {
   return job;
 }
 
+/** How many records one reconciliation query pulls at a time. */
+const RECONCILE_BATCH_SIZE = 500;
+
+/**
+ * Every document matching `filter`, one batch at a time, in `_id` order.
+ *
+ * Keyset paging on `_id` rather than `skip`: an ObjectId already sorts by
+ * creation time, it is unique so no record can straddle a page boundary, and a
+ * reconciliation that restores jobs while it walks does not shift the window
+ * under itself the way an offset would.
+ *
+ * @param {object} filter
+ * @param {number} [batchSize]
+ */
+async function* eachQueueRecord(filter, batchSize = RECONCILE_BATCH_SIZE) {
+  let after = null;
+  for (;;) {
+    const query = after ? { ...filter, _id: { $gt: after } } : filter;
+    const batch = await MessageQueue.find(query)
+      .sort({ _id: 1 })
+      .limit(batchSize)
+      .lean();
+
+    for (const record of batch) yield record;
+
+    if (batch.length < batchSize) return;
+    after = batch.at(-1)?._id;
+    // A projection without `_id` would page forever; stop rather than spin.
+    if (!after) return;
+  }
+}
+
+/** @param {unknown} value @returns {number} */
+function timeValue(value) {
+  const at = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(at) ? at : 0;
+}
+
 /**
  * Repair MongoDB/BullMQ drift before the worker starts consuming jobs. MongoDB
  * remains the dashboard record while BullMQ is the sole execution engine.
+ *
+ * **Every** active record, not the first page of them. This used to stop at
+ * 1,000, which is fine on an ordinary restart and exactly wrong in the case it
+ * exists for: after Redis is lost, the drift is the whole backlog. Anything
+ * past the first thousand stayed visible in the dashboard, absent from BullMQ,
+ * and was never picked up again — reconciliation runs once, at worker start.
  */
-export async function reconcileBullMessageJobs({ limit = 1000 } = {}) {
-  const records = await MessageQueue.find({
-    status: {
-      $in: [JobStatus.PENDING, JobStatus.SCHEDULED, JobStatus.PROCESSING],
-    },
-  })
-    .sort({ createdAt: 1 })
-    .limit(limit)
-    .lean();
+export async function reconcileBullMessageJobs({
+  batchSize = RECONCILE_BATCH_SIZE,
+} = {}) {
   const { addStoredMessageJob, inspectStoredMessageJob } = await import(
     "../queues/messageQueue.js"
   );
   const summary = {
-    checked: records.length,
+    checked: 0,
     restored: 0,
     finalized: 0,
     recurringRestored: 0,
   };
 
-  for (const record of records) {
+  const active = {
+    status: {
+      $in: [JobStatus.PENDING, JobStatus.SCHEDULED, JobStatus.PROCESSING],
+    },
+  };
+  for await (const record of eachQueueRecord(active, batchSize)) {
+    summary.checked++;
     const queued = await inspectStoredMessageJob(record.jobId);
     if (!queued) {
       await addStoredMessageJob(record);
@@ -580,17 +624,32 @@ export async function reconcileBullMessageJobs({ limit = 1000 } = {}) {
 
   // A worker can stop after MongoDB is marked terminal but before the next
   // occurrence is persisted. Repair the latest record of each series on boot.
-  const recurringRecords = await MessageQueue.find({
-    recurrence: { $ne: null },
-  })
-    .sort({ scheduleAt: -1, createdAt: -1 })
-    .limit(limit)
-    .lean();
-  const seenSeries = new Set();
-  for (const record of recurringRecords) {
+  //
+  // "Latest" is decided while scanning rather than by the query's sort order,
+  // because paging and ordering cannot both be keyed on `_id`. One entry per
+  // series — one per recurring schedule, not per occurrence — so this holds a
+  // handful of documents however long the history is.
+  //
+  // The scan itself is bounded by the model's TTL index: terminal jobs are
+  // pruned 30 days after `processedAt`, so this walks a month of occurrences
+  // per schedule, once, at worker start.
+  const latestBySeries = new Map();
+  for await (const record of eachQueueRecord(
+    { recurrence: { $ne: null } },
+    batchSize,
+  )) {
     const seriesId = record.seriesId || record.jobId;
-    if (seenSeries.has(seriesId)) continue;
-    seenSeries.add(seriesId);
+    const incumbent = latestBySeries.get(seriesId);
+    if (
+      !incumbent ||
+      timeValue(record.scheduleAt) > timeValue(incumbent.scheduleAt) ||
+      (timeValue(record.scheduleAt) === timeValue(incumbent.scheduleAt) &&
+        timeValue(record.createdAt) > timeValue(incumbent.createdAt))
+    ) {
+      latestBySeries.set(seriesId, record);
+    }
+  }
+  for (const record of latestBySeries.values()) {
     if ([JobStatus.COMPLETED, JobStatus.FAILED].includes(record.status)) {
       await createNextRecurringJob(record);
       summary.recurringRestored++;

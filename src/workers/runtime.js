@@ -13,6 +13,7 @@ import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
 import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
+import { startWorkerHeartbeat } from "../services/health.js";
 import { notify, setNotificationPublisher } from "../services/notifications.js";
 import {
   markBullJobCompleted,
@@ -629,12 +630,17 @@ export async function startWorkerRuntime() {
   const { resyncAllSchedules } = await import("../services/backups.js");
   track(backgroundTasks, resyncAllSchedules());
 
+  // Announced from here, after every worker is running, so the heartbeat means
+  // "the queues are being drained" rather than "a process started".
+  const heartbeat = startWorkerHeartbeat();
+
   logger.info("Worker runtime started");
 
   return {
     async close() {
       if (closing) return;
       closing = true;
+      heartbeat.stop();
       await webhookWorker?.close();
       await backupWorker?.close();
       await telegramWorker?.close();

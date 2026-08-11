@@ -59,6 +59,9 @@ COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/src ./src
 COPY --from=build --chown=node:node /app/public ./public
+# The worker container's health check. It runs as its own process, so it has
+# to exist in the image rather than being reachable over HTTP.
+COPY --chown=node:node scripts/worker-healthcheck.mjs ./scripts/worker-healthcheck.mjs
 
 RUN mkdir -p /app/logs /app/uploads/templates \
     && chown -R node:node /app/logs /app/uploads
@@ -67,8 +70,12 @@ USER node
 
 EXPOSE 3000
 
+# `/health/ready`, not `/`. The latter is the SPA's static HTML shell, which
+# Express serves off disk with no MongoDB, no Redis and no worker — so a
+# container whose database had gone away reported healthy while every request
+# 500'd. This one pings both dependencies.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health/ready').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
 
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "src/index.js"]
