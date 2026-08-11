@@ -87,15 +87,7 @@ jobs:
   test:
     name: Tests (${{ matrix.project }})
     runs-on: ubuntu-latest
-    # 30, not 20: the integration project now stands up nine separate
-    # `mongod` instances and four `redis-server`s — one per suite, because the
-    # harness gives each its own database rather than sharing one and hoping
-    # the cleanup between files is complete. That is ~45 seconds on a
-    # developer's machine and several minutes on a shared two-core runner,
-    # and the very first run also pays for the ~100 MB `mongod` download,
-    # because `actions/cache` saves only on success and every run on this
-    # branch so far was cancelled by the next push before it got there.
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       # Do not cancel the other projects when one fails: knowing that only the
       # integration layer broke, and that unit and client are fine, is most of
@@ -150,10 +142,7 @@ jobs:
   coverage:
     name: Coverage thresholds
     runs-on: ubuntu-latest
-    # Runs all three projects in one process (`--runInBand`), so it carries
-    # the integration project's cost plus instrumentation. See the note on
-    # the `test` job.
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 

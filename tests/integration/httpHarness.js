@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import request from "supertest";
 import { startMongo } from "./harness.js";
 
@@ -116,6 +117,23 @@ export async function browser(agent) {
  * @returns {Promise<{username: string, password: string, user: object}>}
  */
 let adminCounter = 0;
+/**
+ * A per-file prefix, so two suites cannot mint the same operator name.
+ *
+ * The counter alone is not enough, and the way it fails is invisible until it
+ * isn't: **each Jest test file gets its own module registry**, so
+ * `adminCounter` restarts at 1 in every file while the rate limiter it exists
+ * to dodge is one in-memory store shared by the whole process. Two files
+ * therefore both create `operator-1`, both sign in as it, and the second one
+ * to run inherits the first one's spent attempts.
+ *
+ * With two suites logging in a handful of times each that never surfaced.
+ * With a suite that signs in once per test — `campaignHttp` does, 28 times —
+ * every name up to `operator-28` is at the limit before the next file starts,
+ * and it fails with a 429 in `beforeEach`. It reproduces only when the busy
+ * file runs first, which is why it appeared on CI and not here.
+ */
+const RUN_PREFIX = randomBytes(4).toString("hex");
 
 export async function createAdmin(overrides = {}) {
   const { AdminUser } = await import("../../src/models/AdminUser.js");
@@ -130,7 +148,8 @@ export async function createAdmin(overrides = {}) {
   // first four — and resetting the limiter instead would mean the suite
   // running against a limiter that production does not have.
   adminCounter += 1;
-  const username = overrides.username ?? `operator-${adminCounter}`;
+  const username =
+    overrides.username ?? `operator-${RUN_PREFIX}-${adminCounter}`;
   const password = overrides.password ?? "correct-horse-battery-staple";
   const user = await AdminUser.create({
     username,
