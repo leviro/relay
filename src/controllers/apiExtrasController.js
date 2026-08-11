@@ -24,7 +24,6 @@ import { ApiErrorCodes } from "../middleware/apiResponse.js";
 import {
   createCampaign,
   getCampaignById,
-  getCampaignRecord,
   queueCampaign,
 } from "../services/campaign.js";
 import {

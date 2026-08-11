@@ -21,6 +21,14 @@ router.get("/session", requireAuth, dashboardController.showSession);
 // GET /compose - Compose message page
 router.get("/compose", requireAuth, dashboardController.showCompose);
 
+// GET /compose/recipients - one page of one directory, searched server-side.
+// Declared before /compose/:anything below so the literal wins.
+router.get(
+  "/compose/recipients",
+  requireAuth,
+  dashboardController.searchComposeRecipients,
+);
+
 // GET /compose/validate - Validate a phone number or JID
 router.get(
   "/compose/validate",

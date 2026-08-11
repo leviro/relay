@@ -20,6 +20,7 @@ import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { chatKindKey, looksLikePhone } from "../lib/recipientIdentity.js";
 import socket from "../lib/socket.js";
+import { useDirectoryPage } from "../lib/useDirectoryPage.js";
 
 const SOURCE_ICONS = {
   label: "fa-tag",
@@ -121,6 +122,9 @@ export default function Campaign() {
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("groups");
   const [search, setSearch] = useState("");
+  // The picker only queries while it is on screen — there is no reason to read
+  // a directory nobody is looking at.
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [custom, setCustom] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
   const [warning, setWarning] = useState(null);
@@ -323,6 +327,7 @@ export default function Campaign() {
 
     if (!result.success && result.code === "OUTSIDE_WORKING_HOURS") {
       setWarning({ id, ...result.details, error: result.error });
+      setPickerOpen(false);
       modal.current?.close();
       await load();
       if (!workingHoursModal.current?.open) {
@@ -372,6 +377,7 @@ export default function Campaign() {
       if (!result.success) throw new Error(result.error);
 
       if (await queueCampaign(result.data.campaignId, bypass)) {
+        setPickerOpen(false);
         modal.current?.close();
         await load();
       }
@@ -506,6 +512,7 @@ export default function Campaign() {
     setSearch("");
     setCustom("");
     setTab("groups");
+    setPickerOpen(true);
     modal.current?.showModal();
   }
 
@@ -519,39 +526,44 @@ export default function Campaign() {
     setTab(platform === "telegram" ? "chats" : "groups");
   }
 
-  const telegramSourceChats =
-    form.telegramIdentity === "personal"
-      ? data.telegramUserChats
-      : data.telegramChats;
-  // Both the bot directory (`type`) and the personal dialog list (`type`)
-  // use "channel" for the same concept, so one filter covers either source.
-  const telegramPickerSource =
-    form.platform === "telegram" && form.telegramIdentity
-      ? telegramSourceChats
-          .filter((chat) =>
-            tab === "channels"
-              ? chat.type === "channel"
-              : chat.type !== "channel",
-          )
-          .map((chat) => ({ jid: chat.chatId, name: chat.label }))
-      : [];
+  // Which directory the picker is showing. The tabs and the platform choose
+  // it; the search box narrows it — on the server, where the index is. This
+  // used to be every contact, group, channel and Telegram chat the account
+  // had, loaded with the page and filtered in this component.
+  const pickerKind =
+    form.platform === "telegram"
+      ? form.telegramIdentity === "personal"
+        ? "telegram_user_chat"
+        : "telegram_chat"
+      : tab === "groups"
+        ? "group"
+        : tab === "channels"
+          ? "channel"
+          : "contact";
+  // Both the bot directory and the personal dialog list spell a broadcast
+  // channel "channel", so one narrowing covers either source.
+  const pickerSubKind =
+    form.platform === "telegram"
+      ? tab === "channels"
+        ? "channel"
+        : "chat"
+      : undefined;
+  const pickerEnabled =
+    pickerOpen &&
+    (form.platform !== "telegram" || Boolean(form.telegramIdentity));
 
-  const waPickerSource =
-    tab === "groups"
-      ? data.waGroups
-      : tab === "channels"
-        ? data.waChannels
-        : data.waContacts;
-
-  const pickerItems = (
-    form.platform === "telegram" ? telegramPickerSource : waPickerSource
-  ).filter(
-    (item) =>
-      !search ||
-      `${recipientLabel(item, "")} ${recipientPhone(item)}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+  const { items: pickerPage, loading: pickerLoading } = useDirectoryPage(
+    pickerKind,
+    search,
+    { enabled: pickerEnabled, subKind: pickerSubKind },
   );
+  // The rest of this component speaks `{jid, name}`; the server speaks picker
+  // options. One mapping here rather than four shapes downstream.
+  const pickerItems = pickerPage.map((option) => ({
+    jid: option.value,
+    name: option.label,
+    phoneNumber: option.meta,
+  }));
 
   const stats = [
     {
@@ -1027,7 +1039,13 @@ export default function Campaign() {
                 </div>
               ) : (
                 <div className="max-h-40 overflow-y-auto border border-base-200 rounded-lg divide-y">
-                  {pickerItems.length === 0 && (
+                  {pickerLoading && pickerItems.length === 0 && (
+                    <p className="flex items-center justify-center gap-2 p-3 text-sm text-base-content/50">
+                      <span className="loading loading-spinner loading-xs" />
+                      {t("select.searching")}
+                    </p>
+                  )}
+                  {!pickerLoading && pickerItems.length === 0 && (
                     <p className="p-3 text-sm text-base-content/50 text-center">
                       {search
                         ? t("select.noMatches")
@@ -1310,7 +1328,10 @@ export default function Campaign() {
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={() => modal.current?.close()}
+                onClick={() => {
+                  setPickerOpen(false);
+                  modal.current?.close();
+                }}
               >
                 {t("common.cancel")}
               </button>

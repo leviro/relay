@@ -304,6 +304,11 @@ export default {
     placeholder: "Select…",
     empty: "No options",
     searchPlaceholder: "Search…",
+    searching: "Searching…",
+    refine: {
+      one: "1 in total — type to search",
+      other: "{count} in total — type to search",
+    },
     clearSelection: "Clear selection",
     create: 'Add "{value}"',
   },

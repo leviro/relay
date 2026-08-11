@@ -8,10 +8,6 @@ import path from "node:path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { toSettingsDto, toUserDto } from "../dto/index.js";
-import {
-  TELEGRAM_USER_CHAT_PROJECTION,
-  toTelegramUserChatDtoList,
-} from "../dto/telegram.js";
 import { config } from "../lib/config.js";
 import { toIso } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -24,7 +20,6 @@ import {
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { getSettings } from "../models/Settings.js";
 import { TelegramAccount } from "../models/TelegramAccount.js";
-import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import {
   createCampaign,
@@ -40,16 +35,29 @@ import {
   editCampaignMessages,
   revokeCampaignMessages,
 } from "../services/messageRevisions.js";
-import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
-import { getTemplates } from "../services/templatesService.js";
 import {
-  getChannels,
-  getContacts,
-  getGroups,
-} from "../services/waDirectory.js";
+  countRecipients,
+  searchRecipients,
+} from "../services/recipientSearch.js";
+import { getTemplates } from "../services/templatesService.js";
 import { checkWorkingHours } from "../services/workingHours.js";
 
 const logger = createLogger("campaign-controller");
+
+/**
+ * The bounded list a picker renders before anything is typed.
+ *
+ * A directory read that fails should empty one dropdown, not take the whole
+ * page down — the campaign list has to render even when WhatsApp has never
+ * been connected.
+ *
+ * @param {string} kind
+ * @returns {Promise<object[]>}
+ */
+async function firstPage(kind) {
+  const page = await searchRecipients({ kind }).catch(() => ({ options: [] }));
+  return page.options;
+}
 
 // Multer for campaign media
 const storage = multer.diskStorage({
@@ -94,24 +102,26 @@ export async function showCampaigns(req, res) {
       telegramChats,
       telegramUserChats,
       templates,
+      recipientCounts,
     ] = await Promise.all([
       getCampaigns({ page: currentPage, status }),
       getSettings(),
-      getGroups({ sendableOnly: true }).catch(() => []),
-      getContacts().catch(() => []),
-      getChannels({ sendableOnly: true }).catch(() => []),
+      // First pages, not directories. The recipient picker searches the server
+      // as the operator types (see services/recipientSearch.js); this is only
+      // what it shows before they do.
+      firstPage("group"),
+      firstPage("contact"),
+      firstPage("channel"),
       TelegramAccount.findOne({ key: "default" })
         .lean()
         .catch(() => null),
       getTelegramUserSession().catch(() => null),
-      listTelegramChats({ activeOnly: true }).catch(() => []),
-      TelegramUserChat.find({}, TELEGRAM_USER_CHAT_PROJECTION)
-        .sort({ title: 1 })
-        .lean()
-        .catch(() => []),
+      firstPage("telegram_chat"),
+      firstPage("telegram_user_chat"),
       // A campaign can be built from a template, pinned to one of its
       // versions — the picker needs the list up front.
       getTemplates().catch(() => []),
+      countRecipients().catch(() => ({})),
     ]);
 
     res.json({
@@ -130,8 +140,9 @@ export async function showCampaigns(req, res) {
         telegramBotConnected: Boolean(telegramAccount?.isActive),
         telegramPersonalConnected: Boolean(telegramUserSession?.isActive),
         telegramChats,
-        telegramUserChats: toTelegramUserChatDtoList(telegramUserChats),
+        telegramUserChats,
         templates,
+        recipientCounts,
       },
     });
   } catch (err) {
@@ -145,13 +156,14 @@ export async function showCampaigns(req, res) {
  */
 export async function showNewCampaign(req, res) {
   try {
-    const [contacts, groups, localContacts, localGroups, settings] =
+    const [contacts, groups, localContacts, localGroups, settings, counts] =
       await Promise.all([
-        getContacts(),
-        getGroups({ sendableOnly: true }),
-        contactsService.getContacts({ limit: 1000 }),
+        firstPage("contact"),
+        firstPage("group"),
+        contactsService.getContacts({ limit: 100 }),
         contactsService.getGroups(),
         getSettings(),
+        countRecipients(["contact", "group"]).catch(() => ({})),
       ]);
 
     res.json({
@@ -164,6 +176,7 @@ export async function showNewCampaign(req, res) {
         localContactsTotal: localContacts.total,
         localGroups,
         settings: toSettingsDto(settings),
+        recipientCounts: counts,
       },
     });
   } catch (err) {

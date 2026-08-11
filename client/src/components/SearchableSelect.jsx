@@ -32,6 +32,15 @@ import { useTranslation } from "../lib/i18n.jsx";
  *   it matches no option — for fields like a template's category, where the set
  *   of values is whatever has been used so far rather than a fixed list
  * @param {(query: string) => string} [props.createLabel] the "add «x»" row's text
+ * @param {(query: string, options: {signal: AbortSignal}) => Promise<object[]>} [props.onSearch]
+ *   search on the server instead of filtering `options` in this tab. For a
+ *   directory picker: `options` is then the first page the page already had,
+ *   shown before anything is typed, and everything after that comes from here.
+ * @param {number} [props.totalCount] how many rows exist behind `onSearch`, so
+ *   the list can say the visible ones are not all of them
+ * @param {string} [props.selectedLabel] what to show for `value` when it is not
+ *   in the options currently loaded — unavoidable with a server-backed list,
+ *   where the selected row is usually not in the page being displayed
  * @param {string} [props.id]
  */
 export default function SearchableSelect({
@@ -44,6 +53,9 @@ export default function SearchableSelect({
   emptyText,
   allowCreate = false,
   createLabel,
+  onSearch,
+  totalCount,
+  selectedLabel,
   id,
 }) {
   const { t } = useTranslation();
@@ -51,24 +63,62 @@ export default function SearchableSelect({
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(0);
   const [position, setPosition] = useState(null);
+  const [remote, setRemote] = useState(null);
+  const [searching, setSearching] = useState(false);
   const containerRef = useRef(null);
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const generatedId = useId();
   const inputId = id || generatedId;
 
-  const selected = useMemo(
-    () => options.find((option) => option.value === value) || null,
-    [options, value],
-  );
+  /**
+   * Ask the server as the operator types.
+   *
+   * Debounced, and every request aborts the one before it — without that, a
+   * fast typist's earlier, broader search can land after the later one and
+   * replace a narrow result list with a stale wide one.
+   */
+  useEffect(() => {
+    if (!onSearch || !open) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        setRemote(await onSearch(query.trim(), { signal: controller.signal }));
+      } catch {
+        // An aborted or failed search leaves whatever was on screen; an empty
+        // list would read as "no such contact", which is a different claim.
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, 200);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [onSearch, open, query]);
+
+  const selected = useMemo(() => {
+    const match = options.find((option) => option.value === value);
+    if (match) return match;
+    const fromRemote = remote?.find((option) => option.value === value);
+    if (fromRemote) return fromRemote;
+    // A server-backed list rarely contains the selected row, so the caller's
+    // remembered label is what keeps the field from looking empty.
+    return value && selectedLabel ? { value, label: selectedLabel } : null;
+  }, [options, remote, selectedLabel, value]);
 
   const filtered = useMemo(() => {
+    // With `onSearch`, the server has already done the filtering — re-filtering
+    // its answer would drop rows that matched on a field this list does not
+    // render, like a phone number the label does not show.
+    if (onSearch) return remote ?? options;
     const needle = query.trim().toLowerCase();
     if (!needle) return options;
     return options.filter((option) =>
       `${option.label} ${option.meta ?? ""}`.toLowerCase().includes(needle),
     );
-  }, [options, query]);
+  }, [onSearch, options, query, remote]);
 
   const groups = useMemo(() => {
     if (!groupBy) return [{ name: null, items: filtered }];
@@ -280,9 +330,15 @@ export default function SearchableSelect({
                 </span>
               </button>
             )}
-            {filtered.length === 0 && !creatable && (
+            {searching && filtered.length === 0 && (
+              <div className="flex items-center gap-2 px-3 py-2 text-sm text-base-content/50">
+                <span className="loading loading-spinner loading-xs" />
+                {t("select.searching")}
+              </div>
+            )}
+            {!searching && filtered.length === 0 && !creatable && (
               <div className="px-3 py-2 text-sm text-base-content/50">
-                {options.length === 0
+                {options.length === 0 && !onSearch
                   ? (emptyText ?? t("select.empty"))
                   : t("select.noMatches")}
               </div>
@@ -322,6 +378,14 @@ export default function SearchableSelect({
                 })}
               </div>
             ))}
+            {onSearch && totalCount > filtered.length && (
+              // Otherwise a picker showing the first 50 of 5,000 looks like a
+              // directory with 50 rows in it, and the operator scrolls for a
+              // name that is only ever a search away.
+              <div className="border-t border-base-200 px-3 py-2 text-xs text-base-content/50">
+                {t("select.refine", { count: totalCount })}
+              </div>
+            )}
           </div>,
           document.body,
         )}

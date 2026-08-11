@@ -44,6 +44,7 @@ import {
 } from "../lib/shareInbox.js";
 import { fetchUploadLimits } from "../lib/uploadLimits.js";
 import { useRecipientProfile } from "../lib/useRecipientProfile.js";
+import { useRecipientSearch } from "../lib/useRecipientSearch.js";
 
 const TARGET_OPTIONS = [
   {
@@ -172,6 +173,15 @@ function defaultScheduleTime() {
 
 export default function Compose() {
   const { t } = useTranslation();
+  // The directory pickers search on the server. The page is given a first page
+  // of each list to render before anything is typed; everything after that is
+  // one bounded query per keystroke burst rather than the whole directory sent
+  // ahead of time — see client/src/lib/useRecipientSearch.js.
+  const searchContacts = useRecipientSearch("contact");
+  const searchGroups = useRecipientSearch("group");
+  const searchChannels = useRecipientSearch("channel");
+  const searchTelegramChats = useRecipientSearch("telegram_chat");
+  const searchTelegramUserChats = useRecipientSearch("telegram_user_chat");
   const [pageData, setPageData] = useState(null);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -796,6 +806,7 @@ export default function Compose() {
     telegramConnected = false,
     telegramUserChats = [],
     telegramPersonalConnected = false,
+    recipientCounts = {},
   } = pageData;
 
   const anyTelegramConnected = telegramConnected || telegramPersonalConnected;
@@ -809,15 +820,15 @@ export default function Compose() {
     : messageType === "album"
       ? t("compose.albumsWhatsAppOnly")
       : undefined;
+  // Already `{value, label, meta}` and already filtered to what can be posted
+  // to — the server builds picker options now rather than shipping directory
+  // documents for the browser to map and filter.
   const telegramChatOptions =
+    telegramIdentity === "personal" ? telegramUserChats : telegramChats;
+  const telegramChatSearch =
     telegramIdentity === "personal"
-      ? telegramUserChats.map((chat) => ({
-          value: chat.chatId,
-          label: chat.label,
-        }))
-      : telegramChats
-          .filter((chat) => chat.canPost)
-          .map((chat) => ({ value: chat.chatId, label: chat.label }));
+      ? searchTelegramUserChats
+      : searchTelegramChats;
 
   const waConnected = connectionState?.status === "connected";
   // "Never connected" vs "was connected, offline now" — the former has
@@ -1014,16 +1025,10 @@ export default function Compose() {
                                 }}
                                 placeholder={t("compose.searchContacts")}
                                 emptyText={t("compose.noContacts")}
-                                options={contacts.map((contact) => ({
-                                  value: contact.jid,
-                                  label:
-                                    contact.name ||
-                                    contact.notify ||
-                                    contact.phoneNumber ||
-                                    (contact.jid
-                                      ? contact.jid.split("@")[0]
-                                      : ""),
-                                }))}
+                                options={contacts}
+                                onSearch={searchContacts}
+                                totalCount={recipientCounts.contact}
+                                selectedLabel={targetName}
                               />
                             </div>
                           )}
@@ -1045,10 +1050,10 @@ export default function Compose() {
                                 }}
                                 placeholder={t("compose.searchGroups")}
                                 emptyText={t("compose.noGroups")}
-                                options={groups.map((group) => ({
-                                  value: group.jid,
-                                  label: group.name || group.subject,
-                                }))}
+                                options={groups}
+                                onSearch={searchGroups}
+                                totalCount={recipientCounts.group}
+                                selectedLabel={targetName}
                               />
                             </div>
                           )}
@@ -1171,15 +1176,10 @@ export default function Compose() {
                                 }}
                                 placeholder={t("compose.searchChannels")}
                                 emptyText={t("compose.noChannels")}
-                                options={channels.map((channel) => ({
-                                  value: channel.jid,
-                                  label: channel.name,
-                                  meta: channel.subscriberCount
-                                    ? t("contacts.subsShort", {
-                                        count: channel.subscriberCount,
-                                      })
-                                    : undefined,
-                                }))}
+                                options={channels}
+                                onSearch={searchChannels}
+                                totalCount={recipientCounts.channel}
+                                selectedLabel={targetName}
                               />
                               <div
                                 role="alert"
@@ -1374,6 +1374,12 @@ export default function Compose() {
                           placeholder={t("compose.searchTelegramChats")}
                           emptyText={t("telegram.noChats")}
                           options={telegramChatOptions}
+                          onSearch={telegramChatSearch}
+                          totalCount={
+                            telegramIdentity === "personal"
+                              ? recipientCounts.telegram_user_chat
+                              : recipientCounts.telegram_chat
+                          }
                         />
                         {telegramChatOptions.length === 0 && (
                           <div className="label">

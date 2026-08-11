@@ -10,10 +10,8 @@ import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import {
   LABEL_PROJECTION,
-  TELEGRAM_USER_CHAT_PROJECTION,
   toLabelDtoList,
   toRecipientProfileDto,
-  toTelegramUserChatDtoList,
   toUserDto,
 } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
@@ -41,7 +39,6 @@ import {
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { updateSettings } from "../models/Settings.js";
-import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
@@ -67,21 +64,20 @@ import {
 } from "../services/queue.js";
 import { getRecipientProfile } from "../services/recipientProfile.js";
 import {
+  countRecipients,
+  RECIPIENT_KINDS,
+  searchRecipients,
+} from "../services/recipientSearch.js";
+import {
   getScheduledCountByDate,
   getUpcomingScheduled,
   rescheduleMessage,
 } from "../services/scheduler.js";
 import { getConnectionState } from "../services/sessionState.js";
 import { getActiveToken as getActiveTelegramToken } from "../services/telegramApi.js";
-import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
 import { addTelegramMessage } from "../services/telegramMessages.js";
 import * as templatesService from "../services/templates.js";
 import * as validationService from "../services/validation.js";
-import {
-  getChannels,
-  getContacts,
-  getGroups,
-} from "../services/waDirectory.js";
 
 const logger = createLogger("dashboard-controller");
 
@@ -152,74 +148,102 @@ export function showSession(req, res) {
 export async function showCompose(req, res) {
   // Every read here is independent; running them together turns seven
   // sequential round trips into one.
+  //
+  // The four directories are **first pages**, not the directories. This
+  // endpoint used to return every contact, every sendable group, every channel
+  // and every Telegram chat the account had, on every visit to the compose
+  // page, so that the browser could filter them as the operator typed. That is
+  // a query, a sort, a JSON body and a React list all growing with how
+  // successful the account is, and all thrown away as soon as one row is
+  // picked. The picker asks `/compose/recipients` for the rest — see
+  // services/recipientSearch.js — and the counts below are what tells it (and
+  // the operator) that there are more.
   const [
-    allContacts,
-    allGroups,
+    contacts,
+    groups,
     channels,
+    telegramChats,
+    telegramUserChats,
+    counts,
     localContacts,
     contactGroups,
     templates,
     labels,
-    telegramChats,
     telegramToken,
     telegramUserSession,
-    telegramUserChats,
   ] = await Promise.all([
-    getContacts(),
-    getGroups({ sendableOnly: true }),
-    // Filtered in MongoDB — only channels the account can post to are usable
-    // here, and their avatars are fetched separately by URL.
-    getChannels({ sendableOnly: true }),
-    contactsService.getContacts({ limit: 1000 }),
-    contactsService.getGroups(),
-    templatesService.getAllTemplates(),
-    loadLabels(),
-    listTelegramChats({ activeOnly: true }),
-    getActiveTelegramToken(),
+    searchRecipients({ kind: "contact" }),
+    searchRecipients({ kind: "group" }),
+    searchRecipients({ kind: "channel" }),
+    searchRecipients({ kind: "telegram_chat" }).catch(() => ({ options: [] })),
     // The personal account is a second, independent Telegram identity: its
     // dialog list is a different collection from the bot's directory, and a
     // chat id from one is meaningless to the other.
+    searchRecipients({ kind: "telegram_user_chat" }).catch(() => ({
+      options: [],
+    })),
+    countRecipients().catch(() => ({})),
+    contactsService.getContacts({ limit: 100 }),
+    contactsService.getGroups(),
+    templatesService.getAllTemplates(),
+    loadLabels(),
+    getActiveTelegramToken(),
     getTelegramUserSession().catch(() => null),
-    TelegramUserChat.find({}, TELEGRAM_USER_CHAT_PROJECTION)
-      .sort({ title: 1 })
-      .lean()
-      .catch(() => []),
   ]);
 
   const state = getConnectionState();
-
-  // Exclude the WhatsApp system account and unnamed entries, which can't be
-  // meaningfully picked from a dropdown.
-  const contacts = allContacts.filter((contact) => {
-    const jid = contact.jid || "";
-    if (jid === "0@s.whatsapp.net") return false;
-    if (!contact.name && !contact.notify) return false;
-    return true;
-  });
-
-  // Already filtered in MongoDB by `sendableOnly` — kept as a name so the
-  // response shape below is unchanged.
-  const groups = allGroups;
 
   res.json({
     success: true,
     data: {
       user: toUserDto(req.user),
-      contacts,
-      groups,
-      channels,
+      // Slim picker options — `{value, label, meta}` — rather than the full
+      // directory documents. A picker renders three fields; it was being sent
+      // twelve.
+      contacts: contacts.options,
+      groups: groups.options,
+      channels: channels.options,
+      telegramChats: telegramChats.options,
+      telegramUserChats: telegramUserChats.options,
+      recipientCounts: counts,
       localContacts: localContacts.contacts,
       localContactsTotal: localContacts.total,
       contactGroups,
       templates,
       labels,
       connectionState: state,
-      telegramChats,
       telegramConnected: Boolean(telegramToken),
-      telegramUserChats: toTelegramUserChatDtoList(telegramUserChats),
       telegramPersonalConnected: Boolean(telegramUserSession?.isActive),
     },
   });
+}
+
+/**
+ * GET /compose/recipients — one page of one directory, searched server-side.
+ *
+ * The picker's data source. Bounded by construction: an unknown kind is a 400
+ * rather than a silent empty list, and the page size is capped in the service.
+ */
+export async function searchComposeRecipients(req, res) {
+  try {
+    const { kind, q, cursor, limit, subKind } = req.query;
+    if (!RECIPIENT_KINDS.includes(kind)) {
+      return sendValidationError(res, [
+        `'kind' must be one of: ${RECIPIENT_KINDS.join(", ")}`,
+      ]);
+    }
+    const page = await searchRecipients({
+      kind,
+      query: q,
+      cursor,
+      limit,
+      subKind,
+    });
+    return sendSuccess(res, page);
+  } catch (error) {
+    logger.error({ err: error }, "Recipient search failed");
+    return sendError(res, "Could not search recipients", 500);
+  }
 }
 
 /**

@@ -447,6 +447,44 @@ Because every other push call is deliberately silent, `POST
 count, accepted count, and Google's own `errorCode` for the rest. Without it a
 misconfiguration is indistinguishable from a working setup.
 
+### A recipient picker searches the server, not the tab
+
+[src/services/recipientSearch.js](src/services/recipientSearch.js) is the one
+place that knows how to find a recipient, and
+`GET /api/compose/recipients?kind=…&q=…` is the only way a picker gets rows.
+Compose and the campaign builder used to be handed **every** contact, group,
+channel and Telegram chat the account had, on every page load, and filter them
+in JavaScript as the operator typed — a query, a sort, a JSON body and a React
+list all growing with how successful the account is, and all discarded the
+moment one row was picked.
+
+- **One table describes every kind** — collection, searched fields, base
+  filter, and what an option looks like — because four pickers with four
+  hand-written searches is four subtly different behaviours. The base filter is
+  where "don't offer a send WhatsApp will refuse" lives (an announcement group
+  this account cannot post in, a channel it does not administer, a Telegram
+  chat with `canPost: false`).
+- **A regex, not a text index.** Operators search by fragment: half a name, the
+  middle of a phone number, a `@username` without the `@`. A text index matches
+  whole words and word prefixes and would miss all three. The term is escaped
+  (a pasted `+20…` is otherwise an invalid pattern) and length-capped.
+- **Keyset cursors over `(sortField, _id)`**, not `skip`: the directory is
+  written by a background sync while somebody is paging, so an offset shows a
+  row twice or not at all.
+- **The page still sends a first page**, so a picker renders before anything is
+  typed, plus `recipientCounts` — which is what lets it say "50 of 5,300, type
+  to search" instead of looking like a directory with 50 rows in it.
+- `SearchableSelect` takes `onSearch` for a dropdown and
+  [useDirectoryPage](client/src/lib/useDirectoryPage.js) backs the campaign
+  builder's list. Both debounce and abort the previous request — without the
+  abort, a fast typist's earlier broad search lands after the narrow one and
+  replaces it.
+
+`services/waDirectory.js` still has whole-list reads for the pages that render
+a directory rather than pick from one, but they are capped at
+`DIRECTORY_LIMIT` now. An unbounded directory read is a shape worth not leaving
+around for the next caller.
+
 ### A campaign's recipients are their own collection
 
 [src/models/CampaignRecipient.js](src/models/CampaignRecipient.js), reached
