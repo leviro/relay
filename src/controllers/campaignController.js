@@ -32,6 +32,7 @@ import {
   getCampaignById,
   getCampaignRecord,
   getCampaigns,
+  MAX_CAMPAIGN_RECIPIENTS,
   queueCampaign,
 } from "../services/campaign.js";
 import * as contactsService from "../services/contacts.js";
@@ -341,6 +342,14 @@ export async function handleCreateCampaign(req, res) {
     if (recipients.length === 0) {
       cleanupFiles(mediaPaths);
       return sendValidationError(res, ["At least one recipient is required"]);
+    }
+    // The same ceiling the public API enforces. Refused here rather than
+    // inside the service so the uploaded media is cleaned up with it.
+    if (recipients.length > MAX_CAMPAIGN_RECIPIENTS) {
+      cleanupFiles(mediaPaths);
+      return sendValidationError(res, [
+        `At most ${MAX_CAMPAIGN_RECIPIENTS} recipients per campaign`,
+      ]);
     }
 
     const campaign = await createCampaign({

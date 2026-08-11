@@ -20,6 +20,7 @@ import {
 import { extensionFilter, mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { queueCampaign } from "../services/campaign.js";
+import { setPersonalizedBodies } from "../services/campaignRecipients.js";
 import {
   createCategory,
   deleteCategory,
@@ -415,17 +416,25 @@ export async function handleBulkSend(req, res) {
       createdBy: actorOf(req),
     });
 
-    // Store all personalized texts in one update before queueing recipients.
-    const { Campaign: CampaignModel } = await import("../models/Campaign.js");
-    const personalized = Object.fromEntries(
-      validJobs.flatMap((job, index) => [
-        [`recipients.${index}.personalizedText`, job.text],
-        [`recipients.${index}.personalizedCaption`, job.caption],
-      ]),
+    // Each recipient's own rendering, written to its own row in chunks. This
+    // used to be one `$set` naming every `recipients.<n>.personalizedText` on
+    // the campaign document — an update whose *size grew with the campaign*,
+    // on the document that already held every recipient.
+    await setPersonalizedBodies(
+      campaign._id,
+      validJobs.map((job, index) => ({
+        index,
+        text: job.text,
+        caption: job.caption,
+      })),
     );
-    await CampaignModel.findByIdAndUpdate(campaign._id, {
-      $set: personalized,
-    });
+    // A personalized campaign cannot take a bulk edit; the flag is what the
+    // detail page reads to say so.
+    const { Campaign: CampaignModel } = await import("../models/Campaign.js");
+    await CampaignModel.updateOne(
+      { _id: campaign._id },
+      { $set: { personalized: true } },
+    );
 
     await queueCampaign(campaign._id, {
       bypassWorkingHours: req.body.bypassWorkingHours === "true",

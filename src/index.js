@@ -54,6 +54,7 @@ import templatesRoutes from "./routes/templates.js";
 import templatesMgRoutes from "./routes/templatesMg.js";
 import webhooksRoutes from "./routes/webhooks.js";
 import { ensureAdminExists } from "./services/auth.js";
+import { migrateEmbeddedRecipients } from "./services/campaignRecipients.js";
 import { setNotificationPublisher } from "./services/notifications.js";
 import { setConnectionState, setSyncState } from "./services/sessionState.js";
 
@@ -371,6 +372,16 @@ async function start() {
 
     // Ensure admin user exists
     await ensureAdminExists();
+
+    // Campaign recipients moved out of the campaign document. Run from here as
+    // well as from the worker, and idempotent, so a campaign opened before the
+    // worker is up does not render an empty recipient list.
+    await migrateEmbeddedRecipients().catch((error) => {
+      logger.error(
+        { err: error },
+        "Could not migrate embedded campaign recipients",
+      );
+    });
 
     // Set up Socket.io on the HTTP server.
     //

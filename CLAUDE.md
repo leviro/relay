@@ -176,12 +176,30 @@ caller has already done the real work.
 
 The destination URL is operator-supplied and then requested by the server, which
 is the SSRF shape. [src/lib/ssrfGuard.js](src/lib/ssrfGuard.js) checks scheme,
-resolves the hostname and rejects **every** private/loopback/link-local answer,
-and the sender passes `redirect: "manual"` — a URL that passes every check can
-still answer `302 http://169.254.169.254`. The resolution check runs again on
-each attempt, not only when the URL was saved. DNS rebinding is not defeated by
-this and cannot be from inside `fetch`; the limit is documented at the top of
-the module rather than assumed away.
+resolves the hostname and rejects **every** private/loopback/link-local answer.
+The resolution check runs again on each attempt, not only when the URL was
+saved.
+
+**The delivery connects to the address that was checked.** `resolvePublicDestination`
+returns the approved answers and the sender dials one of them through
+`pinnedLookup` ([src/lib/agentRequest.js](src/lib/agentRequest.js)) — which is
+why it is `node:https` and not `fetch`: undici resolves the hostname itself,
+with no hook in between, so a name whose owner controls its DNS could answer
+`93.184.216.34` for the check and `169.254.169.254` a millisecond later for the
+connection. Only the address is pinned; the hostname still travels in `Host`
+and in SNI, so virtual hosts and certificates keep working.
+
+Two things that would quietly reopen it:
+
+- **The connection pool.** Node keys pooled sockets by `host:port` — the name,
+  not the address — and a reused keep-alive socket never calls `lookup`. A
+  pinned request therefore gets its own non-pooling agent, so the pin applies
+  to every delivery rather than to the first one to each host.
+- **Redirects.** `requestThroughAgent` follows them for GET/HEAD only, and a
+  delivery is a POST, so `302 http://169.254.169.254` comes back as a non-2xx
+  and is reported rather than followed. The approved addresses are also not
+  carried across a hop: they were approved for one host and say nothing about
+  the next.
 
 The signature covers `<timestamp>.<body>`; a MAC over the body alone stays valid
 for as long as the secret does. Secrets are AES-256-GCM under their own scrypt
@@ -428,6 +446,44 @@ Because every other push call is deliberately silent, `POST
 /api/notifications/push/test` is the only path that reports a result — token
 count, accepted count, and Google's own `errorCode` for the rest. Without it a
 misconfiguration is indistinguishable from a working setup.
+
+### A campaign's recipients are their own collection
+
+[src/models/CampaignRecipient.js](src/models/CampaignRecipient.js), reached
+only through [src/services/campaignRecipients.js](src/services/campaignRecipients.js).
+They used to be an array embedded in the campaign, which is the right shape for
+ten recipients and breaks three ways at five thousand: a BSON document is capped
+at 16 MB, marking recipient 4,000 as sent rewrote a document holding all of
+them (so a campaign got slower the further it got, and every delivery contended
+on one document), and reading one recipient meant loading every recipient.
+
+- **`index` survives the move**, because it is the last segment of the BullMQ
+  job id and that id is what makes re-queueing idempotent. It is unique per
+  campaign.
+- **Nothing is unbounded.** Writes, the detail page, the fan-out and the
+  edit/recall sweep all go through `RECIPIENT_CHUNK` (500) — `insertRecipients`,
+  `eachRecipientChunk`, `listRecipients`. A `queueCampaign` for 5,000
+  recipients is ten `addBulk` calls, and each recipient's delay is still the
+  one computed for its own position, so a chunk boundary changes nothing about
+  the spacing.
+- **The counters move separately from the row.** `recordRecipientOutcome`
+  writes the recipient guarded on it not already being terminal and *returns
+  whether it won*; only then does the campaign's `sentCount`/`failedCount`
+  increment. That is what stops a BullMQ retry counting a recipient twice.
+- **`personalized` is stored on the campaign**, not derived. Deciding whether a
+  bulk edit is allowed used to mean scanning every recipient.
+- **Deleting a campaign deletes its recipients.** They are not children of the
+  document any more, so nothing removes them implicitly.
+
+`migrateEmbeddedRecipients()` moves what older installations wrote, one
+campaign at a time, upserting on `(campaignId, index)` — so it is idempotent
+and safe to run from the API and the worker at once, which is what both do at
+start-up. The `recipients` field is still declared on `Campaign` (as
+`select: false`) purely so that migration can read it.
+
+`MAX_CAMPAIGN_RECIPIENTS` lives in the campaign service because the public API
+enforced a ceiling and the dashboard did not — the same service had two
+contracts depending on which door the request came through.
 
 ### Campaigns are rows in the queue views too — one row each
 

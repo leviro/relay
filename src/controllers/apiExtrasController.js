@@ -12,7 +12,7 @@
  * subtly wrong.
  */
 
-import { toCampaignDetailDto, toCampaignDto } from "../dto/index.js";
+import { toCampaignDto } from "../dto/index.js";
 import {
   INTERACTIVE_TYPES,
   interactivePreviewText,
@@ -23,6 +23,7 @@ import { createLogger } from "../lib/logger.js";
 import { ApiErrorCodes } from "../middleware/apiResponse.js";
 import {
   createCampaign,
+  getCampaignById,
   getCampaignRecord,
   queueCampaign,
 } from "../services/campaign.js";
@@ -449,16 +450,22 @@ export async function queueApiCampaign(req, res) {
  */
 export async function getApiCampaign(req, res) {
   try {
-    const doc = await getCampaignRecord(req.params.id);
-    if (!doc) {
-      return res.apiError(ApiErrorCodes.NOT_FOUND, "Campaign not found", 404);
-    }
     const limit = Math.min(
       Math.max(Number(req.query.recipientLimit) || 200, 1),
       1_000,
     );
     const offset = Math.max(Number(req.query.recipientOffset) || 0, 0);
-    return res.apiSuccess(toCampaignDetailDto(doc, { offset, limit }));
+    // The cap is now enforced by the query rather than by slicing what the
+    // database already sent: recipients are their own collection, so only the
+    // requested page is read at all.
+    const campaign = await getCampaignById(req.params.id, {
+      recipientOffset: offset,
+      recipientLimit: limit,
+    });
+    if (!campaign) {
+      return res.apiError(ApiErrorCodes.NOT_FOUND, "Campaign not found", 404);
+    }
+    return res.apiSuccess(campaign);
   } catch (error) {
     return res.apiError(ApiErrorCodes.INTERNAL_ERROR, error.message);
   }

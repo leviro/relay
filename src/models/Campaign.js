@@ -7,23 +7,23 @@ import mongoose from "mongoose";
 
 const { Schema, model } = mongoose;
 
-const RecipientSchema = new Schema(
+/**
+ * **Legacy.** Recipients live in their own collection now — see
+ * [CampaignRecipient](./CampaignRecipient.js) for why. This stays declared so
+ * `migrateEmbeddedRecipients()` can read what older installations wrote;
+ * nothing else touches it, and the migration unsets the field once its rows
+ * are in place.
+ */
+const LegacyRecipientSchema = new Schema(
   {
     jid: { type: String, required: true },
     name: String,
-    status: {
-      type: String,
-      enum: ["pending", "queued", "sent", "failed"],
-      default: "pending",
-    },
+    status: String,
     error: String,
     sentAt: Date,
     bullmqJobId: String,
     personalizedText: String,
     personalizedCaption: String,
-    // The WhatsApp key of the delivered message, serialized the same way
-    // MessageQueue stores it. Without it a campaign can never be edited or
-    // recalled — WhatsApp addresses both operations by key, not by chat.
     messageKey: String,
     editedAt: Date,
     revokedAt: Date,
@@ -100,8 +100,8 @@ const CampaignSchema = new Schema(
       default: "draft",
     },
 
-    // Embedded recipients for atomic progress updates
-    recipients: [RecipientSchema],
+    // Read only by the migration. See LegacyRecipientSchema above.
+    recipients: { type: [LegacyRecipientSchema], select: false },
 
     // Bumped on every bulk edit or recall. It is the revision, not a clock,
     // that makes the fan-out job IDs in `addCampaignRevisionBatch` idempotent.
@@ -111,6 +111,11 @@ const CampaignSchema = new Schema(
     totalRecipients: { type: Number, default: 0 },
     sentCount: { type: Number, default: 0 },
     failedCount: { type: Number, default: 0 },
+    // Whether any recipient carries its own rendered body. Stored rather than
+    // derived because deciding it used to mean scanning every recipient, and
+    // it is the one thing that makes a bulk edit impossible — one replacement
+    // body would overwrite each recipient's own text.
+    personalized: { type: Boolean, default: false },
 
     createdBy: String, // Admin username
   },

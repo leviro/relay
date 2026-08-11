@@ -15,15 +15,21 @@
  * 2. **Address.** The hostname is resolved and every answer is checked against
  *    the private ranges below. Resolution matters because a public hostname can
  *    be pointed at `127.0.0.1` by whoever controls its DNS.
- * 3. **Redirects.** Enforced at the call site with `redirect: "manual"` — a URL
- *    that passes every check here can still answer `302 http://169.254.169.254`,
- *    and `fetch` would follow it without asking again.
+ * 3. **Redirects.** The delivery is a POST and redirects are never followed —
+ *    a URL that passes every check here can still answer
+ *    `302 http://169.254.169.254`, and following it would be exactly the
+ *    bypass these checks exist to stop.
  *
- * DNS rebinding — an answer that passes the check and a different one at
- * connect time — is not defeated by this and cannot be from inside `fetch`,
- * which offers no hook between resolution and connection. Closing it needs an
- * egress proxy or a custom agent that pins the checked address. The comment is
- * here so that gap is a known limit rather than an assumed guarantee.
+ * **DNS rebinding is now closed too, and that is why this module returns
+ * addresses rather than just throwing.** The gap used to be the window between
+ * check and connect: `fetch` re-resolves the hostname itself and offers no hook
+ * in between, so a name that answered `93.184.216.34` for the check could
+ * answer `169.254.169.254` a millisecond later for the connection.
+ * {@link resolvePublicDestination} hands back the exact addresses it approved,
+ * and the caller connects to one of *those* — see `pinnedLookup` in
+ * `lib/agentRequest.js`. The hostname still travels in `Host` and in SNI, so
+ * virtual hosts and certificates keep working; only the address the socket
+ * dials is fixed.
  */
 
 import dns from "node:dns/promises";
@@ -117,15 +123,28 @@ function isLiteralAddress(hostname) {
 }
 
 /**
- * Resolve the destination and refuse it if any answer is private.
+ * @typedef {object} VerifiedDestination
+ * @property {string} hostname the name to send in `Host` and SNI
+ * @property {Array<{address: string, family: number}>} addresses every answer,
+ *   all of them checked, and the only addresses the caller may connect to
+ */
+
+/**
+ * Resolve the destination, refuse it if any answer is private, and return the
+ * answers that were approved.
  *
  * *Every* answer is checked, not just the first: a host that returns one public
  * address and one loopback address would otherwise be reachable on a retry.
  *
+ * Returning them is what closes DNS rebinding. A caller that re-resolves has
+ * checked one set of addresses and connected to another; a caller that dials
+ * one of these has connected to what it checked.
+ *
  * @param {string} target a URL string
+ * @returns {Promise<VerifiedDestination>}
  * @throws when the destination resolves anywhere it should not
  */
-export async function assertPublicDestination(target) {
+export async function resolvePublicDestination(target) {
   const url = new URL(target);
   const hostname = stripBrackets(url.hostname);
 
@@ -133,7 +152,12 @@ export async function assertPublicDestination(target) {
     if (isBlockedAddress(hostname)) {
       throw new Error(`Refusing to call a private address (${hostname})`);
     }
-    return;
+    return {
+      hostname,
+      addresses: [
+        { address: hostname, family: hostname.includes(":") ? 6 : 4 },
+      ],
+    };
   }
 
   let answers;
@@ -150,4 +174,22 @@ export async function assertPublicDestination(target) {
       `${hostname} resolves to a private address (${blocked.address})`,
     );
   }
+
+  return {
+    hostname,
+    addresses: answers.map((answer) => ({
+      address: answer.address,
+      family: answer.family,
+    })),
+  };
+}
+
+/**
+ * The check on its own, for callers with nothing to connect.
+ *
+ * @param {string} target a URL string
+ * @throws when the destination resolves anywhere it should not
+ */
+export async function assertPublicDestination(target) {
+  await resolvePublicDestination(target);
 }

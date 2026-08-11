@@ -101,6 +101,18 @@ export async function startWorkerRuntime() {
   let lastMessageStartedAt = 0;
   let closing = false;
 
+  // Before anything is queued: a campaign the worker is about to fan out has
+  // to have its recipients where the fan-out looks for them.
+  const { migrateEmbeddedRecipients } = await import(
+    "../services/campaignRecipients.js"
+  );
+  await migrateEmbeddedRecipients().catch((error) => {
+    logger.error(
+      { err: error },
+      "Could not migrate embedded campaign recipients",
+    );
+  });
+
   await reconcileBullMessageJobs();
   const publisher = createRedisPubSub();
   // Most notifications originate here — a send finishing, a campaign ending,

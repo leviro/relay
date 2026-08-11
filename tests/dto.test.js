@@ -182,18 +182,40 @@ describe("DTO layer", () => {
     expect(dto.mediaCount).toBe(1);
   });
 
-  test("campaign detail DTO paginates recipients", () => {
-    const recipients = Array.from({ length: 10 }, (_, i) => ({
+  test("campaign detail DTO renders the page it was handed", () => {
+    // Recipients are their own collection now, so the page and the totals are
+    // queried — the DTO no longer receives every recipient and slices. Its job
+    // is to map, and to report where the page sits in the whole.
+    const recipients = Array.from({ length: 3 }, (_, i) => ({
+      index: 4 + i,
       jid: `${i}@s.whatsapp.net`,
       status: "pending",
     }));
     const dto = toCampaignDetailDto(
-      { _id: new Types.ObjectId(), name: "Launch", recipients },
-      { offset: 4, limit: 3 },
+      { _id: new Types.ObjectId(), name: "Launch" },
+      {
+        recipients,
+        recipientTotal: 10,
+        offset: 4,
+        counts: { pending: 10, editable: 0, revocable: 0 },
+      },
     );
 
     expect(dto.recipients).toHaveLength(3);
     expect(dto.recipients[0].index).toBe(4);
+    expect(dto.recipientOffset).toBe(4);
     expect(dto.recipientTotal).toBe(10);
+    // Counted over the campaign, not the page: "10 still pending" has to be
+    // true of the campaign even when three rows are on screen.
+    expect(dto.revision.pending).toBe(10);
+  });
+
+  test("a personalized campaign says so without reading its recipients", () => {
+    // Deriving this used to mean scanning every recipient for its own body.
+    const dto = toCampaignDetailDto(
+      { _id: new Types.ObjectId(), name: "Launch", personalized: true },
+      { recipients: [], recipientTotal: 4000 },
+    );
+    expect(dto.revision.personalized).toBe(true);
   });
 });

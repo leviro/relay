@@ -16,11 +16,12 @@
 import crypto from "node:crypto";
 import { v4 as uuidv4 } from "uuid";
 import { WEBHOOK_HEADERS } from "../events/webhookEvents.js";
+import { pinnedLookup, requestThroughAgent } from "../lib/agentRequest.js";
 import { createLogger } from "../lib/logger.js";
 import { decryptSecret, encryptSecret } from "../lib/secretCrypto.js";
 import {
-  assertPublicDestination,
   MAX_RESPONSE_BYTES,
+  resolvePublicDestination,
 } from "../lib/ssrfGuard.js";
 import { Webhook } from "../models/Webhook.js";
 
@@ -142,8 +143,11 @@ export async function deliverWebhook(delivery, context = {}) {
   if (!webhook.enabled) return { skipped: "webhook disabled" };
 
   // Re-checked on every attempt, not only when the URL was saved: DNS for a
-  // host that was public yesterday can point at 127.0.0.1 today.
-  await assertPublicDestination(webhook.url);
+  // host that was public yesterday can point at 127.0.0.1 today. What comes
+  // back is the set of addresses that passed, and the request below connects
+  // to one of *those* — re-resolving would reopen the rebinding window the
+  // check exists to close.
+  const destination = await resolvePublicDestination(webhook.url);
 
   const body = JSON.stringify({
     event: delivery.event,
@@ -156,19 +160,20 @@ export async function deliverWebhook(delivery, context = {}) {
     ? decryptSecret(webhook.secret, SECRET_PURPOSE)
     : "";
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
-
   try {
-    const response = await fetch(webhook.url, {
+    // `node:https`, not `fetch`: undici resolves the hostname itself with no
+    // hook in between, so there is nowhere to hand it an approved address.
+    // This request is a POST, and `requestThroughAgent` follows redirects for
+    // GET/HEAD only — so a `302 http://169.254.169.254` is returned as a
+    // non-2xx and reported, never followed.
+    const response = await requestThroughAgent(webhook.url, {
       method: "POST",
-      // A redirect is never followed: this URL passed the private-address
-      // check, and a 302 to somewhere that would not have is exactly the
-      // bypass the check exists to stop.
-      redirect: "manual",
-      signal: controller.signal,
+      lookup: pinnedLookup(destination.addresses),
+      timeoutMs: DELIVERY_TIMEOUT_MS,
+      maxBytes: MAX_RESPONSE_BYTES,
       headers: {
         "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(body)),
         "User-Agent": "wa-scheduler-webhooks/1",
         [WEBHOOK_HEADERS.EVENT]: delivery.event,
         [WEBHOOK_HEADERS.DELIVERY]: delivery.deliveryId,
@@ -182,61 +187,45 @@ export async function deliverWebhook(delivery, context = {}) {
       body,
     });
 
-    // `fetch` resolves for 4xx and 5xx alike — only a network failure rejects —
-    // so the status has to be checked explicitly or every delivery "succeeds".
-    if (!response.ok) {
-      const detail = await readCapped(response);
+    // A 4xx or 5xx is an answer, not a transport failure, so the status has to
+    // be checked explicitly or every delivery "succeeds".
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      const detail = describeBody(response.body);
       throw new Error(
-        `Endpoint returned ${response.status}${detail ? `: ${detail}` : ""}`,
+        `Endpoint returned ${response.statusCode}${detail ? `: ${detail}` : ""}`,
       );
     }
 
-    await recordSuccess(webhook._id, response.status);
-    return { status: response.status };
+    await recordSuccess(webhook._id, response.statusCode);
+    return { status: response.statusCode };
   } catch (error) {
-    const message =
-      error.name === "AbortError"
-        ? `No response within ${DELIVERY_TIMEOUT_MS / 1000}s`
-        : error.message;
+    const message = error.message;
     // Only the final attempt counts against the circuit breaker; otherwise one
     // flaky delivery burns six of the twenty failures allowed.
     if (context.lastAttempt) await recordFailure(webhook._id, message);
     throw new Error(message);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 /**
- * Read a bounded slice of the response for the error message.
+ * A bounded slice of the response body, for the error message.
  *
- * Streamed with a byte budget rather than `response.text()`, which buffers the
- * whole body first: a receiver that answers 500 with a 40 MB HTML page would
- * otherwise put 40 MB into the worker's heap to produce a 200-character log
- * line. The stream is cancelled as soon as the budget is spent.
+ * The body is already capped at {@link MAX_RESPONSE_BYTES} while streaming, so
+ * a receiver that answers 500 with a 40 MB HTML page never puts 40 MB in the
+ * worker's heap. This only trims what is left to something a log line can
+ * carry.
+ *
+ * @param {Buffer} body
+ * @returns {string}
  */
-async function readCapped(response) {
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  let read = 0;
-
-  try {
-    while (read < MAX_RESPONSE_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      read += value.byteLength;
-      text += decoder.decode(value, { stream: true });
-      if (text.length > 200) break;
-    }
-  } catch {
-    return text.slice(0, 200).replace(/\s+/g, " ").trim();
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-
-  return text.slice(0, 200).replace(/\s+/g, " ").trim();
+function describeBody(body) {
+  if (!body?.length) return "";
+  return body
+    .subarray(0, 400)
+    .toString("utf8")
+    .slice(0, 200)
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 async function recordSuccess(id, statusCode) {
