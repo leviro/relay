@@ -394,8 +394,9 @@ of them does. Each handler validates its own arguments — `verifySignedCommand`
 proves the payload was minted here and is not a replay, and nothing about
 what is *in* it.
 
-`services/whatsapp.js` is the one still on the list. Its newsletter-media
-block moved to [src/services/whatsapp/newsletterMedia.js](src/services/whatsapp/newsletterMedia.js)
+`services/whatsapp.js` was the last one on the list, and is now four files.
+Its newsletter-media block moved to
+[src/services/whatsapp/newsletterMedia.js](src/services/whatsapp/newsletterMedia.js)
 because it was entirely parameter-driven — the safe piece to take first — and
 the proxy agent it needs is published through
 [src/services/whatsapp/mediaAgent.js](src/services/whatsapp/mediaAgent.js), so
@@ -403,10 +404,34 @@ code that only *uses* the agent does not import the connection service and
 cannot reach the rest of its state. **Note which `generateThumbnail` and
 `getAudioDuration` that module imports**: Baileys' own, not this repo's
 look-alikes — `lib/audioConverter.js` exports a `getAudioDuration` that takes a
-path, and `resolveMediaSource` hands over a Buffer as often as a path. The
-connection lifecycle and the send adapters are still in the big file; both read
-`sock` and `sessionGeneration` directly, so moving them needs that state behind
-a seam first.
+path, and `resolveMediaSource` hands over a Buffer as often as a path.
+
+The send adapters then moved to
+[src/services/whatsapp/senders.js](src/services/whatsapp/senders.js), which
+needed a seam first: they read the connection service's module-level `sock` and
+`sessionGeneration` directly, which is the only reason a file about
+*connecting* to WhatsApp also held five hundred lines about what a video
+message's `mimetype` should be.
+[src/services/whatsapp/socketGateway.js](src/services/whatsapp/socketGateway.js)
+is that seam, and it follows `mediaAgent.js`'s shape: **the lifecycle publishes
+(`publishSocket`, one writer) and the senders read.** It owns three properties
+that used to be scattered — the serialising operation tail, the
+generation-and-identity check that stops a message built for the old socket
+going out on the new one during a reconnect, and the newsletter plaintext-node
+route, so no sender has to know a channel is different.
+
+`whatsapp.js` re-exports the senders rather than repointing the call sites:
+`messageProcessor.js` and the durable command handlers import them from it by
+name, and the move is meant to be invisible to them.
+
+**The move was made safe by writing the tests first.**
+[tests/whatsappSenders.test.js](tests/whatsappSenders.test.js) characterises
+every sender against a recording socket, field by field, and did not change
+when the code moved. That is the whole argument: what a recipient receives is
+the object handed to `sendMessage`, and a dropped `mimetype`, a `ptt` that
+became false or a lost `albumParentKey` produce no error anywhere. The
+lifecycle itself is still in the big file, which is now 1,432 code lines rather
+than 1,812.
 
 **`npm run complexity` is a ratchet, and CI runs it.**
 `complexity-budget.json` records lines and branch count for every file over

@@ -1,22 +1,8 @@
-/**
- * WhatsApp Service
- *
- * Core WhatsApp connection and messaging using Baileys v7
- */
-
-import fs from "node:fs";
-import path from "node:path";
 import makeWASocket, {
   DisconnectReason,
   delay,
-  encodeNewsletterMessage,
   fetchLatestBaileysVersion,
-  generateMessageIDV2,
-  generateWAMessage,
-  generateWAMessageFromContent,
   getUrlFromDirectPath,
-  isJidGroup,
-  isJidNewsletter,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
 } from "baileys";
@@ -27,11 +13,6 @@ import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { WEBHOOK_EVENTS } from "../events/webhookEvents.js";
 import { contentType, requestThroughAgent } from "../lib/agentRequest.js";
 import { waChatKind } from "../lib/chatKind.js";
-import {
-  buildInteractiveProto,
-  buildPollContent,
-  nativeFlowNodes,
-} from "../lib/interactiveMessage.js";
 import { normalizeJid } from "../lib/jid.js";
 import { createLogger } from "../lib/logger.js";
 import { cachedRasterImage } from "../lib/profileImage.js";
@@ -59,11 +40,7 @@ import { WaGroup } from "../models/WaGroup.js";
 import { WaSession } from "../models/WaSession.js";
 import { clearAuthState, useMongoDBAuthState } from "./baileys_auth.js";
 import { createProxyAgent, resolveWaProxy } from "./connectionProxy.js";
-import {
-  bindStoreToSocket,
-  clearContactsCache,
-  getContactJidsFromCache,
-} from "./contactsStore.js";
+import { bindStoreToSocket, clearContactsCache } from "./contactsStore.js";
 import { notify } from "./notifications.js";
 import {
   cancelRetry,
@@ -82,18 +59,46 @@ import { notifyConnectionRestored } from "./telegram.js";
 import { getDirectoryCounts } from "./waDirectory.js";
 import { setMediaAgent, waMediaAgent } from "./whatsapp/mediaAgent.js";
 import {
-  enrichNewsletterMedia,
-  getMediaTypeAttr,
-  uploadNewsletterMedia,
-} from "./whatsapp/newsletterMedia.js";
+  publishSocket,
+  runWhatsAppOperation,
+  sendViaSocket,
+  setReadinessCheck,
+} from "./whatsapp/socketGateway.js";
 
 export { getConnectionState } from "./sessionState.js";
+
+// The send adapters live in ./whatsapp/senders.js now. Re-exported here rather
+// than repointed at the call sites, because `messageProcessor.js` and the
+// durable command handlers import them from this module by name and the move
+// is meant to be invisible to them.
+import {
+  getStatusJidListFromStore,
+  sendAudioMessage,
+  sendImageMessage,
+  sendInteractiveMessage,
+  sendMediaFromUrl,
+  sendPollMessage,
+  sendTextMessage,
+  sendVideoMessage,
+} from "./whatsapp/senders.js";
+
 export {
   getChannels,
   getContacts,
   getDirectoryCounts,
   getGroups,
 } from "./waDirectory.js";
+export {
+  sendAudioMessage,
+  sendDocumentMessage,
+  sendImageMessage,
+  sendInteractiveMessage,
+  sendMediaAlbum,
+  sendMediaFromUrl,
+  sendPollMessage,
+  sendTextMessage,
+  sendVideoMessage,
+} from "./whatsapp/senders.js";
 
 const logger = createLogger("whatsapp");
 
@@ -104,7 +109,6 @@ let connectionStartPromise = null;
 let channelSyncPromise = null;
 let sessionDeletionInProgress = false;
 let sessionGeneration = 0;
-let whatsappOperationTail = Promise.resolve();
 let lastDirectoryRequestAt = 0;
 const directoryWrites = new Set();
 const DIRECTORY_REQUEST_MIN_DELAY_MS = 900;
@@ -130,12 +134,6 @@ let historySyncWatchdog = null;
  */
 function useProxyAgent(agent) {
   setMediaAgent(agent, Boolean(connectionState.proxy?.enabled));
-}
-
-function runWhatsAppOperation(task) {
-  const result = whatsappOperationTail.then(task, task);
-  whatsappOperationTail = result.catch(() => {});
-  return result;
 }
 
 function trackDirectoryWrite(task) {
@@ -230,118 +228,12 @@ async function fetchOwnProfileImage(socket, jid) {
     return null;
   }
 }
-/**
- * Get contacts from cache for status broadcasting.
- * Falls back to database if cache is empty.
- * Always includes own JID to see our own status.
- */
-function getStatusJidListFromStore() {
-  // Get contacts from the in-memory cache (backed by database)
-  const contactJids = getContactJidsFromCache();
-
-  // Add own JID to see our own status
-  if (sock?.user?.id) {
-    const myJid = jidNormalizedUser(sock.user.id);
-    if (!contactJids.includes(myJid)) {
-      contactJids.push(myJid);
-    }
-  }
-
-  // Fallback to database if cache is empty (shouldn't happen but just in case)
-  if (contactJids.length <= 1) {
-    logger.warn(
-      "getStatusJidListFromStore: cache is empty, this is unexpected",
-    );
-  }
-
-  logger.info(
-    `getStatusJidListFromStore: found ${contactJids.length} contacts for status`,
-  );
-  return contactJids;
-}
-
 // Flag to track if connection was manually started from UI
 let isManualStart = false;
 
 // Newsletter (channel) media — the Baileys upload bug and its workaround —
 // lives in ./whatsapp/newsletterMedia.js. It is entirely parameter-driven,
 // which is what made it the safe piece of this file to move first.
-
-/**
- * Send `content` to `jid`, using the corrected newsletter path for channel
- * JIDs (see the block above). Behaves like `sock.sendMessage` otherwise.
- *
- * @param {string} jid
- * @param {Object} content - Baileys AnyMessageContent
- * @param {Object} options - Baileys MiscMessageGenerationOptions
- * @returns {Promise<Object>} the full WAMessage
- */
-function sendViaSocket(jid, content, options = {}) {
-  const generation = sessionGeneration;
-  const socket = sock;
-  return runWhatsAppOperation(() => {
-    if (generation !== sessionGeneration || socket !== sock || !isConnected()) {
-      throw new Error(
-        "WhatsApp connection changed before the message was sent",
-      );
-    }
-    return sendViaSocketNow(socket, jid, content, options);
-  });
-}
-
-async function sendViaSocketNow(socket, jid, content, options = {}) {
-  if (!isJidNewsletter(jid)) {
-    return socket.sendMessage(jid, content, options);
-  }
-
-  const userJid = socket.user?.id;
-  const messageId = generateMessageIDV2(userJid);
-
-  // Captured from our uploader — Baileys' upload contract has no slot for it.
-  let mediaHandle = null;
-
-  const fullMsg = await generateWAMessage(
-    jid,
-    await enrichNewsletterMedia(content),
-    {
-      logger,
-      userJid,
-      messageId,
-      upload: async (filePath, uploadOpts) => {
-        const res = await uploadNewsletterMedia(socket, filePath, uploadOpts);
-        mediaHandle = res.handle;
-        return { mediaUrl: res.mediaUrl, directPath: res.directPath };
-      },
-      ...options,
-    },
-  );
-
-  const mediatype = getMediaTypeAttr(fullMsg.message);
-
-  await socket.sendNode({
-    tag: "message",
-    attrs: {
-      to: jid,
-      id: messageId,
-      type: mediatype ? "media" : "text",
-      ...(mediaHandle ? { media_id: mediaHandle } : {}),
-    },
-    content: [
-      {
-        tag: "plaintext",
-        attrs: mediatype ? { mediatype } : {},
-        content: encodeNewsletterMessage(fullMsg.message),
-      },
-    ],
-  });
-
-  logger.info(
-    { jid, messageId, mediatype, mediaHandle },
-    "Sent newsletter message",
-  );
-
-  return fullMsg;
-}
 
 function extractInviteCode(value) {
   if (!value || typeof value !== "string") return null;
@@ -625,6 +517,11 @@ export function isConnected() {
   return connectionState.status === "connected" && Boolean(sock);
 }
 
+// The gateway refuses a send when the connection is not usable, and this is the
+// definition it uses. Registered here rather than duplicated there, because
+// "connected" is a property of `connectionState`, which the lifecycle owns.
+setReadinessCheck(isConnected);
+
 export function isReadyForMessages() {
   return isConnected() && !connectionState.directorySyncing;
 }
@@ -793,6 +690,7 @@ export async function deleteSession() {
   }
   sessionDeletionInProgress = true;
   sessionGeneration += 1;
+  publishSocket(sock, sessionGeneration);
   clearHistorySyncWatchdog();
   // A logout is the operator saying stop. A reconnect timer left armed would
   // open a socket with credentials this function is in the middle of deleting.
@@ -828,6 +726,7 @@ export async function deleteSession() {
         logger.debug("Socket end error:", error?.message || "unknown");
       }
       sock = null;
+      publishSocket(null, sessionGeneration);
       useProxyAgent(null);
     }
 
@@ -1048,6 +947,7 @@ export async function startConnection(manual = true) {
 export async function reconnect() {
   logger.info("Reconnect requested — closing the current socket");
   sessionGeneration += 1;
+  publishSocket(sock, sessionGeneration);
   clearHistorySyncWatchdog();
   // The operator is reconnecting now; a backoff timer still counting down
   // would open a second socket on top of the one this is about to create.
@@ -1060,6 +960,7 @@ export async function reconnect() {
       logger.debug("Socket end error during reconnect:", error?.message);
     }
     sock = null;
+    publishSocket(null, sessionGeneration);
     useProxyAgent(null);
   }
 
@@ -1075,6 +976,7 @@ async function createConnection(manual = true) {
   // Track if this is a manual start from UI
   isManualStart = manual;
   sessionGeneration += 1;
+  publishSocket(sock, sessionGeneration);
   channelSyncPromise = null;
   const connectionGeneration = sessionGeneration;
   logger.info("Starting WhatsApp connection...");
@@ -1141,6 +1043,10 @@ async function createConnection(manual = true) {
     // shows two IPs at once.
     ...(proxyAgent ? { agent: proxyAgent, fetchAgent: proxyAgent } : {}),
   });
+  // Publish it before anything can send: `senders.js` reads the socket from the
+  // gateway, and a send that arrived between `makeWASocket` and this line would
+  // be refused as "connection changed".
+  publishSocket(sock, sessionGeneration);
 
   // Bind contacts store to sock.ev to capture contacts from events
   bindStoreToSocket(sock.ev, {
@@ -1208,6 +1114,8 @@ async function createConnection(manual = true) {
       const outageAlreadyReported = getRetryState().isRetrying;
 
       sessionGeneration += 1;
+      publishSocket(sock, sessionGeneration);
+      publishSocket(sock, sessionGeneration);
       channelSyncPromise = null;
       clearHistorySyncWatchdog();
       connectionState.status = "disconnected";
@@ -1822,500 +1730,6 @@ function logEvent(eventType, metadata, level = "info") {
   } catch (err) {
     logger.error({ err }, "Failed to log event");
   }
-}
-
-/**
- * Send a text message
- */
-export async function sendTextMessage(jid, text) {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-
-  const messageContent = { text };
-  const sendOptions = {};
-
-  // For status broadcast, we need to specify who can see the status
-  if (jid === "status@broadcast") {
-    // Get contacts from in-memory store (not database - store has real-time data)
-    const statusJidList = getStatusJidListFromStore();
-
-    if (statusJidList.length === 0) {
-      logger.warn(
-        "No contacts found for status broadcast, status may not be visible",
-      );
-    }
-
-    sendOptions.statusJidList = statusJidList;
-    sendOptions.broadcast = true;
-    logger.info(`Sending text status to ${statusJidList.length} contacts`);
-  }
-
-  const result = await sendViaSocket(jid, messageContent, sendOptions);
-  logger.info(`Text message sent to ${jid}`);
-  return result;
-}
-
-/**
- * Send a poll.
- *
- * Polls are the one interactive format Baileys builds itself — it generates
- * the message secret that later lets it decrypt votes — so this goes through
- * the ordinary send path rather than `relayMessage`.
- *
- * @param {string} jid
- * @param {{name: string, options: string[], selectableCount?: number}} poll
- * @returns {Promise<object>} the full WAMessage
- */
-export async function sendPollMessage(jid, poll) {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-  const result = await sendViaSocket(jid, buildPollContent(poll));
-  logger.info({ jid }, "Poll sent");
-  return result;
-}
-
-/**
- * Send a buttons message or a list menu.
- *
- * Neither can go through `sendMessage`: Baileys' content builder has no sugar
- * for `interactiveMessage`, and its sender never attaches the binary nodes the
- * official client emits. So the message is generated from raw content and
- * relayed by hand with those nodes — `relayMessage`'s `additionalNodes` is a
- * documented option, so this needs no fork and no patch.
- *
- * A missing or malformed node fails **silently**: the message is delivered
- * with the interactive payload stripped and the recipient sees only the body
- * text. There is no error to catch, which is why the node shape is asserted in
- * `tests/interactiveMessage.test.js` rather than trusted.
- *
- * @param {string} jid
- * @param {"buttons"|"list"} type
- * @param {object} payload already normalized by `normalizeInteractivePayload`
- * @returns {Promise<object>} the generated WAMessage
- */
-export async function sendInteractiveMessage(jid, type, payload) {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-  // A channel cannot render native flow, and relaying one there produces an
-  // empty bubble rather than an error — refuse it where the caller can see it.
-  if (isJidNewsletter(jid)) {
-    throw new Error(
-      "Buttons and list menus cannot be sent to a WhatsApp channel",
-    );
-  }
-
-  const content = buildInteractiveProto(type, payload);
-  const generation = sessionGeneration;
-  const socket = sock;
-
-  return runWhatsAppOperation(async () => {
-    if (generation !== sessionGeneration || socket !== sock || !isConnected()) {
-      throw new Error(
-        "WhatsApp connection changed before the message was sent",
-      );
-    }
-
-    const userJid = socket.authState?.creds?.me?.id ?? socket.user?.id;
-    if (!userJid) throw new Error("WhatsApp session has no authenticated user");
-
-    const fullMsg = generateWAMessageFromContent(jid, content, {
-      userJid,
-      messageId: generateMessageIDV2(userJid),
-      timestamp: new Date(),
-    });
-
-    await socket.relayMessage(jid, fullMsg.message, {
-      messageId: fullMsg.key.id,
-      additionalAttributes: {},
-      additionalNodes: nativeFlowNodes(isJidGroup(jid)),
-    });
-
-    logger.info({ jid, type }, "Interactive message sent");
-    return fullMsg;
-  });
-}
-
-/**
- * Send an image message
- */
-export async function sendImageMessage(jid, imagePath, caption = "") {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-
-  // Determine mimetype from file extension
-  const ext = path.extname(imagePath).toLowerCase();
-  const mimetypeMap = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-  };
-  const mimetype = mimetypeMap[ext] || "image/jpeg";
-
-  // FIX: Use { url: path } instead of readFileSync buffer.
-  // Baileys will upload the file via stream — recipients can download correctly.
-  const messageContent = {
-    image: { url: imagePath },
-    caption,
-    mimetype,
-    width: 1024,
-    height: 1024,
-  };
-  const sendOptions = {};
-
-  if (jid === "status@broadcast") {
-    const statusJidList = getStatusJidListFromStore();
-    if (statusJidList.length === 0) {
-      logger.warn(
-        "No contacts found for status broadcast, status may not be visible",
-      );
-    }
-    sendOptions.statusJidList = statusJidList;
-    sendOptions.broadcast = true;
-    sendOptions.backgroundColor = "#000000";
-    sendOptions.font = 1;
-    logger.info(`Sending image status to ${statusJidList.length} contacts`);
-  }
-
-  const result = await sendViaSocket(jid, messageContent, sendOptions);
-  logger.info(`Image message sent to ${jid}`);
-  return result;
-}
-
-/**
- * Send a video message
- */
-export async function sendVideoMessage(jid, videoPath, caption = "") {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-
-  let actualVideoPath = videoPath;
-
-  // For status broadcast, trim video to WhatsApp's 90s status cap.
-  if (jid === "status@broadcast") {
-    const { trimVideoForStatus } = await import("../lib/videoProcessor.js");
-    actualVideoPath = await trimVideoForStatus(videoPath, 90);
-    logger.info(`Using video path for status: ${actualVideoPath}`);
-  }
-
-  // FIX: Use { url: path } instead of readFileSync buffer.
-  // Determine mimetype from file extension
-  const ext = path.extname(actualVideoPath).toLowerCase();
-  const mimetypeMap = {
-    ".mp4": "video/mp4",
-    ".mkv": "video/x-matroska",
-    ".avi": "video/x-msvideo",
-    ".mov": "video/quicktime",
-    ".webm": "video/webm",
-  };
-  const mimetype = mimetypeMap[ext] || "video/mp4";
-
-  const messageContent = {
-    video: { url: actualVideoPath },
-    caption,
-    mimetype,
-  };
-  const sendOptions = {};
-
-  if (jid === "status@broadcast") {
-    const statusJidList = getStatusJidListFromStore();
-    if (statusJidList.length === 0) {
-      logger.warn(
-        "No contacts found for status broadcast, status may not be visible",
-      );
-    }
-    sendOptions.statusJidList = statusJidList;
-    sendOptions.broadcast = true;
-    sendOptions.backgroundColor = "#000000";
-    logger.info(`Sending video status to ${statusJidList.length} contacts`);
-  }
-
-  const result = await sendViaSocket(jid, messageContent, sendOptions);
-  logger.info(`Video message sent to ${jid}`);
-  return result;
-}
-
-/**
- * Send multiple images and/or videos as a grouped album (WhatsApp gallery).
- *
- * Uses the Baileys 7.x album protocol: a parent `albumMessage` carrying
- * `expectedImageCount` / `expectedVideoCount`, followed by one child media
- * message per item that references the parent via `albumParentKey`.
- *
- * @param {string}   jid        - Recipient JID (individual, group, channel, status)
- * @param {string[]} mediaPaths - Absolute file paths, images and/or videos
- * @param {string}   caption    - Caption attached to the first child
- */
-const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
-const VIDEO_EXTS = new Set([".mp4", ".mkv", ".avi", ".mov", ".webm"]);
-const IMAGE_MIME = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-};
-const VIDEO_MIME = {
-  ".mp4": "video/mp4",
-  ".mkv": "video/x-matroska",
-  ".avi": "video/x-msvideo",
-  ".mov": "video/quicktime",
-  ".webm": "video/webm",
-};
-
-export async function sendMediaAlbum(jid, mediaPaths, caption = "") {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-  if (!mediaPaths || mediaPaths.length === 0) {
-    throw new Error("At least one media path is required for an album");
-  }
-  if (mediaPaths.length < 2) {
-    // baileys requires a minimum of 2 media items for an album
-    throw new Error("Album requires at least 2 image/video items");
-  }
-
-  // Upstream Baileys does NOT accept `{ album: [...] }` — that array shape was
-  // the old fork's. Here `album` is `{ expectedImageCount, expectedVideoCount }`
-  // and produces an empty *parent* `albumMessage`; each media item is then sent
-  // as its own message carrying `albumParentKey`, which becomes
-  // messageContextInfo.messageAssociation.parentMessageKey. Sending every part
-  // through sendViaSocket keeps the newsletter fixes (plaintext upload endpoint,
-  // media_id, mediatype) applied to album children too.
-  const items = mediaPaths.map((p, i) => {
-    const ext = path.extname(p).toLowerCase();
-    const childCaption = i === 0 && caption ? caption : undefined;
-    if (IMAGE_EXTS.has(ext)) {
-      return {
-        image: { url: p },
-        mimetype: IMAGE_MIME[ext],
-        caption: childCaption,
-      };
-    }
-    if (VIDEO_EXTS.has(ext)) {
-      return {
-        video: { url: p },
-        mimetype: VIDEO_MIME[ext],
-        caption: childCaption,
-      };
-    }
-    throw new Error(`Album supports only images and videos — got ${ext}`);
-  });
-
-  const imageCount = items.filter((m) => m.image).length;
-  const videoCount = items.filter((m) => m.video).length;
-
-  const parent = await sendViaSocket(jid, {
-    album: {
-      expectedImageCount: imageCount,
-      expectedVideoCount: videoCount,
-    },
-  });
-
-  const albumParentKey = parent?.key;
-  if (!albumParentKey?.id) {
-    throw new Error("Album parent message has no key — cannot anchor children");
-  }
-
-  // 500 ms between children is a safe balance for albums (small intentional
-  // batches). For larger broadcast loops (campaigns), use 1500 ms+ via callers.
-  const children = [];
-  for (const item of items) {
-    children.push(await sendViaSocket(jid, { ...item, albumParentKey }));
-    await delay(500);
-  }
-
-  logger.info(
-    `Album (${imageCount} images, ${videoCount} videos) sent to ${jid}`,
-  );
-  return { ...parent, albumChildren: children };
-}
-
-/**
- * Send an audio message
- * @param {string} jid - Recipient JID
- * @param {string} audioPath - Path to audio file
- * @param {boolean} ptt - Push-to-talk (voice note) mode
- */
-export async function sendAudioMessage(jid, audioPath, ptt = false) {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-
-  // For status, force ptt to true
-  const isStatus = jid === "status@broadcast";
-  const actualPtt = isStatus ? true : ptt;
-
-  logger.info(
-    `Preparing audio message from ${audioPath} (ptt: ${actualPtt}, isStatus: ${isStatus})`,
-  );
-
-  // Import audio converter
-  const { convertToOpus, getAudioDuration } = await import(
-    "../lib/audioConverter.js"
-  );
-
-  // Convert audio to OGG Opus for WhatsApp compatibility
-  logger.info(`Converting audio to OGG Opus format...`);
-  const convertedPath = await convertToOpus(audioPath);
-  logger.info(`Conversion result: ${convertedPath}`);
-
-  // Get audio duration (required by WhatsApp) - must be integer
-  const rawDuration = await getAudioDuration(convertedPath);
-  let seconds = Math.ceil(rawDuration) || 1; // Ensure integer, minimum 1
-
-  // For status, enforce 60-second max limit
-  if (isStatus && seconds > 60) {
-    logger.warn(
-      `Status audio duration ${seconds}s exceeds 60s limit, will be trimmed`,
-    );
-    // Re-convert with duration limit
-    const { trimAudioForStatus } = await import("../lib/audioConverter.js");
-    const trimmedPath = await trimAudioForStatus(convertedPath, 60);
-    if (trimmedPath !== convertedPath) {
-      // Clean up the original converted file
-      if (fs.existsSync(convertedPath)) {
-        try {
-          fs.unlinkSync(convertedPath);
-        } catch (_e) {
-          /* ignore */
-        }
-      }
-    }
-    seconds = 60;
-    logger.info(`Audio trimmed to 60 seconds for status`);
-  }
-
-  logger.info(`Audio duration: ${seconds} seconds`);
-
-  // Mimetype for Opus audio
-  const mimetype = "audio/ogg; codecs=opus";
-
-  logger.info(
-    `Sending audio with mimetype: ${mimetype}, duration: ${seconds}s, ptt: ${actualPtt}`,
-  );
-
-  // Build message options with URL (more reliable than buffer)
-  const messageOptions = {
-    audio: { url: convertedPath }, // Use URL for reliability
-    mimetype,
-    ptt: !!actualPtt, // Voice note mode
-    seconds, // Duration - must be integer
-  };
-
-  // For status broadcast, add statusJidList and a backgroundColor so the
-  // recipient client renders the audio-status bubble. Without
-  // backgroundColor the fork (and upstream Baileys) skips computing
-  // backgroundArgb on the audioMessage proto, and the status entry never
-  // appears for recipients (see Utils/messages.js:167).
-  const sendOptions = {};
-  if (isStatus) {
-    const statusJidList = getStatusJidListFromStore();
-    if (statusJidList.length === 0) {
-      logger.warn("No contacts found for audio status broadcast");
-    }
-    sendOptions.statusJidList = statusJidList;
-    sendOptions.broadcast = true;
-    sendOptions.backgroundColor = "#000000";
-    logger.info(`Sending audio status to ${statusJidList.length} contacts`);
-  }
-
-  const result = await sendViaSocket(jid, messageOptions, sendOptions);
-  logger.info(
-    `Audio message sent to ${jid} (mimetype: ${mimetype}, ptt: ${actualPtt}, seconds: ${seconds})`,
-  );
-
-  // Clean up converted file AFTER message is sent
-  if (convertedPath !== audioPath && fs.existsSync(convertedPath)) {
-    try {
-      fs.unlinkSync(convertedPath);
-      logger.debug(`Cleaned up converted audio: ${convertedPath}`);
-    } catch (e) {
-      logger.warn(`Failed to cleanup converted audio: ${e.message}`);
-    }
-  }
-
-  return result;
-}
-
-/**
- * Send a document message
- * @param {string} jid - Recipient JID
- * @param {string} documentPath - Path to document file
- * @param {string} caption - Optional caption
- * @param {string} filename - Optional filename to display
- */
-export async function sendDocumentMessage(
-  jid,
-  documentPath,
-  caption = "",
-  filename = null,
-) {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-
-  const displayFilename = filename || path.basename(documentPath);
-
-  // Detect mimetype from extension
-  const ext = path.extname(documentPath).toLowerCase();
-  const mimetypes = {
-    ".pdf": "application/pdf",
-    ".doc": "application/msword",
-    ".docx":
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xls": "application/vnd.ms-excel",
-    ".xlsx":
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".ppt": "application/vnd.ms-powerpoint",
-    ".pptx":
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".txt": "text/plain",
-  };
-  const mimetype = mimetypes[ext] || "application/octet-stream";
-
-  const result = await sendViaSocket(jid, {
-    document: { url: documentPath },
-    mimetype,
-    fileName: displayFilename,
-    caption,
-  });
-  logger.info(`Document message sent to ${jid} (${displayFilename})`);
-  return result;
-}
-
-/**
- * Send message from URL
- */
-export async function sendMediaFromUrl(jid, type, url, caption = "") {
-  if (!isConnected()) {
-    throw new Error("WhatsApp is not connected");
-  }
-
-  let message;
-  switch (type) {
-    case "image":
-      message = { image: { url }, caption };
-      break;
-    case "video":
-      message = { video: { url }, caption };
-      break;
-    case "audio":
-      message = { audio: { url }, mimetype: "audio/mpeg" };
-      break;
-    default:
-      throw new Error(`Unsupported media type: ${type}`);
-  }
-
-  const result = await sendViaSocket(jid, message);
-  logger.info(`${type} message from URL sent to ${jid}`);
-  return result;
 }
 
 /**
