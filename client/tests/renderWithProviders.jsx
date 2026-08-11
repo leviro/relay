@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ToastProvider } from "../src/components/Toast.jsx";
 import { I18nProvider } from "../src/lib/i18n.jsx";
 
 /**
@@ -12,6 +13,12 @@ import { I18nProvider } from "../src/lib/i18n.jsx";
  * A real router for the same reason: half these components render a `<Link>`,
  * and a missing router is a crash rather than a difference.
  *
+ * `ToastProvider` is here because `useToast` *throws* when it is missing, so a
+ * component that reports anything to the operator — which is most of them, via
+ * `useCopy` — cannot render at all without it. Its absence is not a subtly
+ * different render; it is an exception in the middle of one, blamed on the
+ * component under test.
+ *
  * @param {import("react").ReactElement} ui
  * @param {{route?: string} & import("@testing-library/react").RenderOptions} [options]
  */
@@ -19,7 +26,9 @@ export function renderWithProviders(ui, { route = "/", ...options } = {}) {
   function Providers({ children }) {
     return (
       <I18nProvider>
-        <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+        </ToastProvider>
       </I18nProvider>
     );
   }
