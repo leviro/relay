@@ -1,9 +1,8 @@
-import intlTelInput from "intl-tel-input";
 import "intl-tel-input/styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-
 import ActionMenu from "../components/ActionMenu.jsx";
+import AttachmentList from "../components/AttachmentList.jsx";
 import ConnectionGate from "../components/ConnectionGate.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import GalleryPicker from "../components/GalleryPicker.jsx";
@@ -19,8 +18,11 @@ import MessagePreview, {
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import { useToast } from "../components/Toast.jsx";
+import useComposeAttachments from "../hooks/useComposeAttachments.js";
+import usePhoneNumberInput from "../hooks/usePhoneNumberInput.js";
+import useShareImport from "../hooks/useShareImport.js";
 import { api, apiJson } from "../lib/api.js";
-import { detectCountryCode } from "../lib/countryLookup.js";
+import { buildComposeFormData, canSendCompose } from "../lib/composeRequest.js";
 import { formatTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import {
@@ -32,17 +34,6 @@ import { unsupportedReason } from "../lib/messageCapabilities.js";
 import { headerSubtitle } from "../lib/recipientHeader.js";
 import { chatKindKey } from "../lib/recipientIdentity.js";
 import { toWhatsApp } from "../lib/richText.js";
-import {
-  messageTypeForFiles,
-  partitionShareFiles,
-  shareText,
-} from "../lib/shareImport.js";
-import {
-  clearPendingShare,
-  discardShare,
-  readShare,
-} from "../lib/shareInbox.js";
-import { fetchUploadLimits } from "../lib/uploadLimits.js";
 import { useRecipientProfile } from "../lib/useRecipientProfile.js";
 import { useRecipientSearch } from "../lib/useRecipientSearch.js";
 
@@ -206,21 +197,54 @@ export default function Compose() {
   const [targetType, setTargetType] = useState("contact");
   const [target, setTarget] = useState("");
   const [targetName, setTargetName] = useState("");
-  const [customNumber, setCustomNumber] = useState("");
   const [customJid, setCustomJid] = useState("");
-  const [isPhoneValid, setIsPhoneValid] = useState(true);
+
+  // `intl-tel-input` is not a controlled component — it rewrites the DOM around
+  // the input and has to be built and destroyed by hand. See the hook for why
+  // `fullNumber()` is not the field's value.
+  const {
+    nodeRef: phoneInputRef,
+    number: customNumber,
+    setNumber: setCustomNumber,
+    isValid: isPhoneValid,
+    init: initPhoneInput,
+    destroy: destroyPhoneInput,
+    reset: resetPhoneInput,
+    fullNumber: getFullPhoneNumber,
+    validate: validatePhone,
+  } = usePhoneNumberInput();
 
   const [messageType, setMessageType] = useState("text");
   // Which platform's chrome the mockup wears. Independent of where the message
   // is actually going: an operator sending to both wants to check each.
   const [previewPlatform, setPreviewPlatform] = useState("whatsapp");
   const [text, setText] = useState("");
-  const [mediaFiles, setMediaFiles] = useState([]); // [{file, preview}]
   // Media picked from the gallery: sent by id, so nothing is re-uploaded.
-  const [galleryPicks, setGalleryPicks] = useState([]);
-  const [saveToGallery, setSaveToGallery] = useState(false);
   const galleryModal = useRef(null);
   const [caption, setCaption] = useState("");
+
+  // Attachments, gallery picks and the audio scrubber are one concern with one
+  // hard rule — every object URL created for a preview has to be revoked — so
+  // they live together rather than interleaved with recipient state.
+  const {
+    mediaFiles,
+    galleryPicks,
+    setGalleryPicks,
+    saveToGallery,
+    setSaveToGallery,
+    viewingMedia,
+    setViewingMedia,
+    attachmentCount,
+    addFiles,
+    handleFileChange,
+    removeMedia,
+    clearAllMedia,
+    viewMedia,
+    audioPlaying,
+    audioProgress,
+    audioDuration,
+    toggleAudioPreview,
+  } = useComposeAttachments({ messageType, onClearCaption: setCaption });
   const [ptt, setPtt] = useState(false);
 
   const [isScheduled, setIsScheduled] = useState(false);
@@ -228,17 +252,10 @@ export default function Compose() {
   const [recurrence, setRecurrence] = useState("");
 
   const [loading, setLoading] = useState(false);
-  const [viewingMedia, setViewingMedia] = useState(null);
 
-  const [audioPlaying, setAudioPlaying] = useState(null);
-  const [audioProgress, setAudioProgress] = useState({});
-  const [audioDuration, setAudioDuration] = useState({});
-  const audioElementRef = useRef(null);
+  const _audioElementRef = useRef(null);
 
   const [labelChats, setLabelChats] = useState([]);
-
-  const phoneInputRef = useRef(null);
-  const phoneInputInstanceRef = useRef(null);
 
   useEffect(() => {
     async function load() {
@@ -252,95 +269,16 @@ export default function Compose() {
     load();
   }, [t]);
 
-  // A share handed over by the operating system.
-  //
-  // Only an id travels in the URL; the files themselves are in Cache Storage,
-  // parked there by the service worker (see `lib/shareInbox.js`). They are
-  // dropped into the same `mediaFiles` shape the file picker produces, so
-  // everything downstream — previews, the send path, save-to-gallery — treats
-  // a shared photo exactly like a picked one.
-  //
-  // The bucket is deleted only once the files are in state: an import that
-  // fails half way leaves the share where it was, so reloading retries it.
-  const consumedShare = useRef("");
-  useEffect(() => {
-    if (!shareId || consumedShare.current === shareId) return;
-    consumedShare.current = shareId;
-    let cancelled = false;
-
-    // Only the one key — the page may grow other parameters, and this runs
-    // after the import so a reload does not re-import an already-freed share.
-    const dropShareParam = () =>
-      setSearchParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.delete("share");
-          return next;
-        },
-        { replace: true },
-      );
-
-    (async () => {
-      try {
-        const share = await readShare(shareId);
-        if (cancelled) return;
-        if (!share) {
-          notify(t("share.error.expired"), "warning");
-          dropShareParam();
-          return;
-        }
-
-        const limits = await fetchUploadLimits().catch(() => null);
-        const { accepted, rejected } = await partitionShareFiles(
-          share.files,
-          limits,
-        );
-        if (cancelled) return;
-
-        const sharedText = shareText(share);
-        if (accepted.length > 0) {
-          const type = messageTypeForFiles(accepted.map((row) => row.type));
-          setMessageType(type);
-          setMediaFiles(
-            accepted.map(({ file }) => ({
-              uid: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
-              file,
-              // The same rule the file picker uses, so a shared file and a
-              // picked one preview identically.
-              preview: ["image", "video", "audio"].includes(type)
-                ? URL.createObjectURL(file)
-                : null,
-            })),
-          );
-          if (sharedText) setCaption(sharedText);
-          notify(
-            t("share.importedFiles", { count: accepted.length }),
-            "success",
-          );
-        } else if (sharedText) {
-          setMessageType("text");
-          setText(sharedText);
-          notify(t("share.importedText"), "success");
-        }
-
-        if (rejected.length > 0) {
-          notify(t("share.skipped", { count: rejected.length }), "warning");
-        }
-
-        await discardShare(shareId);
-        clearPendingShare();
-        dropShareParam();
-      } catch {
-        if (cancelled) return;
-        notify(t("share.error.unreadable"), "error");
-        dropShareParam();
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [shareId, setSearchParams, notify, t]);
+  useShareImport({
+    shareId,
+    setSearchParams,
+    addFiles,
+    setMessageType,
+    setText,
+    setCaption,
+    notify,
+    t,
+  });
 
   // Reset state that belongs to the previous target (mirrors old
   // $watch("targetType")). Deliberately keyed on targetType alone: the helpers
@@ -374,42 +312,6 @@ export default function Compose() {
     setMessageType("text");
     clearAllMedia();
   }, [capability, messageType]);
-
-  function initPhoneInput() {
-    if (phoneInputInstanceRef.current || !phoneInputRef.current) return;
-    const instance = intlTelInput(phoneInputRef.current, {
-      initialCountryLookup: () => detectCountryCode("eg"),
-      loadUtils: () => import("intl-tel-input/utils"),
-      separateDialCode: true,
-      placeholderNumberType: "MOBILE",
-      countryOrder: ["eg", "sa", "ae", "us", "gb"],
-      containerClass: "w-full",
-      dropdownParent: document.body,
-    });
-    phoneInputInstanceRef.current = instance;
-    phoneInputRef.current.addEventListener("countrychange", () =>
-      setIsPhoneValid(true),
-    );
-  }
-
-  function destroyPhoneInput() {
-    phoneInputInstanceRef.current?.destroy();
-    phoneInputInstanceRef.current = null;
-  }
-
-  function getFullPhoneNumber() {
-    return phoneInputInstanceRef.current
-      ? phoneInputInstanceRef.current.getNumber()
-      : customNumber;
-  }
-
-  function validatePhone() {
-    if (phoneInputInstanceRef.current && customNumber) {
-      setIsPhoneValid(phoneInputInstanceRef.current.isValidNumber());
-    } else {
-      setIsPhoneValid(!!customNumber);
-    }
-  }
 
   const loadLabelChats = useCallback(async (labelId) => {
     if (!labelId) return setLabelChats([]);
@@ -480,97 +382,12 @@ export default function Compose() {
       setInteractive(emptyInteractive(type));
   }
 
-  function clearAllMedia() {
-    stopAudioPreview();
-    setAudioProgress({});
-    setAudioDuration({});
-    setMediaFiles((current) => {
-      for (const f of current) {
-        if (f.preview) URL.revokeObjectURL(f.preview);
-      }
-      return [];
-    });
-    setCaption("");
-  }
-
-  function removeMedia(index) {
-    if (audioPlaying === index) stopAudioPreview();
-    setMediaFiles((current) => {
-      const file = current[index];
-      if (file?.preview) URL.revokeObjectURL(file.preview);
-      return current.filter((_, i) => i !== index);
-    });
-    setAudioProgress((p) => {
-      const next = { ...p };
-      delete next[index];
-      return next;
-    });
-    setAudioDuration((d) => {
-      const next = { ...d };
-      delete next[index];
-      return next;
-    });
-  }
-
-  function viewMedia(file, type) {
-    setViewingMedia({ type, src: file.preview });
-  }
-
-  function toggleAudioPreview(file, idx) {
-    if (audioPlaying === idx && audioElementRef.current) {
-      audioElementRef.current.pause();
-      setAudioPlaying(null);
-      return;
-    }
-    stopAudioPreview();
-    const audio = new Audio(file.preview);
-    audioElementRef.current = audio;
-    setAudioPlaying(idx);
-    audio.addEventListener("timeupdate", () => {
-      if (audio.duration) {
-        setAudioProgress((p) => ({
-          ...p,
-          [idx]: (audio.currentTime / audio.duration) * 100,
-        }));
-        setAudioDuration((d) => ({ ...d, [idx]: audio.currentTime }));
-      }
-    });
-    audio.addEventListener("ended", () => {
-      setAudioPlaying(null);
-      setAudioProgress((p) => ({ ...p, [idx]: 0 }));
-      setAudioDuration((d) => ({ ...d, [idx]: 0 }));
-    });
-    audio.play();
-  }
-
-  function stopAudioPreview() {
-    audioElementRef.current?.pause();
-    audioElementRef.current = null;
-    setAudioPlaying(null);
-  }
-
   function loadTemplate(template) {
     setMessageType(template.type);
     if (template.type === "text") setText(template.content);
     else setCaption(template.content);
   }
 
-  function handleFileChange(event) {
-    const files = Array.from(event.target.files);
-    const additions = files.map((file) => ({
-      // Stable identity so React keys survive removal/reordering — the
-      // list is keyed on this, while removeMedia still works by index.
-      uid: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
-      file,
-      preview: ["image", "video", "audio"].includes(messageType)
-        ? URL.createObjectURL(file)
-        : null,
-    }));
-    setMediaFiles((current) => [...current, ...additions]);
-    event.target.value = "";
-  }
-
-  const attachmentCount = mediaFiles.length + galleryPicks.length;
   const isInteractive = INTERACTIVE_TYPES.includes(messageType);
   const isTelegramPreview = previewPlatform === "telegram";
   // An interactive message carries neither `text` nor an attachment — its
@@ -648,50 +465,32 @@ export default function Compose() {
     return base.length > 20 ? `${base.slice(0, 20)}…` : base;
   })();
 
-  const isValid = (() => {
-    if (wantsWhatsAppTarget) {
-      let hasTarget = false;
-      if (
-        [
-          "contact",
-          "group",
-          "channel",
-          "local_contact",
-          "contact_group",
-          "label",
-        ].includes(targetType)
-      ) {
-        hasTarget = !!target;
-      } else if (targetType === "custom") {
-        hasTarget = !!customNumber && isPhoneValid;
-      } else if (targetType === "jid") {
-        hasTarget = !!customJid;
-      } else if (targetType === "status") {
-        hasTarget = true;
-      }
-      if (!hasTarget) return false;
-    }
-    if (wantsTelegram && !telegramChatId) return false;
-    if (isInteractive) {
-      if (!interactiveReady) return false;
-    } else if (messageType === "text") {
-      if (!text) return false;
-    } else if (attachmentCount === 0) return false;
-    if (isScheduled && !scheduleAt) return false;
-    return true;
-  })();
+  const isValid = canSendCompose({
+    wantsWhatsAppTarget,
+    wantsTelegram,
+    telegramChatId,
+    targetType,
+    target,
+    customNumber,
+    isPhoneValid,
+    customJid,
+    messageType,
+    text,
+    attachmentCount,
+    interactiveReady,
+    isScheduled,
+    scheduleAt,
+  });
 
   function resetComposeForm() {
-    destroyPhoneInput();
     setSendPlatforms("whatsapp");
     setTelegramIdentity("bot");
     setTelegramChatId("");
     setTargetType("contact");
     setTarget("");
     setTargetName("");
-    setCustomNumber("");
+    resetPhoneInput();
     setCustomJid("");
-    setIsPhoneValid(true);
     setMessageType("text");
     setText("");
     clearAllMedia();
@@ -709,46 +508,30 @@ export default function Compose() {
     event.preventDefault();
     setLoading(true);
     setSuccess(null);
-    const formData = new FormData();
-    formData.append("sendPlatforms", sendPlatforms);
-    if (wantsTelegram) {
-      formData.append("telegramChatId", telegramChatId);
-      formData.append("telegramIdentity", telegramIdentity);
-    }
-
-    if (wantsWhatsAppTarget) {
-      formData.append("targetType", targetType);
-      if (targetType === "custom")
-        formData.append("target", getFullPhoneNumber());
-      else if (targetType === "jid") formData.append("target", customJid);
-      else if (targetType === "status")
-        formData.append("target", "status@broadcast");
-      else formData.append("target", target);
-    }
-
-    formData.append("messageType", messageType);
-    if (INTERACTIVE_TYPES.includes(messageType)) {
-      formData.append("interactive", JSON.stringify(interactive));
-    }
-    formData.append("text", text);
-    formData.append("caption", caption);
-    formData.append("ptt", ptt);
-    for (const f of mediaFiles) {
-      formData.append("media", f.file);
-    }
-    if (galleryPicks.length > 0) {
-      formData.append(
-        "galleryItemIds",
-        JSON.stringify(galleryPicks.map((item) => item.id)),
-      );
-    }
-    if (saveToGallery && mediaFiles.length > 0) {
-      formData.append("saveToGallery", "true");
-    }
-    if (isScheduled && scheduleAt) {
-      formData.append("scheduleAt", new Date(scheduleAt).toISOString());
-      if (recurrence) formData.append("recurrence", recurrence);
-    }
+    const formData = buildComposeFormData(
+      {
+        sendPlatforms,
+        wantsTelegram,
+        telegramChatId,
+        telegramIdentity,
+        wantsWhatsAppTarget,
+        targetType,
+        target,
+        customJid,
+        messageType,
+        interactive,
+        text,
+        caption,
+        ptt,
+        mediaFiles,
+        galleryPicks,
+        saveToGallery,
+        isScheduled,
+        scheduleAt,
+        recurrence,
+      },
+      getFullPhoneNumber,
+    );
 
     try {
       const response = await api("/compose", {
@@ -1553,101 +1336,13 @@ export default function Compose() {
                       </div>
                     ) : (
                       <div>
-                        {mediaFiles.length > 0 && (
-                          <div className="mb-4 space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm font-medium flex items-center gap-2">
-                                <i className="fa-solid fa-paperclip text-primary" />
-                                {t("compose.attachedFiles", {
-                                  count: mediaFiles.length,
-                                })}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={clearAllMedia}
-                                className="btn btn-ghost btn-xs text-error gap-1"
-                              >
-                                <i className="fa-solid fa-trash" />
-                                {t("compose.clearAll")}
-                              </button>
-                            </div>
-                            <div
-                              className={`grid gap-2 ${mediaFiles.length > 1 ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4" : "grid-cols-1 max-w-28"}`}
-                            >
-                              {mediaFiles.map((f, index) => (
-                                <div
-                                  key={f.uid}
-                                  className={`relative group rounded-lg overflow-hidden bg-base-200 ${mediaFiles.length > 1 ? "aspect-square" : ["image", "video"].includes(messageType) ? "aspect-video" : "aspect-square"}`}
-                                >
-                                  {messageType === "image" && (
-                                    <button
-                                      type="button"
-                                      className="block w-full h-full"
-                                      onClick={() => viewMedia(f, "image")}
-                                    >
-                                      <img
-                                        src={f.preview}
-                                        alt={f.file.name}
-                                        className="w-full h-full object-cover"
-                                      />
-                                    </button>
-                                  )}
-                                  {messageType === "video" && (
-                                    <div
-                                      className="w-full h-full flex items-center justify-center bg-black relative cursor-pointer"
-                                      onClick={() => viewMedia(f, "video")}
-                                      role="button"
-                                      tabIndex={0}
-                                      onKeyDown={(event) => {
-                                        if (
-                                          event.key === "Enter" ||
-                                          event.key === " "
-                                        ) {
-                                          event.preventDefault();
-                                          event.currentTarget.click();
-                                        }
-                                      }}
-                                    >
-                                      <video
-                                        src={f.preview}
-                                        className="w-full h-full object-contain"
-                                      />
-                                      <div className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/40 transition-colors">
-                                        <i className="fa-solid fa-play text-white text-2xl" />
-                                      </div>
-                                    </div>
-                                  )}
-                                  {messageType === "audio" && (
-                                    <div className="w-full h-full flex flex-col items-center justify-center p-2">
-                                      <i className="fa-solid fa-music text-3xl text-primary mb-2" />
-                                      <span className="text-xs text-center truncate w-full">
-                                        {f.file.name}
-                                      </span>
-                                    </div>
-                                  )}
-                                  {messageType === "document" && (
-                                    <div className="w-full h-full flex flex-col items-center justify-center p-2">
-                                      <i className="fa-solid fa-file-alt text-3xl text-primary mb-2" />
-                                      <span className="text-xs text-center truncate w-full">
-                                        {f.file.name}
-                                      </span>
-                                    </div>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      removeMedia(index);
-                                    }}
-                                    className="absolute top-1 end-1 btn btn-circle btn-xs btn-error opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
-                                  >
-                                    <i className="fa-solid fa-xmark" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <AttachmentList
+                          mediaFiles={mediaFiles}
+                          messageType={messageType}
+                          onClearAll={clearAllMedia}
+                          onRemove={removeMedia}
+                          onView={viewMedia}
+                        />
 
                         <div className="border-2 border-dashed border-base-300 rounded-xl p-6 text-center hover:border-primary hover:bg-base-200/30 transition-all cursor-pointer relative group">
                           <input

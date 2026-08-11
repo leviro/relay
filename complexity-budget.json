@@ -36,8 +36,8 @@
     "branches": 143
   },
   "client/src/pages/Compose.jsx": {
-    "lines": 2046,
-    "branches": 223
+    "lines": 1779,
+    "branches": 163
   },
   "client/src/pages/ConnectionProxy.jsx": {
     "lines": 323,
