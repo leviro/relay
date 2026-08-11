@@ -400,10 +400,13 @@ export async function createApiCampaign(req, res) {
       );
     }
 
-    const queued = await queueCampaign(
-      String(campaign._id),
-      bypassWorkingHours,
-    );
+    // An options object, not a positional flag: `queueCampaign` destructures
+    // `{ bypassWorkingHours }`, and destructuring a boolean silently yields
+    // `undefined` — so passing the bare value made the documented flag a
+    // no-op that always read as false.
+    const queued = await queueCampaign(String(campaign._id), {
+      bypassWorkingHours: Boolean(bypassWorkingHours),
+    });
     return res.apiSuccess(
       { campaign: toCampaignDto(queued.toObject?.() ?? queued) },
       "Campaign queued",
@@ -422,10 +425,9 @@ export async function createApiCampaign(req, res) {
  */
 export async function queueApiCampaign(req, res) {
   try {
-    const campaign = await queueCampaign(
-      req.params.id,
-      Boolean(req.body?.bypassWorkingHours),
-    );
+    const campaign = await queueCampaign(req.params.id, {
+      bypassWorkingHours: Boolean(req.body?.bypassWorkingHours),
+    });
     return res.apiSuccess(
       { campaign: toCampaignDto(campaign.toObject?.() ?? campaign) },
       "Campaign queued",

@@ -100,7 +100,7 @@
     "branches": 60
   },
   "src/controllers/apiExtrasController.js": {
-    "lines": 388,
+    "lines": 386,
     "branches": 73
   },
   "src/controllers/campaignController.js": {
@@ -128,8 +128,8 @@
     "branches": 51
   },
   "src/services/campaign.js": {
-    "lines": 393,
-    "branches": 52
+    "lines": 394,
+    "branches": 53
   },
   "src/services/queue.js": {
     "lines": 659,

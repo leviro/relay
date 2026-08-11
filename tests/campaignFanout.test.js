@@ -31,6 +31,15 @@ const campaignDoc = {
 };
 
 const updateOne = jest.fn(async () => ({ modifiedCount: 1 }));
+/**
+ * The status write is a `findOneAndUpdate`, because its result is what the
+ * endpoints render — the pre-update document made `POST /campaigns/{id}/queue`
+ * answer `status: "draft"` for a campaign it had just queued. The double has
+ * to answer with a document for the same reason the real one does.
+ */
+const findOneAndUpdate = jest.fn(() => ({
+  lean: async () => ({ ...campaignDoc, status: "queued" }),
+}));
 const addCampaignBatch = jest.fn(async (_id, recipients) => recipients);
 const addTelegramCampaignBatch = jest.fn(async () => []);
 const setAllRecipientStatuses = jest.fn(async () => TOTAL);
@@ -40,7 +49,7 @@ jest.unstable_mockModule("../src/models/Campaign.js", () => ({
     findById: jest.fn(() => ({ lean: async () => ({ ...campaignDoc }) })),
     updateOne,
     findOne: jest.fn(() => ({ lean: async () => null })),
-    findOneAndUpdate: jest.fn(),
+    findOneAndUpdate,
     create: jest.fn(),
     deleteOne: jest.fn(),
   },
@@ -143,6 +152,17 @@ test("a chunk boundary does not reset the spacing", async () => {
     expect(delays[i]).toBeGreaterThanOrEqual(delays[i - 1]);
   }
   expect(delays[RECIPIENT_CHUNK]).toBeGreaterThan(delays[RECIPIENT_CHUNK - 1]);
+});
+
+test("what comes back is the campaign as it now is, not as it was", async () => {
+  // Regression. The status write used to be a bare `updateOne` and this
+  // returned the document read before it, so every endpoint that renders the
+  // result — `POST /campaign/:id/queue` and `POST /v1/campaigns/{id}/queue`
+  // both do — reported `draft` for a campaign it had just queued. An
+  // integration polling the DTO it was handed reads that as "nothing
+  // happened".
+  const result = await queueCampaign("c1");
+  expect(result.status).toBe("queued");
 });
 
 test("a handoff failure puts the campaign back where the operator can retry", async () => {

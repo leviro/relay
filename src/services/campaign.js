@@ -203,7 +203,12 @@ export async function queueCampaign(
   );
 
   const adjustedStart = new Date(Date.now() + (delays[0] ?? 0));
-  await Campaign.updateOne(
+  // `findOneAndUpdate` rather than `updateOne`, because this function's return
+  // value is what the endpoints render. Returning the document read at the top
+  // meant `POST /campaigns/{id}/queue` answered 200 with `status: "draft"` for
+  // a campaign it had just queued — and an integration that polls the DTO it
+  // was handed reads that as "the call did nothing" and calls it again.
+  const queuedCampaign = await Campaign.findOneAndUpdate(
     { _id: campaignId },
     {
       $set: {
@@ -214,7 +219,8 @@ export async function queueCampaign(
         },
       },
     },
-  );
+    { returnDocument: "after" },
+  ).lean();
   await setAllRecipientStatuses(campaignId, "queued", UNSENT_STATUSES);
 
   const messageData = {
@@ -295,7 +301,7 @@ export async function queueCampaign(
     link: "/campaign",
     data: { campaignId: String(campaignId) },
   });
-  return campaign;
+  return queuedCampaign ?? campaign;
 }
 
 /**
