@@ -15,13 +15,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `main` plus the working-branch prefixes. Scoped to `main` alone, a feature
+    # branch got no CI at all until a pull request existed — `pull_request`
+    # needs a PR — so the first time anybody saw whether a branch was green was
+    # the moment they opened one, which is the moment it is least useful.
+    branches: [main, "claude/**", "feat/**", "fix/**"]
   pull_request:
-  # Without this a working branch gets no CI at all until a pull request exists
-  # — `push` is scoped to main and `pull_request` needs a PR — so the first time
-  # anybody sees whether a branch is green is the moment they open one. This is
-  # also the only way to verify a change to this file without opening a PR to
-  # test the PR trigger.
+  # So this file can be verified without opening a pull request to test the
+  # pull-request trigger.
   workflow_dispatch:
 
 # A second push to the same branch makes the first run's answer irrelevant.
