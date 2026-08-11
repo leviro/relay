@@ -5,9 +5,12 @@
 # not lint, did not build, or broke a test could be merged, and the way anyone
 # found out was in production.
 #
-# `npm ci`, not `npm install` — the lockfile is the point of running this at
-# all. No service containers: the suite mocks MongoDB and Redis, and needing a
-# database to run the unit tests would be a finding of its own.
+# Split into jobs so a failure names itself. One long job that says "failed"
+# makes you open the log to learn whether the lint, the build or a test broke,
+# and it serialises work that has no reason to be serial: `quality` answers in
+# under a minute and does not wait for a `mongod` to download.
+#
+# `npm ci`, not `npm install` — the lockfile is the point of running this.
 name: CI
 
 on:
@@ -20,46 +23,44 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only, at the top level, so every job inherits the floor rather than the
+# default write-all token. Nothing here publishes, comments or tags, and no job
+# raises this. `pull_request` — never `pull_request_target` — so a fork's code
+# runs without the repository's token or secrets in reach.
 permissions:
   contents: read
 
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+env:
+  # Matches the `engines` floor in package.json, so CI cannot pass on a runtime
+  # the project does not claim to support.
+  NODE_VERSION: "20"
 
+jobs:
+  quality:
+    name: Lint, complexity, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v6
         with:
-          # Matches the `engines` floor in package.json, so CI cannot pass on a
-          # runtime the project does not claim to support.
-          node-version: 20
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Install
-        run: npm ci
+      - run: npm ci
 
       - name: Lint
         run: npm run lint
 
-      - name: Production build
-        run: npm run build
-
-      - name: Tests
-        # No `--forceExit`: it hides workers, sockets and timers a test left
-        # running, which is exactly the class of bug this job exists to catch.
-        run: npm test -- --runInBand
-
       - name: Complexity budget
         # A ratchet, not a target: the files the audit called out may improve
         # freely and may not get worse without the increase showing up in a
-        # diff. See scripts/complexity-budget.mjs.
+        # diff a reviewer can see. See scripts/complexity-budget.mjs.
         run: npm run complexity
 
       - name: Audit runtime dependencies
-        # `--omit=dev` because a advisory in the build chain does not ship to
+        # `--omit=dev` because an advisory in the build chain does not ship to
         # anyone. Build-time findings are still visible in `npm audit`; they
         # just do not block a merge.
         run: npm audit --omit=dev --audit-level=high
@@ -75,3 +76,127 @@ jobs:
           fi
         env:
           NODE_ENV: ""
+
+  test:
+    name: Tests (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Do not cancel the other projects when one fails: knowing that only the
+      # integration layer broke, and that unit and client are fine, is most of
+      # the diagnosis.
+      fail-fast: false
+      matrix:
+        project: [unit, client, integration]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install redis-server
+        # Only the integration project needs it. The harness starts its own
+        # server on a kernel-assigned port rather than using a service
+        # container, so the same code runs here and on a developer's machine —
+        # a service container would make CI the only place the port is fixed.
+        if: matrix.project == 'integration'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Cache the mongod binary
+        # `mongodb-memory-server` downloads ~100 MB on first use. Cached
+        # outside node_modules so `npm ci` cannot wipe it.
+        if: matrix.project == 'integration'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Run
+        # No `--forceExit`: it hides workers, sockets and timers a test left
+        # running, which is exactly the class of bug this job exists to catch.
+        run: npm test -- --selectProjects ${{ matrix.project }} --runInBand
+        env:
+          MONGOMS_DOWNLOAD_DIR: ~/.cache/mongodb-binaries
+
+  coverage:
+    name: Coverage thresholds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install redis-server
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Run with coverage
+        # The floor is in jest.config.js and is set just under what the suite
+        # actually achieves, so this catches a real drop rather than failing on
+        # noise.
+        run: npm run test:coverage
+        env:
+          MONGOMS_DOWNLOAD_DIR: ~/.cache/mongodb-binaries
+
+      - name: Upload the report
+        # On failure as well as success: the numbers are how you find out which
+        # file lost its coverage, and they are gone with the runner otherwise.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        # Tailwind plus the Vite client bundle. A build that only breaks in
+        # production is the reason this is not folded into `quality`.
+        run: npm run build
+
+      - name: Check the bundle was actually produced
+        # `vite build` can succeed and write nothing if the entry moves, and a
+        # green build over an empty `public/app` is worse than a red one.
+        run: |
+          test -f public/app/index.html || { echo "No SPA bundle was written"; exit 1; }
+          test -s public/css/output.css || { echo "No stylesheet was written"; exit 1; }
+
+      - name: Upload the bundle on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            public/app/
+            public/css/output.css
+          retention-days: 7
