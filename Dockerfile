@@ -63,8 +63,21 @@ COPY --from=build --chown=node:node /app/public ./public
 # to exist in the image rather than being reachable over HTTP.
 COPY --chown=node:node scripts/worker-healthcheck.mjs ./scripts/worker-healthcheck.mjs
 
-RUN mkdir -p /app/logs /app/uploads/templates \
-    && chown -R node:node /app/logs /app/uploads
+# Every directory the app writes to, created up front and owned by the user it
+# runs as.
+#
+# `gallery/` and `data/` were missing, and `/app` itself is owned by root — so
+# the first gallery upload in a container hit `mkdir` on a directory it could
+# not create, inside a parent it could not write. `gallery/` in particular is
+# the media an operator chose to keep, and it is deliberately outside
+# `uploads/` so the send-path cleanup can never reach it.
+#
+# `DATA_ROOT` moves all four onto a mounted volume; these are where they land
+# when it is unset, which is what a plain `docker run` does. A volume mounted
+# over one of them arrives owned by root on most runtimes, so mount `DATA_ROOT`
+# as a whole and let the app create the four beneath it, or chown the mount.
+RUN mkdir -p /app/logs /app/uploads/templates /app/gallery /app/data \
+    && chown -R node:node /app/logs /app/uploads /app/gallery /app/data
 
 USER node
 

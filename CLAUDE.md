@@ -1090,9 +1090,72 @@ Things the last audit against it established, so they don't get re-litigated:
   `messages.upsert` only logs, and mirroring is triggered from the send paths.
   Adding an inbound handler would make dedup a requirement.
 
-### Tests
+### Tests: four layers, and what each one alone can catch
 
-Jest runs with ESM enabled via `node --experimental-vm-modules`. [tests/setup.js](tests/setup.js) sets `NODE_ENV=test` and dummy secrets before any module loads — do not import app code at the top of a test file in a way that triggers config validation before setup runs.
+Jest runs with ESM enabled via `node --experimental-vm-modules`, as **three
+projects** ([jest.config.js](jest.config.js)) plus a Playwright suite. They are
+separated because a single flat config has one `testEnvironment` and one
+`transform`, so the settings that let a Node service be tested are exactly the
+ones that stop a React component from rendering — which is why this repository
+had 763 backend tests and not one component test.
+
+- **unit** (`tests/*.test.js`) — Node, no transform, boundaries mocked.
+- **integration** (`tests/integration/`) — a real `mongod` (via
+  `mongodb-memory-server`) and a real `redis-server`, each on a kernel-assigned
+  port. The only place an index, an aggregation or a BullMQ job id meets the
+  real thing; a hand-written fake agrees with whatever the code does, which is
+  precisely why it cannot falsify it.
+- **client** (`client/tests/*.test.jsx`) — jsdom + Testing Library.
+- **e2e** (`e2e/*.spec.js`) — Chromium against the real server.
+
+Four things that are easy to get wrong in this arrangement:
+
+- **`extensionsToTreatAsEsm: [".jsx"]`.** `"type": "module"` only covers `.js`;
+  without it every component is parsed as CommonJS and fails on its first
+  `import`.
+- **RTL's auto-cleanup does not register under ESM**, so
+  `client/tests/setup.jsx` calls `cleanup()` in an explicit `afterEach` —
+  without it every test renders into the previous test's DOM.
+- **A fresh supertest agent per test.** One agent for a whole file carries the
+  previous test's session cookie into the next, and "a forged token is refused"
+  then passes on the *valid* cookie still in the jar.
+- **`internalOnly` wants `X-Requested-With: wa-scheduler-spa`** — not the
+  conventional `XMLHttpRequest` — and answers **404**, not 403.
+
+**Nothing may touch real data.** `tests/integration/setup.js` points
+`DATA_ROOT` at a temporary directory and removes it afterwards, both service
+layers start their own instances, and the E2E server uses an ephemeral
+MongoDB, a private Redis and its own `DATA_ROOT`.
+
+**No WhatsApp account, ever.** Baileys is replaced at the module boundary with
+a socket that records what it was asked to send, so
+[tests/whatsappSenders.test.js](tests/whatsappSenders.test.js) asserts the
+actual payload — the `mimetype`, the `ptt`, the `fileName`, the album's parent
+key. That suite exists specifically so the newsletter path's
+`generateThumbnail`/`getAudioDuration` cannot be swapped for this repository's
+identically-named look-alikes: both are mocked separately, because the swap
+produces no error, just a clip that arrives showing 0:00.
+
+Two suites are worth knowing about by name.
+[tests/integration/messageWorker.test.js](tests/integration/messageWorker.test.js)
+runs a message from `queue.add` to the bytes handed to WhatsApp with only
+Baileys doubled — doubling `services/whatsapp.js` instead would skip the
+connection check, the job-name-to-sender mapping, the rich-text rendering and
+the status write-back, which is most of what the processor is. And
+[tests/richTextParity.test.js](tests/richTextParity.test.js) compares the
+editor's copy of the rich-text rules against the server's on the same inputs:
+when those drift, the operator reads a preview that looks right and the
+recipient gets something else, with no error anywhere.
+
+**The login limiter is real in tests and is not reset.** It counts against
+`(ip, username)` and every request in a suite comes from the same address, so
+each test gets its own operator name and the E2E suite signs in once and reuses
+the session. Resetting it would mean testing against a wall production does not
+have.
+
+[tests/setup.js](tests/setup.js) sets `NODE_ENV=test`, dummy secrets and
+`LOG_LEVEL=fatal` before any module loads — do not import app code at the top
+of a test file in a way that triggers config validation before setup runs.
 
 **`npm test` must exit on its own.** It did not: the shared ioredis client in
 [src/config/redis.js](src/config/redis.js) connected eagerly and retried a

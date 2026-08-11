@@ -185,11 +185,58 @@ the database has no admin record. Later changes are managed from **Settings**.
 | `npm run build` | Build Tailwind CSS and the React application |
 | `npm start` | Build and start separate API/worker processes |
 | `npm run start:single` | Build and start one embedded process |
-| `npm test -- --runInBand` | Run the Jest regression suite |
+| `npm test -- --runInBand` | Run every Jest project (unit, integration, client) |
+| `npm run test:unit` | Unit tests only — fast, external boundaries mocked |
+| `npm run test:integration` | Against a real MongoDB and a real Redis |
+| `npm run test:client` | React component tests (jsdom) |
+| `npm run test:coverage` | Everything, with the coverage thresholds enforced |
+| `npm run test:e2e` | Playwright, in a real browser, against the real server |
 | `npm run lint` | Run Biome checks |
+| `npm run complexity` | The per-file size/branch ratchet CI enforces |
 | `docker compose up -d --build` | Build and start the complete container stack |
 | `docker compose logs -f api worker` | Follow application logs |
 | `docker compose down` | Stop containers while retaining data |
+
+## Testing
+
+Four layers, each answering something the others structurally cannot.
+
+| Layer | What it runs against | What only it can catch |
+| --- | --- | --- |
+| **unit** | Mocked boundaries | Logic, in isolation, on every save |
+| **integration** | A real `mongod` and a real `redis-server` | An index that does not enforce what the code assumes, an aggregation whose shape a stand-in was written to match, a BullMQ job id that collides |
+| **client** | jsdom + Testing Library | A row that swallows its own buttons' clicks, a tab with a duplicated accessible name |
+| **e2e** | The real server in Chromium | Whether the SPA sends back the CSRF token, whether the cookie survives a navigation, whether a page throws on the way in |
+
+Both service layers start their own throwaway instances on kernel-assigned
+ports, so a run can never touch a developer's own database — and everything
+written to disk goes under a temporary `DATA_ROOT` that is removed afterwards.
+
+**No WhatsApp account is involved, and none should be automated.** Baileys is
+replaced at the module boundary with a socket that records what it was asked to
+send, so `tests/whatsappSenders.test.js` can assert the actual payload — the
+`mimetype`, the `ptt`, the `fileName`, the album's parent key — against real
+service code. The E2E server runs with `WORKER_MODE=separate`, so it never
+loads Baileys at all and every screen renders the disconnected state, which is
+the state a fresh install is in anyway.
+
+Requirements beyond `npm ci`: `redis-server` on `PATH` for the integration and
+E2E layers (`mongod` is downloaded and cached by `mongodb-memory-server`), and
+`npx playwright install chromium` for E2E.
+
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request as four jobs — quality,
+tests (a matrix over the three Jest projects), coverage, and build — plus an
+end-to-end job. It has `permissions: contents: read` at the top level, uses
+`pull_request` rather than `pull_request_target`, and references no secrets at
+all.
+
+`.github/workflows/release.yml` builds the container image on a `v*` tag,
+proves it starts against a real MongoDB and Redis, and publishes it to
+`ghcr.io`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for what a deploy step
+would need — the repository defines the topology but not a host, so putting the
+image on a machine stays a deliberate act.
 
 ## REST API
 

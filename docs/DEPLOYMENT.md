@@ -245,9 +245,10 @@ docker stats
 - Do not horizontally scale workers against the same MongoDB auth records.
 - API replicas require deliberate Socket.IO routing and coordinated deployment;
   the provided Compose file intentionally runs one API replica.
-- Campaign recipients are currently embedded in campaign documents. Very large
-  campaigns should be split into smaller batches until that data model is
-  migrated.
+- Campaign recipients live in their own collection (`CampaignRecipient`) and
+  are written, read and queued in chunks of 500, so a 5,000-recipient campaign
+  is ten `addBulk` calls rather than one 16 MB document. `migrateEmbeddedRecipients()`
+  moves what older installations wrote and runs at start-up in both processes.
 
 ## Recovery checklist
 
@@ -260,3 +261,107 @@ If the application starts but cannot send:
 5. Confirm the uploads volume is mounted in both API and worker containers.
 6. If WhatsApp explicitly logged the device out, pair again. Do not delete valid
    credentials merely to troubleshoot a temporary network outage.
+
+
+## Continuous delivery
+
+`.github/workflows/release.yml` builds the container image on a `v*` tag,
+proves it starts against a real MongoDB and a real Redis, and publishes it to
+this repository's own registry at `ghcr.io/<owner>/<repo>`. It authenticates
+with the built-in `GITHUB_TOKEN`; no secret is created, stored or referenced,
+and `packages: write` is raised on that one job rather than at the workflow
+level.
+
+A `workflow_dispatch` run does everything except publish, which is the dry run
+to use before tagging.
+
+### Why the automation stops at a published image
+
+The topology is defined — `compose.yaml` describes the four services — but the
+*host* is not. There is no inventory, no orchestrator and no environment
+definition anywhere in this repository, and a workflow written against a
+guessed one is worse than no workflow: it either names secrets nobody has set,
+so it fails on every run until somebody disables it, or it succeeds against
+something unintended. Both look like a deployment in the Actions tab.
+
+So the artefact is built and verified here, and putting it on a machine stays a
+deliberate act.
+
+### Verification before publish
+
+The smoke test runs the image against `mongo:8` and `redis:7-alpine` and waits
+for `/health/ready` — not a `--version` check. Publishing an image nobody has
+started is how a broken release reaches a registry, and readiness is the
+endpoint that fails when a dependency is unreachable, which is most of what
+goes wrong. Its secrets are generated on the runner with `openssl`, used by one
+container for under a minute, and never echoed or stored.
+
+### Adding a deploy step
+
+Add a second job to `release.yml`, after `image`:
+
+```yaml
+  deploy:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # A GitHub Environment, not a bare repository secret. It is what gives you
+    # a required reviewer, a deployment history, and secrets only this job can
+    # read.
+    environment: production
+    permissions:
+      contents: read      # and nothing more
+    steps:
+      - name: Deploy
+        run: <the one command your target needs>
+        env:
+          DEPLOY_CREDENTIAL: ${{ secrets.DEPLOY_CREDENTIAL }}
+```
+
+Four things it needs, whichever target you pick:
+
+1. **A GitHub Environment with a required reviewer.** This is the difference
+   between a tag pushed by mistake and a deployment performed by mistake.
+2. **A credential scoped to deploying and nothing else** — not a personal
+   access token, not one that can also push to this repository. `GITHUB_TOKEN`
+   is read-only in every job here except the one that publishes the image, and
+   a deploy credential should be no broader.
+3. **A rollback that does not need the workflow.** Images are tagged by semver
+   *and* by commit sha, so the previous version is always addressable by name:
+   change the tag in `compose.yaml` and `docker compose up -d`.
+4. **A migration answer.** The two migrations that exist
+   (`migrateEmbeddedRecipients`, `migratePlaintextRecords`) are idempotent and
+   run at start-up, so a rolling deploy is safe today. A migration added later
+   should be checked against a deploy that briefly runs two versions.
+
+For this stack specifically, the deploy is: point `compose.yaml`'s `image:` at
+the published tag instead of `wa-scheduler:local`, then on the host
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+What the repository cannot supply is *which* host and *what credential reaches
+it*. Those are the only two missing pieces.
+
+### What must be set on the target
+
+`.env.example` is the complete list. Four are worth repeating because getting
+them wrong fails quietly:
+
+- **`APP_BASE_URL`** is the CORS allowlist, the Socket.IO origin guard, the
+  Google Drive OAuth redirect and the FCM click target. Three of those four
+  fail silently when it is wrong.
+- **`SESSION_SECRET`** is what the stored WhatsApp credentials are encrypted
+  under unless `WA_SESSION_ENCRYPTION_KEY` is set. Rotating it without that key
+  forces a re-pair.
+- **`TRUST_PROXY`** must match the real hop count. Unset behind a proxy, every
+  client looks like the proxy and the login limiter counts them as one account.
+- **`DATA_ROOT`** relocates `data/`, `uploads/`, `gallery/` and `logs/` onto one
+  volume. Mount that single directory rather than the four individually — a
+  volume mounted over one of them arrives owned by root, and the app runs as
+  `node`.
+
+`gallery/` is the one whose loss is visible: it holds media the operator chose
+to keep, deliberately outside `uploads/` so the send-path cleanup cannot reach
+it. Back it up with MongoDB.

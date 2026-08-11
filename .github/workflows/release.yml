@@ -1,0 +1,152 @@
+# Build, verify and publish the container image for a tagged release.
+#
+# This is deliberately where the automation stops. It produces an artefact and
+# proves the artefact starts; it does not put it on a machine. The *topology*
+# is defined — `compose.yaml` describes the four services — but the host is
+# not: there is no inventory, no orchestrator and no environment definition
+# anywhere in this repository. A workflow written against a guessed one either
+# names secrets nobody has set, so it fails on every run until somebody
+# disables it, or it succeeds against something unintended; both look like a
+# deployment in the Actions tab. See docs/DEPLOYMENT.md § Continuous delivery
+# for exactly what a deploy step needs and where it goes.
+#
+# The registry is GHCR, which is this repository's own and authenticates with
+# the built-in `GITHUB_TOKEN`. No secret is created, stored or referenced.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A dry run: builds and verifies, publishes nothing. Useful before tagging.
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build, verify and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      # Raised here rather than at the workflow level, so it applies to this
+      # job and nothing else ever inherits the ability to publish.
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Derive the image name
+        # Lowercased: a registry rejects an uppercase path, and GitHub owners
+        # are frequently mixed case.
+        id: meta
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          # Loaded into the local daemon rather than pushed, because the next
+          # step has to be able to run it. Publishing an image nobody has
+          # started is how a broken release reaches a registry.
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.image }}:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify the image starts and reports ready
+        # A smoke test against real dependencies, not a `--version` check. The
+        # readiness endpoint pings MongoDB and Redis, so this fails if the
+        # image cannot reach either — which is most of what goes wrong.
+        run: |
+          set -euo pipefail
+          docker network create wa-release >/dev/null
+          docker run -d --name mongo --network wa-release mongo:8 >/dev/null
+          docker run -d --name redis --network wa-release redis:7-alpine >/dev/null
+
+          # Wait for the dependencies before the app, not alongside it:
+          # `connectMongoDB()` failing at start-up exits the process, so a race
+          # here would report the *image* as broken.
+          for _ in $(seq 1 60); do
+            if docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1 \
+               && docker exec redis redis-cli ping >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          docker run -d --name app --network wa-release -p 3000:3000 \
+            -e NODE_ENV=production \
+            -e HOST=0.0.0.0 \
+            -e APP_BASE_URL=http://127.0.0.1:3000 \
+            -e MONGODB_URI=mongodb://mongo:27017/wa-scheduler \
+            -e REDIS_HOST=redis \
+            -e WORKER_MODE=single \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            -e ADMIN_USERNAME=release-check \
+            -e ADMIN_PASSWORD="$(openssl rand -base64 24)" \
+            "${{ steps.meta.outputs.image }}:ci" >/dev/null
+
+          # The secrets above are generated here, used by one container for one
+          # minute, and never leave the runner. Nothing is echoed: `openssl`
+          # writes into the environment of a single `docker run`.
+
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1; then
+              echo "ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "The image never reported ready. Last 200 lines:"
+          docker logs --tail 200 app
+          exit 1
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs --tail 500 app || true
+
+      - name: Log in to GHCR
+        # Only for a real tag. A `workflow_dispatch` run stops at the smoke
+        # test, so the dry run cannot publish by accident.
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag metadata
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: tags
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.meta.outputs.image }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=long
+
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: ${{ steps.tags.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Provenance so the published image records how it was built.
+          provenance: true
+          sbom: true
