@@ -398,6 +398,45 @@ describe("attachments", () => {
     });
   });
 
+  test("each attachment can be removed on its own, by name", async () => {
+    // Regression. The remove button was a bare `<button>` holding a Font
+    // Awesome `<i>` — and an icon font draws through a CSS pseudo-element, so
+    // there was no text, no `alt` and no label: a screen reader announced
+    // "button" and gave no way to tell which of four attachments it would
+    // throw away. The gallery-pick tiles a few lines further down have carried
+    // `compose.removeItem` since they were written; these did not.
+    const user = userEvent.setup();
+    await renderCompose();
+    await chooseContact(user);
+    await switchToMedia(user);
+    await user.upload(fileInput(), pngFile());
+    expect(
+      await screen.findByText(/attached files \(1\)/i),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /remove photo\.png/i }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(/attached files/i)).toBeNull(),
+    );
+  });
+
+  test("an image tile says what it opens", async () => {
+    // Same shape: the thumbnail is a button, and its only child is an `<img>`.
+    // The alt text gives it a name, but "photo.png" alone does not say that
+    // clicking it opens a preview rather than selecting or removing it.
+    const user = userEvent.setup();
+    await renderCompose();
+    await switchToMedia(user);
+    await user.upload(fileInput(), pngFile());
+
+    expect(
+      await screen.findByRole("button", { name: /view photo\.png/i }),
+    ).toBeInTheDocument();
+  });
+
   test("Clear All removes the attachments and disables Send again", async () => {
     const user = userEvent.setup();
     await renderCompose();

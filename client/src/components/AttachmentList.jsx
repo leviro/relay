@@ -66,6 +66,7 @@ export default function AttachmentList({
               <button
                 type="button"
                 className="block w-full h-full"
+                aria-label={t("compose.viewMedia", { title: f.file.name })}
                 onClick={() => onView(f, "image")}
               >
                 <img
@@ -80,6 +81,7 @@ export default function AttachmentList({
                 className="w-full h-full flex items-center justify-center bg-black relative cursor-pointer"
                 onClick={() => onView(f, "video")}
                 role="button"
+                aria-label={t("compose.viewMedia", { title: f.file.name })}
                 tabIndex={0}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
@@ -113,8 +115,15 @@ export default function AttachmentList({
                 </span>
               </div>
             )}
+            {/* An icon font draws through a CSS pseudo-element, so a button
+                whose only child is an `<i>` has no text, no `alt` and no
+                accessible name at all — a screen reader announces "button" and
+                gives no way to tell which of four attachments it discards. The
+                gallery-pick tiles a little further down the page have carried
+                `compose.removeItem` since they were written; these had not. */}
             <button
               type="button"
+              aria-label={t("compose.removeItem", { title: f.file.name })}
               onClick={(event) => {
                 event.stopPropagation();
                 onRemove(index);
