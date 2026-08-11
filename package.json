@@ -29,6 +29,8 @@
     "audit:fix": "npm audit fix",
     "lint": "biome check .",
     "lint:fix": "biome check . --write",
+    "complexity": "node scripts/complexity-budget.mjs",
+    "complexity:update": "node scripts/complexity-budget.mjs --update",
     "format": "biome format . --write"
   },
   "keywords": [

@@ -366,6 +366,42 @@ The dashboard header shows **no page title**. Every page opens with its own
 heading, and on a phone that bar is too narrow to spend on a repeat; the route
 survives as an `sr-only` `<h1>`.
 
+### Compose is a coordinator, and there is a budget stopping it growing back
+
+`handleCompose` was 457 lines at a cyclomatic complexity of 110 — and most of
+that was not sending anything. Three concerns were tangled through it, and each
+now lives where it can be read on its own:
+
+- **The decisions** — which of four routes a request takes, and which
+  combinations are impossible — are pure functions of the request in
+  [src/services/compose/composePlan.js](src/services/compose/composePlan.js).
+  Every refusal returns a *message*, never a response: the caller owns the
+  status code and, more importantly, owns deleting the files the request had
+  already written.
+- **The files** are [src/services/compose/mediaClaim.js](src/services/compose/mediaClaim.js),
+  with one rule — a file is deleted unless a queued job claimed it. That used
+  to be `cleanupUnclaimedUploads()` called by hand at twenty-odd exits, and
+  missing one is invisible until a disk fills or a scheduled send finds its
+  file gone.
+- **Each route is its own function**: Telegram-only, label campaign,
+  local-group campaign, single target.
+
+The durable worker commands went the same way:
+[src/workers/commandHandlers.js](src/workers/commandHandlers.js) is a
+`command → handler` registry, so `processCommand` keeps only what is true of
+every command (signature, staleness, replay) and knows nothing about what any
+of them does. Each handler validates its own arguments — `verifySignedCommand`
+proves the payload was minted here and is not a replay, and nothing about
+what is *in* it.
+
+**`npm run complexity` is a ratchet, and CI runs it.**
+`complexity-budget.json` records lines and branch count for every file over
+300 lines; the build fails when one exceeds its own recorded figure.
+`npm run complexity:update` re-records — lower is free, higher has to appear in
+a diff a reviewer can see. The numbers are proxies on purpose (see the header
+of `scripts/complexity-budget.mjs`): it is a smoke alarm for "this file grew
+another 300 lines", not a thermometer.
+
 ### `{{name}}` is answered where the recipient is known
 
 [src/lib/messageVariables.js](src/lib/messageVariables.js) fills `{{name}}`,
