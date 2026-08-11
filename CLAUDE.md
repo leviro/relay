@@ -394,6 +394,20 @@ of them does. Each handler validates its own arguments — `verifySignedCommand`
 proves the payload was minted here and is not a replay, and nothing about
 what is *in* it.
 
+`services/whatsapp.js` is the one still on the list. Its newsletter-media
+block moved to [src/services/whatsapp/newsletterMedia.js](src/services/whatsapp/newsletterMedia.js)
+because it was entirely parameter-driven — the safe piece to take first — and
+the proxy agent it needs is published through
+[src/services/whatsapp/mediaAgent.js](src/services/whatsapp/mediaAgent.js), so
+code that only *uses* the agent does not import the connection service and
+cannot reach the rest of its state. **Note which `generateThumbnail` and
+`getAudioDuration` that module imports**: Baileys' own, not this repo's
+look-alikes — `lib/audioConverter.js` exports a `getAudioDuration` that takes a
+path, and `resolveMediaSource` hands over a Buffer as often as a path. The
+connection lifecycle and the send adapters are still in the big file; both read
+`sock` and `sessionGeneration` directly, so moving them needs that state behind
+a seam first.
+
 **`npm run complexity` is a ratchet, and CI runs it.**
 `complexity-budget.json` records lines and branch count for every file over
 300 lines; the build fails when one exceeds its own recorded figure.

@@ -144,8 +144,8 @@
     "branches": 90
   },
   "src/services/whatsapp.js": {
-    "lines": 1945,
-    "branches": 369
+    "lines": 1812,
+    "branches": 333
   },
   "src/workers/runtime.js": {
     "lines": 455,
