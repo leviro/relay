@@ -27,6 +27,13 @@ process.env.ADMIN_PASSWORD ||= "integration-password";
 process.env.TELEGRAM_ENABLED = "false";
 process.env.LOG_LEVEL ||= "fatal";
 
+// Retry backoff, shrunk from five seconds to fifty milliseconds. The *policy*
+// is what a test asserts — that a failed send is retried rather than dropped —
+// and waiting out 5s + 10s + 20s + 40s to observe it would put a minute on the
+// clock per assertion and time out before the last attempt. Anything checking
+// the configured delay itself reads `config.queue.retryDelayMs`.
+process.env.QUEUE_RETRY_DELAY_MS ||= "50";
+
 /**
  * Everything this app writes goes into a throwaway directory.
  *
