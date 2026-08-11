@@ -157,6 +157,18 @@ const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().positive()),
 
+  /**
+   * Where the writable directories live: `data/`, `uploads/`, `gallery/`,
+   * `logs/`.
+   *
+   * Defaults to the repository root, which is what a bare `npm start` wants.
+   * It is settable because those four are the only state on disk, and a
+   * container deployment keeps them on a mounted volume rather than inside the
+   * image — and because a test that uploads a file has to be able to write
+   * somewhere disposable rather than into the operator's own gallery.
+   */
+  DATA_ROOT: z.string().optional(),
+
   // File upload
   MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
   // Default ceiling for the media gallery. The effective limit is stored in
@@ -327,6 +339,16 @@ try {
   }
 }
 
+/**
+ * The root of everything this app writes.
+ *
+ * Resolved against the process's working directory when relative, so
+ * `DATA_ROOT=./var` means what it looks like.
+ */
+const dataRoot = parsedEnv.DATA_ROOT
+  ? path.resolve(parsedEnv.DATA_ROOT)
+  : path.resolve(__dirname, "../..");
+
 // Export configuration object
 export const config = {
   // Server
@@ -361,14 +383,15 @@ export const config = {
   // quietly wrong from the second boot onwards.
   adminPasswordIsGenerated: Boolean(generatedAdminPassword),
 
-  // Paths
+  // Paths. `rootDir` is the code; `dataRoot` is the state, which a container
+  // keeps on a mounted volume.
   rootDir: path.resolve(__dirname, "../.."),
-  dataDir: path.resolve(__dirname, "../../data"),
-  uploadsDir: path.resolve(__dirname, "../../uploads"),
+  dataDir: path.join(dataRoot, "data"),
+  uploadsDir: path.join(dataRoot, "uploads"),
   // Kept outside uploadsDir so the send-path cleanup, which sweeps transient
   // uploads, can never reach a file the user chose to keep.
-  galleryDir: path.resolve(__dirname, "../../gallery"),
-  logsDir: path.resolve(__dirname, "../../logs"),
+  galleryDir: path.join(dataRoot, "gallery"),
+  logsDir: path.join(dataRoot, "logs"),
 
   // Telegram
   telegram: {

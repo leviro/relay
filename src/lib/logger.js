@@ -11,14 +11,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import pino from "pino";
 import { config } from "./config.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PROJECT_ROOT = path.resolve(__dirname, "../..");
-const LOGS_DIR = path.join(PROJECT_ROOT, "logs");
+// `config.logsDir` rather than a second path computed from `import.meta.url`:
+// `DATA_ROOT` moves everything this app writes onto one volume, and a logs
+// directory that ignored it would be the one thing left inside the image.
+const LOGS_DIR = config.logsDir;
 
 // Ensure logs directory exists
 if (!fs.existsSync(LOGS_DIR)) {

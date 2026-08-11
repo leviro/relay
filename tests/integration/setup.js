@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { jest } from "@jest/globals";
 
 /**
@@ -23,5 +26,27 @@ process.env.ADMIN_USERNAME ||= "admin";
 process.env.ADMIN_PASSWORD ||= "integration-password";
 process.env.TELEGRAM_ENABLED = "false";
 process.env.LOG_LEVEL ||= "fatal";
+
+/**
+ * Everything this app writes goes into a throwaway directory.
+ *
+ * Without this, an upload test writes into the repository's own `uploads/` and
+ * `gallery/` — the developer's actual media — and a cleanup test deletes from
+ * them. `DATA_ROOT` exists for volume-mounted deployments and answers this too.
+ * The path carries the worker id so two Jest workers cannot collide.
+ */
+const testDataRoot = path.join(
+  os.tmpdir(),
+  `wa-scheduler-test-${process.env.JEST_WORKER_ID ?? "1"}`,
+);
+fs.rmSync(testDataRoot, { recursive: true, force: true });
+for (const dir of ["data", "uploads", "gallery", "logs"]) {
+  fs.mkdirSync(path.join(testDataRoot, dir), { recursive: true });
+}
+process.env.DATA_ROOT = testDataRoot;
+
+afterAll(() => {
+  fs.rmSync(testDataRoot, { recursive: true, force: true });
+});
 
 jest.setTimeout(60_000);

@@ -225,7 +225,10 @@ export function createApp() {
     next();
   });
 
-  app.use(morgan("dev"));
+  // Morgan writes straight to stdout and does not go through pino, so
+  // `LOG_LEVEL` cannot quiet it. Under test that is one line per request on top
+  // of the assertions, which is how a real failure scrolls out of a CI log.
+  app.use(morgan("dev", { skip: () => config.nodeEnv === "test" }));
 
   // Static files
   app.use(express.static(path.join(__dirname, "../public")));
