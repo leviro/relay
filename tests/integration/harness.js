@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 
@@ -122,6 +124,28 @@ export async function clearCollections() {
 }
 
 /**
+ * Empty the media directories between tests.
+ *
+ * `clearCollections` wipes MongoDB and nothing else, so a suite that uploads
+ * accumulates files on disk across its own tests — and an assertion like
+ * "nothing was left behind" then fails on the *previous* test's successful
+ * upload, which reads as a cleanup bug that is not there.
+ *
+ * Only ever the directories under `DATA_ROOT`, which `tests/integration/setup.js`
+ * points at a throwaway path.
+ */
+export async function clearMediaDirs() {
+  const { config } = await import("../../src/lib/config.js");
+  for (const dir of [config.uploadsDir, config.galleryDir]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile())
+        fs.rmSync(path.join(dir, entry.name), { force: true });
+    }
+  }
+}
+
+/**
  * Make sure every index declared on a model actually exists.
  *
  * Mongoose builds indexes in the background and does not wait, so a test that
@@ -134,4 +158,10 @@ export async function ensureIndexes(...models) {
   await Promise.all(models.map((model) => model.createIndexes()));
 }
 
-export default { startMongo, startRedis, clearCollections, ensureIndexes };
+export default {
+  startMongo,
+  startRedis,
+  clearCollections,
+  clearMediaDirs,
+  ensureIndexes,
+};

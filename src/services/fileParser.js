@@ -6,19 +6,26 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { fileTypeFromFile } from "file-type";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { readSpreadsheetRows } from "./spreadsheet.js";
 import { parsePhoneNumber } from "./validation.js";
 
 const logger = createLogger("file-parser");
 
-// Get the project root directory
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PROJECT_ROOT = path.resolve(__dirname, "../..");
-const UPLOADS_DIR = path.join(PROJECT_ROOT, "uploads");
+/**
+ * The directory an import is allowed to read from — `config.uploadsDir`, the
+ * same value multer writes to.
+ *
+ * It used to be recomputed here from `import.meta.url`, which is the same
+ * answer only as long as nothing moves the uploads directory. Once `DATA_ROOT`
+ * could, the guard and the writer pointed at two different places and every
+ * spreadsheet import failed as a "path traversal attempt" — the file was
+ * exactly where the app had just put it. One source of truth, so the check
+ * cannot disagree with the thing it is checking.
+ */
+const UPLOADS_DIR = config.uploadsDir;
 
 /**
  * Supported file extensions
