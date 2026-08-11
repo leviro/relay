@@ -123,10 +123,6 @@
     "lines": 305,
     "branches": 61
   },
-  "src/index.js": {
-    "lines": 399,
-    "branches": 43
-  },
   "src/services/backups.js": {
     "lines": 422,
     "branches": 51
