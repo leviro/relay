@@ -17,6 +17,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Without this a working branch gets no CI at all until a pull request exists
+  # — `push` is scoped to main and `pull_request` needs a PR — so the first time
+  # anybody sees whether a branch is green is the moment they open one. This is
+  # also the only way to verify a change to this file without opening a PR to
+  # test the PR trigger.
+  workflow_dispatch:
 
 # A second push to the same branch makes the first run's answer irrelevant.
 concurrency:
@@ -106,13 +112,22 @@ jobs:
         if: matrix.project == 'integration'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
 
+      - name: Resolve the mongod cache path
+        # `~` is expanded by `actions/cache` but **not** in a workflow `env:`
+        # value, which is a literal string. Setting both from the same
+        # shell-expanded value is what stops the cache being restored to
+        # `$HOME/.cache` while the download goes to a directory literally named
+        # `~` inside the workspace — a miss on every run, silently.
+        if: matrix.project == 'integration'
+        run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
       - name: Cache the mongod binary
         # `mongodb-memory-server` downloads ~100 MB on first use. Cached
         # outside node_modules so `npm ci` cannot wipe it.
         if: matrix.project == 'integration'
         uses: actions/cache@v4
         with:
-          path: ~/.cache/mongodb-binaries
+          path: ${{ env.MONGO_BINARIES }}
           key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: mongod-${{ runner.os }}-
 
@@ -121,7 +136,7 @@ jobs:
         # running, which is exactly the class of bug this job exists to catch.
         run: npm test -- --selectProjects ${{ matrix.project }} --runInBand
         env:
-          MONGOMS_DOWNLOAD_DIR: ~/.cache/mongodb-binaries
+          MONGOMS_DOWNLOAD_DIR: ${{ env.MONGO_BINARIES }}
 
   coverage:
     name: Coverage thresholds
@@ -140,10 +155,15 @@ jobs:
       - name: Install redis-server
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
 
+      - name: Resolve the mongod cache path
+        # See the note in the `test` job: a workflow `env:` value does not
+        # expand `~`, and `actions/cache` does.
+        run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
       - name: Cache the mongod binary
         uses: actions/cache@v4
         with:
-          path: ~/.cache/mongodb-binaries
+          path: ${{ env.MONGO_BINARIES }}
           key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: mongod-${{ runner.os }}-
 
@@ -153,7 +173,7 @@ jobs:
         # noise.
         run: npm run test:coverage
         env:
-          MONGOMS_DOWNLOAD_DIR: ~/.cache/mongodb-binaries
+          MONGOMS_DOWNLOAD_DIR: ${{ env.MONGO_BINARIES }}
 
       - name: Upload the report
         # On failure as well as success: the numbers are how you find out which
@@ -223,10 +243,15 @@ jobs:
       - name: Install redis-server
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
 
+      - name: Resolve the mongod cache path
+        # See the note in the `test` job: a workflow `env:` value does not
+        # expand `~`, and `actions/cache` does.
+        run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
       - name: Cache the mongod binary
         uses: actions/cache@v4
         with:
-          path: ~/.cache/mongodb-binaries
+          path: ${{ env.MONGO_BINARIES }}
           key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: mongod-${{ runner.os }}-
 
@@ -243,7 +268,7 @@ jobs:
         # state — which is the state a fresh install is in.
         run: npm run test:e2e
         env:
-          MONGOMS_DOWNLOAD_DIR: ~/.cache/mongodb-binaries
+          MONGOMS_DOWNLOAD_DIR: ${{ env.MONGO_BINARIES }}
 
       - name: Upload the report on failure
         if: failure()
