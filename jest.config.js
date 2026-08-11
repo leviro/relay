@@ -54,15 +54,28 @@ export default {
    */
   coverageThreshold: {
     global: {
-      statements: 30,
-      branches: 24,
-      functions: 23,
-      lines: 31,
+      statements: 33,
+      branches: 27,
+      functions: 25,
+      lines: 34,
     },
     // The modules an operator's messages and credentials pass through. These
     // are held far higher than the repository average on purpose.
     "./src/lib/redactSecrets.js": { statements: 95, branches: 90, lines: 95 },
     "./src/lib/fileSignature.js": { statements: 90, branches: 85, lines: 90 },
+    // Every webhook this app sends is signed here and addressed through a
+    // pinned IP. Both halves fail silently when they break — a delivery with
+    // no signature is accepted by a receiver that does not check, and an
+    // unpinned request reaches whatever DNS says a millisecond later.
+    "./src/services/webhooks.js": { statements: 85, branches: 80, lines: 85 },
+    "./src/lib/agentRequest.js": { statements: 90, branches: 85, lines: 90 },
+    // The one credential in this app that travels inside a URL, and the one
+    // provider with a multi-step protocol whose steps fail quietly.
+    "./src/services/storage/googleDrive.js": {
+      statements: 90,
+      branches: 75,
+      lines: 90,
+    },
     "./src/services/sessionVersion.js": {
       statements: 90,
       branches: 80,
