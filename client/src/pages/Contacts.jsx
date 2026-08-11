@@ -15,6 +15,8 @@ import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
+import useContactCrud from "../hooks/useContactCrud.js";
+import useContactValidation from "../hooks/useContactValidation.js";
 import { api, apiJson } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
@@ -131,21 +133,6 @@ export default function Contacts() {
   const { notify } = useToast();
   const [error, setError] = useState(null);
 
-  const [newContact, setNewContact] = useState({
-    name: "",
-    phone_number: "",
-    notes: "",
-  });
-  const [creatingContact, setCreatingContact] = useState(false);
-
-  const [editForm, setEditForm] = useState({
-    id: null,
-    name: "",
-    phone_number: "",
-    notes: "",
-  });
-  const [updating, setUpdating] = useState(false);
-
   const [newGroupName, setNewGroupName] = useState("");
 
   const [currentGroupId, setCurrentGroupId] = useState(null);
@@ -154,14 +141,6 @@ export default function Contacts() {
 
   const [selectedChannel, setSelectedChannel] = useState(null);
   const [contactDetails, setContactDetails] = useState(null);
-
-  const [validating, setValidating] = useState(false);
-  const [validatingId, setValidatingId] = useState(null);
-  const [validationProgress, setValidationProgress] = useState({
-    current: 0,
-    total: 0,
-    active: false,
-  });
 
   const [uploadResult, setUploadResult] = useState({
     inserted: 0,
@@ -184,91 +163,46 @@ export default function Contacts() {
     loadContacts();
   }, [loadContacts]);
 
-  const handleValidationEvent = useCallback(
-    ({ event: evt, data } = {}) => {
-      if (!evt || !data) return;
-      if (evt === "contact_validated") {
-        setContacts((current) =>
-          current.map((c) =>
-            contactId(c) === data.id ? { ...c, validated: data.validated } : c,
-          ),
-        );
-        setValidatingId((current) => (current === data.id ? null : current));
-      } else if (evt === "validation_started") {
-        setValidationProgress({ current: 0, total: data.total, active: true });
-      } else if (evt === "validation_progress") {
-        setValidationProgress((p) => ({ ...p, current: data.current }));
-      } else if (evt === "validation_complete") {
-        setValidationProgress((p) => ({ ...p, active: false }));
-        setValidatingId(null);
-        // The per-contact events already patched the rows, but only the ones
-        // that arrived while this page was listening. Re-reading the list is
-        // one request and makes the table match the database whatever the
-        // socket did — which is what "I have to refresh to see the result"
-        // was really about.
-        loadContacts();
-        notify(
-          t("contacts.validationSummary", {
-            onWhatsApp: formatCount(data.onWhatsApp),
-            notFound: formatCount(data.notOnWhatsApp),
-          }),
-          "success",
-        );
-      } else if (evt === "validation_error" && !data.willRetry) {
-        setValidationProgress((p) => ({ ...p, active: false }));
-        setValidatingId(null);
-        loadContacts();
-        notify(data.message || t("contacts.validationFailed"), "error");
-      }
-    },
-    [loadContacts, notify, t],
-  );
+  // A validation run is reported three ways at once — on mount, over the
+  // socket, and by polling while active — because a socket event only reaches
+  // a browser connected when it was published. See the hook.
+  const {
+    newContact,
+    setNewContact,
+    resetNewContact,
+    creating: creatingContact,
+    createContact,
+    editForm,
+    setEditForm,
+    editContact,
+    updating,
+    updateContact,
+    deleteContact,
+  } = useContactCrud({ setContacts, confirm, notify, t });
 
-  /**
-   * The run's state, from the server rather than from events.
-   *
-   * Socket events only reach a page that is connected at that moment. Asking
-   * on mount is what makes a run survive a reload or a navigation, and polling
-   * while one is active is what makes the result appear even if the socket
-   * dropped silently — the case the operator hit.
-   */
-  const syncValidationStatus = useCallback(async () => {
-    try {
-      const status = await apiJson("/contacts/validation-status");
-      setValidationProgress((current) => {
-        const wasActive = current.active;
-        if (status.active) {
-          return {
-            active: true,
-            current: status.current || current.current,
-            total: status.total || current.total,
-          };
-        }
-        // Finished while nobody was listening: reconcile the table once.
-        if (wasActive) {
-          loadContacts();
-          setValidatingId(null);
-        }
-        return { ...current, active: false };
-      });
-    } catch {
-      // A failed poll is not worth a toast; the next one may well work.
-    }
-  }, [loadContacts]);
+  const {
+    validating,
+    setValidating,
+    validatingId,
+    setValidatingId,
+    progress: validationProgress,
+    setProgress: setValidationProgress,
+    validateContacts: triggerValidation,
+  } = useContactValidation({
+    reloadContacts: loadContacts,
+    onContactValidated: useCallback((id, validated) => {
+      setContacts((current) =>
+        current.map((c) => (contactId(c) === id ? { ...c, validated } : c)),
+      );
+    }, []),
+    notify,
+    t,
+  });
 
-  useEffect(() => {
-    syncValidationStatus();
-  }, [syncValidationStatus]);
-
-  useEffect(() => {
-    if (!validationProgress.active) return undefined;
-    const timer = window.setInterval(syncValidationStatus, 4000);
-    return () => window.clearInterval(timer);
-  }, [validationProgress.active, syncValidationStatus]);
-
+  // The channel-directory half of the socket. The validation half lives in
+  // `useContactValidation`, which subscribes to its own event.
   useEffect(() => {
     socket.connect();
-    socket.on("wa:contact:validation", handleValidationEvent);
     const onSession = (data) => {
       if (data?.status === "logged_out") {
         setChannels([]);
@@ -285,34 +219,10 @@ export default function Contacts() {
     socket.on("wa:session", onSession);
     socket.on("wa:sync:progress", onSync);
     return () => {
-      socket.off("wa:contact:validation", handleValidationEvent);
       socket.off("wa:session", onSession);
       socket.off("wa:sync:progress", onSync);
     };
-  }, [handleValidationEvent]);
-
-  async function triggerValidation(contactIds) {
-    setValidationProgress({
-      current: 0,
-      total: contactIds.length,
-      active: true,
-    });
-    try {
-      const response = await api("/contacts/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactIds }),
-      });
-      const data = await response.json();
-      if (!data.success)
-        throw new Error(data.error || t("contacts.validationFailed"));
-      return true;
-    } catch (validationError) {
-      setValidationProgress((current) => ({ ...current, active: false }));
-      notify(validationError.message || t("contacts.validationError"), "error");
-      return false;
-    }
-  }
+  }, []);
 
   function filterContact(contact) {
     if (!search) return true;
@@ -324,37 +234,18 @@ export default function Contacts() {
   }
 
   function openContactModal() {
-    setNewContact({ name: "", phone_number: "", notes: "" });
+    resetNewContact();
     contactModal.current?.showModal();
   }
 
-  async function createContact(event) {
+  async function handleCreateContact(event) {
     event.preventDefault();
-    if (!newContact.name || !newContact.phone_number) {
-      notify(t("contacts.nameAndPhoneRequired"), "error");
-      return;
-    }
-    setCreatingContact(true);
-    try {
-      const response = await api("/contacts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newContact),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setContacts((current) => [data.data, ...current]);
-        contactModal.current?.close();
-        notify(t("contacts.created"), "success");
-        void triggerValidation([contactId(data.data)]);
-      } else {
-        notify(data.error || t("contacts.createFailed"), "error");
-      }
-    } catch {
-      notify(t("contacts.createError"), "error");
-    } finally {
-      setCreatingContact(false);
-    }
+    const created = await createContact();
+    if (!created) return;
+    contactModal.current?.close();
+    // A new number is validated straight away: the row is useless until
+    // WhatsApp has confirmed the account exists.
+    void triggerValidation([contactId(created)]);
   }
 
   async function fetchChannels() {
@@ -457,67 +348,13 @@ export default function Contacts() {
   }
 
   function openEditModal(contact) {
-    setEditForm({
-      id: contactId(contact),
-      name: contact.name,
-      phone_number: contactPhone(contact),
-      notes: contact.notes || "",
-    });
+    editContact(contact);
     editModal.current?.showModal();
   }
 
-  async function updateContact(event) {
+  async function handleUpdateContact(event) {
     event.preventDefault();
-    if (updating) return;
-    setUpdating(true);
-    try {
-      const response = await api(`/contacts/${editForm.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: editForm.name,
-          phone_number: editForm.phone_number,
-          notes: editForm.notes,
-        }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setContacts((current) =>
-          current.map((c) =>
-            contactId(c) === editForm.id ? { ...c, ...data.data } : c,
-          ),
-        );
-        notify(t("contacts.updated"), "success");
-        editModal.current?.close();
-      } else {
-        notify(data.error || t("contacts.updateFailed"), "error");
-      }
-    } catch {
-      notify(t("contacts.updateError"), "error");
-    } finally {
-      setUpdating(false);
-    }
-  }
-
-  async function deleteContact(id) {
-    const accepted = await confirm({
-      title: t("contacts.deleteTitle"),
-      message: t("contacts.deleteBody"),
-      confirmLabel: t("contacts.deleteConfirm"),
-      tone: "danger",
-    });
-    if (!accepted) return;
-    try {
-      const response = await api(`/contacts/${id}`, { method: "DELETE" });
-      if (response.ok) {
-        setContacts((current) => current.filter((c) => contactId(c) !== id));
-        notify(t("contacts.deleted"), "success");
-      } else {
-        notify(t("contacts.deleteFailed"), "error");
-      }
-    } catch {
-      notify(t("contacts.deleteError"), "error");
-    }
+    if (await updateContact()) editModal.current?.close();
   }
 
   async function createGroup() {
@@ -1121,7 +958,7 @@ export default function Contacts() {
               <i className="fa-solid fa-user-plus text-primary" />
               {t("contacts.addNew")}
             </h3>
-            <form onSubmit={createContact} className="space-y-4">
+            <form onSubmit={handleCreateContact} className="space-y-4">
               <div className="form-control">
                 <label htmlFor="field-7" className="label">
                   <span className=" flex items-center gap-2">
@@ -1355,7 +1192,7 @@ export default function Contacts() {
               <i className="fa-solid fa-user-pen text-warning" />
               {t("contacts.editContact")}
             </h3>
-            <form onSubmit={updateContact} className="space-y-4">
+            <form onSubmit={handleUpdateContact} className="space-y-4">
               <div className="form-control">
                 <label htmlFor="field-3" className="label">
                   <span className=" flex items-center gap-2">

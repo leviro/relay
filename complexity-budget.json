@@ -44,8 +44,8 @@
     "branches": 32
   },
   "client/src/pages/Contacts.jsx": {
-    "lines": 1691,
-    "branches": 129
+    "lines": 1571,
+    "branches": 104
   },
   "client/src/pages/Dashboard.jsx": {
     "lines": 346,
