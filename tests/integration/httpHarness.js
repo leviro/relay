@@ -51,7 +51,47 @@ export async function startHttpApp() {
      * assertion about the opposite of what it claims. Per test, always.
      */
     newAgent: () => request.agent(app),
+    /**
+     * Shut down everything `createApp()` started, not only MongoDB.
+     *
+     * `createApp()` imports the route modules, which import all five BullMQ
+     * queues, and each one opens its own ioredis connection. `src/index.js`
+     * closes the five on shutdown; this harness closed none, and the result
+     * was a Jest that ran every test, printed its summary and then sat there
+     * for ever.
+     *
+     * It stayed invisible for a specific reason: under `NODE_ENV=test` the
+     * shared client is lazy and gives up on a refused connection immediately,
+     * so on a machine with nothing on port 6379 those connections never
+     * establish and never become handles. **CI has one** — the integration job
+     * installs `redis-server` with apt, and apt starts it — so there the
+     * connections succeed, stay open, and hold the process. Reproducing it
+     * locally takes one `redis-server --port 6379`.
+     *
+     * Every close is caught: a queue whose connection never came up rejects,
+     * and a failure to tidy up must not be reported as a failing suite.
+     */
     async stop() {
+      const queues = await Promise.all([
+        import("../../src/queues/messageQueue.js"),
+        import("../../src/queues/commandQueue.js"),
+        import("../../src/queues/telegramQueue.js"),
+        import("../../src/queues/backupQueue.js"),
+        import("../../src/queues/webhookQueue.js"),
+      ]);
+      await Promise.all([
+        queues[0].closeMessageQueue().catch(() => {}),
+        queues[1].closeCommandQueue().catch(() => {}),
+        queues[2].closeTelegramQueue().catch(() => {}),
+        queues[3].closeBackupQueue().catch(() => {}),
+        queues[4].closeWebhookQueue().catch(() => {}),
+      ]);
+
+      const { redisConnection } = await import("../../src/config/redis.js");
+      if (redisConnection.status !== "end") {
+        await redisConnection.quit().catch(() => {});
+      }
+
       await mongo.stop();
     },
   };
