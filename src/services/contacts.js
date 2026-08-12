@@ -14,11 +14,8 @@ import {
   toContactGroupDtoList,
 } from "../dto/index.js";
 import { normalizeJid } from "../lib/jid.js";
-import { createLogger } from "../lib/logger.js";
 import { Contact } from "../models/Contact.js";
 import { ContactGroup } from "../models/ContactGroup.js";
-
-const logger = createLogger("contacts-service");
 
 // ──────────────────────────────────────────────────────────────
 // Local Contacts
