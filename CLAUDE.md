@@ -28,7 +28,7 @@ npm run lint
 npm run build:css
 ```
 
-Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
+Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `engines` is the floor; **CI and the container image both run Node 24**, so that is the version the suite is actually green on — keep `NODE_VERSION` in `.github/workflows/ci.yml` matching the Dockerfile's base image, or the artefact that ships is the one runtime nothing tests. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
 
 ## Architecture
 
@@ -440,6 +440,62 @@ than 1,812.
 a diff a reviewer can see. The numbers are proxies on purpose (see the header
 of `scripts/complexity-budget.mjs`): it is a smoke alarm for "this file grew
 another 300 lines", not a thermometer.
+
+### The pages are coordinators too, over domain hooks
+
+The same shape on the client. `Compose.jsx` was 1,779 code lines at 163
+branches and `Contacts.jsx` 1,571 at 104; they are 308 and 398 now, and what
+is left in each is the work no domain owns — loading the page's own payload,
+which tab is showing, which dialog is open.
+
+The state moved into hooks named after **domains, not screens**:
+
+- Compose: [useComposeRecipient](client/src/hooks/useComposeRecipient.js) (who
+  it goes to), [useComposeMessage](client/src/hooks/useComposeMessage.js) (what
+  is in it), [useComposeSchedule](client/src/hooks/useComposeSchedule.js) (when
+  it leaves) and [useComposeSubmit](client/src/hooks/useComposeSubmit.js).
+- Contacts: [useContactDirectory](client/src/hooks/useContactDirectory.js),
+  [useContactGroups](client/src/hooks/useContactGroups.js) and
+  [useContactImport](client/src/hooks/useContactImport.js), beside the existing
+  `useContactCrud` and `useContactValidation`.
+
+Three things about that arrangement are deliberate, and undoing any of them
+puts the tangle back:
+
+- **Separate hooks, not one `useCompose()`.** A single hook holding forty
+  values moves the mess rather than removing it. The *edges* are the
+  interesting part and they are visible in the call site: the message domain
+  takes `capability` (platform + identity + target) because a message type can
+  become impossible without anybody touching the message, and the schedule
+  domain takes two booleans because recurrence is unavailable to a Telegram
+  send and to any target that fans out into a campaign. Three edges, all
+  declared.
+- **A section takes one domain object, not thirty props.** `RecipientCard`
+  takes `{recipient, directory, connection}`. Adding a field to a domain
+  changes nothing downstream, which is what stops a section extraction from
+  becoming prop-drilling.
+- **Corrections live next to the state they correct.** The effect that clears
+  an impossible message type is in the message hook; the one that clears
+  recurrence is in the schedule hook. An effect that silently discards
+  something the operator set, three hundred lines from the field, is
+  unreadable.
+
+**Cancel a superseded request.** Every async-in-effect on the client drops a
+response the user has moved past — `useRecipientProfile` with an
+AbortController, `useRecipientSearch` with a debounce *and* an abort,
+`useContactGroups`, `useShareImport` and `Campaign` with a flag. The label-chat
+lookup did not, and whichever of two in-flight requests answered last won:
+a chip list belonging to the previously selected label, under the current one,
+about a send that goes to thousands of people.
+
+**A portalled menu has to fit on the screen.**
+[ActionMenu](client/src/components/ActionMenu.jsx) positions itself
+`position: fixed` from the trigger's rect, which is what stops a table's
+`overflow-x: auto` clipping it — and is also why running past the bottom edge
+is not "further down the page" but *unreachable*. It opens upwards when there
+is no room below and pins inside the viewport with `max-height` when neither
+side fits. The measurement needs two passes, because the portal does not exist
+until the first one has run.
 
 ### `{{name}}` is answered where the recipient is known
 
@@ -966,6 +1022,21 @@ Firefox simply do not list the app in their share sheets.
 
 All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). There is no second store and no ORM besides Mongoose: an earlier SQLite layer was removed entirely, and nothing named `DATABASE_PATH`, `sqlite` or `src/database/` should be reintroduced or referenced. Baileys auth keys also live in MongoDB via [src/services/baileys_auth.js](src/services/baileys_auth.js) — do not switch back to the file-based `useMultiFileAuthState`.
 
+**Three collections hold exactly one document**, keyed `default` with a unique
+index: `Settings`, `TelegramAccount` and `TelegramUserSession`. All three read
+through [getOrCreateSingleton](src/lib/singletonDocument.js), and a new one
+must too. Each previously had its own `findOne`-then-`create`, which is a
+read-then-write against a uniqueness constraint: two callers arriving before
+the document exists both insert and the loser throws `E11000`. That was not
+theoretical — `getGalleryLimit` awaits `getSettings()` and `getGalleryUsage()`
+in one `Promise.all` and the second reaches `getSettings()` too, so a *single
+request* raced itself and `GET /api/gallery/storage/limit` answered 500 on
+every fresh installation. The API and the worker booting together do the same
+thing to the two documents holding the Telegram bot token and the encrypted
+MTProto session. The helper keeps the warm path a plain read — these run on
+every notification and every working-hours check — and only upserts when the
+document is genuinely absent.
+
 **The WhatsApp session is encrypted at rest.** The `baileysauth` rows are the
 paired device: whoever reads them can send and read as the operator with no QR
 scan, so a database dump or a backup archive would otherwise be a full account
@@ -1133,11 +1204,26 @@ had 763 backend tests and not one component test.
 - **client** (`client/tests/*.test.jsx`) — jsdom + Testing Library.
 - **e2e** (`e2e/*.spec.js`) — Chromium against the real server.
 
-Four things that are easy to get wrong in this arrangement:
+Six things that are easy to get wrong in this arrangement:
 
 - **`extensionsToTreatAsEsm: [".jsx"]`.** `"type": "module"` only covers `.js`;
   without it every component is parsed as CommonJS and fails on its first
   `import`.
+- **A provider that imports `lib/api.js` cannot live in
+  `renderWithProviders`.** A static import there loads the module before a
+  test's `jest.unstable_mockModule` has run, so that provider binds to the
+  *real* `api` while everything else gets the double — which surfaces as a
+  password prompt whose submit goes nowhere, not as a mocking error. That is
+  why `PasswordGateProvider` is wrapped around the `ui` by the pages that need
+  it (see `client/tests/ApiAccess.test.jsx`) rather than added to the shared
+  renderer.
+- **An E2E spec that revokes the session has to restore it.** Playwright runs
+  files alphabetically against one server, and `credentials.spec.js` signs
+  every session out on purpose — so it signs back in and rewrites
+  `STORAGE_STATE` in a `finally`. Without that, every spec sorting after it
+  fails on a locator and reads as twenty broken features. For the same reason
+  no spec asserts an absolute count of rows on a page other specs also write
+  to.
 - **RTL's auto-cleanup does not register under ESM**, so
   `client/tests/setup.jsx` calls `cleanup()` in an explicit `afterEach` —
   without it every test renders into the previous test's DOM.
