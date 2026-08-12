@@ -45,6 +45,19 @@ Add an entry in the same pull request as the change.
 - `POST /api/v1/messages/schedule` had no upload middleware, so a multipart
   request — which `docs/API.md` documents as supported — left the body unparsed
   and answered 500.
+- Compose reset the Telegram identity to "Bot" after every successful send. On
+  an installation with only the personal account linked, that left the form
+  addressed to an account that is not connected, recoverable only by reloading.
+- A refused contact-group membership change reported success. `api()` resolves
+  with the `Response` for a 400 and a 500, so the rollback only ever ran on a
+  dropped connection; the pane moved the contact, said "Member added", and
+  disagreed with the server until the next reload undid it. A refused group
+  *deletion* said nothing at all.
+- The remove-member button's accessible name read "Remove {Sara Ahmed} from
+  this group": the catalogue entry used `{{name}}` where the interpolator takes
+  `{name}`.
+- The E2E server leaked its temporary `DATA_ROOT` into `/tmp` on every run,
+  because Playwright SIGKILLs the web server's process group by default.
 
 ### Changed
 
