@@ -53,17 +53,27 @@ export default function Pager({
           total: formatCount(total),
         })}
       </p>
-      <div className="join">
+      <div className="flex items-center gap-2">
         <button
           type="button"
-          className="btn btn-sm join-item"
+          className="btn btn-sm btn-ghost btn-circle"
           onClick={() => onChange(page - 1)}
           disabled={page <= 1}
           aria-label={t("pager.previous")}
         >
           <i className="fa-solid fa-chevron-left rtl:rotate-180" />
         </button>
-        <span className="btn btn-sm join-item pointer-events-none">
+        {/* Text, not a button. It was a `btn` with the clicks turned off,
+            which is a control that says "unavailable" — and next to a
+            genuinely disabled Previous on page one, two greyed buttons in a
+            row read as a broken pager rather than as "you are on page 1 of
+            5". Nothing here is pressable, so nothing here is button-shaped.
+            LTR-pinned for the same reason as the range beside it. */}
+        <span
+          dir="ltr"
+          aria-live="polite"
+          className="min-w-16 text-center text-sm font-medium tabular-nums"
+        >
           {t("pager.page", {
             page: formatCount(page),
             pages: formatCount(pageCount),
@@ -71,7 +81,7 @@ export default function Pager({
         </span>
         <button
           type="button"
-          className="btn btn-sm join-item"
+          className="btn btn-sm btn-ghost btn-circle"
           onClick={() => onChange(page + 1)}
           disabled={page >= pageCount}
           aria-label={t("pager.next")}

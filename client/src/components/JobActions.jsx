@@ -354,18 +354,18 @@ export function JobActionMenu({ job, handlers }) {
           </Link>
         </li>
       )}
-      {!job.campaign && isQueued(job) && (
-        <li>
-          <button type="button" className="gap-2" onClick={onCancel}>
-            <i className="fa-solid fa-ban text-warning" />
-            {t("common.cancel")}
-          </button>
-        </li>
-      )}
-      {/* One entry, not two. "Reschedule" and "Edit before sending" were the
-          same decision — change something about this message before it goes —
-          split across two menu items and two dialogs, so fixing a typo *and*
-          moving the time meant doing it twice. */}
+      {/* Edit leads, and everything that stops or removes the message is
+          below the rule. Cancel used to be the first entry — so the pointer
+          landed on "stop this send" on the way to "fix the typo", and the two
+          sit a few pixels apart on a phone. The order also matches
+          `JobDetailActions` below, which an operator reaches from the same
+          rows: two lists of the same verbs in two orders is a trap of its
+          own.
+
+          One Edit entry, not two. "Reschedule" and "Edit before sending" were
+          the same decision — change something about this message before it
+          goes — split across two menu items and two dialogs, so fixing a typo
+          *and* moving the time meant doing it twice. */}
       {!job.campaign && canEdit && (
         <li>
           <button type="button" className="gap-2" onClick={onEdit}>
@@ -390,6 +390,10 @@ export function JobActionMenu({ job, handlers }) {
           </span>
         </li>
       )}
+      {(revision.canRevoke ||
+        (!job.campaign && isQueued(job)) ||
+        showStatusDelete ||
+        (onDelete && !job.campaign)) && <div className="divider my-1" />}
       {revision.canRevoke && (
         <li>
           <button
@@ -399,6 +403,18 @@ export function JobActionMenu({ job, handlers }) {
           >
             <i className="fa-solid fa-rotate-left" />
             {t("queue.revoke")}
+          </button>
+        </li>
+      )}
+      {!job.campaign && isQueued(job) && (
+        <li>
+          <button
+            type="button"
+            className="gap-2 text-warning"
+            onClick={onCancel}
+          >
+            <i className="fa-solid fa-ban" />
+            {t("common.cancel")}
           </button>
         </li>
       )}

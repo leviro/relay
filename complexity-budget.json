@@ -4,8 +4,8 @@
     "branches": 40
   },
   "client/src/components/JobActions.jsx": {
-    "lines": 389,
-    "branches": 61
+    "lines": 397,
+    "branches": 67
   },
   "client/src/components/TelegramConnection.jsx": {
     "lines": 405,
@@ -60,11 +60,11 @@
     "branches": 66
   },
   "client/src/pages/Queue.jsx": {
-    "lines": 441,
-    "branches": 36
+    "lines": 430,
+    "branches": 39
   },
   "client/src/pages/Session.jsx": {
-    "lines": 444,
+    "lines": 451,
     "branches": 47
   },
   "client/src/pages/Settings.jsx": {

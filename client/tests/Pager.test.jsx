@@ -105,6 +105,18 @@ describe("Pager", () => {
     expect(screen.getByText("2 / 5")).toBeInTheDocument();
   });
 
+  test("the position is text, not a button that cannot be pressed", () => {
+    // It was styled as a `btn` with pointer events removed, which reads as a
+    // disabled control — and beside a genuinely disabled Previous on page one
+    // that is two greyed buttons in a row, which looks like a broken pager
+    // rather than "page 1 of 5". The only buttons here are the two that move.
+    renderPager();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(2);
+    expect(screen.getByText("2 / 5").tagName).toBe("SPAN");
+    expect(screen.getByText("2 / 5").className).not.toMatch(/\bbtn\b/);
+  });
+
   test("renders nothing for a single page", () => {
     renderWithProviders(
       <Pager
