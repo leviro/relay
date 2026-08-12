@@ -307,14 +307,17 @@ If the application starts but cannot send:
 ## Continuous delivery
 
 `.github/workflows/release.yml` builds the container image on a `v*` tag,
-proves it starts against a real MongoDB and a real Redis, and publishes it to
-this repository's own registry at `ghcr.io/<owner>/<repo>`. It authenticates
-with the built-in `GITHUB_TOKEN`; no secret is created, stored or referenced,
-and `packages: write` is raised on that one job rather than at the workflow
-level.
+verifies it against a real MongoDB and a real Redis, and publishes it to this
+repository's own registry at `ghcr.io/<owner>/<repo>`. It authenticates with
+the built-in `GITHUB_TOKEN`; no secret is created, stored or referenced, and
+`packages: write` is raised on that one job rather than at the workflow level.
 
 A `workflow_dispatch` run does everything except publish, which is the dry run
 to use before tagging.
+
+[RELEASING.md](RELEASING.md) is the operator-facing half: how to choose
+PATCH/MINOR/MAJOR, how to run the dry run, how to cut a tag, which image tags
+appear, and how to identify the exact image a container is running.
 
 ### Why the automation stops at a published image
 
@@ -330,12 +333,31 @@ deliberate act.
 
 ### Verification before publish
 
-The smoke test runs the image against `mongo:8` and `redis:7-alpine` and waits
-for `/health/ready` — not a `--version` check. Publishing an image nobody has
-started is how a broken release reaches a registry, and readiness is the
-endpoint that fails when a dependency is unreachable, which is most of what
-goes wrong. Its secrets are generated on the runner with `openssl`, used by one
-container for under a minute, and never echoed or stored.
+`scripts/docker-smoke.sh` is the verification, and it is a script rather than
+inline workflow YAML so that it can be run by hand:
+
+```bash
+docker build --tag wa-scheduler:local .
+./scripts/docker-smoke.sh wa-scheduler:local
+```
+
+It runs the image against a real `mongo:8.0` and `redis:8.2-alpine` — not a
+`--version` check — and waits for `/health/ready`, which is the endpoint that
+fails when a dependency is unreachable. It then checks the parts of the storage
+design that cannot be read off the Dockerfile: that the container is not root,
+that a named volume mounted over `/app/state` arrives owned by the app's user,
+that all four `DATA_ROOT` directories are writable, that an **authenticated**
+upload lands on the volume, and that the file both outlives the container and is
+visible to a second container sharing the volume — the API/worker relationship,
+tested rather than assumed. Its credentials are generated per run with
+`openssl`, used for under a minute, and never echoed or stored. No WhatsApp
+account is involved.
+
+**The image that is published is the image that passed.** The workflow builds
+once, records the image ID, and publishes with `docker tag` plus `docker push`
+— never a second `docker build`, because two builds are two artefacts and only
+one of them was tested. The ID is re-checked after the smoke test and again per
+tag before each push.
 
 ### Adding a deploy step
 

@@ -232,11 +232,19 @@ end-to-end job. It has `permissions: contents: read` at the top level, uses
 `pull_request` rather than `pull_request_target`, and references no secrets at
 all.
 
+### Releases
+
 `.github/workflows/release.yml` builds the container image on a `v*` tag,
-proves it starts against a real MongoDB and Redis, and publishes it to
-`ghcr.io`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for what a deploy step
-would need — the repository defines the topology but not a host, so putting the
-image on a machine stays a deliberate act.
+verifies the image it built (`scripts/docker-smoke.sh`, runnable by hand), and
+publishes **that same image** to `ghcr.io` — one build, tagged and pushed, never
+rebuilt at publish time. A `workflow_dispatch` run is the dry run: it builds and
+verifies and publishes nothing.
+
+[docs/RELEASING.md](docs/RELEASING.md) covers choosing a version, the dry run,
+which tags appear, and how to identify the exact image a container is running.
+No deployment is automated: the repository defines the topology but not a host,
+so putting the image on a machine stays a deliberate act — see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## REST API
 
@@ -288,6 +296,9 @@ just cannot send anything.
   upgrades, reverse proxies, and operations
 - [API Reference](docs/API.md) — authentication, payloads, responses, and
   examples
+- [Releasing](docs/RELEASING.md) — versioning, the dry run, cutting a tag, and
+  identifying a published image
+- [Changelog](CHANGELOG.md) — unreleased changes; there is no tagged release yet
 - [Validated Audit](audit-report.md) — security and reliability review status
 
 ## Data and security
