@@ -3,6 +3,33 @@ import { api, apiJson } from "../lib/api.js";
 import { contactId } from "../lib/contactIdentity.js";
 
 /**
+ * Whether a mutation actually happened.
+ *
+ * Both halves are needed. The status alone misses a 200 carrying
+ * `{success: false}`, which is a shape this app's controllers do not currently
+ * emit but which every `sendError` path is one edit away from; the envelope
+ * alone misses a 500 whose body is a proxy's HTML, or nothing at all.
+ *
+ * An unreadable body over a 2xx counts as a failure on purpose: "we cannot
+ * tell" and "it worked" are different statements, and only one of them is safe
+ * to show an operator who is about to stop watching.
+ *
+ * @param {Response} response
+ * @returns {Promise<boolean>}
+ */
+async function succeeded(response) {
+  if (!response.ok) return false;
+  // 204 has no body by definition, so `.json()` would throw on a success.
+  if (response.status === 204) return true;
+  try {
+    const data = await response.json();
+    return data?.success !== false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Local contact groups: creating them, deleting them, and who is in one.
  *
  * There are **two** notions of "the members of a group" here and they are
@@ -119,6 +146,12 @@ export default function useContactGroups({
           // empty list with no visible filter to clear.
           setSelectedGroup((current) => (current === id ? null : current));
           notify(t("contacts.groupDeleted"), "success");
+        } else {
+          // The `if` was alone: a refused delete removed nothing and said
+          // nothing, so the operator confirmed a destructive action and got
+          // silence back. The group is still there, and now they have to guess
+          // whether the click registered.
+          notify(t("contacts.groupDeleteError"), "error");
         }
       } catch {
         notify(t("contacts.groupDeleteError"), "error");
@@ -156,16 +189,49 @@ export default function useContactGroups({
     [contacts, currentGroupMembers, memberSearch],
   );
 
+  /**
+   * Both membership changes now ask whether the request actually succeeded.
+   *
+   * `api()` is `fetch`: it resolves with the `Response` for a 400 and for a
+   * 500, and rejects only when the request never completed. So a `try` around
+   * it caught a dropped connection and nothing else — these two functions
+   * moved the contact, announced "Member added", and left the pane disagreeing
+   * with the server for **every rejected request**. The operator's next reload
+   * silently undid a change they had been told was saved, which is the worst
+   * shape this bug could take: it is invisible when it happens and
+   * unexplainable afterwards.
+   *
+   * Nothing else about the optimistic behaviour changes — the row still moves
+   * on click, because waiting for a round trip in a two-pane picker makes it
+   * feel broken. What changes is that the rollback is now reachable.
+   */
   const addMember = useCallback(
     async (cId) => {
       const contact = contacts.find((c) => contactId(c) === cId);
-      setCurrentGroupMembers((current) => [...current, contact]);
+      // No contact, nothing to show. `[...current, undefined]` used to put a
+      // blank row in the pane that renders as nothing and cannot be removed,
+      // because every lookup that could remove it goes through `contactId`.
+      if (!contact) {
+        notify(t("contacts.memberAddFailed"), "error");
+        return;
+      }
+      // Guarded against a double-click: adding the same contact twice would
+      // leave a duplicate behind after the rollback removed one of them.
+      setCurrentGroupMembers((current) =>
+        current.some((m) => contactId(m) === cId)
+          ? current
+          : [...current, contact],
+      );
       try {
-        await api(`/contacts/groups/${currentGroupId}/members`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contactIds: [cId] }),
-        });
+        const response = await api(
+          `/contacts/groups/${currentGroupId}/members`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contactIds: [cId] }),
+          },
+        );
+        if (!(await succeeded(response))) throw new Error("refused");
         notify(t("contacts.memberAdded"), "success");
       } catch {
         notify(t("contacts.memberAddFailed"), "error");
@@ -179,18 +245,37 @@ export default function useContactGroups({
 
   const removeMember = useCallback(
     async (cId) => {
-      const member = currentGroupMembers.find((m) => contactId(m) === cId);
+      const index = currentGroupMembers.findIndex((m) => contactId(m) === cId);
+      // Already gone. There is nothing to remove, and nothing to put back if
+      // the request fails — restoring `undefined` would be worse than the
+      // no-op this is.
+      if (index === -1) return;
+      const member = currentGroupMembers[index];
+
       setCurrentGroupMembers((current) =>
         current.filter((m) => contactId(m) !== cId),
       );
       try {
-        await api(`/contacts/groups/${currentGroupId}/members/${cId}`, {
-          method: "DELETE",
-        });
+        const response = await api(
+          `/contacts/groups/${currentGroupId}/members/${cId}`,
+          { method: "DELETE" },
+        );
+        if (!(await succeeded(response))) throw new Error("refused");
         notify(t("contacts.memberRemoved"), "info");
       } catch {
         notify(t("contacts.memberRemoveFailed"), "error");
-        setCurrentGroupMembers((current) => [...current, member]);
+        setCurrentGroupMembers((current) => {
+          // Whatever else happened while the request was in flight, the member
+          // appears once. Appending unconditionally duplicates them if the
+          // list was reloaded underneath us.
+          if (current.some((m) => contactId(m) === cId)) return current;
+          const restored = [...current];
+          // Back where they were, not at the end: this pane is a list the
+          // operator is reading, and a failed removal that also reorders it
+          // looks like a second thing went wrong.
+          restored.splice(Math.min(index, restored.length), 0, member);
+          return restored;
+        });
       }
     },
     [currentGroupId, currentGroupMembers, notify, t],

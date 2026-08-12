@@ -585,3 +585,221 @@ describe("channels", () => {
     );
   });
 });
+
+describe("group membership", () => {
+  /**
+   * The pane moves the contact first and asks the server afterwards, which is
+   * right — a two-pane picker that waits for a round trip per click feels
+   * broken. What makes it safe is the rollback, and the rollback used to be
+   * unreachable.
+   *
+   * `api()` is `fetch`. It resolves with the `Response` for a 400 and for a
+   * 500, and rejects only when the request never completed — so a `try` around
+   * it caught a dropped connection and nothing else. Every rejected membership
+   * change moved the contact, said "Member added", and left the pane
+   * disagreeing with the server until the operator reloaded, at which point
+   * the change they were told had been saved was silently gone.
+   *
+   * Each test below therefore asserts three things together: which pane the
+   * contact ends up in, that the failure is reported, and that success is
+   * **not** — the toast is what the operator believes.
+   */
+
+  /** Open the member manager for the fixture's one group. */
+  async function openMembers(user) {
+    await user.click(
+      screen.getByRole("button", { name: /actions for group friends/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /manage members/i }));
+    // The dialog's two panes both list contacts by name, so every later query
+    // is scoped to one of them.
+    return within(await screen.findByRole("dialog"));
+  }
+
+  /** The "Available Contacts" pane, which is the left one. */
+  const availablePane = (dialog) =>
+    within(dialog.getByText(/available contacts/i).closest("div"));
+
+  /** The "Current Members" pane. */
+  const membersPane = (dialog) =>
+    within(dialog.getByText(/current members/i).closest("div"));
+
+  describe("adding", () => {
+    test("a contact moves across and the group is posted", async () => {
+      const user = userEvent.setup();
+      await renderContacts({
+        routes: [["/contacts/groups/g1/members", () => ok({})]],
+      });
+      const dialog = await openMembers(user);
+
+      await user.click(availablePane(dialog).getByText("Sara Ahmed"));
+
+      await waitFor(() => {
+        expect(
+          lastRequest("/contacts/groups/g1/members", "POST").body,
+        ).toMatchObject({ contactIds: ["c1"] });
+      });
+      expect(await screen.findByText("Member added")).toBeInTheDocument();
+      expect(membersPane(dialog).getByText("Sara Ahmed")).toBeInTheDocument();
+    });
+
+    test("a 400 puts the contact back and says so", async () => {
+      const user = userEvent.setup();
+      await renderContacts({
+        routes: [
+          [
+            "/contacts/groups/g1/members",
+            () => fail("contactIds must be an array", 400),
+          ],
+        ],
+      });
+      const dialog = await openMembers(user);
+
+      await user.click(availablePane(dialog).getByText("Sara Ahmed"));
+
+      expect(
+        await screen.findByText("Failed to add member"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Member added")).toBeNull();
+      await waitFor(() => {
+        expect(availablePane(dialog).getByText("Sara Ahmed")).toBeVisible();
+      });
+      expect(membersPane(dialog).queryByText("Sara Ahmed")).toBeNull();
+    });
+
+    test("a 500 does the same", async () => {
+      const user = userEvent.setup();
+      await renderContacts({
+        routes: [
+          ["/contacts/groups/g1/members", () => fail("Database down", 500)],
+        ],
+      });
+      const dialog = await openMembers(user);
+
+      await user.click(availablePane(dialog).getByText("Sara Ahmed"));
+
+      expect(
+        await screen.findByText("Failed to add member"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Member added")).toBeNull();
+      await waitFor(() => {
+        expect(membersPane(dialog).queryByText("Sara Ahmed")).toBeNull();
+      });
+    });
+
+    test("a dropped connection does the same", async () => {
+      const user = userEvent.setup();
+      await renderContacts({
+        routes: [
+          [
+            "/contacts/groups/g1/members",
+            () => {
+              throw new TypeError("Failed to fetch");
+            },
+          ],
+        ],
+      });
+      const dialog = await openMembers(user);
+
+      await user.click(availablePane(dialog).getByText("Sara Ahmed"));
+
+      expect(
+        await screen.findByText("Failed to add member"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Member added")).toBeNull();
+      await waitFor(() => {
+        expect(membersPane(dialog).queryByText("Sara Ahmed")).toBeNull();
+      });
+    });
+  });
+
+  describe("removing", () => {
+    /** The fixture's group already holding both contacts. */
+    const withMembers = (routes) => ({
+      members: CONTACTS,
+      routes,
+    });
+
+    test("a member moves back and the deletion is sent", async () => {
+      const user = userEvent.setup();
+      await renderContacts(
+        withMembers([["/contacts/groups/g1/members/c1", () => ok({})]]),
+      );
+      const dialog = await openMembers(user);
+
+      // `find`, not `get`: the dialog opens empty and fills in from its own
+      // request, so the member is not there on the first render.
+      await user.click(
+        await dialog.findByRole("button", { name: /remove sara ahmed/i }),
+      );
+
+      await waitFor(() => {
+        expect(
+          lastRequest("/contacts/groups/g1/members/c1", "DELETE"),
+        ).toBeTruthy();
+      });
+      expect(await screen.findByText("Member removed")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(membersPane(dialog).queryByText("Sara Ahmed")).toBeNull();
+      });
+    });
+
+    for (const [label, response] of [
+      ["a 400", () => fail("No such member", 400)],
+      ["a 500", () => fail("Database down", 500)],
+      [
+        "a dropped connection",
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+      ],
+    ]) {
+      test(`${label} puts the member back, in place, and says so`, async () => {
+        const user = userEvent.setup();
+        await renderContacts(
+          withMembers([["/contacts/groups/g1/members/c1", response]]),
+        );
+        const dialog = await openMembers(user);
+
+        await user.click(
+          await dialog.findByRole("button", { name: /remove sara ahmed/i }),
+        );
+
+        expect(
+          await screen.findByText("Failed to remove member"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Member removed")).toBeNull();
+
+        // Back where they were — first, ahead of Omar — rather than appended.
+        // A failed removal that also reorders the list reads as a second thing
+        // having gone wrong.
+        await waitFor(() => {
+          const names = membersPane(dialog)
+            .getAllByText(/Sara Ahmed|Omar Ali/)
+            .map((node) => node.textContent);
+          expect(names).toEqual(["Sara Ahmed", "Omar Ali"]);
+        });
+      });
+    }
+
+    test("removing the same member twice does not restore a duplicate", async () => {
+      const user = userEvent.setup();
+      await renderContacts(
+        withMembers([
+          ["/contacts/groups/g1/members/c1", () => fail("nope", 500)],
+        ]),
+      );
+      const dialog = await openMembers(user);
+
+      const remove = () =>
+        dialog.findByRole("button", { name: /remove sara ahmed/i });
+      await user.click(await remove());
+      await screen.findByText("Failed to remove member");
+      await user.click(await remove());
+
+      await waitFor(() => {
+        expect(membersPane(dialog).getAllByText("Sara Ahmed")).toHaveLength(1);
+      });
+    });
+  });
+});

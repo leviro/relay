@@ -965,7 +965,7 @@ export default {
     currentMembers: "Current Members",
     noMembers: "No members yet",
     closeMembers: "Close group members",
-    removeMember: "Remove {{name}} from this group",
+    removeMember: "Remove {name} from this group",
     memberAdded: "Member added",
     memberAddFailed: "Failed to add member",
     memberRemoved: "Member removed",

@@ -1027,7 +1027,7 @@ export default {
     currentMembers: "الأعضاء الحاليون",
     noMembers: "لا يوجد أعضاء بعد",
     closeMembers: "إغلاق أعضاء المجموعة",
-    removeMember: "إزالة {{name}} من هذه المجموعة",
+    removeMember: "إزالة {name} من هذه المجموعة",
     memberAdded: "تمت إضافة العضو",
     memberAddFailed: "تعذّرت إضافة العضو",
     memberRemoved: "تمت إزالة العضو",
