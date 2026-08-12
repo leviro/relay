@@ -166,7 +166,7 @@ jobs:
         # `mongodb-memory-server` downloads ~100 MB on first use. Cached
         # outside node_modules so `npm ci` cannot wipe it.
         if: matrix.project == 'integration'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.MONGO_BINARIES }}
           key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -202,7 +202,7 @@ jobs:
         run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
 
       - name: Cache the mongod binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.MONGO_BINARIES }}
           key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -290,7 +290,7 @@ jobs:
         run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
 
       - name: Cache the mongod binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.MONGO_BINARIES }}
           key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
