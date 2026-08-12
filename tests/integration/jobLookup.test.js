@@ -203,6 +203,46 @@ describe("GET /api/media/job/:jobId/file", () => {
     fs.rmSync(sibling, { recursive: true, force: true });
   });
 
+  it("renders a photo in place, and downloads anything else", async () => {
+    const photo = await queueJob({
+      type: "image",
+      mediaPath: writeUpload("shot.png"),
+    });
+    const doc = await queueJob({
+      type: "document",
+      mediaPath: writeUpload("report.pdf"),
+    });
+
+    const shown = await agent.get(`/api/media/job/${photo}/file`);
+    const downloaded = await agent.get(`/api/media/job/${doc}/file`);
+
+    expect(shown.headers["content-disposition"]).toBe("inline");
+    // A PDF opened in the origin's own context is a document of this site as
+    // far as the browser is concerned, which is why the gallery route beside
+    // this one has always drawn the same line.
+    expect(downloaded.headers["content-disposition"]).toBe("attachment");
+  });
+
+  it("refuses to render markup an image message happens to be carrying", async () => {
+    /**
+     * The reason the disposition is not decided by the message type alone.
+     * `res.sendFile` types the response from the **extension**, and the
+     * extension came out of an upload — so an `image` job holding an `.svg`
+     * would be served `image/svg+xml` and, opened directly, would run script
+     * with the operator's session in scope. `image/svg+xml` is not in the
+     * default `ALLOWED_MIME_TYPES`, but that list is operator-editable, and a
+     * setting an operator may widen is not a security control.
+     */
+    const jobId = await queueJob({
+      type: "image",
+      mediaPath: writeUpload("logo.svg", Buffer.from("<svg/>")),
+    });
+
+    const res = await agent.get(`/api/media/job/${jobId}/file`);
+
+    expect(res.headers["content-disposition"]).toBe("attachment");
+  });
+
   it("answers 404 once the file has been swept after delivery", async () => {
     // The queue deletes a message's upload when it is sent, so the row keeps a
     // path to something that is gone. Not an error state — the details dialog

@@ -31,6 +31,70 @@ const CACHE_CONTROL = "private, max-age=86400, stale-while-revalidate=604800";
 
 const DATA_URI = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s;
 
+/** Message types whose media the details dialog renders in place. */
+const INLINE_JOB_TYPES = new Set(["image", "album", "video", "audio", "voice"]);
+
+/**
+ * Extensions a browser renders as a picture or a clip and nothing else.
+ *
+ * An allowlist rather than a list of dangerous extensions, because the
+ * dangerous set is open-ended and this one is not: these are the formats the
+ * details dialog puts in an `<img>`, a `<video>` or an `<audio>`. `.svg` is
+ * absent on purpose — it is markup, not a picture, and that is the whole
+ * reason this constant exists.
+ */
+const INERT_MEDIA_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".gif",
+  ".webp",
+  ".bmp",
+  ".avif",
+  ".mp4",
+  ".webm",
+  ".mov",
+  ".m4v",
+  ".mp3",
+  ".ogg",
+  ".oga",
+  ".opus",
+  ".wav",
+  ".m4a",
+  ".aac",
+  ".flac",
+]);
+
+/**
+ * Whether a queued upload may be rendered in this origin's own context.
+ *
+ * `res.sendFile` types the response from the file's **extension**, and that
+ * extension came out of an upload — so a file stored as `.svg` is served as
+ * `image/svg+xml`, and an SVG opened as a document on this origin runs script
+ * with the operator's session in scope. Neither half of the answer can come
+ * from the filename alone, so both are checked:
+ *
+ * - the **message type**, which this app wrote, says the dialog previews this
+ *   at all (a PDF or a spreadsheet is downloaded, as the gallery route beside
+ *   this one has always done);
+ * - the **extension** must then be one of the inert media formats above, which
+ *   is what stops an `image` message carrying markup.
+ *
+ * Falling through to `attachment` costs nothing for the preview itself:
+ * `Content-Disposition` governs navigation, and a browser ignores it for the
+ * `<img>`/`<video>` subresource loads the dialog actually makes.
+ *
+ * @param {string} type the stored message type
+ * @param {string} filePath
+ * @returns {"inline"|"attachment"}
+ */
+function jobDisposition(type, filePath) {
+  return INLINE_JOB_TYPES.has(type) &&
+    INERT_MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase())
+    ? "inline"
+    : "attachment";
+}
+
 /**
  * `inline` only for the kinds the gallery actually previews.
  *
@@ -183,7 +247,7 @@ router.get("/job/:jobId/file", requireAuth, async (req, res) => {
      * reliable "outside this directory" test; a `startsWith` on the string
      * accepts `/app/state/uploads-elsewhere`.
      */
-    const filePath = path.resolve(stored);
+    const filePath = path.resolve(stored.path);
     const relative = path.relative(config.uploadsDir, filePath);
     if (
       !relative ||
@@ -200,6 +264,10 @@ router.get("/job/:jobId/file", requireAuth, async (req, res) => {
         // the moment it is sent, so it is not cacheable the way a gallery item
         // is. `no-store` keeps a stale thumbnail out of the details dialog.
         "Cache-Control": "private, no-store",
+        // Rendered in this origin only for a previewable message type holding
+        // an inert file; everything else downloads. `nosniff` (helmet,
+        // app-wide) stops the browser second-guessing the rest.
+        "Content-Disposition": jobDisposition(stored.type, filePath),
       },
     });
   } catch (error) {

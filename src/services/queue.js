@@ -183,28 +183,35 @@ export async function getUnifiedJob(jobId) {
 /**
  * The file a queued message is going to send, or null.
  *
- * A path, not a DTO: the caller is the media route, which streams the bytes
- * and needs nothing else. Kept here rather than in the route so the two
- * collections stay behind this service.
+ * A path and the message type, not a DTO: the caller is the media route, which
+ * streams the bytes. The type comes with it because the route decides from it
+ * whether the file may be rendered inline — that decision must not be made
+ * from the file's own extension, which came from an upload.
  *
  * @param {string} jobId
- * @returns {Promise<string|null>} the stored path, unvalidated — the caller
- *   confirms it is still inside the uploads directory before opening it
+ * @returns {Promise<{path: string, type: string}|null>} the stored path,
+ *   unvalidated — the caller confirms it is still inside the uploads directory
+ *   before opening it
  */
 export async function getJobMediaPath(jobId) {
   if (!jobId) return null;
 
   const wa = await MessageQueue.findOne(
     { jobId },
-    { mediaPath: 1, mediaPaths: 1 },
+    { mediaPath: 1, mediaPaths: 1, type: 1 },
   ).lean();
-  if (wa) return wa.mediaPath || wa.mediaPaths?.[0] || null;
+  if (wa) {
+    const path = wa.mediaPath || wa.mediaPaths?.[0] || null;
+    return path ? { path, type: wa.type ?? "document" } : null;
+  }
 
   const telegram = await TelegramMessage.findOne(
     { jobId },
-    { mediaPath: 1 },
+    { mediaPath: 1, type: 1 },
   ).lean();
-  return telegram?.mediaPath || null;
+  return telegram?.mediaPath
+    ? { path: telegram.mediaPath, type: telegram.type ?? "document" }
+    : null;
 }
 
 /**

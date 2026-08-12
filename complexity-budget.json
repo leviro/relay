@@ -128,8 +128,8 @@
     "branches": 53
   },
   "src/services/queue.js": {
-    "lines": 688,
-    "branches": 107
+    "lines": 693,
+    "branches": 110
   },
   "src/services/telegramUserClient.js": {
     "lines": 437,
