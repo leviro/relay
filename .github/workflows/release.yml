@@ -68,27 +68,33 @@ jobs:
         # image cannot reach either — which is most of what goes wrong.
         run: |
           set -euo pipefail
+          # Idempotent setup. A GitHub-hosted runner is destroyed after the
+          # job, but a self-hosted one is not — and a leftover container or
+          # network from an interrupted run would make every later run fail on
+          # a name collision, which reads as "the image is broken".
+          docker rm -f wa-mongo wa-redis wa-app >/dev/null 2>&1 || true
+          docker network rm wa-release >/dev/null 2>&1 || true
           docker network create wa-release >/dev/null
-          docker run -d --name mongo --network wa-release mongo:8 >/dev/null
-          docker run -d --name redis --network wa-release redis:7-alpine >/dev/null
+          docker run -d --name wa-mongo --network wa-release mongo:8 >/dev/null
+          docker run -d --name wa-redis --network wa-release redis:7-alpine >/dev/null
 
           # Wait for the dependencies before the app, not alongside it:
           # `connectMongoDB()` failing at start-up exits the process, so a race
           # here would report the *image* as broken.
           for _ in $(seq 1 60); do
-            if docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1 \
-               && docker exec redis redis-cli ping >/dev/null 2>&1; then
+            if docker exec wa-mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1 \
+               && docker exec wa-redis redis-cli ping >/dev/null 2>&1; then
               break
             fi
             sleep 1
           done
 
-          docker run -d --name app --network wa-release -p 3000:3000 \
+          docker run -d --name wa-app --network wa-release -p 3000:3000 \
             -e NODE_ENV=production \
             -e HOST=0.0.0.0 \
             -e APP_BASE_URL=http://127.0.0.1:3000 \
-            -e MONGODB_URI=mongodb://mongo:27017/wa-scheduler \
-            -e REDIS_HOST=redis \
+            -e MONGODB_URI=mongodb://wa-mongo:27017/wa-scheduler \
+            -e REDIS_HOST=wa-redis \
             -e WORKER_MODE=single \
             -e JWT_SECRET="$(openssl rand -hex 32)" \
             -e SESSION_SECRET="$(openssl rand -hex 32)" \
@@ -109,12 +115,21 @@ jobs:
           done
 
           echo "The image never reported ready. Last 200 lines:"
-          docker logs --tail 200 app
+          docker logs --tail 200 wa-app
           exit 1
 
       - name: Container logs on failure
         if: failure()
-        run: docker logs --tail 500 app || true
+        run: docker logs --tail 500 wa-app || true
+
+      - name: Tear the smoke test down
+        # `always()`, so a failed verification still leaves the runner clean.
+        # The application logs above are already captured by the time this
+        # runs; nothing here prints an environment variable.
+        if: always()
+        run: |
+          docker rm -f wa-app wa-mongo wa-redis >/dev/null 2>&1 || true
+          docker network rm wa-release >/dev/null 2>&1 || true
 
       - name: Log in to GHCR
         # Only for a real tag. A `workflow_dispatch` run stops at the smoke

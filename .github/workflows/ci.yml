@@ -38,9 +38,15 @@ permissions:
   contents: read
 
 env:
-  # Matches the `engines` floor in package.json, so CI cannot pass on a runtime
-  # the project does not claim to support.
-  NODE_VERSION: "20"
+  # The major the **container image** runs (`node:24-bookworm-slim` in the
+  # Dockerfile), not the `engines` floor.
+  #
+  # Those were different — CI on 20, the image on 24 — which meant the artefact
+  # that ships was the one runtime nothing had ever executed the suite on. The
+  # floor in package.json stays `>=20.19.0` because it is a compatibility
+  # statement for anyone running outside Docker; the version worth *testing* is
+  # the one production runs.
+  NODE_VERSION: "24"
 
 jobs:
   quality:

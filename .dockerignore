@@ -1,3 +1,18 @@
+# What never needs to reach the Docker daemon.
+#
+# Two different reasons live in this file, and the second is the one worth
+# stating. Most entries are size: `node_modules` is reinstalled inside the
+# build stage from the lockfile, and `public/app` is rebuilt there, so shipping
+# either wastes the upload and poisons the layer cache.
+#
+# The rest are **credentials**. `.env` is the obvious one. `data/` holds
+# `data/.dev-secrets.json` — the generated JWT and session secrets a
+# development install reuses across boots. And `test-results/.auth/` holds a
+# real signed-in session cookie for the E2E operator, written by
+# `auth.setup.js` on every local Playwright run. None of them is COPYd into an
+# image, but the build context is uploaded to the daemon whole and can be
+# cached, so "no COPY reaches it" is not the same as "it never left the
+# machine".
 .git
 .github
 .agents
@@ -12,6 +27,20 @@ coverage
 data
 logs
 uploads
+gallery
+
+# Test code and test output. None of it is copied into the runtime stage, but
+# `COPY client ./client` pulls `client/tests/` into the build stage, and
+# `test-results/` carries a session cookie (see above).
+tests
+client/tests
+e2e
+test-results
+playwright-report
+jest.config.js
+playwright.config.js
+babel.config.cjs
+
 docs/.docusaurus
 docs/build
 docs/node_modules
