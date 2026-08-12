@@ -32,14 +32,36 @@ body,
 }
 
 html {
-  min-width: 320px;
+  /* No `min-width` either, for a reason worth writing down: it cannot coexist
+     with the gutter below. `scrollbar-gutter: stable` reserves ~15px inside
+     the viewport, so at a 320px viewport there are only 305 left — and a
+     `min-width` of 320 makes the root wider than the space it has. In RTL the
+     excess hangs off the *left*, taking the whole page with it.
+
+     It also could not do the job it was there for. `body`'s `overflow-x` is
+     propagated to the viewport (the root's own is `visible`), so below 320
+     there is no horizontal scrolling to reach what the floor pushed out —
+     the content is simply clipped. A floor that only ever displaces or hides
+     content is not a floor, so the layout compresses instead. */
   background: var(--color-base-200);
   color-scheme: light dark;
   scrollbar-gutter: stable;
 }
 
 body {
-  min-width: 320px;
+  /* No `min-width` here. `html` above already sets the 320px floor, and
+     repeating it on `body` is not harmless: `html` reserves the scrollbar with
+     `scrollbar-gutter: stable`, so at a 320px viewport the width available to
+     `body` is 305 — and a `min-width` of 320 then makes `body` fifteen pixels
+     wider than the box it sits in.
+
+     In LTR that overflow runs off the right and is clipped, which looks like
+     nothing. In **RTL it runs off the left**, so the entire page — header,
+     cards, bottom bar — is drawn fifteen pixels to the left of the viewport,
+     with a blank strip down the other side and no way to scroll to what is
+     cut off, because the rule below is propagated to the viewport and there
+     is nothing to scroll. That is the "the layout is wider than the screen"
+     report, and it was Arabic-only for exactly this reason. */
   overflow-x: hidden;
   overscroll-behavior-y: none;
 }
