@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockPageBoundaries, ok, routeApi } from "./pageHarness.jsx";
 import { renderWithProviders } from "./renderWithProviders.jsx";
@@ -133,19 +133,20 @@ function lastCall(fragment, method) {
 }
 
 describe("which actions a row offers", () => {
-  test("a queued message can be cancelled, rescheduled and edited", async () => {
+  test("a queued message can be cancelled and edited", async () => {
     const user = userEvent.setup();
     await renderQueue([PENDING]);
 
     await openRowMenu(user, "Sara");
 
     expect(screen.getByRole("button", { name: /^cancel$/i })).toBeVisible();
-    expect(screen.getByRole("button", { name: /reschedule/i })).toBeVisible();
-    // "before sending", because nothing has been delivered — the operator is
-    // rewriting a draft, not issuing an edit marker.
+    // One entry, not two. "Reschedule" and "Edit before sending" were the same
+    // decision — change something before it goes — split over two menu items
+    // and two dialogs, so doing both meant doing it twice.
+    expect(screen.getByRole("button", { name: /edit message/i })).toBeVisible();
     expect(
-      screen.getByRole("button", { name: /edit before sending/i }),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: /^reschedule$/i }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /delete for everyone/i }),
     ).not.toBeInTheDocument();
@@ -163,7 +164,7 @@ describe("which actions a row offers", () => {
       screen.queryByRole("button", { name: /^cancel$/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /reschedule/i }),
+      screen.queryByRole("button", { name: /^reschedule$/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /delete for everyone/i }),
@@ -205,7 +206,7 @@ describe("which actions a row offers", () => {
 
     const link = screen.getByRole("link", { name: /open the campaign/i });
     expect(link).toHaveAttribute("href", "/campaign/c1");
-    for (const verb of [/^cancel$/i, /reschedule/i, /^delete$/i]) {
+    for (const verb of [/^cancel$/i, /edit message/i, /^delete$/i]) {
       expect(
         screen.queryByRole("button", { name: verb }),
       ).not.toBeInTheDocument();
@@ -298,9 +299,7 @@ describe("editing a queued message", () => {
     await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
 
     await openRowMenu(user, "Sara");
-    await user.click(
-      screen.getByRole("button", { name: /edit before sending/i }),
-    );
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
 
     const dialog = await screen.findByRole("dialog");
     const box = within(dialog).getAllByRole("textbox")[0];
@@ -326,14 +325,75 @@ describe("editing a queued message", () => {
     await renderQueue([PENDING]);
 
     await openRowMenu(user, "Sara");
-    await user.click(
-      screen.getByRole("button", { name: /edit before sending/i }),
-    );
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByRole("textbox")[0]).toHaveValue(
       "Original text",
     );
+  });
+});
+
+describe("editing and rescheduling together", () => {
+  /**
+   * The whole reason the two dialogs became one. An operator who spots a typo
+   * *and* wants the message an hour later used to make that one decision
+   * twice, through two menu entries and two confirmations — and the second
+   * dialog had no idea the first had happened.
+   */
+  test("one save rewrites the body and moves the time", async () => {
+    const user = userEvent.setup();
+    await renderQueue(
+      [PENDING],
+      [
+        ["/queue/job-1/reschedule", () => ok({})],
+        ["/queue/job-1", () => ok({})],
+      ],
+    );
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "Fixed");
+
+    const when = within(dialog).getByLabelText(/new (send )?time|schedule/i);
+    fireEvent.change(when, { target: { value: "2030-01-02T09:30" } });
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, edit] = lastCall("/queue/job-1", "PATCH");
+      expect(JSON.parse(edit.body)).toMatchObject({ text: "Fixed" });
+    });
+    const [, moved] = lastCall("/queue/job-1/reschedule", "POST");
+    expect(JSON.parse(moved.body).scheduleAt).toBeTruthy();
+  });
+
+  test("leaving the time alone sends no reschedule", async () => {
+    // Reposting the same time would re-queue the BullMQ job for nothing.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "Only the words");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => lastCall("/queue/job-1", "PATCH"));
+    expect(
+      api.mock.calls.some(([url]) => String(url).includes("/reschedule")),
+    ).toBe(false);
   });
 });
 

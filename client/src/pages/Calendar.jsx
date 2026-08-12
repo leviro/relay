@@ -11,34 +11,18 @@ import "fullcalendar/themes/breezy/palettes/emerald.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
+import CalendarDayDialog from "../components/calendar/DayDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
-import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import { JobDetailActions, useJobActions } from "../components/JobActions.jsx";
+import JobDetails from "../components/JobDetails.jsx";
 import { apiJson } from "../lib/api.js";
 import {
-  formatCount,
-  formatDayHeading,
-  formatTime,
-  toDayKey,
-} from "../lib/date.js";
+  eventJobId,
+  eventRecipient,
+  STATUS_META,
+} from "../lib/calendarEvents.js";
+import { formatCount, formatTime, toDayKey } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
-
-/** A channel is not a group, and neither is a status update. */
-const CHAT_KIND_ICONS = {
-  person: "fa-user",
-  group: "fa-users",
-  channel: "fa-bullhorn",
-  status: "fa-circle-notch",
-  unknown: "fa-comment",
-};
-
-const STATUS_META = {
-  scheduled: { badge: "badge-primary", icon: "fa-clock" },
-  pending: { badge: "badge-info", icon: "fa-hourglass-half" },
-  processing: { badge: "badge-warning", icon: "fa-spinner" },
-  completed: { badge: "badge-success", icon: "fa-circle-check" },
-  failed: { badge: "badge-error", icon: "fa-circle-xmark" },
-  cancelled: { badge: "badge-neutral", icon: "fa-ban" },
-};
 
 /**
  * FullCalendar ships its own translated locale bundles, including the RTL flag
@@ -60,21 +44,6 @@ function eventWindowQuery() {
     start: new Date(now - 183 * 86_400_000).toISOString(),
     end: new Date(now + 366 * 86_400_000).toISOString(),
   }).toString();
-}
-
-/**
- * Who the event is addressed to, in words.
- *
- * The server sends a resolved name or nothing at all — never a JID, a
- * newsletter id or a Telegram chat id, none of which an operator can place.
- * What it does send is the kind of chat, so an unnamed one reads as "Channel"
- * rather than as eighteen digits.
- *
- * @param {object} props an event's `extendedProps`
- * @param {(key: string, values?: object) => string} t
- */
-function eventRecipient(props, t) {
-  return props.recipient || t(`chatKind.${props.chatKind || "unknown"}`);
 }
 
 function calendarEvent(event, t) {
@@ -123,15 +92,26 @@ export default function Calendar() {
   const calendarElement = useRef(null);
   const calendarInstance = useRef(null);
   const modal = useRef(null);
+  const detailsModal = useRef(null);
   const eventsRef = useRef([]);
   const [events, setEvents] = useState([]);
   const [activeStatus, setActiveStatus] = useState("all");
   const [activePlatform, setActivePlatform] = useState("all");
   const [selectedDate, setSelectedDate] = useState(null);
-  const [dayEvents, setDayEvents] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [calendarReady, setCalendarReady] = useState(false);
+  /**
+   * The full job behind each card, once something has asked for it.
+   *
+   * A calendar event is a summary — enough to draw a dot and a line of text —
+   * so a card cannot offer the message's verbs from what it already holds: it
+   * does not know whether the edit window has closed, or whether there is a
+   * recall to offer. Keyed by job id and fetched on first use, because most
+   * days are opened to be looked at rather than acted on.
+   */
+  const [jobs, setJobs] = useState({});
+  const [details, setDetails] = useState(null);
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
@@ -143,6 +123,10 @@ export default function Calendar() {
       const nextEvents = Array.isArray(data) ? data : [];
       eventsRef.current = nextEvents;
       setEvents(nextEvents);
+      // A cancelled or rescheduled job changes what the cached DTOs say about
+      // themselves, and a deleted one no longer exists at all. Cheaper to drop
+      // the cache than to reconcile it: the next card click re-reads.
+      setJobs({});
     } catch (loadError) {
       setError(loadError.message || t("calendar.loadFailed"));
     } finally {
@@ -154,6 +138,42 @@ export default function Calendar() {
     loadEvents();
   }, [loadEvents]);
 
+  const { handlers, dialogs } = useJobActions({
+    reload: loadEvents,
+    onError: setError,
+  });
+
+  /**
+   * The job behind a card, from the cache or from the server.
+   *
+   * A projected recurring occurrence is not a row — its id is synthetic — so
+   * everything addresses `sourceJobId`, which is the series' one real job.
+   */
+  const openJob = useCallback(
+    async (props) => {
+      const jobId = eventJobId(props);
+      if (!jobId) return;
+      const cached = jobs[jobId];
+      if (cached) {
+        setDetails(cached);
+        detailsModal.current?.showModal();
+        return;
+      }
+      try {
+        const data = await apiJson(`/queue/${encodeURIComponent(jobId)}`);
+        setJobs((current) => ({ ...current, [jobId]: data.job }));
+        setDetails(data.job);
+        detailsModal.current?.showModal();
+      } catch (openError) {
+        // Most often a series whose last occurrence has already been sent and
+        // swept, so the projection outlived its source. Said out loud rather
+        // than opening an empty dialog.
+        setError(openError.message || t("calendar.jobUnavailable"));
+      }
+    },
+    [jobs, t],
+  );
+
   useEffect(() => {
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
@@ -163,14 +183,12 @@ export default function Calendar() {
 
     if (!calendarElement.current) return undefined;
 
+    // Only the date: the cards are derived from it and from `events`, so a
+    // cancel or a reschedule made *inside* the open dialog is reflected there
+    // as soon as the reload lands. Snapshotting the list here left the day
+    // showing the state it had when it was opened.
     const openDay = (date) => {
-      const key = dateKey(date);
       setSelectedDate(date);
-      setDayEvents(
-        eventsRef.current
-          .filter((event) => dateKey(event.start) === key)
-          .sort((a, b) => new Date(a.start) - new Date(b.start)),
-      );
       modal.current?.showModal();
     };
 
@@ -312,6 +330,21 @@ export default function Calendar() {
       );
     });
   }, [calendarReady, filteredEvents, t]);
+
+  /**
+   * The open day's cards — derived, not snapshotted.
+   *
+   * Cancelling a message from inside the dialog reloads `events`, and this
+   * recomputes from it, so the card the operator just acted on shows its new
+   * status without the dialog having to be closed and reopened.
+   */
+  const dayEvents = useMemo(() => {
+    if (!selectedDate) return [];
+    const key = dateKey(selectedDate);
+    return events
+      .filter((event) => dateKey(event.start) === key)
+      .sort((a, b) => new Date(a.start) - new Date(b.start));
+  }, [events, selectedDate]);
 
   const presentStatuses = useMemo(
     () =>
@@ -509,131 +542,30 @@ export default function Calendar() {
           </div>
         </section>
 
-        <dialog ref={modal} className="modal modal-bottom sm:modal-middle">
-          <div className="modal-box max-w-2xl overflow-hidden p-0">
-            <div className="border-b border-base-200 bg-base-200/50 p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-primary">
-                    {t("calendar.dailySchedule")}
-                  </p>
-                  <h3 className="text-xl font-bold">
-                    {formatDayHeading(selectedDate)}
-                  </h3>
-                  <p className="mt-1 text-sm text-base-content/55">
-                    {t("session.messageCount", { count: dayEvents.length })}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-circle btn-sm"
-                  onClick={() => modal.current?.close()}
-                  aria-label={t("calendar.closeDay")}
-                >
-                  <i className="fa-solid fa-xmark" />
-                </button>
-              </div>
-            </div>
+        <CalendarDayDialog
+          modalRef={modal}
+          selectedDate={selectedDate}
+          events={dayEvents}
+          onOpenEvent={openJob}
+        />
 
-            <div className="max-h-[60vh] space-y-3 overflow-y-auto p-5 sm:p-6">
-              {dayEvents.map((event) => {
-                const props = event.extendedProps || {};
-                const status = props.status || "scheduled";
-                const meta = STATUS_META[status] || STATUS_META.scheduled;
-                return (
-                  <article
-                    key={event.id}
-                    className="group rounded-xl border border-base-200 bg-base-100 p-4 transition hover:border-primary/35 hover:shadow-md"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                        <i
-                          className={`fa-solid ${CHAT_KIND_ICONS[props.chatKind] || CHAT_KIND_ICONS.unknown}`}
-                        />
-                        <i
-                          className={`fa-brands ${props.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} absolute -bottom-1 -end-1 flex size-4 items-center justify-center rounded-full bg-base-100 text-[10px] shadow`}
-                          title={
-                            props.platform === "telegram"
-                              ? "Telegram"
-                              : "WhatsApp"
-                          }
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h4 className="min-w-0 flex-1 truncate font-semibold">
-                            {eventRecipient(props, t)}
-                          </h4>
-                          <span className={`badge badge-sm ${meta.badge}`}>
-                            {t(`jobStatus.${status}`, { defaultValue: status })}
-                          </span>
-                          {props.recurrence && (
-                            <span className="badge badge-primary badge-sm gap-1 capitalize">
-                              <i className="fa-solid fa-repeat" />
-                              {t(`recurrence.${props.recurrence}`, {
-                                defaultValue: props.recurrence,
-                              })}
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/55">
-                          <span>
-                            <i className="fa-regular fa-clock me-1" />
-                            {formatTime(event.start)}
-                          </span>
-                          <span>
-                            <i className="fa-regular fa-message me-1" />
-                            {t(`messageType.${props.messageType || "text"}`, {
-                              defaultValue: props.messageType || "text",
-                            })}
-                          </span>
-                          <span>
-                            {t(`chatKind.${props.chatKind || "unknown"}`)}
-                          </span>
-                          {props.projected && (
-                            <span>{t("calendar.recurringOccurrence")}</span>
-                          )}
-                        </div>
-                        {props.messageText && (
-                          <p className="mt-3 line-clamp-2 rounded-lg bg-base-200/60 p-3 text-sm text-base-content/70">
-                            {props.messageText}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-
-              {dayEvents.length === 0 && (
-                <div className="py-10 text-center text-base-content/45">
-                  <i className="fa-regular fa-calendar-xmark mb-3 text-4xl" />
-                  <p className="font-medium">{t("calendar.dayEmpty")}</p>
-                  <p className="mt-1 text-sm">{t("calendar.dayEmptyHint")}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-base-200 p-4 sm:px-6">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => modal.current?.close()}
-              >
-                {t("common.close")}
-              </button>
-              <Link
-                to="/scheduled"
-                className="btn btn-primary gap-2"
-                onClick={() => modal.current?.close()}
-              >
-                <i className="fa-solid fa-list-check" />
-                {t("calendar.manageSchedules")}
-              </Link>
-            </div>
-          </div>
-          <ModalBackdrop modalRef={modal} label={t("calendar.closeDay")} />
-        </dialog>
+        {/* The same dialog the Queue and the Scheduled page open, now with the
+            message's verbs in its action row — a calendar card had no other
+            way to reach them. */}
+        <JobDetails
+          modalRef={detailsModal}
+          job={details}
+          actions={
+            details && (
+              <JobDetailActions
+                job={details}
+                handlers={handlers(details)}
+                onDone={() => detailsModal.current?.close()}
+              />
+            )
+          }
+        />
+        {dialogs}
       </div>
     </DashboardLayout>
   );

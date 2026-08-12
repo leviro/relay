@@ -3,8 +3,13 @@ import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { rowClickProps } from "../components/DetailsModal.jsx";
-import { JobActionMenu, useJobActions } from "../components/JobActions.jsx";
+import {
+  JobActionMenu,
+  JobDetailActions,
+  useJobActions,
+} from "../components/JobActions.jsx";
 import JobDetails from "../components/JobDetails.jsx";
+import Pager from "../components/Pager.jsx";
 import { apiJson } from "../lib/api.js";
 import {
   formatCount,
@@ -14,6 +19,7 @@ import {
 } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { recipientLabel } from "../lib/recipientIdentity.js";
+import usePagedList from "../lib/usePagedList.js";
 
 const typeIcon = {
   text: "fa-message",
@@ -86,6 +92,10 @@ export default function Scheduled() {
   // Listing a scheduled send with no way to move, change or cancel it is a
   // dead end — the operator had to find the same message again in the queue.
   // Same menu, same endpoints. See `components/JobActions.jsx`.
+  // Every pending send, in one column. A schedule with two hundred entries is
+  // the normal case for a channel that posts daily.
+  const upcomingPage = usePagedList(upcoming, 15);
+
   const { handlers, dialogs } = useJobActions({
     reload: load,
     onError: setError,
@@ -183,7 +193,7 @@ export default function Scheduled() {
                 </h2>
                 {upcoming.length > 0 ? (
                   <div className="space-y-4 mt-4">
-                    {upcoming.map((job) => (
+                    {upcomingPage.visible.map((job) => (
                       <div
                         key={job.job_id}
                         className="card min-w-0 cursor-pointer bg-base-200 hover:bg-base-300 transition-colors animate-fade-in-up"
@@ -239,7 +249,7 @@ export default function Scheduled() {
                             </div>
                             <div className="flex w-full shrink-0 items-start justify-between gap-2 text-start sm:w-auto sm:justify-end sm:text-end">
                               <div>
-                                <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
+                                <p className="flex items-center justify-start gap-2 whitespace-nowrap text-sm font-semibold sm:justify-end">
                                   <i className="fa-solid fa-clock text-warning" />
                                   {formatDateTime(job.schedule_at)}
                                 </p>
@@ -282,6 +292,7 @@ export default function Scheduled() {
                         </div>
                       </div>
                     ))}
+                    <Pager {...upcomingPage} onChange={upcomingPage.setPage} />
                   </div>
                 ) : (
                   <div className="text-center py-12 text-base-content/60">
@@ -303,7 +314,19 @@ export default function Scheduled() {
 
         {dialogs}
 
-        <JobDetails modalRef={detailsModal} job={details} />
+        <JobDetails
+          modalRef={detailsModal}
+          job={details}
+          actions={
+            details && (
+              <JobDetailActions
+                job={details}
+                handlers={handlers(details)}
+                onDone={() => detailsModal.current?.close()}
+              />
+            )
+          }
+        />
       </div>
     </DashboardLayout>
   );

@@ -167,7 +167,7 @@ export default function CampaignTable({
                 })}
               </span>
             </td>
-            <td className="hidden lg:table-cell text-xs text-base-content/50">
+            <td className="hidden whitespace-nowrap text-xs text-base-content/50 lg:table-cell">
               {campaign.createdAt && formatDateTime(campaign.createdAt)}
             </td>
             <td>

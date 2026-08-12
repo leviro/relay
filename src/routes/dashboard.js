@@ -54,6 +54,9 @@ router.post(
 // GET /queue - Message queue page
 router.get("/queue", requireAuth, dashboardController.showQueue);
 
+// GET /queue/:jobId - One job, for a surface holding only its id (the calendar)
+router.get("/queue/:jobId", requireAuth, dashboardController.handleGetJob);
+
 // POST /queue/:jobId/cancel - Cancel a job
 router.post(
   "/queue/:jobId/cancel",

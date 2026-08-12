@@ -635,6 +635,8 @@ export default {
     group: "مجموعة",
     contact: "جهة اتصال",
     recurringOccurrence: "تكرار ضمن جدول متكرر",
+    openMessage: "فتح الرسالة المُوجَّهة إلى {recipient}",
+    jobUnavailable: "لم تعد هذه الرسالة موجودة في قائمة الإرسال.",
     dayEmpty: "لا توجد رسائل مجدولة في هذا اليوم",
     dayEmptyHint: "اختر تاريخًا آخر أو أنشئ جدولًا جديدًا.",
     manageSchedules: "إدارة الجداول",
@@ -959,6 +961,7 @@ export default {
     add: "إضافة جهة اتصال",
     addNew: "إضافة جهة اتصال جديدة",
     searchPlaceholder: "ابحث في جهات الاتصال…",
+    searchChannels: "ابحث في القنوات…",
     phone: "الهاتف",
     phoneWithCode: "رقم الهاتف (مع رمز الدولة)",
     phonePlaceholder: "مثال: 201012345678",
@@ -1618,6 +1621,8 @@ export default {
       other: "{count} رسالة",
     },
     refreshData: "تحديث البيانات",
+    refreshDataHint:
+      "يقرأ جهات الاتصال والمجموعات والقنوات من WhatsApp من جديد. لا تُرسَل أي رسالة ويبقى الاتصال قائمًا.",
     refreshed: "تم تحديث البيانات: {contacts} جهة اتصال، {groups} مجموعة",
     qrCode: "رمز QR",
     qrAlt: "رمز QR الخاص بـWhatsApp",
@@ -1628,6 +1633,7 @@ export default {
     connectingHint: "يُرجى الانتظار ريثما يتم إنشاء الاتصال",
     noSession: "لا توجد جلسة نشطة",
     noSessionHint: "اضغط \u201Cاتصال\u201D لبدء جلسة جديدة",
+    logoutHint: "يفصل هذا الجهاز عن الحساب. ستحتاج إلى مسح رمز QR للعودة.",
     logoutTitle: "تسجيل الخروج من WhatsApp؟",
     logoutBody:
       "ستُزال جلسة WhatsApp الحالية، وستحتاج إلى مسح رمز QR جديد لإعادة الاتصال.",
@@ -1691,7 +1697,15 @@ export default {
     cancelled: "مُلغاة",
   },
 
+  pager: {
+    label: "تقسيم الصفحات",
+    range: "{from}\u2013{to} من {total}",
+    page: "{page} / {pages}",
+    previous: "الصفحة السابقة",
+    next: "الصفحة التالية",
+  },
   queue: {
+    editMessage: "تعديل الرسالة",
     openCampaign: "\u0641\u062a\u062d \u0627\u0644\u062d\u0645\u0644\u0629",
     campaignProgress:
       "\u0627\u0644\u0645\u064f\u0631\u0633\u0644 \u062d\u062a\u0649 \u0627\u0644\u0622\u0646",
@@ -2135,6 +2149,7 @@ export default {
   },
 
   gallery: {
+    saveDetails: "حفظ الاسم والوسوم",
     filterByType:
       "\u062a\u0635\u0641\u064a\u0629 \u062d\u0633\u0628 \u0646\u0648\u0639 \u0627\u0644\u0648\u0633\u0627\u0626\u0637",
     uploaded: {

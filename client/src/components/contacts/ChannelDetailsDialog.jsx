@@ -67,7 +67,12 @@ export default function ChannelDetailsDialog({ modalRef, channel, notify }) {
                 <div className="text-xs uppercase opacity-50 mb-2">
                   {t("contacts.description")}
                 </div>
-                <p className="text-sm whitespace-pre-wrap">
+                {/* `break-words`: a channel description is mostly links, and
+                    a URL has no space in it to wrap at — so `pre-wrap` alone
+                    ran every `https://whatsapp.com/channel/0029Va…` straight
+                    off the edge of the dialog, clipping the half that
+                    identifies which channel it points at. */}
+                <p className="whitespace-pre-wrap break-words text-sm">
                   {channel.description}
                 </p>
               </div>

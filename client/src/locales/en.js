@@ -615,6 +615,8 @@ export default {
     group: "Group",
     contact: "Contact",
     recurringOccurrence: "Recurring occurrence",
+    openMessage: "Open the message to {recipient}",
+    jobUnavailable: "That message is no longer in the queue.",
     dayEmpty: "Nothing scheduled for this day",
     dayEmptyHint: "Choose another date or create a new schedule.",
     manageSchedules: "Manage schedules",
@@ -904,6 +906,7 @@ export default {
     add: "Add Contact",
     addNew: "Add New Contact",
     searchPlaceholder: "Search contacts\u2026",
+    searchChannels: "Search channels\u2026",
     phone: "Phone",
     phoneWithCode: "Phone Number (with country code)",
     phonePlaceholder: "e.g. 201012345678",
@@ -1501,6 +1504,8 @@ export default {
       other: "{count} messages",
     },
     refreshData: "Refresh Data",
+    refreshDataHint:
+      "Re-read contacts, groups and channels from WhatsApp. Nothing is sent and the connection stays up.",
     refreshed: "Data refreshed: {contacts} contacts, {groups} groups",
     qrCode: "QR Code",
     qrAlt: "WhatsApp QR Code",
@@ -1511,6 +1516,7 @@ export default {
     connectingHint: "Please wait while we establish a connection",
     noSession: "No active session",
     noSessionHint: "Click \u201CConnect\u201D to start a new session",
+    logoutHint: "Unpair this device. You will scan a QR code to get back in.",
     logoutTitle: "Log out of WhatsApp?",
     logoutBody:
       "The current WhatsApp session will be removed. You will need to scan a new QR code to reconnect.",
@@ -1574,7 +1580,15 @@ export default {
     cancelled: "Cancelled",
   },
 
+  pager: {
+    label: "Pagination",
+    range: "{from}\u2013{to} of {total}",
+    page: "{page} / {pages}",
+    previous: "Previous page",
+    next: "Next page",
+  },
   queue: {
+    editMessage: "Edit message",
     openCampaign: "Open the campaign",
     campaignProgress: "Sent so far",
     campaignRecipients: {
@@ -1971,6 +1985,7 @@ export default {
   },
 
   gallery: {
+    saveDetails: "Save name & tags",
     filterByType: "Filter by media type",
     uploaded: {
       one: "Added 1 file to the gallery.",

@@ -4,19 +4,19 @@
     "branches": 40
   },
   "client/src/components/JobActions.jsx": {
-    "lines": 420,
-    "branches": 48
+    "lines": 389,
+    "branches": 61
   },
   "client/src/components/TelegramConnection.jsx": {
     "lines": 405,
     "branches": 38
   },
   "client/src/locales/ar.js": {
-    "lines": 2178,
+    "lines": 2193,
     "branches": 0
   },
   "client/src/locales/en.js": {
-    "lines": 1972,
+    "lines": 1987,
     "branches": 0
   },
   "client/src/pages/ApiAccess.jsx": {
@@ -28,11 +28,11 @@
     "branches": 80
   },
   "client/src/pages/Calendar.jsx": {
-    "lines": 574,
-    "branches": 38
+    "lines": 486,
+    "branches": 34
   },
   "client/src/pages/Campaign.jsx": {
-    "lines": 957,
+    "lines": 965,
     "branches": 79
   },
   "client/src/pages/ConnectionProxy.jsx": {
@@ -40,19 +40,19 @@
     "branches": 32
   },
   "client/src/pages/Contacts.jsx": {
-    "lines": 398,
-    "branches": 26
+    "lines": 416,
+    "branches": 33
   },
   "client/src/pages/Dashboard.jsx": {
-    "lines": 346,
+    "lines": 347,
     "branches": 40
   },
   "client/src/pages/Gallery.jsx": {
-    "lines": 686,
-    "branches": 73
+    "lines": 714,
+    "branches": 78
   },
   "client/src/pages/Logs.jsx": {
-    "lines": 832,
+    "lines": 833,
     "branches": 60
   },
   "client/src/pages/Mirroring.jsx": {
@@ -60,11 +60,11 @@
     "branches": 66
   },
   "client/src/pages/Queue.jsx": {
-    "lines": 425,
-    "branches": 35
+    "lines": 441,
+    "branches": 36
   },
   "client/src/pages/Session.jsx": {
-    "lines": 425,
+    "lines": 444,
     "branches": 47
   },
   "client/src/pages/Settings.jsx": {
@@ -104,8 +104,8 @@
     "branches": 77
   },
   "src/controllers/dashboardController.js": {
-    "lines": 1025,
-    "branches": 148
+    "lines": 1037,
+    "branches": 150
   },
   "src/controllers/telegramController.js": {
     "lines": 487,
@@ -128,8 +128,8 @@
     "branches": 53
   },
   "src/services/queue.js": {
-    "lines": 659,
-    "branches": 98
+    "lines": 693,
+    "branches": 110
   },
   "src/services/telegramUserClient.js": {
     "lines": 437,

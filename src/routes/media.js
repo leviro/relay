@@ -11,10 +11,14 @@
  * behind `requireAuth`, which reads the session cookie the browser does send.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { Router } from "express";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { requireAuth } from "../middleware/auth.js";
 import { galleryFilePath, getGalleryRecord } from "../services/gallery.js";
+import { getJobMediaPath } from "../services/queue.js";
 import { getProfileImage } from "../services/recipientProfile.js";
 import { getChannelAvatar } from "../services/waDirectory.js";
 
@@ -26,6 +30,70 @@ const logger = createLogger("media-routes");
 const CACHE_CONTROL = "private, max-age=86400, stale-while-revalidate=604800";
 
 const DATA_URI = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s;
+
+/** Message types whose media the details dialog renders in place. */
+const INLINE_JOB_TYPES = new Set(["image", "album", "video", "audio", "voice"]);
+
+/**
+ * Extensions a browser renders as a picture or a clip and nothing else.
+ *
+ * An allowlist rather than a list of dangerous extensions, because the
+ * dangerous set is open-ended and this one is not: these are the formats the
+ * details dialog puts in an `<img>`, a `<video>` or an `<audio>`. `.svg` is
+ * absent on purpose — it is markup, not a picture, and that is the whole
+ * reason this constant exists.
+ */
+const INERT_MEDIA_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".gif",
+  ".webp",
+  ".bmp",
+  ".avif",
+  ".mp4",
+  ".webm",
+  ".mov",
+  ".m4v",
+  ".mp3",
+  ".ogg",
+  ".oga",
+  ".opus",
+  ".wav",
+  ".m4a",
+  ".aac",
+  ".flac",
+]);
+
+/**
+ * Whether a queued upload may be rendered in this origin's own context.
+ *
+ * `res.sendFile` types the response from the file's **extension**, and that
+ * extension came out of an upload — so a file stored as `.svg` is served as
+ * `image/svg+xml`, and an SVG opened as a document on this origin runs script
+ * with the operator's session in scope. Neither half of the answer can come
+ * from the filename alone, so both are checked:
+ *
+ * - the **message type**, which this app wrote, says the dialog previews this
+ *   at all (a PDF or a spreadsheet is downloaded, as the gallery route beside
+ *   this one has always done);
+ * - the **extension** must then be one of the inert media formats above, which
+ *   is what stops an `image` message carrying markup.
+ *
+ * Falling through to `attachment` costs nothing for the preview itself:
+ * `Content-Disposition` governs navigation, and a browser ignores it for the
+ * `<img>`/`<video>` subresource loads the dialog actually makes.
+ *
+ * @param {string} type the stored message type
+ * @param {string} filePath
+ * @returns {"inline"|"attachment"}
+ */
+function jobDisposition(type, filePath) {
+  return INLINE_JOB_TYPES.has(type) &&
+    INERT_MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase())
+    ? "inline"
+    : "attachment";
+}
 
 /**
  * `inline` only for the kinds the gallery actually previews.
@@ -145,6 +213,65 @@ router.get("/gallery/:id/file", requireAuth, async (req, res) => {
     });
   } catch (error) {
     logger.warn({ err: error }, "Failed to serve gallery media");
+    return res.status(404).end();
+  }
+});
+
+/**
+ * GET /api/media/job/:jobId/file
+ *
+ * The media a **queued** message is going to send.
+ *
+ * The gallery route above only answers for media the operator chose to keep,
+ * and most scheduled sends do not use it: Compose writes an upload straight
+ * into `uploads/` and stores its path on the job. So a scheduled photo had a
+ * caption, a type of "image", and no way to see the picture — the one thing an
+ * operator wants to check before it goes out.
+ *
+ * It stops answering once the message is delivered, which is not a limitation
+ * to work around: the queue deletes a message's upload after it is sent, so
+ * there is genuinely nothing behind the URL. `galleryItemIds` is what survives
+ * a send, and the details dialog prefers it.
+ *
+ * @see src/services/queue.js `cleanupJobMedia`
+ */
+router.get("/job/:jobId/file", requireAuth, async (req, res) => {
+  try {
+    const stored = await getJobMediaPath(req.params.jobId);
+    if (!stored) return res.status(404).end();
+
+    /**
+     * The path comes from the database, but it was written from a request once
+     * — so it is checked rather than trusted. `path.relative` answering with a
+     * leading `..` (or an absolute path, on a different device) is the only
+     * reliable "outside this directory" test; a `startsWith` on the string
+     * accepts `/app/state/uploads-elsewhere`.
+     */
+    const filePath = path.resolve(stored.path);
+    const relative = path.relative(config.uploadsDir, filePath);
+    if (
+      !relative ||
+      relative.startsWith("..") ||
+      path.isAbsolute(relative) ||
+      !fs.existsSync(filePath)
+    ) {
+      return res.status(404).end();
+    }
+
+    return res.sendFile(filePath, {
+      headers: {
+        // A queued upload can still be edited or replaced, and it is deleted
+        // the moment it is sent, so it is not cacheable the way a gallery item
+        // is. `no-store` keeps a stale thumbnail out of the details dialog.
+        "Cache-Control": "private, no-store",
+        // Rendered in this origin only for a previewable message type holding
+        // an inert file; everything else downloads. `nosniff` (helmet,
+        // app-wide) stops the browser second-guessing the rest.
+        "Content-Disposition": jobDisposition(stored.type, filePath),
+      },
+    });
+  } catch (error) {
+    logger.warn({ err: error }, "Failed to serve queued media");
     return res.status(404).end();
   }
 });

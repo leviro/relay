@@ -6,7 +6,11 @@ import {
   CLICKABLE_ROW_CLASS,
   rowClickProps,
 } from "../components/DetailsModal.jsx";
-import { JobActionMenu, useJobActions } from "../components/JobActions.jsx";
+import {
+  JobActionMenu,
+  JobDetailActions,
+  useJobActions,
+} from "../components/JobActions.jsx";
 import JobDetails from "../components/JobDetails.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import { api } from "../lib/api.js";
@@ -316,7 +320,19 @@ export default function Queue() {
 
         {dialogs}
 
-        <JobDetails modalRef={detailsModal} job={details} />
+        <JobDetails
+          modalRef={detailsModal}
+          job={details}
+          actions={
+            details && (
+              <JobDetailActions
+                job={details}
+                handlers={handlers(details)}
+                onDone={() => detailsModal.current?.close()}
+              />
+            )
+          }
+        />
       </div>
     </DashboardLayout>
   );

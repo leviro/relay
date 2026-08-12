@@ -349,7 +349,14 @@ export default function Dashboard() {
                         </span>
                       )}
                     </td>
-                    <td className="text-sm">
+                    {/* `whitespace-nowrap`: "13 Aug 2026, 06:25 AM" is one
+                        fact and reads as one line. Left to wrap, a phone-width
+                        column broke it over four — the day, the month, the
+                        year and the time each on their own row — which looks
+                        like four values and is unreadable at a glance. The
+                        table already scrolls (`DataTable` wraps it in
+                        `overflow-x-auto`), so the space comes from there. */}
+                    <td className="whitespace-nowrap text-sm">
                       {formatDateTime(job.schedule_at)}
                     </td>
                   </tr>

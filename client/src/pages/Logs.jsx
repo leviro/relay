@@ -858,6 +858,7 @@ export default function Logs() {
             <p className="text-base-content/60 mt-1">{t("logs.subtitle")}</p>
           </div>
           <ScrollTabs
+            variant="segmented"
             ariaLabel={t("nav.logs")}
             value={tab}
             onChange={setTab}
