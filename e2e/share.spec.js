@@ -160,7 +160,6 @@ test.describe("the share target", () => {
   });
 
   test("the server's own leg explains rather than accepting the files", async ({
-    page,
     context,
   }) => {
     // The fallback, forced by asking the server directly with no worker in the

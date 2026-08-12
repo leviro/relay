@@ -113,7 +113,7 @@ class FakeTelegramClient {
     if (handler) return handler(request);
     return {};
   }
-  async signInWithPassword(credentials, { password }) {
+  async signInWithPassword(_credentials, { password }) {
     this.passwordUsed = await password();
     if (behaviour.passwordFails) {
       const error = new Error("PASSWORD_HASH_INVALID");

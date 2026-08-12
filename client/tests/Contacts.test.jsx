@@ -1,4 +1,3 @@
-import { jest } from "@jest/globals";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fail, mockPageBoundaries, ok, routeApi } from "./pageHarness.jsx";
