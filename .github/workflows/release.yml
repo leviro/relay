@@ -65,7 +65,7 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # Every tag, not just this one. The `latest` decision below compares
           # this release against the others, and a shallow clone has none of
