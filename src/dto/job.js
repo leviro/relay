@@ -6,6 +6,7 @@
  * `messageKey` — the UI only needs to know whether one exists — or `__v`.
  */
 
+import { allowedTypesFor } from "../lib/editableTypes.js";
 import { revisionCapabilities } from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
@@ -71,6 +72,31 @@ export const JOB_SUMMARY_PROJECTION = projection(JOB_SUMMARY_FIELDS);
  * @param {{recipientName?: string|null, recipientPhone?: string|null}} [extra]
  * @returns {object|null}
  */
+/**
+ * The revision verdict, plus what the message could be turned into.
+ *
+ * A queued message has not been sent, so its *kind* can change as freely as
+ * its words — and the dialog needs to know which kinds, because the answer
+ * depends on the destination it is already addressed to. A delivered one
+ * cannot: WhatsApp's edit replaces the body text of a message on someone's
+ * phone, and there is no operation that turns a delivered photo into a video.
+ *
+ * Computed here for the same reason the windows are: the row offers exactly
+ * what the endpoint would accept, rather than the client keeping a second copy
+ * of the rules that drifts.
+ *
+ * @param {object} capabilities from `revisionCapabilities`
+ * @param {object} doc the lean document
+ * @param {"whatsapp"|"telegram"} platform
+ */
+function withRetype(capabilities, doc, platform) {
+  return {
+    ...capabilities,
+    canRetype: capabilities.queued,
+    allowedTypes: capabilities.queued ? allowedTypesFor(doc, platform) : [],
+  };
+}
+
 export function toJobDto(doc, extra = {}) {
   if (!doc) return null;
 
@@ -131,7 +157,7 @@ export function toJobDto(doc, extra = {}) {
     // Computed here rather than in the client so the row offers exactly what
     // the server would accept. Both windows are wall-clock, so a row that has
     // been on screen a while can go stale — the endpoint re-checks.
-    revision: revisionCapabilities(doc),
+    revision: withRetype(revisionCapabilities(doc), doc, "whatsapp"),
     statusDeleted: Boolean(doc.statusDeleted),
     status_deleted: Boolean(doc.statusDeleted),
     statusDeletedAt: iso(doc.statusDeletedAt),

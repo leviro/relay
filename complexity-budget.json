@@ -104,8 +104,8 @@
     "branches": 77
   },
   "src/controllers/dashboardController.js": {
-    "lines": 1037,
-    "branches": 150
+    "lines": 1091,
+    "branches": 169
   },
   "src/controllers/telegramController.js": {
     "lines": 487,
@@ -116,8 +116,8 @@
     "branches": 47
   },
   "src/dto/job.js": {
-    "lines": 305,
-    "branches": 61
+    "lines": 313,
+    "branches": 62
   },
   "src/services/backups.js": {
     "lines": 422,
@@ -126,6 +126,10 @@
   "src/services/campaign.js": {
     "lines": 394,
     "branches": 53
+  },
+  "src/services/messageRevisions.js": {
+    "lines": 328,
+    "branches": 71
   },
   "src/services/queue.js": {
     "lines": 693,
