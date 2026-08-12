@@ -112,6 +112,14 @@ export default defineConfig({
     // as "login is broken".
     reuseExistingServer: false,
     timeout: 120_000,
+    // Playwright SIGKILLs the server's process group by default, and a
+    // SIGKILLed process runs no `exit` handler — so `scripts/e2e-server.mjs`
+    // never got to remove the temporary `DATA_ROOT` it had created, and every
+    // run left one behind in `/tmp` holding whatever the upload specs wrote.
+    // Twenty-eight of them had accumulated before anyone looked. It shuts down
+    // in well under a second; the timeout is only there so a hung server still
+    // gets killed rather than hanging the run.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
     stdout: "pipe",
     stderr: "pipe",
     env: {
