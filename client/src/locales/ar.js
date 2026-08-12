@@ -953,6 +953,7 @@ export default {
   contacts: {
     detailsTitle: "تفاصيل جهة الاتصال",
     copyChannelId: "نسخ معرّف القناة كاملًا",
+    copyInviteLink: "نسخ رابط الدعوة",
     idCopied: "تم نسخ معرّف القناة!",
     all: "كل جهات الاتصال",
     add: "إضافة جهة اتصال",
@@ -1026,6 +1027,7 @@ export default {
     currentMembers: "الأعضاء الحاليون",
     noMembers: "لا يوجد أعضاء بعد",
     closeMembers: "إغلاق أعضاء المجموعة",
+    removeMember: "إزالة {{name}} من هذه المجموعة",
     memberAdded: "تمت إضافة العضو",
     memberAddFailed: "تعذّرت إضافة العضو",
     memberRemoved: "تمت إزالة العضو",

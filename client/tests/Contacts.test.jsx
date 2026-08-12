@@ -54,7 +54,14 @@ function stubApi(overrides = []) {
     ...overrides,
     ["/contacts/validate", () => ok({ queued: true })],
     ["/contacts/upload", () => ok({ imported: 0, duplicates: 0, errors: [] })],
-    ["/contacts/groups", () => ok({ group: { _id: "g2", name: "New" } })],
+    // The shape `createGroup` actually returns: `{success, data: <group DTO>}`,
+    // so `data.data` is the group itself. The old fixture wrapped it in
+    // `{group: …}`, which appended a row with no id to the sidebar — invisible
+    // because the test below was silently skipping.
+    [
+      "/contacts/groups",
+      () => ok({ id: "g2", name: "Colleagues", member_count: 0 }),
+    ],
     ["/contacts", () => ok({})],
   ]);
 }
@@ -541,9 +548,11 @@ describe("groups", () => {
     const user = userEvent.setup();
     await renderContacts();
 
-    const add = screen.queryByRole("button", { name: /new group|add group/i });
-    if (!add) return;
-    await user.click(add);
+    // Not `queryByRole` with an early return: the "+" button had no accessible
+    // name, so this test found nothing and passed without exercising a single
+    // line of the create flow. `getByRole` fails instead, which is what a
+    // missing button should do.
+    await user.click(screen.getByRole("button", { name: /new group/i }));
 
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByRole("textbox"), "Colleagues");
@@ -556,6 +565,9 @@ describe("groups", () => {
         name: "Colleagues",
       });
     });
+    // The server's group, not the typed name: the id it assigns is what the
+    // member-management dialog and the list filter both address it by.
+    expect(await screen.findByText("Colleagues")).toBeInTheDocument();
   });
 });
 

@@ -100,7 +100,7 @@ export async function revokeSessions(userId) {
   const updated = await AdminUser.findByIdAndUpdate(
     userId,
     { $inc: { sessionVersion: 1 } },
-    { new: true, projection: { sessionVersion: 1 } },
+    { returnDocument: "after", projection: { sessionVersion: 1 } },
   ).lean();
   invalidateSessionVersion(userId);
   return Number(updated?.sessionVersion) || 0;

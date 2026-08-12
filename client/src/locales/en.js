@@ -898,6 +898,7 @@ export default {
   contacts: {
     detailsTitle: "Contact details",
     copyChannelId: "Copy the full channel ID",
+    copyInviteLink: "Copy the invite link",
     idCopied: "Channel ID copied!",
     all: "All Contacts",
     add: "Add Contact",
@@ -964,6 +965,7 @@ export default {
     currentMembers: "Current Members",
     noMembers: "No members yet",
     closeMembers: "Close group members",
+    removeMember: "Remove {{name}} from this group",
     memberAdded: "Member added",
     memberAddFailed: "Failed to add member",
     memberRemoved: "Member removed",

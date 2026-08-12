@@ -12,11 +12,11 @@
     "branches": 38
   },
   "client/src/locales/ar.js": {
-    "lines": 2176,
+    "lines": 2178,
     "branches": 0
   },
   "client/src/locales/en.js": {
-    "lines": 1970,
+    "lines": 1972,
     "branches": 0
   },
   "client/src/pages/ApiAccess.jsx": {
@@ -35,17 +35,13 @@
     "lines": 957,
     "branches": 79
   },
-  "client/src/pages/Compose.jsx": {
-    "lines": 1779,
-    "branches": 163
-  },
   "client/src/pages/ConnectionProxy.jsx": {
     "lines": 323,
     "branches": 32
   },
   "client/src/pages/Contacts.jsx": {
-    "lines": 1571,
-    "branches": 104
+    "lines": 398,
+    "branches": 26
   },
   "client/src/pages/Dashboard.jsx": {
     "lines": 346,
