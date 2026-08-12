@@ -635,6 +635,8 @@ export default {
     group: "مجموعة",
     contact: "جهة اتصال",
     recurringOccurrence: "تكرار ضمن جدول متكرر",
+    openMessage: "فتح الرسالة المُوجَّهة إلى {recipient}",
+    jobUnavailable: "لم تعد هذه الرسالة موجودة في قائمة الإرسال.",
     dayEmpty: "لا توجد رسائل مجدولة في هذا اليوم",
     dayEmptyHint: "اختر تاريخًا آخر أو أنشئ جدولًا جديدًا.",
     manageSchedules: "إدارة الجداول",
@@ -1618,6 +1620,8 @@ export default {
       other: "{count} رسالة",
     },
     refreshData: "تحديث البيانات",
+    refreshDataHint:
+      "يقرأ جهات الاتصال والمجموعات والقنوات من WhatsApp من جديد. لا تُرسَل أي رسالة ويبقى الاتصال قائمًا.",
     refreshed: "تم تحديث البيانات: {contacts} جهة اتصال، {groups} مجموعة",
     qrCode: "رمز QR",
     qrAlt: "رمز QR الخاص بـWhatsApp",
@@ -1628,6 +1632,7 @@ export default {
     connectingHint: "يُرجى الانتظار ريثما يتم إنشاء الاتصال",
     noSession: "لا توجد جلسة نشطة",
     noSessionHint: "اضغط \u201Cاتصال\u201D لبدء جلسة جديدة",
+    logoutHint: "يفصل هذا الجهاز عن الحساب. ستحتاج إلى مسح رمز QR للعودة.",
     logoutTitle: "تسجيل الخروج من WhatsApp؟",
     logoutBody:
       "ستُزال جلسة WhatsApp الحالية، وستحتاج إلى مسح رمز QR جديد لإعادة الاتصال.",

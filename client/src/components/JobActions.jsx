@@ -498,4 +498,122 @@ export function JobActionMenu({ job, handlers }) {
   );
 }
 
+/**
+ * The same verbs as buttons, for the details dialog.
+ *
+ * A dropdown is right in a table row, where a column of menus would be most of
+ * the table. It is wrong in a dialog the operator opened *to act on this one
+ * message*: burying cancel behind a second click there is a menu guarding a
+ * menu. Same handlers, same `revision` verdict from the server, different
+ * shape.
+ *
+ * The calendar is why this exists at all — its day cards have no row menu, so
+ * before this a scheduled message could be read from the calendar and changed
+ * only somewhere else.
+ *
+ * @param {object} props
+ * @param {object} props.job a job DTO
+ * @param {object} props.handlers from {@link useJobActions}'s `handlers(job)`
+ * @param {() => void} [props.onDone] close the dialog before the verb runs —
+ *   every one of these opens a confirmation or an editor of its own, and two
+ *   stacked dialogs is one too many
+ */
+export function JobDetailActions({ job, handlers, onDone }) {
+  const { t } = useTranslation();
+  const revision = job?.revision || {};
+  const queued = ["pending", "scheduled"].includes(job?.status);
+  const run = (action) => () => {
+    onDone?.();
+    action();
+  };
+
+  if (!job || job.campaign) return null;
+
+  const buttons = [];
+  if (queued) {
+    buttons.push(
+      <button
+        key="reschedule"
+        type="button"
+        className="btn btn-sm btn-outline gap-2"
+        onClick={run(handlers.onReschedule)}
+      >
+        <i className="fa-solid fa-calendar-pen text-info" />
+        {t("queue.reschedule")}
+      </button>,
+    );
+  }
+  if (revision.canEdit) {
+    buttons.push(
+      <button
+        key="edit"
+        type="button"
+        className="btn btn-sm btn-outline gap-2"
+        onClick={run(handlers.onEdit)}
+      >
+        <i className="fa-solid fa-pen text-primary" />
+        {revision.queued ? t("queue.editBeforeSending") : t("queue.editSent")}
+      </button>,
+    );
+  }
+  if (revision.canRevoke) {
+    buttons.push(
+      <button
+        key="revoke"
+        type="button"
+        className="btn btn-sm btn-outline btn-warning gap-2"
+        onClick={run(handlers.onRevoke)}
+      >
+        <i className="fa-solid fa-rotate-left" />
+        {t("queue.revoke")}
+      </button>,
+    );
+  }
+  if (queued) {
+    buttons.push(
+      <button
+        key="cancel"
+        type="button"
+        className="btn btn-sm btn-outline btn-warning gap-2"
+        onClick={run(handlers.onCancel)}
+      >
+        <i className="fa-solid fa-ban" />
+        {t("common.cancel")}
+      </button>,
+    );
+  }
+  if (handlers.showStatusDelete) {
+    buttons.push(
+      <button
+        key="status"
+        type="button"
+        className="btn btn-sm btn-outline btn-warning gap-2"
+        onClick={run(handlers.onStatusDelete)}
+      >
+        <i className="fa-solid fa-eye-slash" />
+        {t("queue.deleteStatus")}
+      </button>,
+    );
+  }
+  if (handlers.onDelete) {
+    buttons.push(
+      <button
+        key="delete"
+        type="button"
+        className="btn btn-sm btn-outline btn-error gap-2"
+        onClick={run(handlers.onDelete)}
+      >
+        <i className="fa-solid fa-trash" />
+        {t("common.delete")}
+      </button>,
+    );
+  }
+
+  if (buttons.length === 0) return null;
+  // `me-auto`: the verbs sit at the start of the action row and Close stays
+  // where it always is, at the end — so the destructive one is never where the
+  // dismissive one was a moment ago.
+  return <div className="me-auto flex flex-wrap gap-2">{buttons}</div>;
+}
+
 export default useJobActions;

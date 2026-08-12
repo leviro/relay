@@ -146,6 +146,68 @@ export async function getJob(jobId) {
 }
 
 /**
+ * One job by id, from whichever platform holds it, shaped like a queue row.
+ *
+ * The list views hand a whole DTO to the details dialog and the action menu
+ * because they already have one. The calendar does not: its events are a
+ * summary projection built for drawing a month, so a card there could show a
+ * time and a name and nothing else — no id to copy, no error text, and none of
+ * the verbs the same message accepts one screen over. This is the read that
+ * closes that gap, and it resolves the recipient's name exactly as `getJobs`
+ * does so the dialog says the same thing on both routes.
+ *
+ * @param {string} jobId
+ * @returns {Promise<object|null>} a job DTO, or null when nothing holds that id
+ */
+export async function getUnifiedJob(jobId) {
+  if (!jobId) return null;
+
+  const doc = await MessageQueue.findOne({ jobId }, JOB_PROJECTION).lean();
+  if (doc) {
+    const names = await getRecipientNameMap([doc.jid]);
+    return toJobDto(doc, {
+      recipientName: names.get(doc.jid) ?? null,
+      recipientPhone: recipientPhone(doc.jid),
+    });
+  }
+
+  // Telegram second, and only on a miss: the two collections mint their ids
+  // from the same generator, so a hit in the first is the answer.
+  const telegram = await TelegramMessage.findOne(
+    { jobId },
+    TELEGRAM_MESSAGE_PROJECTION,
+  ).lean();
+  return telegram ? toTelegramJobDtoList([telegram])[0] : null;
+}
+
+/**
+ * The file a queued message is going to send, or null.
+ *
+ * A path, not a DTO: the caller is the media route, which streams the bytes
+ * and needs nothing else. Kept here rather than in the route so the two
+ * collections stay behind this service.
+ *
+ * @param {string} jobId
+ * @returns {Promise<string|null>} the stored path, unvalidated — the caller
+ *   confirms it is still inside the uploads directory before opening it
+ */
+export async function getJobMediaPath(jobId) {
+  if (!jobId) return null;
+
+  const wa = await MessageQueue.findOne(
+    { jobId },
+    { mediaPath: 1, mediaPaths: 1 },
+  ).lean();
+  if (wa) return wa.mediaPath || wa.mediaPaths?.[0] || null;
+
+  const telegram = await TelegramMessage.findOne(
+    { jobId },
+    { mediaPath: 1 },
+  ).lean();
+  return telegram?.mediaPath || null;
+}
+
+/**
  * Internal read that keeps the fields a DTO deliberately drops (the raw
  * WhatsApp `messageKey`), for callers that act on the job rather than render
  * it.

@@ -24,18 +24,22 @@ const VIEWABLE_TYPES = { image: "image", album: "image", video: "video" };
 
 /**
  * The details dialog for one queued/sent message, shared by every surface
- * that lists jobs (Queue, Scheduled, the dashboard's upcoming table) — they
- * all render the same job DTO, so they get the same dialog.
+ * that lists jobs (Queue, Scheduled, the calendar, the dashboard's upcoming
+ * table) — they all render the same job DTO, so they get the same dialog.
  *
- * Read-only on purpose: the row's own action menu already offers exactly the
- * verbs this job accepts, and repeating them here would mean repeating the
- * per-row confirmation wiring too.
+ * It used to be read-only, on the reasoning that the row's own action menu
+ * already offered the verbs. That held while every caller was a table. The
+ * calendar is not: its day cards have no row menu, so a message could be read
+ * there and changed only by finding it again on another page. `actions` is the
+ * slot for the verbs, and `JobDetailActions` in `JobActions.jsx` fills it from
+ * the same handlers the row menu uses.
  *
  * @param {object} props
  * @param {import("react").RefObject} props.modalRef
  * @param {object|null} props.job a job DTO, or null before any row was opened
+ * @param {import("react").ReactNode} [props.actions] buttons for the action row
  */
-export default function JobDetails({ modalRef, job }) {
+export default function JobDetails({ modalRef, job, actions }) {
   const { t } = useTranslation();
   const [viewing, setViewing] = useState(null);
   const telegram = job?.platform === "telegram";
@@ -48,12 +52,31 @@ export default function JobDetails({ modalRef, job }) {
   const galleryIds = job?.gallery_item_ids || job?.galleryItemIds || [];
   const viewableKind = VIEWABLE_TYPES[job?.type];
 
+  /**
+   * The media this message will send, when it is not a gallery item.
+   *
+   * Compose writes an upload straight into `uploads/` and stores its path on
+   * the job, so a scheduled photo had a caption, a type of "image" and no way
+   * to see the picture — which is the one thing worth checking before it goes
+   * out to a channel. Preferred *after* the gallery ids because those outlive
+   * the send: the queue deletes a message's own upload once it is delivered,
+   * so this URL only answers while the message is still waiting.
+   */
+  const queuedMedia =
+    galleryIds.length === 0 &&
+    viewableKind &&
+    (job?.media_path || job?.mediaPath) &&
+    ["pending", "scheduled", "processing", "failed"].includes(job?.status)
+      ? `/api/media/job/${encodeURIComponent(job.job_id)}/file`
+      : null;
+
   return (
     <>
       <DetailsDialog
         modalRef={modalRef}
         title={t("details.messageTitle")}
         icon="fa-envelope-open-text"
+        actions={actions}
       >
         {job && (
           <>
@@ -74,6 +97,36 @@ export default function JobDetails({ modalRef, job }) {
                 {t(`jobStatus.${job.status}`, { defaultValue: job.status })}
               </span>
             </p>
+
+            {/* The upload this message is still holding. Only ever one, and
+                only while it is queued — see `queuedMedia` above. */}
+            {queuedMedia && (
+              <button
+                type="button"
+                className="relative size-20 overflow-hidden rounded-lg border border-base-300 transition hover:border-primary"
+                onClick={() =>
+                  setViewing({
+                    type: viewableKind,
+                    src: queuedMedia,
+                    title: job.caption || job.text || "",
+                  })
+                }
+                title={t("details.viewMedia")}
+              >
+                {viewableKind === "image" ? (
+                  <img
+                    src={queuedMedia}
+                    alt={t("details.viewMedia")}
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center bg-base-200">
+                    <i className="fa-solid fa-circle-play text-2xl" />
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* The media as it was actually sent — but only when it came from
                 the gallery. Everything else is deleted once the message is

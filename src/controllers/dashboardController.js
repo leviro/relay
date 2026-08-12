@@ -64,6 +64,7 @@ import {
   cancelJob,
   deleteJob,
   getJobRecord,
+  getUnifiedJob,
   getUnifiedJobs,
   getUnifiedQueueStats,
   markStatusDeleted,
@@ -1042,6 +1043,25 @@ export async function showQueue(req, res) {
 }
 
 /**
+ * GET /queue/:jobId - One job, for a surface that only has its id
+ *
+ * The calendar is the caller: its events are a summary projection built for
+ * drawing a month, so acting on one meant leaving the page. Declared before
+ * the mutating `/queue/:jobId` routes for no reason other than reading order —
+ * Express matches by method, not by declaration order, for these.
+ */
+export async function handleGetJob(req, res) {
+  try {
+    const job = await getUnifiedJob(req.params.jobId);
+    if (!job) return sendError(res, "Job not found", 404);
+    return sendSuccess(res, { job });
+  } catch (error) {
+    logger.error({ err: error }, "Get job error");
+    return sendError(res, error, 500);
+  }
+}
+
+/**
  * POST /queue/:jobId/cancel - Cancel a job
  */
 export async function handleCancelJob(req, res) {
@@ -1417,6 +1437,7 @@ export default {
   validateRecipient,
   getRecipientPreviewProfile,
   showQueue,
+  handleGetJob,
   handleCancelJob,
   handleDeleteJob,
   handleDeleteStatus,

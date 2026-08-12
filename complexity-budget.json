@@ -4,19 +4,19 @@
     "branches": 40
   },
   "client/src/components/JobActions.jsx": {
-    "lines": 420,
-    "branches": 48
+    "lines": 511,
+    "branches": 59
   },
   "client/src/components/TelegramConnection.jsx": {
     "lines": 405,
     "branches": 38
   },
   "client/src/locales/ar.js": {
-    "lines": 2178,
+    "lines": 2183,
     "branches": 0
   },
   "client/src/locales/en.js": {
-    "lines": 1972,
+    "lines": 1977,
     "branches": 0
   },
   "client/src/pages/ApiAccess.jsx": {
@@ -28,8 +28,8 @@
     "branches": 80
   },
   "client/src/pages/Calendar.jsx": {
-    "lines": 574,
-    "branches": 38
+    "lines": 486,
+    "branches": 34
   },
   "client/src/pages/Campaign.jsx": {
     "lines": 957,
@@ -44,7 +44,7 @@
     "branches": 26
   },
   "client/src/pages/Dashboard.jsx": {
-    "lines": 346,
+    "lines": 347,
     "branches": 40
   },
   "client/src/pages/Gallery.jsx": {
@@ -60,11 +60,11 @@
     "branches": 66
   },
   "client/src/pages/Queue.jsx": {
-    "lines": 425,
-    "branches": 35
+    "lines": 441,
+    "branches": 36
   },
   "client/src/pages/Session.jsx": {
-    "lines": 425,
+    "lines": 444,
     "branches": 47
   },
   "client/src/pages/Settings.jsx": {
@@ -104,8 +104,8 @@
     "branches": 77
   },
   "src/controllers/dashboardController.js": {
-    "lines": 1025,
-    "branches": 148
+    "lines": 1037,
+    "branches": 150
   },
   "src/controllers/telegramController.js": {
     "lines": 487,
@@ -128,8 +128,8 @@
     "branches": 53
   },
   "src/services/queue.js": {
-    "lines": 659,
-    "branches": 98
+    "lines": 688,
+    "branches": 107
   },
   "src/services/telegramUserClient.js": {
     "lines": 437,

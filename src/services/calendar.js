@@ -59,6 +59,12 @@ function projectedCalendarJobs(jobs, now = new Date()) {
         ...job,
         _id: null,
         jobId: `${key}:occurrence:${scheduleAt.toISOString()}`,
+        // The row this occurrence was computed *from*. The synthetic id above
+        // exists so FullCalendar can tell two dots apart and addresses nothing
+        // — a card offering "cancel" against it would fail with "job not
+        // found", and the operator's actual intent (cancel the series) is
+        // served by the one real job the series has.
+        sourceJobId: job.jobId,
         scheduleAt,
         status: "scheduled",
         projected: true,
@@ -97,6 +103,9 @@ function toCalendarEvent(job, recipientNames) {
     extendedProps: {
       platform: "whatsapp",
       jobId: job.jobId,
+      // Equal to `jobId` for a real row; for a projected occurrence it is the
+      // series' own job, which is the thing any action addresses.
+      sourceJobId: job.sourceJobId || job.jobId,
       status: job.status,
       recurrence: job.recurrence || null,
       projected: Boolean(job.projected),
@@ -140,6 +149,10 @@ function toTelegramCalendarEvent(doc, chatKinds) {
     extendedProps: {
       platform: "telegram",
       jobId: doc.jobId,
+      // Telegram has no recurrence, so nothing here is ever projected and the
+      // two ids are always the same one. Sent anyway, so the client needs no
+      // per-platform branch to find the job an action addresses.
+      sourceJobId: doc.jobId,
       status: doc.status,
       recurrence: null,
       projected: false,

@@ -3,7 +3,11 @@ import { Link } from "react-router-dom";
 
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import { rowClickProps } from "../components/DetailsModal.jsx";
-import { JobActionMenu, useJobActions } from "../components/JobActions.jsx";
+import {
+  JobActionMenu,
+  JobDetailActions,
+  useJobActions,
+} from "../components/JobActions.jsx";
 import JobDetails from "../components/JobDetails.jsx";
 import { apiJson } from "../lib/api.js";
 import {
@@ -239,7 +243,7 @@ export default function Scheduled() {
                             </div>
                             <div className="flex w-full shrink-0 items-start justify-between gap-2 text-start sm:w-auto sm:justify-end sm:text-end">
                               <div>
-                                <p className="flex items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
+                                <p className="flex items-center justify-start gap-2 whitespace-nowrap text-sm font-semibold sm:justify-end">
                                   <i className="fa-solid fa-clock text-warning" />
                                   {formatDateTime(job.schedule_at)}
                                 </p>
@@ -303,7 +307,19 @@ export default function Scheduled() {
 
         {dialogs}
 
-        <JobDetails modalRef={detailsModal} job={details} />
+        <JobDetails
+          modalRef={detailsModal}
+          job={details}
+          actions={
+            details && (
+              <JobDetailActions
+                job={details}
+                handlers={handlers(details)}
+                onDone={() => detailsModal.current?.close()}
+              />
+            )
+          }
+        />
       </div>
     </DashboardLayout>
   );

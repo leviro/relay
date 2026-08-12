@@ -153,10 +153,42 @@ export default function Session() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
           <div className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
             <div className="card-body">
-              <h2 className="card-title gap-2">
-                <i className="fa-solid fa-signal text-info" />
-                {t("session.connectionStatus")}
-              </h2>
+              {/* Sign out is a small icon at the top of the card, not a wide
+                  red button in the action row.
+                  It ends the WhatsApp pairing: the operator scans a QR again
+                  to get back, and every scheduled send waits until they do.
+                  That is a rare, deliberate act, and it was sitting at the
+                  same size and in the same row as "reconnect" and "refresh",
+                  which are routine and safe — three buttons of equal weight,
+                  one of which costs a phone and five minutes. Its label lives
+                  in the tooltip and the accessible name; the icon carries it
+                  visually, the way a destructive control usually is. */}
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="card-title gap-2">
+                  <i className="fa-solid fa-signal text-info" />
+                  {t("session.connectionStatus")}
+                </h2>
+                {state.status === "connected" && (
+                  <div
+                    className="tooltip tooltip-left"
+                    data-tip={t("session.logoutHint")}
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm btn-circle text-error"
+                      onClick={logout}
+                      disabled={loading}
+                      aria-label={t("nav.logout")}
+                    >
+                      {loading ? (
+                        <span className="loading loading-spinner loading-xs" />
+                      ) : (
+                        <i className="fa-solid fa-right-from-bracket" />
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="flex items-center gap-4 mt-4">
                 <div
                   className={`badge badge-lg gap-2 ${statusBadgeClass(state.status)}`}
@@ -304,11 +336,19 @@ export default function Session() {
                   )}
                 </>
               )}
-              <div className="card-actions justify-end mt-6">
+              {/* The two routine actions, each saying what it does under its
+                  own name. They were a pair of identical ghost buttons with
+                  two near-identical circular-arrow icons, next to a red
+                  "Sign out" — so the safe pair looked incidental and the
+                  destructive one looked like the primary action. Now: one
+                  outlined button each, distinct icons (a plug being re-seated
+                  for the connection, a downward sync for the data), and a line
+                  under each saying what it costs. */}
+              <div className="mt-6 grid gap-3 sm:grid-cols-2">
                 {["disconnected", "logged_out"].includes(state.status) && (
                   <button
                     type="button"
-                    className="btn btn-primary gap-2"
+                    className="btn btn-primary gap-2 sm:col-span-2"
                     onClick={() =>
                       perform("/session/connect", t("session.connectFailed"))
                     }
@@ -324,49 +364,46 @@ export default function Session() {
                     )}
                   </button>
                 )}
-                {state.status === "connected" && (
-                  <button
-                    type="button"
-                    className="btn btn-error gap-2"
-                    onClick={logout}
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <span className="loading loading-spinner" />
-                    ) : (
-                      <>
-                        <i className="fa-solid fa-right-from-bracket" />
-                        {t("nav.logout")}
-                      </>
-                    )}
-                  </button>
-                )}
+
                 {/* Keeps the pairing — no QR afterwards. This is how a changed
                     connection setting (a new proxy) reaches a live session,
                     since Connect is a no-op while connected. */}
-                <button
-                  type="button"
-                  className="btn btn-ghost gap-2"
-                  onClick={() =>
-                    perform("/session/reconnect", t("session.reconnectFailed"))
-                  }
-                  disabled={loading || state.status === "logged_out"}
-                  title={t("session.reconnectHint")}
-                >
-                  <i className="fa-solid fa-rotate" />
-                  {t("session.reconnect")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost gap-2"
-                  onClick={() =>
-                    perform("/session/refresh", t("session.refreshFailed"))
-                  }
-                  disabled={loading || state.status !== "connected"}
-                >
-                  <i className="fa-solid fa-arrows-rotate" />
-                  {t("session.refreshData")}
-                </button>
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-outline w-full justify-start gap-3"
+                    onClick={() =>
+                      perform(
+                        "/session/reconnect",
+                        t("session.reconnectFailed"),
+                      )
+                    }
+                    disabled={loading || state.status === "logged_out"}
+                  >
+                    <i className="fa-solid fa-plug-circle-bolt text-info" />
+                    <span className="truncate">{t("session.reconnect")}</span>
+                  </button>
+                  <p className="px-1 text-xs text-base-content/55">
+                    {t("session.reconnectHint")}
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-outline w-full justify-start gap-3"
+                    onClick={() =>
+                      perform("/session/refresh", t("session.refreshFailed"))
+                    }
+                    disabled={loading || state.status !== "connected"}
+                  >
+                    <i className="fa-solid fa-cloud-arrow-down text-primary" />
+                    <span className="truncate">{t("session.refreshData")}</span>
+                  </button>
+                  <p className="px-1 text-xs text-base-content/55">
+                    {t("session.refreshDataHint")}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
