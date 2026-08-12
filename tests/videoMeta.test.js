@@ -76,7 +76,12 @@ describe("parseMp4", () => {
   test("picks the video track over the audio one", () => {
     // An audio track's tkhd carries zeroes, so the larger area wins without
     // needing to inspect the codec.
-    const meta = parseMp4(videoFile(1000, 1000, [[0, 0], [640, 480]]));
+    const meta = parseMp4(
+      videoFile(1000, 1000, [
+        [0, 0],
+        [640, 480],
+      ]),
+    );
     expect(meta).toMatchObject({ width: 640, height: 480 });
   });
 

@@ -10,17 +10,13 @@ import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import {
   LABEL_PROJECTION,
-  TELEGRAM_USER_CHAT_PROJECTION,
   toLabelDtoList,
   toRecipientProfileDto,
-  toTelegramUserChatDtoList,
   toUserDto,
 } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
-import { UNSUPPORTED_TYPES_BY_CHAT_KIND, waChatKind } from "../lib/chatKind.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
-import { cleanupFiles } from "../lib/fileCleanup.js";
 import {
   INTERACTIVE_TYPES,
   interactivePreviewText,
@@ -41,10 +37,17 @@ import {
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { updateSettings } from "../models/Settings.js";
-import { TelegramUserChat } from "../models/TelegramUserChat.js";
 import { getTelegramUserSession } from "../models/TelegramUserSession.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
 import apiTokens from "../services/apiTokens.js";
+import {
+  contentRefusal,
+  isTrue,
+  planDestinations,
+  recurrenceRefusal,
+  telegramRefusal,
+} from "../services/compose/composePlan.js";
+import { createMediaClaim } from "../services/compose/mediaClaim.js";
 import {
   describeWaProxy,
   encryptProxyUrl,
@@ -67,21 +70,20 @@ import {
 } from "../services/queue.js";
 import { getRecipientProfile } from "../services/recipientProfile.js";
 import {
+  countRecipients,
+  RECIPIENT_KINDS,
+  searchRecipients,
+} from "../services/recipientSearch.js";
+import {
   getScheduledCountByDate,
   getUpcomingScheduled,
   rescheduleMessage,
 } from "../services/scheduler.js";
 import { getConnectionState } from "../services/sessionState.js";
 import { getActiveToken as getActiveTelegramToken } from "../services/telegramApi.js";
-import { listChats as listTelegramChats } from "../services/telegramDirectory.js";
 import { addTelegramMessage } from "../services/telegramMessages.js";
 import * as templatesService from "../services/templates.js";
 import * as validationService from "../services/validation.js";
-import {
-  getChannels,
-  getContacts,
-  getGroups,
-} from "../services/waDirectory.js";
 
 const logger = createLogger("dashboard-controller");
 
@@ -152,74 +154,102 @@ export function showSession(req, res) {
 export async function showCompose(req, res) {
   // Every read here is independent; running them together turns seven
   // sequential round trips into one.
+  //
+  // The four directories are **first pages**, not the directories. This
+  // endpoint used to return every contact, every sendable group, every channel
+  // and every Telegram chat the account had, on every visit to the compose
+  // page, so that the browser could filter them as the operator typed. That is
+  // a query, a sort, a JSON body and a React list all growing with how
+  // successful the account is, and all thrown away as soon as one row is
+  // picked. The picker asks `/compose/recipients` for the rest — see
+  // services/recipientSearch.js — and the counts below are what tells it (and
+  // the operator) that there are more.
   const [
-    allContacts,
-    allGroups,
+    contacts,
+    groups,
     channels,
+    telegramChats,
+    telegramUserChats,
+    counts,
     localContacts,
     contactGroups,
     templates,
     labels,
-    telegramChats,
     telegramToken,
     telegramUserSession,
-    telegramUserChats,
   ] = await Promise.all([
-    getContacts(),
-    getGroups({ sendableOnly: true }),
-    // Filtered in MongoDB — only channels the account can post to are usable
-    // here, and their avatars are fetched separately by URL.
-    getChannels({ sendableOnly: true }),
-    contactsService.getContacts({ limit: 1000 }),
-    contactsService.getGroups(),
-    templatesService.getAllTemplates(),
-    loadLabels(),
-    listTelegramChats({ activeOnly: true }),
-    getActiveTelegramToken(),
+    searchRecipients({ kind: "contact" }),
+    searchRecipients({ kind: "group" }),
+    searchRecipients({ kind: "channel" }),
+    searchRecipients({ kind: "telegram_chat" }).catch(() => ({ options: [] })),
     // The personal account is a second, independent Telegram identity: its
     // dialog list is a different collection from the bot's directory, and a
     // chat id from one is meaningless to the other.
+    searchRecipients({ kind: "telegram_user_chat" }).catch(() => ({
+      options: [],
+    })),
+    countRecipients().catch(() => ({})),
+    contactsService.getContacts({ limit: 100 }),
+    contactsService.getGroups(),
+    templatesService.getAllTemplates(),
+    loadLabels(),
+    getActiveTelegramToken(),
     getTelegramUserSession().catch(() => null),
-    TelegramUserChat.find({}, TELEGRAM_USER_CHAT_PROJECTION)
-      .sort({ title: 1 })
-      .lean()
-      .catch(() => []),
   ]);
 
   const state = getConnectionState();
-
-  // Exclude the WhatsApp system account and unnamed entries, which can't be
-  // meaningfully picked from a dropdown.
-  const contacts = allContacts.filter((contact) => {
-    const jid = contact.jid || "";
-    if (jid === "0@s.whatsapp.net") return false;
-    if (!contact.name && !contact.notify) return false;
-    return true;
-  });
-
-  // Already filtered in MongoDB by `sendableOnly` — kept as a name so the
-  // response shape below is unchanged.
-  const groups = allGroups;
 
   res.json({
     success: true,
     data: {
       user: toUserDto(req.user),
-      contacts,
-      groups,
-      channels,
+      // Slim picker options — `{value, label, meta}` — rather than the full
+      // directory documents. A picker renders three fields; it was being sent
+      // twelve.
+      contacts: contacts.options,
+      groups: groups.options,
+      channels: channels.options,
+      telegramChats: telegramChats.options,
+      telegramUserChats: telegramUserChats.options,
+      recipientCounts: counts,
       localContacts: localContacts.contacts,
       localContactsTotal: localContacts.total,
       contactGroups,
       templates,
       labels,
       connectionState: state,
-      telegramChats,
       telegramConnected: Boolean(telegramToken),
-      telegramUserChats: toTelegramUserChatDtoList(telegramUserChats),
       telegramPersonalConnected: Boolean(telegramUserSession?.isActive),
     },
   });
+}
+
+/**
+ * GET /compose/recipients — one page of one directory, searched server-side.
+ *
+ * The picker's data source. Bounded by construction: an unknown kind is a 400
+ * rather than a silent empty list, and the page size is capped in the service.
+ */
+export async function searchComposeRecipients(req, res) {
+  try {
+    const { kind, q, cursor, limit, subKind } = req.query;
+    if (!RECIPIENT_KINDS.includes(kind)) {
+      return sendValidationError(res, [
+        `'kind' must be one of: ${RECIPIENT_KINDS.join(", ")}`,
+      ]);
+    }
+    const page = await searchRecipients({
+      kind,
+      query: q,
+      cursor,
+      limit,
+      subKind,
+    });
+    return sendSuccess(res, page);
+  } catch (error) {
+    logger.error({ err: error }, "Recipient search failed");
+    return sendError(res, "Could not search recipients", 500);
+  }
 }
 
 /**
@@ -242,546 +272,454 @@ async function loadLabels() {
 
 /**
  * POST /compose - Send/schedule message
+ *
+ * A coordinator, not a procedure. This was 457 lines at a cyclomatic
+ * complexity of 110, and most of it was not sending anything: it was deciding
+ * which of four routes a request takes, refusing the combinations that cannot
+ * work, and remembering to delete the uploaded files at each of twenty-odd
+ * exits. Those three concerns now live where they can be read on their own —
+ * `compose/composePlan.js` for the decisions and the refusals,
+ * `compose/mediaClaim.js` for the files — and each route is its own function
+ * below.
+ *
+ * The one rule that has to hold across all of it: **a file is deleted unless a
+ * queued job claimed it.** Every path through here either claims or releases.
  */
 export async function handleCompose(req, res) {
-  const uploadedPaths = (req.files || []).map((file) => file.path);
-  // Media the message will actually send: freshly uploaded files plus copies
-  // of any gallery items the user picked. Filled in below.
-  const mediaPaths = [...uploadedPaths];
-  const claimedPaths = new Set();
-  const cleanupUnclaimedUploads = () => {
-    cleanupFiles(mediaPaths.filter((filePath) => !claimedPaths.has(filePath)));
+  const media = createMediaClaim(req.files);
+
+  /** Refuse, and take the uploaded files with it. */
+  const refuse = (message, status) => {
+    media.release();
+    return status
+      ? sendError(res, message, status)
+      : sendValidationError(res, [message]);
   };
 
   try {
-    const {
-      targetType,
-      target,
-      messageType,
-      scheduleAt,
-      recurrence,
-      ptt,
-      delayMinSeconds = 3,
-      delayMaxSeconds = 8,
-      bypassWorkingHours = false,
-      saveToGallery = false,
-      galleryItemIds,
-      interactive,
-      sendPlatforms = "whatsapp",
-      telegramChatId,
-      telegramIdentity = "bot",
-    } = req.body;
-    // Rebound below once the recipient is known, so `{{name}}` is answered
-    // before either destination sees the message.
-    let { text, caption } = req.body;
+    const plan = planDestinations(req.body);
+    const { messageType, recurrence, telegramChatId } = req.body;
 
-    // Telegram is an independent destination picked directly in Compose (its
-    // own chat picker), not derived from the WhatsApp target or any
-    // ChannelLink mirror — so it applies regardless of which WhatsApp target
-    // path (single target, label campaign, local-group campaign) is taken
-    // below, and "telegram only" skips WhatsApp entirely.
-    const wantsTelegram =
-      sendPlatforms === "both" || sendPlatforms === "telegram";
-    const wantsWhatsApp = sendPlatforms !== "telegram";
-    // Which Telegram identity sends: the bot (Bot API) or the connected
-    // personal account (MTProto). They reach different chats, so the choice
-    // has to travel with the job all the way to the worker.
-    const identity = telegramIdentity === "personal" ? "personal" : "bot";
+    const refusal =
+      telegramRefusal({ ...plan, messageType, telegramChatId, recurrence }) ??
+      recurrenceRefusal({ recurrence, route: plan.route });
+    if (refusal) return refuse(refusal);
 
     // "Save to gallery" runs before anything is queued, because the queue
     // deletes a message's media once it has been delivered.
-    if (saveToGallery === "true" || saveToGallery === true) {
-      await saveUploadsToGallery(req);
-    }
+    if (isTrue(req.body.saveToGallery)) await saveUploadsToGallery(req);
+    await materializeGalleryPicks(media, req.body.galleryItemIds);
 
-    // Gallery picks are copied into uploads/ rather than sent from their
-    // original path, so the post-send cleanup removes the copy and leaves the
-    // saved original in place.
-    // Which copy came from which gallery item. The copies are deleted once the
-    // message is delivered, so this map is what lets a delivered job still
-    // point at the original the operator can look at.
-    const galleryItemByPath = new Map();
-    const galleryIds = parseGalleryIds(galleryItemIds);
-    if (galleryIds.length > 0) {
-      const { materializeForSendDetailed } = await import(
-        "../services/gallery.js"
-      );
-      const copies = await materializeForSendDetailed(galleryIds);
-      for (const copy of copies) {
-        galleryItemByPath.set(copy.path, copy.galleryItemId);
-        mediaPaths.push(copy.path);
-      }
-    }
-
-    /** @param {string[]} paths @returns {string[]} the gallery ids among them */
-    const galleryIdsFor = (paths) =>
-      paths.map((file) => galleryItemByPath.get(file)).filter(Boolean);
-
-    if (wantsTelegram && !telegramChatId) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, ["Select a Telegram chat"]);
-    }
-    if (wantsTelegram && identity === "personal" && messageType === "audio") {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        "Voice notes are not supported from the Telegram personal account — send them from the bot",
-      ]);
-    }
-    // Telegram sends polls and keyboards through the Bot API, which the
-    // personal account (MTProto) has no equivalent for.
-    if (
-      wantsTelegram &&
-      identity === "personal" &&
-      INTERACTIVE_TYPES.includes(messageType)
-    ) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        "Polls and interactive buttons can only be sent from the Telegram bot — switch the identity, or send to WhatsApp only",
-      ]);
-    }
-    if (wantsTelegram && messageType === "album") {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        "Albums are not supported for Telegram yet — send to WhatsApp only, or send the images as separate messages",
-      ]);
-    }
-    if (wantsTelegram && recurrence) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        "Recurring schedules are not supported for Telegram sends",
-      ]);
-    }
-
-    // Parsed once, before either destination branch: both the WhatsApp queue
-    // and the Telegram queue store the same canonical payload, and validating
-    // it twice in two places is how the two drift.
-    let interactivePayload = null;
+    // Parsed once, before either destination branch: both queues store the
+    // same canonical payload, and validating it twice is how the two drift.
+    let interactive = null;
     if (INTERACTIVE_TYPES.includes(messageType)) {
       try {
-        interactivePayload = normalizeInteractivePayload(
+        interactive = parseComposeInteractive(
           messageType,
-          typeof interactive === "string"
-            ? JSON.parse(interactive)
-            : interactive,
+          req.body.interactive,
         );
       } catch (error) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, [error.message]);
+        return refuse(error.message);
       }
-      // Telegram's own limits differ from WhatsApp's — a 13-option poll is
-      // fine on one and rejected by the other — so the destination's rules are
-      // checked before anything is queued rather than at send time.
-      if (wantsTelegram) {
-        const verdict = checkTelegramInteractive(
-          messageType,
-          interactivePayload,
-        );
-        if (!verdict.ok) {
-          cleanupUnclaimedUploads();
-          return sendValidationError(res, [verdict.reason]);
-        }
+      if (plan.wantsTelegram) {
+        const verdict = checkTelegramInteractive(messageType, interactive);
+        if (!verdict.ok) return refuse(verdict.reason);
       }
     }
 
-    // Telegram-only: none of the WhatsApp target/campaign logic below applies.
-    if (!wantsWhatsApp) {
-      const supportedTelegramTypes = new Set([
-        "text",
-        "image",
-        "video",
-        "audio",
-        "document",
-        ...INTERACTIVE_TYPES,
-      ]);
-      if (!supportedTelegramTypes.has(messageType)) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, ["Invalid message type"]);
-      }
-      if (!INTERACTIVE_TYPES.includes(messageType)) {
-        if (messageType === "text" && !text) {
-          cleanupUnclaimedUploads();
-          return sendValidationError(res, [
-            "Text is required for text messages",
-          ]);
-        }
-        if (messageType !== "text" && mediaPaths.length === 0) {
-          cleanupUnclaimedUploads();
-          return sendValidationError(res, ["Media file is required"]);
-        }
-      }
+    const context = {
+      req,
+      res,
+      media,
+      plan,
+      interactive,
+      refuse,
+      body: req.body,
+    };
 
-      try {
-        const messages = await sendTelegramForCompose({
-          chatId: telegramChatId,
-          identity,
-          messageType,
-          text,
-          caption,
-          mediaPaths,
-          galleryItemByPath,
-          interactive: interactivePayload,
-          scheduleAt: scheduleAt || null,
-        });
-        for (const filePath of mediaPaths) claimedPaths.add(filePath);
-        logger.info(
-          `Dashboard: ${messages.length} Telegram job(s) created by ${req.user.username}`,
-        );
-        return sendSuccess(
-          res,
-          {
-            type: "telegram",
-            telegramChatId,
-            telegramIdentity: identity,
-            count: messages.length,
-          },
-          scheduleAt
-            ? "Message scheduled successfully"
-            : "Message queued for sending",
-        );
-      } catch (error) {
-        cleanupUnclaimedUploads();
-        logger.error({ err: error }, "Telegram compose error");
-        return sendError(res, error, 500);
-      }
-    }
+    if (plan.route === "telegram") return composeToTelegram(context);
+    if (plan.route === "label") return composeLabelCampaign(context);
+    if (plan.route === "local_group") return composeLocalGroupCampaign(context);
+    return composeToSingleTarget(context);
+  } catch (error) {
+    // A campaign that was created before the failure owns its media; deleting
+    // it here would strand a campaign that is about to send.
+    if (error.mediaPersisted) media.claim();
+    media.release();
+    logger.error({ err: error }, "Compose error");
+    return sendError(res, error, 500);
+  }
+}
 
-    if (
-      recurrence &&
-      (targetType === "label" ||
-        (targetType === "contact_group" &&
-          String(target || "").startsWith("lg_")))
-    ) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        "Recurring campaigns are not supported yet. Use a single recipient, WhatsApp group, channel, or status target.",
-      ]);
-    }
+/**
+ * Copy the picked gallery items into `uploads/`.
+ *
+ * Copies rather than the originals, so the post-send cleanup removes the copy
+ * and leaves the saved original in place.
+ *
+ * @param {import("../services/compose/mediaClaim.js").MediaClaim} media
+ * @param {unknown} galleryItemIds
+ */
+async function materializeGalleryPicks(media, galleryItemIds) {
+  const ids = parseGalleryIds(galleryItemIds);
+  if (ids.length === 0) return;
+  const { materializeForSendDetailed } = await import("../services/gallery.js");
+  for (const copy of await materializeForSendDetailed(ids)) {
+    media.addGalleryCopy(copy.path, copy.galleryItemId);
+  }
+}
 
-    // ============================================================
-    // AUTO-CAMPAIGN: label + local_group → always create a campaign
-    // (ban risk mitigation + progress tracking + random delays)
-    // ============================================================
-    if (targetType === "label") {
-      const { createCampaignFromLabel } = await import(
-        "../services/campaign.js"
-      );
-      const campaign = await createCampaignFromLabel(
-        target,
-        {
-          messageType,
-          text,
-          caption,
-          mediaPaths,
-          ptt: ptt === "true" || ptt === true,
-          delayMinSeconds: parseInt(delayMinSeconds, 10),
-          delayMaxSeconds: parseInt(delayMaxSeconds, 10),
-          scheduledStartTime: scheduleAt || null,
-        },
-        { bypassWorkingHours: bypassWorkingHours === "true" },
-      );
-      for (const filePath of mediaPaths) claimedPaths.add(filePath);
-      const telegramWarning = wantsTelegram
-        ? await sendTelegramSideEffect({
-            chatId: telegramChatId,
-            identity,
-            messageType,
-            text,
-            caption,
-            mediaPaths,
-            galleryItemByPath,
-            scheduleAt: scheduleAt || null,
-          })
-        : null;
-      return sendSuccess(
-        res,
-        {
-          type: "campaign",
-          campaignId: campaign._id.toString(),
-          totalRecipients: campaign.totalRecipients,
-          redirectTo: `/campaign/${campaign._id}`,
-          telegramWarning,
-        },
-        `Campaign created for ${campaign.totalRecipients} label recipients`,
-      );
-    }
+/**
+ * @param {string} messageType
+ * @param {unknown} interactive the raw field, JSON or already parsed
+ * @returns {object} the canonical payload
+ * @throws when it is not a shape this type accepts
+ */
+function parseComposeInteractive(messageType, interactive) {
+  return normalizeInteractivePayload(
+    messageType,
+    typeof interactive === "string" ? JSON.parse(interactive) : interactive,
+  );
+}
 
-    // local_group → also auto-campaign
-    if (
-      targetType === "contact_group" &&
-      String(target || "").startsWith("lg_")
-    ) {
-      const { createCampaignFromLocalGroup } = await import(
-        "../services/campaign.js"
-      );
-      const groupId = parseInt(target.replace("lg_", ""), 10);
-      const members = await contactsService.getGroupContactPhones(groupId);
-      if (members.length === 0) {
-        cleanupUnclaimedUploads();
-        return sendError(res, "Selected group has no members", 400);
-      }
-      const campaign = await createCampaignFromLocalGroup(
-        groupId,
-        members,
-        {
-          messageType,
-          text,
-          caption,
-          mediaPaths,
-          ptt: ptt === "true" || ptt === true,
-          delayMinSeconds: parseInt(delayMinSeconds, 10),
-          delayMaxSeconds: parseInt(delayMaxSeconds, 10),
-          scheduledStartTime: scheduleAt || null,
-        },
-        { bypassWorkingHours: bypassWorkingHours === "true" },
-      );
-      for (const filePath of mediaPaths) claimedPaths.add(filePath);
-      const telegramWarning = wantsTelegram
-        ? await sendTelegramSideEffect({
-            chatId: telegramChatId,
-            identity,
-            messageType,
-            text,
-            caption,
-            mediaPaths,
-            galleryItemByPath,
-            scheduleAt: scheduleAt || null,
-          })
-        : null;
-      return sendSuccess(
-        res,
-        {
-          type: "campaign",
-          campaignId: campaign._id.toString(),
-          totalRecipients: campaign.totalRecipients,
-          redirectTo: `/campaign/${campaign._id}`,
-          telegramWarning,
-        },
-        `Campaign created for ${members.length} group members`,
-      );
-    }
+/** The message content, as both destinations take it. */
+function contentOf(body) {
+  return { text: body.text, caption: body.caption };
+}
 
-    // ============================================================
-    // SINGLE TARGET: contact, group, channel, custom, status, jid
-    // ============================================================
-    let jid;
-    if (targetType === "custom") {
-      const cleaned = target.replace(/[^\d]/g, "");
-      const validation = await runWorkerCommand(COMMANDS.CHECK_JID, {
-        jid: cleaned,
-      });
-      if (!validation.exists) {
-        cleanupUnclaimedUploads();
-        return sendError(res, "The number is not registered on WhatsApp.", 400);
-      }
-      jid = target;
-    } else if (targetType === "jid") {
-      jid = target;
-    } else if (targetType === "status") {
-      jid = "status@broadcast";
-    } else {
-      jid = target;
-    }
+/**
+ * Telegram only — none of the WhatsApp target or campaign logic applies.
+ */
+async function composeToTelegram({
+  req,
+  res,
+  media,
+  plan,
+  interactive,
+  refuse,
+  body,
+}) {
+  const { messageType, scheduleAt } = body;
+  const { text, caption } = contentOf(body);
 
-    const normalizedJid = normalizeJid(jid);
-    if (!normalizedJid) {
-      cleanupUnclaimedUploads();
-      return sendError(res, "Invalid target", 400);
-    }
+  const refusal = contentRefusal({
+    platform: "telegram",
+    messageType,
+    text,
+    mediaPaths: media.paths,
+  });
+  if (refusal) return refuse(refusal);
 
-    // `{{name}}` and friends are answered here, where the recipient is known,
-    // rather than being delivered as literal braces. Resolved once and reused
-    // by both destinations so WhatsApp and Telegram receive the same words.
-    if (hasMessageVariables(text, caption)) {
-      const { getRecipientNameMap, recipientPhone } = await import(
-        "../services/recipientDirectory.js"
-      );
-      const names = await getRecipientNameMap([normalizedJid]);
-      const rendered = renderForRecipient(
-        { text, caption },
-        {
-          name: names.get(normalizedJid) ?? null,
-          phone: recipientPhone(normalizedJid),
-          jid: normalizedJid,
-        },
-      );
-      text = rendered.text;
-      caption = rendered.caption;
-    }
-
-    const supportedTypes = new Set([
-      "text",
-      "image",
-      "video",
-      "audio",
-      "document",
-      "album",
-      ...INTERACTIVE_TYPES,
-    ]);
-    if (!supportedTypes.has(messageType)) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, ["Invalid message type"]);
-    }
-
-    // WhatsApp itself refuses a document in a channel and refuses a document or
-    // an album as a status update. The compose form already hides those
-    // combinations; this repeats the rule server-side because a template, the
-    // v1 API or a stale tab can all arrive with one anyway, and WhatsApp's own
-    // refusal surfaces as an opaque failure several minutes later in the queue.
-    const unsupportedForTarget =
-      UNSUPPORTED_TYPES_BY_CHAT_KIND[waChatKind(normalizedJid)] ?? [];
-    if (unsupportedForTarget.includes(messageType)) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        `WhatsApp does not accept a ${messageType} message for this kind of chat`,
-      ]);
-    }
-
-    // Poll, buttons and list menu. Validated here rather than in the worker so
-    // a malformed payload is rejected while the operator is still looking at
-    // the form — for a scheduled send the worker would not notice for days.
-    if (INTERACTIVE_TYPES.includes(messageType)) {
-      cleanupUnclaimedUploads();
-      const payload = interactivePayload;
-
-      const job = await addJob({
-        jid: normalizedJid,
-        type: messageType,
-        interactive: payload,
-        // The plain-text rendering is what the queue list shows, and what a
-        // recipient whose client strips the controls ends up reading.
-        text: interactivePreviewText(messageType, payload),
-        scheduleAt: scheduleAt || null,
-        recurrence: recurrence || null,
-        source: "dashboard",
-      });
-      // A "both" send has to fan out here too. This branch returns early, so
-      // without it the Telegram half was dropped while the response still said
-      // the message was queued.
-      const telegramWarning = wantsTelegram
-        ? await sendTelegramSideEffect({
-            chatId: telegramChatId,
-            identity,
-            messageType,
-            interactive: payload,
-            scheduleAt: scheduleAt || null,
-          })
-        : null;
-
-      return sendSuccess(
-        res,
-        { type: messageType, jid: normalizedJid, job, telegramWarning },
-        scheduleAt ? "Message scheduled" : "Message queued",
-      );
-    }
-    if (messageType === "text" && mediaPaths.length > 0) {
-      cleanupUnclaimedUploads();
-      return sendValidationError(res, [
-        "Remove media files before sending a text message",
-      ]);
-    }
-
-    // Album type — single BullMQ job
-    if (messageType === "album") {
-      if (mediaPaths.length < 2) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, [
-          "At least two images or videos are required for an album",
-        ]);
-      }
-      const job = await addJob({
-        jid: normalizedJid,
-        type: "album",
-        mediaPaths,
-        galleryItemIds: galleryIdsFor(mediaPaths),
-        caption: caption || "",
-        scheduleAt: scheduleAt || null,
-        recurrence: recurrence || null,
-        source: "dashboard",
-      });
-      for (const filePath of mediaPaths) claimedPaths.add(filePath);
-      return sendSuccess(
-        res,
-        { type: "album", jid: normalizedJid, job },
-        `Album (${mediaPaths.length} images) queued`,
-      );
-    }
-
-    const jobs = [];
-    const MULTI_FILE_DELAY_MS = 3000;
-    // A text message still needs one pass through the loop, hence the [null].
-    const mediaFiles = mediaPaths.length > 0 ? mediaPaths : [null];
-
-    for (let fileIndex = 0; fileIndex < mediaFiles.length; fileIndex++) {
-      const mediaPath = mediaFiles[fileIndex];
-
-      if (messageType === "text" && !text) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, ["Text is required for text messages"]);
-      }
-      if (
-        ["image", "video", "audio", "document"].includes(messageType) &&
-        !mediaPath
-      ) {
-        cleanupUnclaimedUploads();
-        return sendValidationError(res, ["Media file is required"]);
-      }
-
-      let jobScheduleAt = scheduleAt || null;
-      if (mediaFiles.length > 1 && fileIndex > 0) {
-        const baseTime = scheduleAt ? new Date(scheduleAt) : new Date();
-        jobScheduleAt = new Date(
-          baseTime.getTime() + fileIndex * MULTI_FILE_DELAY_MS,
-        ).toISOString();
-      }
-
-      const job = await addJob({
-        jid: normalizedJid,
-        type: messageType,
-        text: messageType === "text" ? text : null,
-        mediaPath,
-        galleryItemIds: galleryIdsFor(mediaPath ? [mediaPath] : []),
-        caption: ["image", "video", "document"].includes(messageType)
-          ? caption || text
-          : null,
-        ptt: ptt === "true" || ptt === true,
-        scheduleAt: jobScheduleAt,
-        recurrence: recurrence || null,
-        source: "dashboard",
-      });
-      jobs.push(job);
-      if (mediaPath) claimedPaths.add(mediaPath);
-    }
-
-    if (jobs.length === 0) return sendError(res, "No valid targets found", 400);
+  try {
+    const messages = await sendTelegramForCompose({
+      chatId: body.telegramChatId,
+      identity: plan.identity,
+      messageType,
+      text,
+      caption,
+      mediaPaths: media.paths,
+      galleryItemByPath: media.galleryItemByPath,
+      interactive,
+      scheduleAt: scheduleAt || null,
+    });
+    media.claim();
     logger.info(
-      `Dashboard: ${jobs.length} Job(s) created by ${req.user.username}`,
+      `Dashboard: ${messages.length} Telegram job(s) created by ${req.user.username}`,
     );
-    const telegramWarning = wantsTelegram
-      ? await sendTelegramSideEffect({
-          chatId: telegramChatId,
-          identity,
-          messageType,
-          text,
-          caption,
-          mediaPaths,
-          scheduleAt: scheduleAt || null,
-        })
-      : null;
     return sendSuccess(
       res,
-      { job: jobs[0], count: jobs.length, telegramWarning },
+      {
+        type: "telegram",
+        telegramChatId: body.telegramChatId,
+        telegramIdentity: plan.identity,
+        count: messages.length,
+      },
       scheduleAt
         ? "Message scheduled successfully"
         : "Message queued for sending",
     );
   } catch (error) {
-    if (error.mediaPersisted) {
-      for (const filePath of mediaPaths) claimedPaths.add(filePath);
-    }
-    cleanupUnclaimedUploads();
-    logger.error({ err: error }, "Compose error");
+    media.release();
+    logger.error({ err: error }, "Telegram compose error");
     return sendError(res, error, 500);
   }
+}
+
+/**
+ * The message data both campaign routes hand to the campaign service.
+ */
+function campaignMessage(body, mediaPaths) {
+  return {
+    messageType: body.messageType,
+    text: body.text,
+    caption: body.caption,
+    mediaPaths,
+    ptt: isTrue(body.ptt),
+    delayMinSeconds: parseInt(body.delayMinSeconds ?? 3, 10),
+    delayMaxSeconds: parseInt(body.delayMaxSeconds ?? 8, 10),
+    scheduledStartTime: body.scheduleAt || null,
+  };
+}
+
+/**
+ * The Telegram half of a "both" send, for the routes that answer early.
+ *
+ * Without this each early return dropped the Telegram message while still
+ * telling the operator it had been queued.
+ */
+function telegramHalf({ plan, body, media, interactive }) {
+  if (!plan.wantsTelegram) return null;
+  return sendTelegramSideEffect({
+    chatId: body.telegramChatId,
+    identity: plan.identity,
+    messageType: body.messageType,
+    ...(interactive
+      ? { interactive }
+      : {
+          ...contentOf(body),
+          mediaPaths: media.paths,
+          galleryItemByPath: media.galleryItemByPath,
+        }),
+    scheduleAt: body.scheduleAt || null,
+  });
+}
+
+/**
+ * A label send is always a campaign — for ban safety, progress tracking and
+ * the random delays between recipients.
+ */
+async function composeLabelCampaign(context) {
+  const { res, media, body } = context;
+  const { createCampaignFromLabel } = await import("../services/campaign.js");
+  const campaign = await createCampaignFromLabel(
+    body.target,
+    campaignMessage(body, media.paths),
+    { bypassWorkingHours: isTrue(body.bypassWorkingHours) },
+  );
+  media.claim();
+  return sendSuccess(
+    res,
+    {
+      type: "campaign",
+      campaignId: campaign._id.toString(),
+      totalRecipients: campaign.totalRecipients,
+      redirectTo: `/campaign/${campaign._id}`,
+      telegramWarning: await telegramHalf(context),
+    },
+    `Campaign created for ${campaign.totalRecipients} label recipients`,
+  );
+}
+
+/** A local group send is a campaign for the same reasons a label send is. */
+async function composeLocalGroupCampaign(context) {
+  const { res, media, refuse, body } = context;
+  const { createCampaignFromLocalGroup } = await import(
+    "../services/campaign.js"
+  );
+  const groupId = parseInt(String(body.target).replace("lg_", ""), 10);
+  const members = await contactsService.getGroupContactPhones(groupId);
+  if (members.length === 0) {
+    return refuse("Selected group has no members", 400);
+  }
+
+  const campaign = await createCampaignFromLocalGroup(
+    groupId,
+    members,
+    campaignMessage(body, media.paths),
+    { bypassWorkingHours: isTrue(body.bypassWorkingHours) },
+  );
+  media.claim();
+  return sendSuccess(
+    res,
+    {
+      type: "campaign",
+      campaignId: campaign._id.toString(),
+      totalRecipients: campaign.totalRecipients,
+      redirectTo: `/campaign/${campaign._id}`,
+      telegramWarning: await telegramHalf(context),
+    },
+    `Campaign created for ${members.length} group members`,
+  );
+}
+
+/**
+ * Resolve what the operator picked into a JID this app can address.
+ *
+ * A hand-typed number is checked against WhatsApp itself: queueing a send to a
+ * number with no account produces a failure minutes later that reads like an
+ * outage.
+ *
+ * @returns {Promise<{jid: string}|{error: string}>}
+ */
+async function resolveWhatsAppTarget(targetType, target) {
+  if (targetType === "custom") {
+    const validation = await runWorkerCommand(COMMANDS.CHECK_JID, {
+      jid: String(target).replace(/[^\d]/g, ""),
+    });
+    if (!validation.exists) {
+      return { error: "The number is not registered on WhatsApp." };
+    }
+  }
+  const jid = normalizeJid(
+    targetType === "status" ? "status@broadcast" : target,
+  );
+  return jid ? { jid } : { error: "Invalid target" };
+}
+
+/**
+ * One contact, group, channel, status or raw JID.
+ */
+async function composeToSingleTarget(context) {
+  const { req, res, media, interactive, refuse, body } = context;
+  const { targetType, target, messageType, scheduleAt, recurrence } = body;
+
+  const resolved = await resolveWhatsAppTarget(targetType, target);
+  if (resolved.error) return refuse(resolved.error, 400);
+  const jid = resolved.jid;
+
+  // `{{name}}` and friends are answered here, where the recipient is known,
+  // rather than being delivered as literal braces. Resolved once and reused by
+  // both destinations so WhatsApp and Telegram receive the same words.
+  const { text, caption } = await personalizeForRecipient(contentOf(body), jid);
+  // Both halves of a "both" send read the rendered text from here on.
+  body.text = text;
+  body.caption = caption;
+
+  const refusal = contentRefusal({
+    platform: "whatsapp",
+    messageType,
+    text,
+    mediaPaths: media.paths,
+    jid,
+  });
+  if (refusal) return refuse(refusal);
+
+  if (INTERACTIVE_TYPES.includes(messageType)) {
+    // Nothing to keep: an interactive message carries no media.
+    media.release();
+    const job = await addJob({
+      jid,
+      type: messageType,
+      interactive,
+      // The plain-text rendering is what the queue list shows, and what a
+      // recipient whose client strips the controls ends up reading.
+      text: interactivePreviewText(messageType, interactive),
+      scheduleAt: scheduleAt || null,
+      recurrence: recurrence || null,
+      source: "dashboard",
+    });
+    return sendSuccess(
+      res,
+      {
+        type: messageType,
+        jid,
+        job,
+        telegramWarning: await telegramHalf(context),
+      },
+      scheduleAt ? "Message scheduled" : "Message queued",
+    );
+  }
+
+  if (messageType === "album") {
+    const job = await addJob({
+      jid,
+      type: "album",
+      mediaPaths: media.paths,
+      galleryItemIds: media.galleryIdsFor(media.paths),
+      caption: caption || "",
+      scheduleAt: scheduleAt || null,
+      recurrence: recurrence || null,
+      source: "dashboard",
+    });
+    media.claim();
+    return sendSuccess(
+      res,
+      { type: "album", jid, job },
+      `Album (${media.paths.length} images) queued`,
+    );
+  }
+
+  const jobs = await queueOnePerFile({ jid, media, body, text, caption });
+  if (jobs.length === 0) return refuse("No valid targets found", 400);
+  logger.info(
+    `Dashboard: ${jobs.length} Job(s) created by ${req.user.username}`,
+  );
+  return sendSuccess(
+    res,
+    {
+      job: jobs[0],
+      count: jobs.length,
+      telegramWarning: await telegramHalf(context),
+    },
+    scheduleAt
+      ? "Message scheduled successfully"
+      : "Message queued for sending",
+  );
+}
+
+/** Files picked together are separate messages, spaced so they arrive in order. */
+const MULTI_FILE_DELAY_MS = 3000;
+
+/**
+ * One job per file — or one job, for a text message.
+ */
+async function queueOnePerFile({ jid, media, body, text, caption }) {
+  const { messageType, scheduleAt, recurrence } = body;
+  // A text message still needs one pass through the loop, hence the [null].
+  const files = media.paths.length > 0 ? media.paths : [null];
+  const jobs = [];
+
+  for (const [index, mediaPath] of files.entries()) {
+    const job = await addJob({
+      jid,
+      type: messageType,
+      text: messageType === "text" ? text : null,
+      mediaPath,
+      galleryItemIds: media.galleryIdsFor(mediaPath ? [mediaPath] : []),
+      caption: ["image", "video", "document"].includes(messageType)
+        ? caption || text
+        : null,
+      ptt: isTrue(body.ptt),
+      scheduleAt: staggeredSchedule(scheduleAt, index),
+      recurrence: recurrence || null,
+      source: "dashboard",
+    });
+    jobs.push(job);
+    if (mediaPath) media.claim([mediaPath]);
+  }
+  return jobs;
+}
+
+/**
+ * @param {string|null} scheduleAt
+ * @param {number} index
+ * @returns {string|null}
+ */
+function staggeredSchedule(scheduleAt, index) {
+  if (index === 0) return scheduleAt || null;
+  const base = scheduleAt ? new Date(scheduleAt) : new Date();
+  return new Date(base.getTime() + index * MULTI_FILE_DELAY_MS).toISOString();
+}
+
+/**
+ * Answer `{{name}}` and friends now that the recipient is known.
+ *
+ * @param {{text?: string, caption?: string}} content
+ * @param {string} jid
+ * @returns {Promise<{text?: string, caption?: string}>}
+ */
+async function personalizeForRecipient(content, jid) {
+  if (!hasMessageVariables(content.text, content.caption)) return content;
+  const { getRecipientNameMap, recipientPhone } = await import(
+    "../services/recipientDirectory.js"
+  );
+  const names = await getRecipientNameMap([jid]);
+  return renderForRecipient(content, {
+    name: names.get(jid) ?? null,
+    phone: recipientPhone(jid),
+    jid,
+  });
 }
 
 /**

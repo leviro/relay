@@ -26,7 +26,6 @@ import { createLogger } from "../lib/logger.js";
 import {
   EDIT_WINDOW_MINUTES,
   EDITABLE_QUEUED,
-  minutesSince,
   parseMessageKey,
   REVOKE_WINDOW_HOURS,
   revisionCapabilities,
@@ -36,6 +35,12 @@ import { Campaign } from "../models/Campaign.js";
 import { MessageQueue } from "../models/MessageQueue.js";
 import { runWorkerCommand } from "../queues/commandQueue.js";
 import { addCampaignRevisionBatch, JobNames } from "../queues/messageQueue.js";
+import {
+  eachActionableRecipient,
+  eachRecipientChunk,
+  stampRecipient,
+  UNSENT_STATUSES,
+} from "./campaignRecipients.js";
 
 const logger = createLogger("message-revisions");
 
@@ -179,22 +184,63 @@ export async function revokeJobMessage(jobId) {
 // ──────────────────────────────────────────────────────────────
 
 /**
+ * A fan-out ceiling. Editing N delivered messages is N sends as far as
+ * WhatsApp is concerned, and a campaign can hold far more recipients than an
+ * account should address in one burst. Reported back rather than applied
+ * silently, so the operator knows the correction did not reach everyone.
+ */
+const MAX_REVISION_TARGETS = 2000;
+
+/**
+ * The indices of recipients whose message has not gone out yet.
+ *
+ * @param {string} campaignId
+ * @returns {Promise<number[]>}
+ */
+async function pendingRecipientIndices(campaignId) {
+  const indices = [];
+  for await (const chunk of eachRecipientChunk(campaignId, {
+    status: { $in: UNSENT_STATUSES },
+  })) {
+    for (const recipient of chunk) {
+      indices.push(recipient.index);
+      if (indices.length >= MAX_REVISION_TARGETS) return indices;
+    }
+  }
+  return indices;
+}
+
+/**
  * Recipients whose delivered message can still be acted on.
  *
- * @param {object} campaign a lean Campaign document
+ * Collected a chunk at a time from the recipient collection — the window is a
+ * query on `sentAt` now rather than a scan of an embedded array — and capped,
+ * because a fan-out of N edits is N WhatsApp sends and the operator should be
+ * told when it was truncated rather than silently addressing a subset.
+ *
+ * @param {string} campaignId
  * @param {"edit"|"revoke"} action
+ * @returns {Promise<{targets: object[], truncated: boolean}>}
  */
-function actionableRecipients(campaign, action) {
-  const windowMinutes =
-    action === "edit" ? EDIT_WINDOW_MINUTES : REVOKE_WINDOW_HOURS * 60;
+async function collectActionable(campaignId, action) {
+  const targets = [];
+  let truncated = false;
 
-  return campaign.recipients
-    .map((recipient, index) => ({ recipient, index }))
-    .filter(({ recipient }) => {
-      if (recipient.status !== "sent" || recipient.revokedAt) return false;
-      if (!parseMessageKey(recipient.messageKey)) return false;
-      return minutesSince(recipient.sentAt) <= windowMinutes;
-    });
+  for await (const chunk of eachActionableRecipient(campaignId, action)) {
+    for (const recipient of chunk) {
+      // The window query is a `sentAt` range; the key still has to parse,
+      // since a malformed one cannot address anything.
+      if (!parseMessageKey(recipient.messageKey)) continue;
+      if (targets.length >= MAX_REVISION_TARGETS) {
+        truncated = true;
+        break;
+      }
+      targets.push(recipient);
+    }
+    if (truncated) break;
+  }
+
+  return { targets, truncated };
 }
 
 /**
@@ -242,19 +288,14 @@ export async function editCampaignMessages(campaignId, text) {
   if (campaign.platform !== "whatsapp") {
     throw new Error("Only WhatsApp campaigns can be edited after sending");
   }
-  if (
-    campaign.recipients.some((r) => r.personalizedText || r.personalizedCaption)
-  ) {
+  if (campaign.personalized) {
     throw new Error(
       "This campaign was personalized per recipient — one replacement text would overwrite every personalization",
     );
   }
 
-  const pending = campaign.recipients
-    .map((recipient, index) => ({ recipient, index }))
-    .filter(({ recipient }) => ["pending", "queued"].includes(recipient.status))
-    .map(({ index }) => index);
-  const targets = actionableRecipients(campaign, "edit");
+  const pending = await pendingRecipientIndices(campaignId);
+  const { targets, truncated } = await collectActionable(campaignId, "edit");
 
   if (pending.length === 0 && targets.length === 0) {
     throw new Error(
@@ -278,8 +319,8 @@ export async function editCampaignMessages(campaignId, text) {
     await addCampaignRevisionBatch(
       String(campaignId),
       JobNames.EDIT_MESSAGE,
-      targets.map(({ recipient, index }) => ({
-        index,
+      targets.map((recipient) => ({
+        index: recipient.index,
         jid: recipient.jid,
         messageKey: parseMessageKey(recipient.messageKey),
         text: rendered,
@@ -290,13 +331,17 @@ export async function editCampaignMessages(campaignId, text) {
   }
 
   logger.info(
-    { campaignId, rewritten, edited: targets.length },
+    { campaignId, rewritten, edited: targets.length, truncated },
     "Campaign message changed",
   );
   return {
     queued: targets.length,
     rewritten,
-    skipped: campaign.recipients.length - targets.length - rewritten,
+    skipped: Math.max(
+      0,
+      (campaign.totalRecipients ?? 0) - targets.length - rewritten,
+    ),
+    truncated,
     revision,
   };
 }
@@ -314,15 +359,15 @@ export async function revokeCampaignMessages(campaignId) {
     throw new Error("Only WhatsApp campaigns can be recalled");
   }
 
-  const targets = actionableRecipients(campaign, "revoke");
+  const { targets, truncated } = await collectActionable(campaignId, "revoke");
   if (targets.length === 0) {
     throw new Error(
       `No delivered message is still inside the ${REVOKE_WINDOW_HOURS}-hour recall window`,
     );
   }
 
-  const entries = targets.map(({ recipient, index }) => ({
-    index,
+  const entries = targets.map((recipient) => ({
+    index: recipient.index,
     jid: recipient.jid,
     messageKey: parseMessageKey(recipient.messageKey),
   }));
@@ -338,7 +383,8 @@ export async function revokeCampaignMessages(campaignId) {
 
   return {
     queued: entries.length,
-    skipped: campaign.recipients.length - entries.length,
+    skipped: Math.max(0, (campaign.totalRecipients ?? 0) - entries.length),
+    truncated,
     revision,
   };
 }
@@ -374,9 +420,9 @@ export async function markRecipientRevision(
   recipientIndex,
   outcome,
 ) {
-  const field = outcome === "revoked" ? "revokedAt" : "editedAt";
-  await Campaign.updateOne(
-    { _id: campaignId },
-    { $set: { [`recipients.${recipientIndex}.${field}`]: new Date() } },
+  await stampRecipient(
+    campaignId,
+    recipientIndex,
+    outcome === "revoked" ? "revokedAt" : "editedAt",
   );
 }

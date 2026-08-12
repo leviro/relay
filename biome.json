@@ -15,7 +15,11 @@
       "!docs",
       "!data",
       "!logs",
-      "!uploads"
+      "!uploads",
+      "!public/emoji",
+      "!coverage",
+      "!playwright-report",
+      "!test-results"
     ]
   },
   "formatter": {

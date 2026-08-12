@@ -28,7 +28,7 @@ npm run lint
 npm run build:css
 ```
 
-Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
+Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `engines` is the floor; **CI and the container image both run Node 24**, so that is the version the suite is actually green on — keep `NODE_VERSION` in `.github/workflows/ci.yml` matching the Dockerfile's base image, or the artefact that ships is the one runtime nothing tests. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
 
 ## Architecture
 
@@ -127,6 +127,14 @@ Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/mes
 - **Campaigns** use `addBulk` with a deterministic `jobId` (`campaign-<id>-<index>`) so re-queueing is idempotent.
 - Default retry: 5 attempts, exponential backoff starting at configurable `QUEUE_RETRY_DELAY_MS` (5s by default). Campaign jobs override to 3 attempts / fixed 60s.
 - A failing job that throws `"WhatsApp is not connected"` is intentional — BullMQ will retry it once the worker reconnects.
+- **`reconcileBullMessageJobs` walks every active record**, in `_id`-keyed
+  batches, not the first 1,000. Capping it was fine on an ordinary restart and
+  exactly wrong in the case it exists for: after Redis is lost the drift *is*
+  the whole backlog, and anything past the cap stayed visible in the dashboard,
+  absent from BullMQ, and was never picked up again — the pass runs once, at
+  worker start. Its recurring half decides "latest occurrence per series" while
+  scanning, since paging and ordering cannot both be keyed on `_id`; that costs
+  one entry per schedule, not per occurrence.
 
 ### DTO layer
 
@@ -168,12 +176,30 @@ caller has already done the real work.
 
 The destination URL is operator-supplied and then requested by the server, which
 is the SSRF shape. [src/lib/ssrfGuard.js](src/lib/ssrfGuard.js) checks scheme,
-resolves the hostname and rejects **every** private/loopback/link-local answer,
-and the sender passes `redirect: "manual"` — a URL that passes every check can
-still answer `302 http://169.254.169.254`. The resolution check runs again on
-each attempt, not only when the URL was saved. DNS rebinding is not defeated by
-this and cannot be from inside `fetch`; the limit is documented at the top of
-the module rather than assumed away.
+resolves the hostname and rejects **every** private/loopback/link-local answer.
+The resolution check runs again on each attempt, not only when the URL was
+saved.
+
+**The delivery connects to the address that was checked.** `resolvePublicDestination`
+returns the approved answers and the sender dials one of them through
+`pinnedLookup` ([src/lib/agentRequest.js](src/lib/agentRequest.js)) — which is
+why it is `node:https` and not `fetch`: undici resolves the hostname itself,
+with no hook in between, so a name whose owner controls its DNS could answer
+`93.184.216.34` for the check and `169.254.169.254` a millisecond later for the
+connection. Only the address is pinned; the hostname still travels in `Host`
+and in SNI, so virtual hosts and certificates keep working.
+
+Two things that would quietly reopen it:
+
+- **The connection pool.** Node keys pooled sockets by `host:port` — the name,
+  not the address — and a reused keep-alive socket never calls `lookup`. A
+  pinned request therefore gets its own non-pooling agent, so the pin applies
+  to every delivery rather than to the first one to each host.
+- **Redirects.** `requestThroughAgent` follows them for GET/HEAD only, and a
+  delivery is a POST, so `302 http://169.254.169.254` comes back as a non-2xx
+  and is reported rather than followed. The approved addresses are also not
+  carried across a hop: they were approved for one host and say nothing about
+  the next.
 
 The signature covers `<timestamp>.<body>`; a MAC over the body alone stays valid
 for as long as the secret does. Secrets are AES-256-GCM under their own scrypt
@@ -340,6 +366,137 @@ The dashboard header shows **no page title**. Every page opens with its own
 heading, and on a phone that bar is too narrow to spend on a repeat; the route
 survives as an `sr-only` `<h1>`.
 
+### Compose is a coordinator, and there is a budget stopping it growing back
+
+`handleCompose` was 457 lines at a cyclomatic complexity of 110 — and most of
+that was not sending anything. Three concerns were tangled through it, and each
+now lives where it can be read on its own:
+
+- **The decisions** — which of four routes a request takes, and which
+  combinations are impossible — are pure functions of the request in
+  [src/services/compose/composePlan.js](src/services/compose/composePlan.js).
+  Every refusal returns a *message*, never a response: the caller owns the
+  status code and, more importantly, owns deleting the files the request had
+  already written.
+- **The files** are [src/services/compose/mediaClaim.js](src/services/compose/mediaClaim.js),
+  with one rule — a file is deleted unless a queued job claimed it. That used
+  to be `cleanupUnclaimedUploads()` called by hand at twenty-odd exits, and
+  missing one is invisible until a disk fills or a scheduled send finds its
+  file gone.
+- **Each route is its own function**: Telegram-only, label campaign,
+  local-group campaign, single target.
+
+The durable worker commands went the same way:
+[src/workers/commandHandlers.js](src/workers/commandHandlers.js) is a
+`command → handler` registry, so `processCommand` keeps only what is true of
+every command (signature, staleness, replay) and knows nothing about what any
+of them does. Each handler validates its own arguments — `verifySignedCommand`
+proves the payload was minted here and is not a replay, and nothing about
+what is *in* it.
+
+`services/whatsapp.js` was the last one on the list, and is now four files.
+Its newsletter-media block moved to
+[src/services/whatsapp/newsletterMedia.js](src/services/whatsapp/newsletterMedia.js)
+because it was entirely parameter-driven — the safe piece to take first — and
+the proxy agent it needs is published through
+[src/services/whatsapp/mediaAgent.js](src/services/whatsapp/mediaAgent.js), so
+code that only *uses* the agent does not import the connection service and
+cannot reach the rest of its state. **Note which `generateThumbnail` and
+`getAudioDuration` that module imports**: Baileys' own, not this repo's
+look-alikes — `lib/audioConverter.js` exports a `getAudioDuration` that takes a
+path, and `resolveMediaSource` hands over a Buffer as often as a path.
+
+The send adapters then moved to
+[src/services/whatsapp/senders.js](src/services/whatsapp/senders.js), which
+needed a seam first: they read the connection service's module-level `sock` and
+`sessionGeneration` directly, which is the only reason a file about
+*connecting* to WhatsApp also held five hundred lines about what a video
+message's `mimetype` should be.
+[src/services/whatsapp/socketGateway.js](src/services/whatsapp/socketGateway.js)
+is that seam, and it follows `mediaAgent.js`'s shape: **the lifecycle publishes
+(`publishSocket`, one writer) and the senders read.** It owns three properties
+that used to be scattered — the serialising operation tail, the
+generation-and-identity check that stops a message built for the old socket
+going out on the new one during a reconnect, and the newsletter plaintext-node
+route, so no sender has to know a channel is different.
+
+`whatsapp.js` re-exports the senders rather than repointing the call sites:
+`messageProcessor.js` and the durable command handlers import them from it by
+name, and the move is meant to be invisible to them.
+
+**The move was made safe by writing the tests first.**
+[tests/whatsappSenders.test.js](tests/whatsappSenders.test.js) characterises
+every sender against a recording socket, field by field, and did not change
+when the code moved. That is the whole argument: what a recipient receives is
+the object handed to `sendMessage`, and a dropped `mimetype`, a `ptt` that
+became false or a lost `albumParentKey` produce no error anywhere. The
+lifecycle itself is still in the big file, which is now 1,432 code lines rather
+than 1,812.
+
+**`npm run complexity` is a ratchet, and CI runs it.**
+`complexity-budget.json` records lines and branch count for every file over
+300 lines; the build fails when one exceeds its own recorded figure.
+`npm run complexity:update` re-records — lower is free, higher has to appear in
+a diff a reviewer can see. The numbers are proxies on purpose (see the header
+of `scripts/complexity-budget.mjs`): it is a smoke alarm for "this file grew
+another 300 lines", not a thermometer.
+
+### The pages are coordinators too, over domain hooks
+
+The same shape on the client. `Compose.jsx` was 1,779 code lines at 163
+branches and `Contacts.jsx` 1,571 at 104; they are 308 and 398 now, and what
+is left in each is the work no domain owns — loading the page's own payload,
+which tab is showing, which dialog is open.
+
+The state moved into hooks named after **domains, not screens**:
+
+- Compose: [useComposeRecipient](client/src/hooks/useComposeRecipient.js) (who
+  it goes to), [useComposeMessage](client/src/hooks/useComposeMessage.js) (what
+  is in it), [useComposeSchedule](client/src/hooks/useComposeSchedule.js) (when
+  it leaves) and [useComposeSubmit](client/src/hooks/useComposeSubmit.js).
+- Contacts: [useContactDirectory](client/src/hooks/useContactDirectory.js),
+  [useContactGroups](client/src/hooks/useContactGroups.js) and
+  [useContactImport](client/src/hooks/useContactImport.js), beside the existing
+  `useContactCrud` and `useContactValidation`.
+
+Three things about that arrangement are deliberate, and undoing any of them
+puts the tangle back:
+
+- **Separate hooks, not one `useCompose()`.** A single hook holding forty
+  values moves the mess rather than removing it. The *edges* are the
+  interesting part and they are visible in the call site: the message domain
+  takes `capability` (platform + identity + target) because a message type can
+  become impossible without anybody touching the message, and the schedule
+  domain takes two booleans because recurrence is unavailable to a Telegram
+  send and to any target that fans out into a campaign. Three edges, all
+  declared.
+- **A section takes one domain object, not thirty props.** `RecipientCard`
+  takes `{recipient, directory, connection}`. Adding a field to a domain
+  changes nothing downstream, which is what stops a section extraction from
+  becoming prop-drilling.
+- **Corrections live next to the state they correct.** The effect that clears
+  an impossible message type is in the message hook; the one that clears
+  recurrence is in the schedule hook. An effect that silently discards
+  something the operator set, three hundred lines from the field, is
+  unreadable.
+
+**Cancel a superseded request.** Every async-in-effect on the client drops a
+response the user has moved past — `useRecipientProfile` with an
+AbortController, `useRecipientSearch` with a debounce *and* an abort,
+`useContactGroups`, `useShareImport` and `Campaign` with a flag. The label-chat
+lookup did not, and whichever of two in-flight requests answered last won:
+a chip list belonging to the previously selected label, under the current one,
+about a send that goes to thousands of people.
+
+**A portalled menu has to fit on the screen.**
+[ActionMenu](client/src/components/ActionMenu.jsx) positions itself
+`position: fixed` from the trigger's rect, which is what stops a table's
+`overflow-x: auto` clipping it — and is also why running past the bottom edge
+is not "further down the page" but *unreachable*. It opens upwards when there
+is no room below and pins inside the viewport with `max-height` when neither
+side fits. The measurement needs two passes, because the portal does not exist
+until the first one has run.
+
 ### `{{name}}` is answered where the recipient is known
 
 [src/lib/messageVariables.js](src/lib/messageVariables.js) fills `{{name}}`,
@@ -420,6 +577,82 @@ Because every other push call is deliberately silent, `POST
 /api/notifications/push/test` is the only path that reports a result — token
 count, accepted count, and Google's own `errorCode` for the rest. Without it a
 misconfiguration is indistinguishable from a working setup.
+
+### A recipient picker searches the server, not the tab
+
+[src/services/recipientSearch.js](src/services/recipientSearch.js) is the one
+place that knows how to find a recipient, and
+`GET /api/compose/recipients?kind=…&q=…` is the only way a picker gets rows.
+Compose and the campaign builder used to be handed **every** contact, group,
+channel and Telegram chat the account had, on every page load, and filter them
+in JavaScript as the operator typed — a query, a sort, a JSON body and a React
+list all growing with how successful the account is, and all discarded the
+moment one row was picked.
+
+- **One table describes every kind** — collection, searched fields, base
+  filter, and what an option looks like — because four pickers with four
+  hand-written searches is four subtly different behaviours. The base filter is
+  where "don't offer a send WhatsApp will refuse" lives (an announcement group
+  this account cannot post in, a channel it does not administer, a Telegram
+  chat with `canPost: false`).
+- **A regex, not a text index.** Operators search by fragment: half a name, the
+  middle of a phone number, a `@username` without the `@`. A text index matches
+  whole words and word prefixes and would miss all three. The term is escaped
+  (a pasted `+20…` is otherwise an invalid pattern) and length-capped.
+- **Keyset cursors over `(sortField, _id)`**, not `skip`: the directory is
+  written by a background sync while somebody is paging, so an offset shows a
+  row twice or not at all.
+- **The page still sends a first page**, so a picker renders before anything is
+  typed, plus `recipientCounts` — which is what lets it say "50 of 5,300, type
+  to search" instead of looking like a directory with 50 rows in it.
+- `SearchableSelect` takes `onSearch` for a dropdown and
+  [useDirectoryPage](client/src/lib/useDirectoryPage.js) backs the campaign
+  builder's list. Both debounce and abort the previous request — without the
+  abort, a fast typist's earlier broad search lands after the narrow one and
+  replaces it.
+
+`services/waDirectory.js` still has whole-list reads for the pages that render
+a directory rather than pick from one, but they are capped at
+`DIRECTORY_LIMIT` now. An unbounded directory read is a shape worth not leaving
+around for the next caller.
+
+### A campaign's recipients are their own collection
+
+[src/models/CampaignRecipient.js](src/models/CampaignRecipient.js), reached
+only through [src/services/campaignRecipients.js](src/services/campaignRecipients.js).
+They used to be an array embedded in the campaign, which is the right shape for
+ten recipients and breaks three ways at five thousand: a BSON document is capped
+at 16 MB, marking recipient 4,000 as sent rewrote a document holding all of
+them (so a campaign got slower the further it got, and every delivery contended
+on one document), and reading one recipient meant loading every recipient.
+
+- **`index` survives the move**, because it is the last segment of the BullMQ
+  job id and that id is what makes re-queueing idempotent. It is unique per
+  campaign.
+- **Nothing is unbounded.** Writes, the detail page, the fan-out and the
+  edit/recall sweep all go through `RECIPIENT_CHUNK` (500) — `insertRecipients`,
+  `eachRecipientChunk`, `listRecipients`. A `queueCampaign` for 5,000
+  recipients is ten `addBulk` calls, and each recipient's delay is still the
+  one computed for its own position, so a chunk boundary changes nothing about
+  the spacing.
+- **The counters move separately from the row.** `recordRecipientOutcome`
+  writes the recipient guarded on it not already being terminal and *returns
+  whether it won*; only then does the campaign's `sentCount`/`failedCount`
+  increment. That is what stops a BullMQ retry counting a recipient twice.
+- **`personalized` is stored on the campaign**, not derived. Deciding whether a
+  bulk edit is allowed used to mean scanning every recipient.
+- **Deleting a campaign deletes its recipients.** They are not children of the
+  document any more, so nothing removes them implicitly.
+
+`migrateEmbeddedRecipients()` moves what older installations wrote, one
+campaign at a time, upserting on `(campaignId, index)` — so it is idempotent
+and safe to run from the API and the worker at once, which is what both do at
+start-up. The `recipients` field is still declared on `Campaign` (as
+`select: false`) purely so that migration can read it.
+
+`MAX_CAMPAIGN_RECIPIENTS` lives in the campaign service because the public API
+enforced a ceiling and the dashboard did not — the same service had two
+contracts depending on which door the request came through.
 
 ### Campaigns are rows in the queue views too — one row each
 
@@ -674,6 +907,14 @@ The disconnect notification and webhook fire once per *outage*, not per
 attempt: a failed reconnect closes the socket again, so an overnight outage
 would otherwise be a hundred identical notifications describing one event.
 
+The delay carries **±25% jitter**, so installations that lost the same upstream
+do not retry in a synchronized wave — which is what turns a brief outage into a
+sustained one. Not full jitter: the Connections page prints the time to the
+next attempt, and a number jumping between zero and the ceiling reads as a bug.
+Consequently the page's countdown comes from a stored `nextAttemptAt` rather
+than being recomputed from the attempt counter, which was a step ahead anyway
+(the counter is incremented after the delay is chosen).
+
 ### The WhatsApp connection's proxy
 
 Which IP the connection opens from is one decision with **one source of
@@ -781,6 +1022,21 @@ Firefox simply do not list the app in their share sheets.
 
 All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). There is no second store and no ORM besides Mongoose: an earlier SQLite layer was removed entirely, and nothing named `DATABASE_PATH`, `sqlite` or `src/database/` should be reintroduced or referenced. Baileys auth keys also live in MongoDB via [src/services/baileys_auth.js](src/services/baileys_auth.js) — do not switch back to the file-based `useMultiFileAuthState`.
 
+**Three collections hold exactly one document**, keyed `default` with a unique
+index: `Settings`, `TelegramAccount` and `TelegramUserSession`. All three read
+through [getOrCreateSingleton](src/lib/singletonDocument.js), and a new one
+must too. Each previously had its own `findOne`-then-`create`, which is a
+read-then-write against a uniqueness constraint: two callers arriving before
+the document exists both insert and the loser throws `E11000`. That was not
+theoretical — `getGalleryLimit` awaits `getSettings()` and `getGalleryUsage()`
+in one `Promise.all` and the second reaches `getSettings()` too, so a *single
+request* raced itself and `GET /api/gallery/storage/limit` answered 500 on
+every fresh installation. The API and the worker booting together do the same
+thing to the two documents holding the Telegram bot token and the encrypted
+MTProto session. The helper keeps the warm path a plain read — these run on
+every notification and every working-hours check — and only upserts when the
+document is genuinely absent.
+
 **The WhatsApp session is encrypted at rest.** The `baileysauth` rows are the
 paired device: whoever reads them can send and read as the operator with no QR
 scan, so a database dump or a backup archive would otherwise be a full account
@@ -801,11 +1057,103 @@ consequences that are easy to get wrong:
 
 ### Configuration
 
-[src/lib/config.js](src/lib/config.js) parses `process.env` through a Zod schema and exits in production if required secrets are missing. In dev it falls back to hardcoded defaults so the app boots without an `.env`. Add new config by extending the Zod schema **and** the exported `config` object — don't read `process.env` ad-hoc elsewhere (Redis/Mongo URIs are the existing exceptions).
+[src/lib/config.js](src/lib/config.js) parses `process.env` through a Zod schema and **fails closed** when it does not validate. Substitution happens only when `NODE_ENV` is explicitly `development` or `test` — an unset `NODE_ENV` exits non-zero rather than guessing, because "not production" was how `admin`/`admin123` and a pair of secrets printed in this repository could end up serving the internet with CORS open.
+
+What a development install gets is **generated**, not known: a random `JWT_SECRET`, `SESSION_SECRET` and admin password written once to `data/.dev-secrets.json` (gitignored, `0600`) and reused on every later boot — they have to be stable, because `SESSION_SECRET` is what the stored Baileys credentials are encrypted under and a fresh one each boot would force a re-pair. The generated password is printed at start-up, and `ensureAdminExists` re-applies it, so the banner is never stale. Anything else the developer *did* set is preserved: the fallback re-parses `process.env` with the missing secrets filled in rather than replacing the whole environment with a literal.
+
+Add new config by extending the Zod schema **and** the exported `config` object — don't read `process.env` ad-hoc elsewhere (Redis/Mongo URIs are the existing exceptions).
 
 ### Security middleware order matters
 
 In [src/index.js](src/index.js): helmet → cors → body parsers → cookie-parser → `sanitizeBody()` → CSRF (skipped only for `/api/v1/*`) → audit logging → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
+
+**Body limits are two sizes, and the small one is the default.** The global
+parser used to accept 50 MB — before authentication, before CSRF and before
+any route's own limiter — so an anonymous client could make this process
+receive and parse 50 MB of JSON repeatedly and only then be told 401. Media
+never travelled that way (uploads are multipart, bounded by multer's own
+`limits`), so the global pair is 256 KB and a named list of bulk paths
+(`/api/campaign`, `/api/contacts`, `/api/telegram`, `/api/compose`, `/api/v1`)
+is mounted ahead of it at 4 MB — enough for a 5,000-recipient campaign, which
+is the largest legitimate JSON this app takes. A body over the limit answers
+413 by name rather than falling into the generic 500.
+
+### A session can be revoked
+
+A JWT is valid until it expires, so "log out" and "change your password"
+reached only the browser that asked — a copy taken beforehand kept working for
+the rest of its 24 hours, over REST *and* over the Socket.IO channel that
+carries the pairing QR. [src/services/sessionVersion.js](src/services/sessionVersion.js)
+is the counter that fixes it: every token carries the generation it was minted
+under (`sv`), `requireAuth` and `requireSocketAuth` check it, and bumping the
+stored one orphans every earlier token at once. Password change, username
+change and `POST /api/auth/logout-all` all bump.
+
+Three things to keep:
+
+- **A token with no `sv` reads as 0**, which is what a fresh `AdminUser` has —
+  so upgrading does not sign anybody out, while the first revocation does.
+- **The lookup is cached for five seconds**, and the bump drops the entry, so
+  revocation is immediate in the process that performed it. Weigh the residual
+  staleness against the 24 hours it replaces.
+- **An unreachable database is a 503, never a 401.** "We cannot tell" is not
+  the same statement as "you are signed out", and the second sends the operator
+  to a login page that cannot work either.
+
+The sudo grant carries `sv` too and is compared against `req.user.sv` — no
+extra read, because `requireAuth` has already checked that against the store.
+
+### The audit log redacts before it writes
+
+[src/lib/redactSecrets.js](src/lib/redactSecrets.js) is the one decision about
+what counts as a secret, applied inside `writeAudit` — the single function
+every path into the collection goes through, so `auditAction()` in a controller
+is covered by the same rule as the request logger. It matches key names as
+**case-insensitive substrings** at any depth, because the old scrubber's list
+of exact names two levels deep missed `currentPassword`, `newPassword`,
+`botToken`, `clientSecret` and `privateKey` — all of which were written to
+MongoDB in the clear and carried into every backup archive. `dto/audit.js`
+applies the same module on the way out, for rows written by older code.
+
+Over-redaction is the intended failure mode. Long arrays are summarized as
+well: a campaign body carries up to 5,000 recipients and the collection is
+capped at 50 MB, so copying one whole would evict a slice of the history.
+
+### An upload is checked against its own bytes
+
+`fileFilter` can only test `file.mimetype`, and that is a header the *client*
+wrote — `curl -F "media=@shell.html;type=image/png"` satisfies it. So the
+allowlist alone answered a question nobody was asking.
+[src/lib/fileSignature.js](src/lib/fileSignature.js) is the other half, run by
+`handleUploadErrors` after multer has written the file; it mirrors the rules
+[client/src/lib/fileSignature.js](client/src/lib/fileSignature.js) already
+needed for the share target, with the server authoritative.
+
+`verifyContent` defaults to **on**, so a new mount inherits it. The two
+spreadsheet imports turn it off: their allowlist is by extension because
+Windows sends `application/vnd.ms-excel` for a plain `.csv`, a CSV has no
+signature to check, and the parser they feed is the real validation. A
+container signature (ZIP for `.docx`, OLE for `.doc`) is not a contradiction;
+a *missing* signature for a format that has one is.
+
+### Health is three answers, not one
+
+[src/services/health.js](src/services/health.js) and
+[src/routes/health.js](src/routes/health.js). The Docker check used to request
+`/` — the SPA's static shell, served off disk with no MongoDB, no Redis and no
+worker — so a container whose database had gone away reported healthy while
+every request 500'd, and the worker's check was `disable: true`.
+
+`/health/live` checks nothing external (a liveness failure means restart me,
+and restarting cannot fix someone else's database). `/health/ready` pings Mongo
+and Redis. `/health/worker` reads a heartbeat the worker writes to Redis every
+15 seconds — separate, because the API is genuinely fine without a worker and
+pulling the dashboard out of the load balancer would hide the one screen
+showing the problem. WhatsApp's own connection is in none of them: it drops for
+reasons outside the operator's control and reconnects by itself.
+
+Unauthenticated, so the payload is booleans — never a connection string, a
+driver message or a version.
 
 ### Guardrails skill
 
@@ -838,6 +1186,105 @@ Things the last audit against it established, so they don't get re-litigated:
   `messages.upsert` only logs, and mirroring is triggered from the send paths.
   Adding an inbound handler would make dedup a requirement.
 
-### Tests
+### Tests: four layers, and what each one alone can catch
 
-Jest runs with ESM enabled via `node --experimental-vm-modules`. [tests/setup.js](tests/setup.js) sets `NODE_ENV=test` and dummy secrets before any module loads — do not import app code at the top of a test file in a way that triggers config validation before setup runs.
+Jest runs with ESM enabled via `node --experimental-vm-modules`, as **three
+projects** ([jest.config.js](jest.config.js)) plus a Playwright suite. They are
+separated because a single flat config has one `testEnvironment` and one
+`transform`, so the settings that let a Node service be tested are exactly the
+ones that stop a React component from rendering — which is why this repository
+had 763 backend tests and not one component test.
+
+- **unit** (`tests/*.test.js`) — Node, no transform, boundaries mocked.
+- **integration** (`tests/integration/`) — a real `mongod` (via
+  `mongodb-memory-server`) and a real `redis-server`, each on a kernel-assigned
+  port. The only place an index, an aggregation or a BullMQ job id meets the
+  real thing; a hand-written fake agrees with whatever the code does, which is
+  precisely why it cannot falsify it.
+- **client** (`client/tests/*.test.jsx`) — jsdom + Testing Library.
+- **e2e** (`e2e/*.spec.js`) — Chromium against the real server.
+
+Six things that are easy to get wrong in this arrangement:
+
+- **`extensionsToTreatAsEsm: [".jsx"]`.** `"type": "module"` only covers `.js`;
+  without it every component is parsed as CommonJS and fails on its first
+  `import`.
+- **A provider that imports `lib/api.js` cannot live in
+  `renderWithProviders`.** A static import there loads the module before a
+  test's `jest.unstable_mockModule` has run, so that provider binds to the
+  *real* `api` while everything else gets the double — which surfaces as a
+  password prompt whose submit goes nowhere, not as a mocking error. That is
+  why `PasswordGateProvider` is wrapped around the `ui` by the pages that need
+  it (see `client/tests/ApiAccess.test.jsx`) rather than added to the shared
+  renderer.
+- **An E2E spec that revokes the session has to restore it.** Playwright runs
+  files alphabetically against one server, and `credentials.spec.js` signs
+  every session out on purpose — so it signs back in and rewrites
+  `STORAGE_STATE` in a `finally`. Without that, every spec sorting after it
+  fails on a locator and reads as twenty broken features. For the same reason
+  no spec asserts an absolute count of rows on a page other specs also write
+  to.
+- **RTL's auto-cleanup does not register under ESM**, so
+  `client/tests/setup.jsx` calls `cleanup()` in an explicit `afterEach` —
+  without it every test renders into the previous test's DOM.
+- **A fresh supertest agent per test.** One agent for a whole file carries the
+  previous test's session cookie into the next, and "a forged token is refused"
+  then passes on the *valid* cookie still in the jar.
+- **`internalOnly` wants `X-Requested-With: wa-scheduler-spa`** — not the
+  conventional `XMLHttpRequest` — and answers **404**, not 403.
+
+**Nothing may touch real data.** `tests/integration/setup.js` points
+`DATA_ROOT` at a temporary directory and removes it afterwards, both service
+layers start their own instances, and the E2E server uses an ephemeral
+MongoDB, a private Redis and its own `DATA_ROOT`.
+
+**No WhatsApp account, ever.** Baileys is replaced at the module boundary with
+a socket that records what it was asked to send, so
+[tests/whatsappSenders.test.js](tests/whatsappSenders.test.js) asserts the
+actual payload — the `mimetype`, the `ptt`, the `fileName`, the album's parent
+key. That suite exists specifically so the newsletter path's
+`generateThumbnail`/`getAudioDuration` cannot be swapped for this repository's
+identically-named look-alikes: both are mocked separately, because the swap
+produces no error, just a clip that arrives showing 0:00.
+
+Two suites are worth knowing about by name.
+[tests/integration/messageWorker.test.js](tests/integration/messageWorker.test.js)
+runs a message from `queue.add` to the bytes handed to WhatsApp with only
+Baileys doubled — doubling `services/whatsapp.js` instead would skip the
+connection check, the job-name-to-sender mapping, the rich-text rendering and
+the status write-back, which is most of what the processor is. And
+[tests/richTextParity.test.js](tests/richTextParity.test.js) compares the
+editor's copy of the rich-text rules against the server's on the same inputs:
+when those drift, the operator reads a preview that looks right and the
+recipient gets something else, with no error anywhere.
+
+**The login limiter is real in tests and is not reset.** It counts against
+`(ip, username)` and every request in a suite comes from the same address, so
+each test gets its own operator name and the E2E suite signs in once and reuses
+the session. Resetting it would mean testing against a wall production does not
+have.
+
+[tests/setup.js](tests/setup.js) sets `NODE_ENV=test`, dummy secrets and
+`LOG_LEVEL=fatal` before any module loads — do not import app code at the top
+of a test file in a way that triggers config validation before setup runs.
+
+**`npm test` must exit on its own.** It did not: the shared ioredis client in
+[src/config/redis.js](src/config/redis.js) connected eagerly and retried a
+refused connection for ever, so every suite passed and then Jest sat there
+holding an open handle — and the ECONNREFUSED lines buried anything real in
+the output. Under `NODE_ENV=test` that client is lazy (a suite that never
+speaks to Redis opens no socket) and gives up immediately, which is also the
+degrade-to-memory path `middleware/rateLimitStore.js` documents.
+
+Two rules that follow, and one they explain:
+
+- **No `--forceExit`.** It hides exactly the workers, sockets and timers a
+  leaking test left behind. `.github/workflows/ci.yml` runs
+  `npm test -- --runInBand` bare, and that is the gate.
+- **Anything fire-and-forget needs mocking.** `sendError` and `res.apiError`
+  report 5xx through `services/notifications.js` without awaiting it, so a
+  test that provokes one has to stub that module or the write lands after
+  teardown — see [tests/responseHelpers.test.js](tests/responseHelpers.test.js).
+- `src/lib/config.js` **throws** rather than calling `process.exit` when
+  `NODE_ENV=test`: a config module that kills the process takes the Jest
+  worker with it and reports as an unexplained crash.

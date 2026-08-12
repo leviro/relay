@@ -14,13 +14,27 @@ import {
 const logger = createLogger("redis");
 let compatibilityCheck = null;
 
+/**
+ * Under Jest there is no Redis, and an eagerly-connecting client that retries
+ * for ever is an open handle no test can close: the whole suite passed and
+ * then Jest sat there, which is what "the default test command times out" was.
+ * It also filled the output with ECONNREFUSED, burying real failures.
+ *
+ * So in tests the client is lazy (a suite that never speaks to Redis opens no
+ * socket at all) and gives up immediately when it cannot connect — which is
+ * also what the rate-limit store's documented degrade-to-memory path wants.
+ * Nothing here changes how the app connects anywhere else.
+ */
+const isTest = process.env.NODE_ENV === "test";
+
 const redisOptions = {
   host: process.env.REDIS_HOST || "localhost",
   port: parseInt(process.env.REDIS_PORT || "6379", 10),
   password: process.env.REDIS_PASSWORD || undefined,
   maxRetriesPerRequest: null, // Required by BullMQ
   enableReadyCheck: false,
-  lazyConnect: false,
+  lazyConnect: isTest,
+  ...(isTest ? { retryStrategy: () => null, enableOfflineQueue: false } : {}),
 };
 
 // Main connection for BullMQ (queues, workers)

@@ -30,6 +30,19 @@ jest.unstable_mockModule("../src/lib/logger.js", () => ({
 const { default: apiTokens } = await import("../src/services/apiTokens.js");
 const { ApiKey } = await import("../src/models/ApiKey.js");
 
+/**
+ * `validateToken` now claims a unit of the lifetime quota in the same
+ * operation that authenticates, so every success path has to answer the
+ * conditional update as well as the lookup.
+ *
+ * @param {object|null} result what the update matched, or null for "no quota"
+ */
+function claimReturns(result) {
+  ApiKey.findOneAndUpdate.mockReturnValue({
+    lean: jest.fn().mockResolvedValue(result),
+  });
+}
+
 describe("API Tokens Service", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -78,12 +91,19 @@ describe("API Tokens Service", () => {
       ApiKey.findOne.mockReturnValue({
         lean: jest.fn().mockResolvedValue(mockKey),
       });
+      claimReturns({ ...mockKey, usageCount: 1 });
 
       const result = await apiTokens.validateToken("wask_test123");
 
       expect(result).toMatchObject({ isActive: true });
       expect(ApiKey.findOne).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: true }),
+      );
+      // Authentication and the quota claim are one operation.
+      expect(ApiKey.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ keyHash: expect.any(String) }),
+        expect.objectContaining({ $inc: { usageCount: 1 } }),
+        expect.anything(),
       );
     });
 
@@ -116,6 +136,24 @@ describe("API Tokens Service", () => {
       expect(result).toBeNull();
     });
 
+    it("refuses when a concurrent request spent the last of the quota", async () => {
+      // The read said there was one left; by the time the conditional update
+      // ran there was not. Before, both requests would have been served — the
+      // check and the increment were separate operations.
+      ApiKey.findOne.mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: "mock_id",
+          isActive: true,
+          expiresAt: null,
+          maxRequests: 100,
+          usageCount: 99,
+        }),
+      });
+      claimReturns(null);
+
+      await expect(apiTokens.validateToken("wask_test123")).resolves.toBeNull();
+    });
+
     it("should enforce the IP allowlist", async () => {
       // The old check compared the Origin header, which the caller sets — so a
       // stolen key used from curl passed it. The address comes from the
@@ -131,10 +169,13 @@ describe("API Tokens Service", () => {
       ApiKey.findOne.mockReturnValue({
         lean: jest.fn().mockResolvedValue(mockKey),
       });
+      claimReturns({ ...mockKey, usageCount: 1 });
 
       await expect(
         apiTokens.validateToken("wask_test123", "198.51.100.9"),
       ).resolves.toBeNull();
+      // A refused address must not have cost its owner a request.
+      expect(ApiKey.findOneAndUpdate).not.toHaveBeenCalled();
       await expect(
         apiTokens.validateToken("wask_test123", "203.0.113.42"),
       ).resolves.toMatchObject({ id: "mock_id" });

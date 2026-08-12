@@ -4,8 +4,15 @@
  * `details` is a free-form Mixed field, so anything a caller stuffed into it
  * would otherwise be echoed verbatim. It is passed through, but any key that
  * looks like a credential is redacted first.
+ *
+ * This is the **second** application of that rule, not the only one:
+ * `writeAudit` redacts before the document is created, so a row written by
+ * this version of the code has nothing left to hide. Rows written by an older
+ * one still do, which is why the pass survives here — and both sides share
+ * `lib/redactSecrets.js` so they cannot disagree about what a secret is.
  */
 
+import { redactSecrets } from "../lib/redactSecrets.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
 export const AUDIT_FIELDS = [
@@ -27,23 +34,6 @@ export const AUDIT_FIELDS = [
 
 export const AUDIT_PROJECTION = projection(AUDIT_FIELDS);
 
-const SECRET_KEY = /(pass|secret|token|key|auth|cookie|credential)/i;
-
-/**
- * @param {unknown} value
- * @param {number} [depth]
- * @returns {unknown}
- */
-function redact(value, depth = 0) {
-  if (depth > 4 || value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => redact(item, depth + 1));
-  const safe = {};
-  for (const [key, nested] of Object.entries(value)) {
-    safe[key] = SECRET_KEY.test(key) ? "[redacted]" : redact(nested, depth + 1);
-  }
-  return safe;
-}
-
 /**
  * @param {object|null} doc
  * @returns {object|null}
@@ -64,7 +54,7 @@ export function toAuditDto(doc) {
     ip: doc.ip ?? null,
     userAgent: doc.userAgent ?? null,
     duration: doc.duration === undefined ? null : num(doc.duration),
-    details: redact(doc.details ?? {}),
+    details: redactSecrets(doc.details ?? {}),
     errorMsg: doc.errorMsg ?? null,
     timestamp,
     createdAt: timestamp,

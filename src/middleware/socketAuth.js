@@ -25,6 +25,7 @@
 import { AUTH_COOKIE_NAME } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import { verifyToken } from "../services/auth.js";
+import { isSessionCurrent } from "../services/sessionVersion.js";
 
 const logger = createLogger("socket-auth");
 
@@ -74,12 +75,29 @@ function tokenFromHandshake(socket) {
 /**
  * Reject the connection unless it carries a valid session token.
  *
+ * The session-version check is the same one the REST middleware runs, for the
+ * same reason: a token revoked by a password change must not still be able to
+ * open a socket and receive `wa:qr`. It is one point lookup per *connection*,
+ * not per event.
+ *
  * @param {import("socket.io").Socket} socket
  * @param {(err?: Error) => void} next
  */
-export function requireSocketAuth(socket, next) {
+export async function requireSocketAuth(socket, next) {
   const token = tokenFromHandshake(socket);
-  const user = token ? verifyToken(token) : null;
+  const verified = token ? verifyToken(token) : null;
+  let user = verified;
+
+  if (verified) {
+    try {
+      if (!(await isSessionCurrent(verified))) user = null;
+    } catch (error) {
+      // Unknown, so refuse — the client retries, and a socket is not a page
+      // the operator is stuck on.
+      logger.warn({ err: error }, "Could not check the session version");
+      return next(new Error("Authentication required"));
+    }
+  }
 
   if (!user) {
     // A handshake with **no** token is the ordinary case — a session that

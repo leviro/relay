@@ -13,6 +13,7 @@ import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
 import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
+import { startWorkerHeartbeat } from "../services/health.js";
 import { notify, setNotificationPublisher } from "../services/notifications.js";
 import {
   markBullJobCompleted,
@@ -25,7 +26,7 @@ import {
 } from "../services/telegramMessages.js";
 import { emitWebhookEvent } from "../services/webhooks.js";
 import { processBackupJob } from "./backupProcessor.js";
-import { processContactValidationJob } from "./contactValidationProcessor.js";
+import { commandHandlers } from "./commandHandlers.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
 import { processWebhookJob } from "./webhookProcessor.js";
@@ -100,6 +101,18 @@ export async function startWorkerRuntime() {
   let lastMessageStartedAt = 0;
   let closing = false;
 
+  // Before anything is queued: a campaign the worker is about to fan out has
+  // to have its recipients where the fan-out looks for them.
+  const { migrateEmbeddedRecipients } = await import(
+    "../services/campaignRecipients.js"
+  );
+  await migrateEmbeddedRecipients().catch((error) => {
+    logger.error(
+      { err: error },
+      "Could not migrate embedded campaign recipients",
+    );
+  });
+
   await reconcileBullMessageJobs();
   const publisher = createRedisPubSub();
   // Most notifications originate here — a send finishing, a campaign ending,
@@ -133,6 +146,15 @@ export async function startWorkerRuntime() {
   );
   await initTelegramUserClient();
 
+  /**
+   * Verify a durable command, then hand it to its handler.
+   *
+   * What stays here is what is true of *every* command — the signature, the
+   * staleness window, the replay check — and nothing about what any of them
+   * does. That was a 175-line switch at a cyclomatic complexity of 53; the
+   * bodies live in `workers/commandHandlers.js` now, next to their own
+   * argument checking.
+   */
   const processCommand = async (job) => {
     const { command, payload } = job.data || {};
     const commandMaxAge =
@@ -145,7 +167,7 @@ export async function startWorkerRuntime() {
       Date.now(),
       commandMaxAge,
     );
-    if (!verified || !Object.values(COMMANDS).includes(command)) {
+    if (!verified || !commandHandlers[command]) {
       logger.warn(
         { command, jobId: job.id },
         "Rejected invalid or stale worker command",
@@ -170,143 +192,16 @@ export async function startWorkerRuntime() {
       expiresAt: verified.timestamp + commandMaxAge,
     });
 
-    const {
-      deleteMessage,
-      deleteSession,
-      editMessage,
-      isOnWhatsApp,
-      reconnect,
-      refreshData,
-      startConnection,
-    } = await import("../services/whatsapp.js");
-    switch (command) {
-      case COMMANDS.CONNECT:
-        logger.info("Processing durable CONNECT command");
-        await startConnection(true);
-        break;
-      case COMMANDS.RECONNECT:
-        logger.info("Processing durable RECONNECT command");
-        await reconnect();
-        break;
-      case COMMANDS.LOGOUT:
-        logger.info("Processing durable LOGOUT command");
-        await deleteSession();
-        break;
-      case COMMANDS.REFRESH:
-        logger.info("Processing durable REFRESH command");
-        await refreshData();
-        break;
-      case COMMANDS.TELEGRAM_SYNC: {
-        logger.info("Processing durable Telegram sync command");
-        const { getActiveToken } = await import("../services/telegramApi.js");
-        const token = await getActiveToken();
-        if (!token) throw new Error("Telegram is not connected");
-        const { syncFromUpdates } = await import(
-          "../services/telegramDirectory.js"
-        );
-        const summary = await syncFromUpdates(token);
-        await publisher.publish(
-          CHANNELS.TELEGRAM_SYNC,
-          JSON.stringify({ ...summary, syncedAt: new Date().toISOString() }),
-        );
-        return summary;
-      }
-      case COMMANDS.VALIDATE_CONTACTS: {
-        const contactIds = verified.data?.contactIds;
-        if (
-          !Array.isArray(contactIds) ||
-          contactIds.length === 0 ||
-          contactIds.length > 1000 ||
-          contactIds.some((id) => typeof id !== "string")
-        ) {
-          throw new Error("Invalid contact validation request");
-        }
-        logger.info(
-          { count: contactIds.length },
-          "Processing durable contact validation command",
-        );
-        return processContactValidationJob(job, contactIds, publisher);
-      }
-      case COMMANDS.CHECK_JID: {
-        const jid = verified.data?.jid;
-        if (typeof jid !== "string" || !jid) {
-          throw new Error("Invalid JID check request");
-        }
-        return { exists: await isOnWhatsApp(jid) };
-      }
-      case COMMANDS.DELETE_MESSAGE: {
-        const { jid, messageKey } = verified.data || {};
-        if (typeof jid !== "string" || !messageKey?.id) {
-          throw new Error("Invalid message deletion request");
-        }
-        await deleteMessage(jid, messageKey);
-        return { deleted: true };
-      }
-      case COMMANDS.EDIT_MESSAGE: {
-        const { jid, messageKey, text } = verified.data || {};
-        if (typeof jid !== "string" || !messageKey?.id || !text) {
-          throw new Error("Invalid message edit request");
-        }
-        await editMessage(jid, messageKey, text);
-        return { edited: true };
-      }
-      case COMMANDS.FETCH_PROFILE: {
-        const { platform, peerId } = verified.data || {};
-        if (typeof platform !== "string" || typeof peerId !== "string") {
-          throw new Error("Invalid profile request");
-        }
-        const { fetchAndStoreProfile } = await import(
-          "../services/recipientProfile.js"
-        );
-        return fetchAndStoreProfile({ platform, peerId });
-      }
-      case COMMANDS.TELEGRAM_USER_START_LOGIN: {
-        const { phoneNumber } = verified.data || {};
-        const { startLogin } = await import(
-          "../services/telegramUserClient.js"
-        );
-        return startLogin(phoneNumber);
-      }
-      case COMMANDS.TELEGRAM_USER_SUBMIT_CODE: {
-        const { code } = verified.data || {};
-        const { submitCode } = await import(
-          "../services/telegramUserClient.js"
-        );
-        return submitCode(code);
-      }
-      case COMMANDS.TELEGRAM_USER_SUBMIT_PASSWORD: {
-        const { password } = verified.data || {};
-        const { submitPassword } = await import(
-          "../services/telegramUserClient.js"
-        );
-        return submitPassword(password);
-      }
-      case COMMANDS.TELEGRAM_USER_LOGOUT: {
-        const { logout } = await import("../services/telegramUserClient.js");
-        return logout();
-      }
-      case COMMANDS.TELEGRAM_USER_STATUS: {
-        const { getStatus } = await import("../services/telegramUserClient.js");
-        return getStatus();
-      }
-      case COMMANDS.TELEGRAM_USER_SYNC_DIALOGS: {
-        const { syncDialogs } = await import(
-          "../services/telegramUserClient.js"
-        );
-        return syncDialogs();
-      }
-      case COMMANDS.TELEGRAM_USER_SEND: {
-        const { chatId, text, mediaPath } = verified.data || {};
-        if (typeof chatId !== "string" || !chatId) {
-          throw new Error("A Telegram chat is required");
-        }
-        const { sendUserMessage } = await import(
-          "../services/telegramUserClient.js"
-        );
-        return sendUserMessage({ chatId, text, mediaPath });
-      }
-    }
-    return { command, completedAt: new Date().toISOString() };
+    logger.info({ command, jobId: job.id }, "Processing durable command");
+    const result = await commandHandlers[command]({
+      data: verified.data,
+      job,
+      publisher,
+      log: (message) => logger.info({ command }, message),
+    });
+    // A handler with nothing to report still answers something the API can
+    // recognize as "it ran".
+    return result ?? { command, completedAt: new Date().toISOString() };
   };
 
   commandWorker = new Worker(COMMAND_QUEUE_NAME, processCommand, {
@@ -629,12 +524,17 @@ export async function startWorkerRuntime() {
   const { resyncAllSchedules } = await import("../services/backups.js");
   track(backgroundTasks, resyncAllSchedules());
 
+  // Announced from here, after every worker is running, so the heartbeat means
+  // "the queues are being drained" rather than "a process started".
+  const heartbeat = startWorkerHeartbeat();
+
   logger.info("Worker runtime started");
 
   return {
     async close() {
       if (closing) return;
       closing = true;
+      heartbeat.stop();
       await webhookWorker?.close();
       await backupWorker?.close();
       await telegramWorker?.close();

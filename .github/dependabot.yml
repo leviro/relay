@@ -1,0 +1,51 @@
+# Dependency updates, proposed rather than applied.
+#
+# Every one arrives as a pull request that CI has to pass, which is the point:
+# an automated upgrade that merges itself is how a working install acquires a
+# breaking change nobody chose. Baileys in particular tracks an undocumented
+# protocol and is pinned to a release candidate — a minor bump there is not a
+# minor change.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    # Enough to be useful, few enough that they get read. A flood of PRs is
+    # reviewed by nobody and merged by whoever is tired.
+    open-pull-requests-limit: 5
+    groups:
+      # One PR for the things that only affect this repository's own tooling.
+      # They break loudly, in CI, and reviewing them one at a time is waste.
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+      # And one for routine runtime patches.
+      runtime-patches:
+        dependency-type: production
+        update-types: [patch]
+    ignore:
+      # A major bump to any of these is a migration, not an update, and a
+      # standing PR for one is noise until somebody schedules the work.
+      - dependency-name: "baileys"
+      - dependency-name: "express"
+        update-types: [version-update:semver-major]
+      - dependency-name: "mongoose"
+        update-types: [version-update:semver-major]
+      - dependency-name: "bullmq"
+        update-types: [version-update:semver-major]
+      - dependency-name: "react"
+        update-types: [version-update:semver-major]
+      - dependency-name: "react-dom"
+        update-types: [version-update:semver-major]
+      - dependency-name: "tailwindcss"
+        update-types: [version-update:semver-major]
+
+  # The workflows themselves. A pinned action that is never updated is how a
+  # deprecated runtime keeps being used long after it stops receiving fixes.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3

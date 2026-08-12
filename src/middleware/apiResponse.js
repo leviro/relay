@@ -6,6 +6,7 @@
 
 import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { logger } from "../lib/logger.js";
+import { clientSafeMessage } from "../lib/responseHelpers.js";
 
 // Standard Error Codes
 export const ApiErrorCodes = {
@@ -36,17 +37,27 @@ export function apiResponse(req, res, next) {
 
   // Error Response
   res.apiError = (code, message, status = 500, details = null) => {
+    // The `code` is the contract and travels untouched; the message is prose
+    // and, in production, is only allowed out if it was written for a client.
+    // The controllers on this surface pass `error.message` through in dozens
+    // of catch blocks, which is how a Mongo driver error — collection names,
+    // index names, absolute paths — reached the public API intact.
     const response = {
       success: false,
       error: {
         code,
-        message,
+        message: clientSafeMessage(message),
       },
     };
 
+    // `details` is structured data a caller chose to publish (a rate limit and
+    // its window, a list of invalid fields), not error text, so it is not
+    // redacted here — the one place that passed raw error text guards it
+    // itself. See middleware/apiAuth.js.
     if (details) response.error.details = details;
 
-    // Log 5xx errors
+    // Log 5xx errors — with the original message, which is the whole point of
+    // the split: specific in the logs, generic on the wire.
     if (status >= 500) {
       logger.error({ err: message, code, path: req.path }, "API Error");
     }

@@ -12,6 +12,10 @@
  */
 
 import { createLogger } from "../lib/logger.js";
+import {
+  clearPasswordAttempts,
+  countPasswordAttempt,
+} from "../lib/passwordAttempts.js";
 import { grantSudo, hasSudo } from "../lib/sudoGrant.js";
 import { AdminUser } from "../models/AdminUser.js";
 import { verifyPassword } from "../services/auth.js";
@@ -20,6 +24,7 @@ const logger = createLogger("require-password");
 
 export const PASSWORD_REQUIRED_CODE = "PASSWORD_REQUIRED";
 export const PASSWORD_INVALID_CODE = "PASSWORD_INVALID";
+export const PASSWORD_RATE_LIMITED_CODE = "PASSWORD_RATE_LIMITED";
 
 /**
  * Reply in whichever envelope the route already uses — `/api/v1` has
@@ -43,6 +48,18 @@ export async function requirePassword(req, res, next) {
     const password = req.body?.password;
     if (!password) return deny(res, PASSWORD_REQUIRED_CODE, 401);
 
+    // Counted before the hash, not after: the CPU an unlimited caller can
+    // spend here is half of what makes this worth limiting.
+    const attempt = await countPasswordAttempt(req);
+    if (!attempt.allowed) {
+      res.set("Retry-After", String(attempt.retryAfterSeconds));
+      logger.warn(
+        { userId: req.user?.userId, ip: req.ip },
+        "Password confirmation rate limit exceeded",
+      );
+      return deny(res, PASSWORD_RATE_LIMITED_CODE, 429);
+    }
+
     const user = await AdminUser.findById(req.user?.userId, {
       passwordHash: 1,
     }).lean();
@@ -50,7 +67,8 @@ export async function requirePassword(req, res, next) {
       return deny(res, PASSWORD_INVALID_CODE, 401);
     }
 
-    grantSudo(res, req.user.userId);
+    await clearPasswordAttempts(req);
+    grantSudo(res, req.user.userId, req.user.sv);
     // Removed before the controller sees it, so no handler can accidentally
     // persist or log the password it was sent.
     delete req.body.password;
@@ -65,4 +83,5 @@ export default {
   requirePassword,
   PASSWORD_REQUIRED_CODE,
   PASSWORD_INVALID_CODE,
+  PASSWORD_RATE_LIMITED_CODE,
 };

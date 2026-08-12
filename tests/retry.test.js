@@ -19,6 +19,7 @@ const { sendTelegramNotification } = await import(
   "../src/services/telegram.js"
 );
 const {
+  applyJitter,
   calculateDelay,
   cancelRetry,
   getRetryState,
@@ -203,6 +204,43 @@ describe("getRetryState", () => {
     expect(state.isRetrying).toBe(true);
     expect(state.attempts).toBe(1);
     expect(state.lastError).toBe("boom");
-    expect(state.nextAttemptInMs).toBe(5000);
+    // The *pending* attempt, which is the immediate one — not the delay the
+    // attempt after it will use. The old reading recomputed from the counter
+    // after it had been incremented, so the page consistently showed one step
+    // too far ahead, and once the delay carries jitter it cannot be
+    // recomputed at all.
+    expect(state.nextAttemptInMs).toBe(0);
+  });
+
+  it("counts down against the attempt that is actually scheduled", async () => {
+    await handleConnectionFailure(new Error("boom"), jest.fn(), jest.fn());
+    await jest.runOnlyPendingTimersAsync();
+    // The socket closed again, so a second attempt is armed. That one waits
+    // ~5s, jittered by up to a quarter either way.
+    await handleConnectionFailure(
+      new Error("boom again"),
+      jest.fn(),
+      jest.fn(),
+    );
+    const { nextAttemptInMs } = getRetryState();
+    expect(nextAttemptInMs).toBeGreaterThanOrEqual(3750);
+    expect(nextAttemptInMs).toBeLessThanOrEqual(6250);
+  });
+});
+
+describe("applyJitter", () => {
+  it("spreads a delay by a quarter either way", () => {
+    // Installations that lost the same upstream otherwise retry in unison,
+    // which is what turns a brief outage into a sustained one.
+    const samples = Array.from({ length: 200 }, () => applyJitter(10_000));
+    expect(Math.min(...samples)).toBeGreaterThanOrEqual(7500);
+    expect(Math.max(...samples)).toBeLessThanOrEqual(12_500);
+    expect(new Set(samples).size).toBeGreaterThan(1);
+  });
+
+  it("leaves a deliberate zero alone", () => {
+    // The immediate first attempt and `restartRequired` are decisions, not
+    // values to scatter.
+    expect(applyJitter(0)).toBe(0);
   });
 });

@@ -19,6 +19,12 @@ router.post(
 // POST /auth/logout - Clear the session cookie for the SPA
 router.post("/logout", authController.logoutAndRedirect);
 
+// POST /auth/logout-all - Revoke every token issued to this account, including
+// the one making the request. The password is not required: an operator who
+// suspects a stolen session should be able to end it without first proving
+// something to a session that may not be theirs.
+router.post("/logout-all", requireAuth, authController.logoutEverywhere);
+
 // GET /auth/me - Get current user info
 router.get("/me", requireAuth, authController.getCurrentUser);
 

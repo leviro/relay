@@ -43,3 +43,8 @@ public/css/output.css
 # Redis snapshot, written into the cwd by a locally-run redis-server
 dump.rdb
 *.txt
+# Test and coverage output
+coverage/
+playwright-report/
+test-results/
+.playwright-cache/

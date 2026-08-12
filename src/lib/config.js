@@ -4,6 +4,8 @@
  * Centralized configuration management with environment variable validation
  */
 
+import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -11,6 +13,7 @@ import { proxyUrlError } from "./proxyUrl.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, "../..");
 
 // Environment schema validation
 const envSchema = z.object({
@@ -154,6 +157,18 @@ const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().positive()),
 
+  /**
+   * Where the writable directories live: `data/`, `uploads/`, `gallery/`,
+   * `logs/`.
+   *
+   * Defaults to the repository root, which is what a bare `npm start` wants.
+   * It is settable because those four are the only state on disk, and a
+   * container deployment keeps them on a mounted volume rather than inside the
+   * image — and because a test that uploads a file has to be able to write
+   * somewhere disposable rather than into the operator's own gallery.
+   */
+  DATA_ROOT: z.string().optional(),
+
   // File upload
   MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
   // Default ceiling for the media gallery. The effective limit is stored in
@@ -186,67 +201,153 @@ const envSchema = z.object({
     .default("info"),
 });
 
-// Parse and validate environment variables
-let parsedEnv;
-try {
-  parsedEnv = envSchema.parse(process.env);
-} catch (error) {
+/**
+ * Where a developer's generated secrets live between restarts.
+ *
+ * They have to survive a restart or every `node --watch` reload would change
+ * `SESSION_SECRET`, and that key is what the stored Baileys credentials are
+ * encrypted under — a fresh one on each boot means re-pairing the phone every
+ * time. `data/` is gitignored, so these never leave the machine that made
+ * them, which is the whole difference between this and a value committed to
+ * the repository.
+ */
+const DEV_SECRETS_FILE = path.join(PROJECT_ROOT, "data", ".dev-secrets.json");
+
+/**
+ * Stop, loudly.
+ *
+ * Throws under `NODE_ENV=test` rather than calling `process.exit`, because a
+ * config module that kills the process takes the whole Jest worker with it and
+ * reports as an unexplained crash.
+ *
+ * @param {string} message
+ * @returns {never}
+ */
+function refuseToStart(message) {
+  console.error(message);
+  if (process.env.NODE_ENV === "test") throw new Error(message);
+  return process.exit(1);
+}
+
+/** @param {unknown} error */
+function reportIssues(error) {
   console.error("Environment validation failed:");
   if (error instanceof z.ZodError) {
     error.issues.forEach((err) => {
       console.error(`  - ${err.path.join(".")}: ${err.message}`);
     });
   }
-  // Use defaults for development
-  if (process.env.NODE_ENV !== "production") {
-    console.warn("Using default configuration for development...");
-    parsedEnv = {
-      PORT: 3000,
-      NODE_ENV: "development",
-      HOST: "localhost",
-      APP_BASE_URL: "",
-      TRUST_PROXY: "loopback, linklocal, uniquelocal",
-      JWT_SECRET: "development-jwt-secret-change-in-production-32chars",
-      SESSION_SECRET: "development-session-secret-change-in-production",
-      WA_SESSION_ENCRYPTION_KEY:
-        process.env.WA_SESSION_ENCRYPTION_KEY?.trim() || undefined,
-      ADMIN_USERNAME: "admin",
-      ADMIN_PASSWORD: "admin123",
-      TELEGRAM_ENABLED: false,
-      TELEGRAM_BOT_TOKEN: "",
-      TELEGRAM_CHAT_ID: "",
-      TELEGRAM_API_ID: "",
-      TELEGRAM_API_HASH: "",
-      RATE_LIMIT_WINDOW_MS: 900000,
-      RATE_LIMIT_MAX_REQUESTS: 100,
-      QUEUE_MAX_RETRIES: 5,
-      QUEUE_RETRY_DELAY_MS: 5000,
-      MESSAGE_RATE_LIMIT_MAX: 20,
-      MESSAGE_RATE_LIMIT_DURATION_MS: 60000,
-      MESSAGE_MIN_INTERVAL_MS: 3000,
-      MESSAGE_INTERVAL_JITTER_MS: 3000,
-      WHATSAPP_DISCONNECTED_PAUSE_MS: 15000,
-      CONTACT_LOOKUP_MIN_DELAY_MS: 1800,
-      CONTACT_LOOKUP_JITTER_MS: 1200,
-      WA_PROXY_URL: process.env.WA_PROXY_URL?.trim() || null,
-      WORKER_MODE: process.env.WORKER_MODE === "single" ? "single" : "separate",
-      TELEGRAM_QUEUE_CONCURRENCY: 3,
-      TELEGRAM_RATE_LIMIT_MAX: 20,
-      TELEGRAM_RATE_LIMIT_DURATION_MS: 60000,
-      BACKUP_CONCURRENCY: 1,
-      MAX_FILE_SIZE_MB: 50,
-      GALLERY_MAX_MB: 2048,
-      GALLERY_MAX_LIMIT_MB: 51200,
-      ALLOWED_MIME_TYPES:
-        "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/wav,audio/mp3,audio/m4a,audio/mp4,audio/aac,audio/flac,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/rtf,application/zip,application/x-zip-compressed,application/x-7z-compressed,application/x-rar-compressed,application/vnd.rar,application/gzip,application/x-tar,application/json,application/xml,text/xml,text/plain,text/csv,text/markdown",
-      MAX_RECONNECT_ATTEMPTS: 5,
-      RECONNECT_BASE_DELAY_MS: 5000,
-      LOG_LEVEL: "info",
-    };
-  } else {
-    process.exit(1);
+}
+
+/**
+ * Read (or create) this machine's generated development secrets.
+ *
+ * @returns {Record<string, string>}
+ */
+function localDevSecrets() {
+  try {
+    const stored = JSON.parse(fs.readFileSync(DEV_SECRETS_FILE, "utf8"));
+    if (stored && typeof stored === "object") return stored;
+  } catch {
+    // Missing or unreadable — generate a fresh set below.
+  }
+
+  const generated = {
+    JWT_SECRET: crypto.randomBytes(32).toString("hex"),
+    SESSION_SECRET: crypto.randomBytes(32).toString("hex"),
+    // Long enough not to be guessable, short enough to retype from the banner.
+    ADMIN_PASSWORD: crypto.randomBytes(9).toString("base64url"),
+  };
+  try {
+    fs.mkdirSync(path.dirname(DEV_SECRETS_FILE), { recursive: true });
+    fs.writeFileSync(DEV_SECRETS_FILE, JSON.stringify(generated, null, 2), {
+      mode: 0o600,
+    });
+  } catch (error) {
+    console.warn(
+      `Could not save the generated development secrets (${error.message}); ` +
+        "they will be different after the next restart.",
+    );
+  }
+  return generated;
+}
+
+// Parse and validate environment variables.
+//
+// There is exactly one substitution rule, and it is not "anything that is not
+// production". `NODE_ENV` unset — running `node src/index.js` directly, or
+// copying `.env.example` and forgetting the line — used to be enough to boot
+// with `admin`/`admin123`, fixed secrets published in this file, and a CORS
+// policy that allowed every origin. That is the shape of a real incident, so
+// the substitution now requires someone to have said `development` or `test`
+// out loud, and even then the values are generated rather than known.
+let parsedEnv;
+/** The password printed at boot, when this install generated one. */
+let generatedAdminPassword = null;
+
+try {
+  parsedEnv = envSchema.parse(process.env);
+} catch (error) {
+  reportIssues(error);
+
+  const declared = process.env.NODE_ENV;
+  if (declared !== "development" && declared !== "test") {
+    refuseToStart(
+      "\nRefusing to start with an invalid environment.\n" +
+        "Set the variables listed above — see .env.example.\n" +
+        "Generated stand-ins are only used when NODE_ENV is explicitly " +
+        `"development" or "test"; it is currently ${
+          declared ? `"${declared}"` : "unset"
+        }.`,
+    );
+  }
+
+  const local = localDevSecrets();
+  const supplied = (name) => process.env[name]?.trim();
+  if (!supplied("ADMIN_PASSWORD")) {
+    generatedAdminPassword = local.ADMIN_PASSWORD;
+  }
+
+  try {
+    // Re-parsed rather than replaced with a literal, so every other variable
+    // the developer *did* set (PORT, LOG_LEVEL, WA_PROXY_URL…) is still
+    // honoured. The old fallback threw all of them away.
+    parsedEnv = envSchema.parse({
+      ...process.env,
+      JWT_SECRET: supplied("JWT_SECRET") || local.JWT_SECRET,
+      SESSION_SECRET: supplied("SESSION_SECRET") || local.SESSION_SECRET,
+      ADMIN_PASSWORD: supplied("ADMIN_PASSWORD") || local.ADMIN_PASSWORD,
+    });
+  } catch (secondError) {
+    reportIssues(secondError);
+    refuseToStart(
+      "\nThese cannot be substituted — they are malformed rather than " +
+        "missing. Fix them and start again.",
+    );
+  }
+
+  if (declared === "development") {
+    console.warn(
+      `\n  Development configuration: secrets were generated and saved to\n` +
+        `  ${path.relative(PROJECT_ROOT, DEV_SECRETS_FILE)} (gitignored).\n` +
+        (generatedAdminPassword
+          ? `  Sign in as "${parsedEnv.ADMIN_USERNAME}" with password: ${generatedAdminPassword}\n`
+          : "") +
+        "  Set JWT_SECRET, SESSION_SECRET and ADMIN_PASSWORD in .env before " +
+        "deploying anywhere.\n",
+    );
   }
 }
+
+/**
+ * The root of everything this app writes.
+ *
+ * Resolved against the process's working directory when relative, so
+ * `DATA_ROOT=./var` means what it looks like.
+ */
+const dataRoot = parsedEnv.DATA_ROOT
+  ? path.resolve(parsedEnv.DATA_ROOT)
+  : path.resolve(__dirname, "../..");
 
 // Export configuration object
 export const config = {
@@ -275,15 +376,22 @@ export const config = {
   // Admin
   adminUsername: parsedEnv.ADMIN_USERNAME,
   adminPassword: parsedEnv.ADMIN_PASSWORD,
+  // True when nobody supplied ADMIN_PASSWORD and this machine's development
+  // secrets file did. `ensureAdminExists` re-applies it, so the password
+  // printed in the boot banner is always the one that works — otherwise the
+  // first boot's value would be stored forever and the banner would be
+  // quietly wrong from the second boot onwards.
+  adminPasswordIsGenerated: Boolean(generatedAdminPassword),
 
-  // Paths
+  // Paths. `rootDir` is the code; `dataRoot` is the state, which a container
+  // keeps on a mounted volume.
   rootDir: path.resolve(__dirname, "../.."),
-  dataDir: path.resolve(__dirname, "../../data"),
-  uploadsDir: path.resolve(__dirname, "../../uploads"),
+  dataDir: path.join(dataRoot, "data"),
+  uploadsDir: path.join(dataRoot, "uploads"),
   // Kept outside uploadsDir so the send-path cleanup, which sweeps transient
   // uploads, can never reach a file the user chose to keep.
-  galleryDir: path.resolve(__dirname, "../../gallery"),
-  logsDir: path.resolve(__dirname, "../../logs"),
+  galleryDir: path.join(dataRoot, "gallery"),
+  logsDir: path.join(dataRoot, "logs"),
 
   // Telegram
   telegram: {

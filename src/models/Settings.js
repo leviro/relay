@@ -5,6 +5,7 @@
  */
 
 import mongoose from "mongoose";
+import { getOrCreateSingleton } from "../lib/singletonDocument.js";
 
 const { Schema, model } = mongoose;
 
@@ -85,15 +86,13 @@ const SettingsSchema = new Schema(
 export const Settings = model("Settings", SettingsSchema);
 
 /**
- * Get (or initialize) the singleton settings document
+ * Get (or initialize) the singleton settings document.
+ *
+ * @see src/lib/singletonDocument.js for why this is not `findOne`-then-`create`.
+ * @returns {Promise<object>}
  */
 export async function getSettings() {
-  let settings = await Settings.findOne({ key: "default" }).lean();
-  if (!settings) {
-    settings = await Settings.create({ key: "default" });
-    settings = settings.toObject();
-  }
-  return settings;
+  return getOrCreateSingleton(Settings);
 }
 
 /**

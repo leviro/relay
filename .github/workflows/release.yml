@@ -1,0 +1,272 @@
+# Build one image, prove it works, publish that exact image.
+#
+# This is deliberately where the automation stops. It produces an artefact and
+# proves the artefact starts; it does not put it on a machine. The *topology*
+# is defined — `compose.yaml` describes the four services — but the host is
+# not: there is no inventory, no orchestrator and no environment definition
+# anywhere in this repository. A workflow written against a guessed one either
+# names secrets nobody has set, so it fails on every run until somebody
+# disables it, or it succeeds against something unintended; both look like a
+# deployment in the Actions tab. See docs/DEPLOYMENT.md § Continuous delivery
+# for exactly what a deploy step needs and where it goes.
+#
+# The registry is GHCR, which is this repository's own and authenticates with
+# the built-in `GITHUB_TOKEN`. No secret is created, stored or referenced.
+#
+# ## Test what you ship
+#
+# The published image is the *same image* the smoke test ran, and that is the
+# one property this file exists to hold. It used to build twice — once with
+# `load: true` for the smoke test, then again with `push: true` for the
+# registry — and two builds are two artefacts. The cache makes them usually
+# identical and never provably so: a `RUN apt-get` resolving a different
+# package, a cache eviction between the steps, an `ARG` differing by a
+# character, and the bytes that were verified are not the bytes that shipped.
+# The failure is silent by construction, because the thing that would have
+# caught it is the test that ran against the other image.
+#
+# So: **one build**, loaded into the local daemon. The smoke test runs it. The
+# publish step is `docker tag` + `docker push` of that same image — no rebuild
+# — and the image ID is asserted unchanged on the way past, so a future edit
+# that reintroduces a second build fails here rather than shipping quietly.
+#
+# The cost of that choice, stated plainly: buildx can only attach provenance
+# and SBOM attestations to an image it pushes itself, so publishing from the
+# daemon gives them up. The alternative — push by digest, smoke-test the
+# pushed digest, then retag it with `imagetools` — keeps the attestations but
+# writes to the registry *before* the verification, and cannot be dry-run at
+# all. Between an artefact that is provably the tested one and an artefact
+# carrying attestations about a build nobody ran, this file takes the first.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A dry run: builds and verifies, publishes nothing, tags nothing. This is
+  # the thing to run before tagging a release.
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build, verify and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      # Raised here rather than at the workflow level, so it applies to this
+      # job and nothing else ever inherits the ability to publish.
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Every tag, not just this one. The `latest` decision below compares
+          # this release against the others, and a shallow clone has none of
+          # them — which would make every release look like the newest.
+          fetch-depth: 0
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Decide what this run is
+        id: plan
+        # Two modes and no third. A `v*` tag publishes; anything else — which
+        # today means `workflow_dispatch` — is a dry run. The version is taken
+        # from the *tag*, which is the source of truth for a release; see
+        # docs/RELEASING.md for why, and for what `package.json`'s `version`
+        # field is and is not.
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"   # a registry rejects uppercase
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+
+          if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "### Dry run — nothing will be published" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          version="${GITHUB_REF#refs/tags/v}"
+
+          # SemVer 2.0.0, minus build metadata: `+` is not a legal character in
+          # a Docker tag, so `v1.2.3+build.5` would be accepted here and then
+          # fail at `docker tag` with a message about the tag format rather
+          # than about the version.
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?$'
+          if [[ ! "${version}" =~ ${semver} ]]; then
+            echo "::error::'${version}' is not a SemVer version. Tags are vMAJOR.MINOR.PATCH, optionally with a -prerelease suffix. Build metadata (+…) is not supported because Docker tags cannot contain '+'."
+            exit 1
+          fi
+
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+          # `1.2.3-rc.1` is a prerelease. It gets its exact version and the
+          # commit sha, and nothing that floats: a prerelease taking over `1.2`
+          # would hand it to everyone tracking the stable minor line.
+          if [[ "${version}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # `latest` moves only for a stable release that is the highest stable
+          # version in the repository. Without the second half, publishing a
+          # v1.4.9 patch after v2.0.0 shipped would quietly move `latest`
+          # backwards for everyone who does not pin — which is the failure
+          # "be conservative with latest" is about.
+          # `|| true` because `grep -v` exits 1 when every tag is a prerelease
+          # — which is true of a repository whose first release is an rc, and
+          # `pipefail` would turn that into a failed release rather than
+          # `latest=false`.
+          highest="$(git tag --list 'v*' \
+            | sed 's/^v//' \
+            | grep -v -- '-' \
+            | sort -V \
+            | tail -n 1 || true)"
+          if [[ "${version}" != *-* && "${version}" == "${highest}" ]]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # A warning, not a failure. The tag is what the release *is*; a
+          # `package.json` that disagrees is a bookkeeping slip, and failing
+          # the release for it would mean a correct artefact does not ship
+          # because a field nothing reads is stale.
+          declared="$(node -p 'require("./package.json").version')"
+          if [[ "${declared}" != "${version}" ]]; then
+            echo "::warning::package.json says ${declared}, the tag says ${version}. The tag wins. See docs/RELEASING.md."
+          fi
+
+      - name: Build the image, once
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          # Loaded into the local daemon, not pushed. Everything below runs
+          # against this artefact, and the publish step ships this artefact.
+          load: true
+          push: false
+          tags: ${{ steps.plan.outputs.image }}:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Record the built image's identity
+        id: built
+        # Captured *before* the smoke test so it can be compared *after*. This
+        # is the whole "test what you ship" guarantee reduced to one string.
+        run: |
+          set -euo pipefail
+          id="$(docker image inspect --format '{{.Id}}' '${{ steps.plan.outputs.image }}:ci')"
+          echo "id=${id}" >> "$GITHUB_OUTPUT"
+          echo "Built ${id}"
+
+      - name: Verify the image
+        # A real start against a real MongoDB and a real Redis, a state volume
+        # mounted at DATA_ROOT, an authenticated upload, and a check that the
+        # file survives the container and is visible to a second one. See
+        # scripts/docker-smoke.sh — it is a script rather than inline YAML
+        # because a release workflow can only be exercised by cutting a
+        # release, and an operator can run this by hand on any machine.
+        run: ./scripts/docker-smoke.sh '${{ steps.plan.outputs.image }}:ci'
+
+      - name: Confirm nothing rebuilt the image
+        # If this ever fails, a step between the build and here replaced the
+        # artefact and the smoke test above proved nothing about what is
+        # published below.
+        run: |
+          set -euo pipefail
+          now="$(docker image inspect --format '{{.Id}}' '${{ steps.plan.outputs.image }}:ci')"
+          if [ "${now}" != '${{ steps.built.outputs.id }}' ]; then
+            echo "::error::The image changed between the build and the publish (${{ steps.built.outputs.id }} -> ${now}). The verification no longer describes what would ship."
+            exit 1
+          fi
+          echo "Verified ${now}"
+
+      - name: Log in to GHCR
+        # Only for a real tag. A dry run stops here, so it cannot publish by
+        # accident — there is no credential in the daemon for it to use.
+        if: steps.plan.outputs.release == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the verified image
+        if: steps.plan.outputs.release == 'true'
+        id: publish
+        # `docker tag` + `docker push`, never a second `build`. Tagging does
+        # not alter an image; every tag below names the same image ID the smoke
+        # test ran, and the registry digest is the same for all of them.
+        run: |
+          set -euo pipefail
+          image='${{ steps.plan.outputs.image }}'
+          version='${{ steps.plan.outputs.version }}'
+
+          tags=("${image}:${version}" "${image}:sha-${GITHUB_SHA}")
+          if [ '${{ steps.plan.outputs.prerelease }}' = 'false' ]; then
+            tags+=("${image}:${version%.*}")
+          fi
+          if [ '${{ steps.plan.outputs.latest }}' = 'true' ]; then
+            tags+=("${image}:latest")
+          fi
+
+          for tag in "${tags[@]}"; do
+            docker tag "${image}:ci" "${tag}"
+            # The identity check, per tag: `docker tag` cannot change an image,
+            # so this can only fail if something else replaced it.
+            id="$(docker image inspect --format '{{.Id}}' "${tag}")"
+            [ "${id}" = '${{ steps.built.outputs.id }}' ] \
+              || { echo "::error::${tag} is not the verified image"; exit 1; }
+            docker push "${tag}"
+          done
+
+          # The digest an operator pins with `@sha256:…`. Read back from the
+          # daemon after the push rather than scraped from its output. Not
+          # fatal if it is missing: the image is published by this point, and
+          # failing the run over a display value would report a release that
+          # happened as one that did not.
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "${image}:${version}" 2>/dev/null || true)"
+          echo "digest=${digest:-(unavailable — read it from the push output above)}" >> "$GITHUB_OUTPUT"
+          printf 'tags=%s\n' "${tags[*]}" >> "$GITHUB_OUTPUT"
+
+      - name: Summarise
+        if: always()
+        # The Actions tab is where somebody looks to answer "what shipped, and
+        # which bytes were they" six weeks later.
+        run: |
+          {
+            echo "### Release"
+            echo
+            if [ '${{ steps.plan.outputs.release }}' = 'true' ]; then
+              echo "| | |"
+              echo "|---|---|"
+              echo "| Version | \`${{ steps.plan.outputs.version }}\` |"
+              echo "| Prerelease | ${{ steps.plan.outputs.prerelease }} |"
+              echo "| Moved \`latest\` | ${{ steps.plan.outputs.latest }} |"
+              echo "| Image ID (verified) | \`${{ steps.built.outputs.id }}\` |"
+              echo "| Published digest | \`${{ steps.publish.outputs.digest }}\` |"
+              echo "| Tags | \`${{ steps.publish.outputs.tags }}\` |"
+              echo
+              echo "Pin it by digest:"
+              echo
+              echo '```'
+              echo "docker pull ${{ steps.publish.outputs.digest }}"
+              echo '```'
+            else
+              echo "Dry run. The image was built and verified; **nothing was published**,"
+              echo "no tag was created and nothing was deployed."
+              echo
+              echo "Verified image ID: \`${{ steps.built.outputs.id }}\`"
+            fi
+            echo
+            echo "No deployment is performed by this workflow. See docs/DEPLOYMENT.md."
+          } >> "$GITHUB_STEP_SUMMARY"

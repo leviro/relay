@@ -105,7 +105,11 @@ describe("Telegram DTOs", () => {
 });
 
 describe("send identity routing", () => {
-  const loadProcessor = async ({ sendUserMessage, callApi, mirrorToWhatsApp }) => {
+  const loadProcessor = async ({
+    sendUserMessage,
+    callApi,
+    mirrorToWhatsApp,
+  }) => {
     jest.resetModules();
     jest.unstable_mockModule("../src/lib/logger.js", () => ({
       createLogger: () => ({

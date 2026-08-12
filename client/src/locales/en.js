@@ -304,6 +304,11 @@ export default {
     placeholder: "Select…",
     empty: "No options",
     searchPlaceholder: "Search…",
+    searching: "Searching…",
+    refine: {
+      one: "1 in total — type to search",
+      other: "{count} in total — type to search",
+    },
     clearSelection: "Clear selection",
     create: 'Add "{value}"',
   },
@@ -893,6 +898,7 @@ export default {
   contacts: {
     detailsTitle: "Contact details",
     copyChannelId: "Copy the full channel ID",
+    copyInviteLink: "Copy the invite link",
     idCopied: "Channel ID copied!",
     all: "All Contacts",
     add: "Add Contact",
@@ -959,6 +965,7 @@ export default {
     currentMembers: "Current Members",
     noMembers: "No members yet",
     closeMembers: "Close group members",
+    removeMember: "Remove {name} from this group",
     memberAdded: "Member added",
     memberAddFailed: "Failed to add member",
     memberRemoved: "Member removed",
@@ -1143,6 +1150,7 @@ export default {
     confirm: "Confirm",
     onceHint: "You will only be asked once for the rest of this session.",
     wrong: "That password is not correct.",
+    tooManyAttempts: "Too many attempts. Wait a few minutes and try again.",
     failed: "Could not confirm the password. Try again.",
   },
   proxy: {
@@ -1187,6 +1195,10 @@ export default {
     lastLoginIp: "Last login IP:",
     passwordChanged: "Password changed:",
     activeSessions: "Active sessions:",
+    signOutEverywhere: "Sign out on every device",
+    signOutEverywhereHint:
+      "Ends every signed-in session, including this one. Use it if you think someone else has access.",
+    signOutEverywhereDone: "Signed out on every device.",
     notAvailable: "N/A",
     today: "Today",
     yesterday: "Yesterday",

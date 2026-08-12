@@ -17,6 +17,7 @@ import multer from "multer";
 import { ApiErrorCodes } from "../middleware/apiResponse.js";
 import { config } from "./config.js";
 import { cleanupFiles } from "./fileCleanup.js";
+import { verifyFileContent } from "./fileSignature.js";
 import { sendValidationError } from "./responseHelpers.js";
 
 /** Marks an error raised by our own `fileFilter` so the wrapper can trust it. */
@@ -114,57 +115,133 @@ export function describeUploadError(
 }
 
 /**
+ * Every file this request saved, however the mount collected them.
+ *
+ * @param {object} req
+ * @returns {object[]}
+ */
+function savedFiles(req) {
+  return [
+    ...(Array.isArray(req.files)
+      ? req.files
+      : Object.values(req.files ?? {}).flat()),
+    ...(req.file ? [req.file] : []),
+  ].filter(Boolean);
+}
+
+/**
  * Delete whatever multer had already written before it gave up.
  *
  * @param {object} req
  */
 function discardSavedFiles(req) {
-  const saved = [
-    ...(Array.isArray(req.files)
-      ? req.files
-      : Object.values(req.files ?? {}).flat()),
-    ...(req.file ? [req.file] : []),
-  ];
-  cleanupFiles(saved.map((file) => file?.path).filter(Boolean));
+  cleanupFiles(
+    savedFiles(req)
+      .map((file) => file?.path)
+      .filter(Boolean),
+  );
 }
 
 /**
- * Wrap a multer middleware so its refusals answer with a 400 that says why.
+ * Check what each saved file really contains.
+ *
+ * Runs after multer, because a signature check needs the bytes and multer is
+ * what puts them somewhere readable. A single bad file fails the whole
+ * request: a partially-accepted batch is worse than a refused one, and the
+ * caller has to re-send either way.
+ *
+ * The resolved type is written back onto the file, so whatever stores it —
+ * the gallery record, the queued job — records what the bytes are rather than
+ * what the request claimed.
+ *
+ * @param {object} req
+ * @param {string[]} allowed
+ * @returns {Promise<string|null>} the refusal message, or null when all pass
+ */
+async function verifySavedFiles(req, allowed) {
+  for (const file of savedFiles(req)) {
+    if (!file.path) continue;
+    const verdict = await verifyFileContent(file, allowed);
+    if (!verdict.ok) return verdict.reason;
+    file.mimetype = verdict.type;
+  }
+  return null;
+}
+
+/**
+ * Wrap a multer middleware so its refusals answer with a 400 that says why,
+ * and so what it saved is checked against its own bytes.
  *
  * Used at the mount point rather than inside each controller, because multer
  * fails *before* the controller runs — there is nothing for the handler to
- * catch.
+ * catch — and because being the one wrapper every upload route already goes
+ * through makes it the place a new mount inherits the checks rather than
+ * having to remember them.
+ *
+ * `verifyContent` defaults to **on**, so the safe behaviour is the one you get
+ * by not thinking about it. The spreadsheet imports turn it off: their
+ * allowlist is by extension because Windows sends `application/vnd.ms-excel`
+ * for a plain `.csv`, and a CSV has no signature to check anyway — the parser
+ * they feed rejects anything that is not a spreadsheet, with a better message
+ * than a byte check could give.
  *
  * @param {Function} middleware e.g. `upload.array("media", 20)`
- * @param {{maxBytes?: number}} [options]
+ * @param {{maxBytes?: number, verifyContent?: boolean, allowedMimeTypes?: string[]}} [options]
  * @returns {(req: object, res: object, next: Function) => void}
  */
 export function handleUploadErrors(middleware, options = {}) {
+  const {
+    verifyContent = true,
+    allowedMimeTypes = config.upload.allowedMimeTypes,
+  } = options;
+
+  /**
+   * @param {object} req
+   * @param {object} res
+   * @param {string} message
+   */
+  const refuse = (req, res, message) => {
+    // A batch is aborted at the first rejected file, so the ones multer
+    // already wrote to disk have no request left to claim them. Deleting
+    // them here keeps a repeatedly-retried upload from filling `uploads/`
+    // with files nothing will ever reference.
+    discardSavedFiles(req);
+    // `/api/v1` answers in its own envelope; the dashboard routes use the
+    // shared helper. Both mount uploads, so this picks whichever the request
+    // is already speaking rather than forcing one shape onto the other.
+    if (typeof res.apiError === "function") {
+      res.apiError(ApiErrorCodes.VALIDATION_ERROR, message, 400);
+      return;
+    }
+    sendValidationError(res, message);
+  };
+
   return (req, res, next) => {
     middleware(req, res, (error) => {
-      if (!error) {
-        next();
-        return;
-      }
-      const message = describeUploadError(error, options.maxBytes);
-      if (message === null) {
-        next(error);
+      if (error) {
+        const message = describeUploadError(error, options.maxBytes);
+        if (message === null) {
+          next(error);
+          return;
+        }
+        refuse(req, res, message);
         return;
       }
 
-      // A batch is aborted at the first rejected file, so the ones multer
-      // already wrote to disk have no request left to claim them. Deleting
-      // them here keeps a repeatedly-retried upload from filling `uploads/`
-      // with files nothing will ever reference.
-      discardSavedFiles(req);
-      // `/api/v1` answers in its own envelope; the dashboard routes use the
-      // shared helper. Both mount uploads, so this picks whichever the request
-      // is already speaking rather than forcing one shape onto the other.
-      if (typeof res.apiError === "function") {
-        res.apiError(ApiErrorCodes.VALIDATION_ERROR, message, 400);
+      if (!verifyContent) {
+        next();
         return;
       }
-      sendValidationError(res, message);
+
+      verifySavedFiles(req, allowedMimeTypes)
+        .then((message) => {
+          if (message === null) {
+            next();
+            return;
+          }
+          refuse(req, res, message);
+        })
+        .catch(next);
     });
   };
 }

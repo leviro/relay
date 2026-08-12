@@ -107,11 +107,11 @@ export function PasswordGateProvider({ children }) {
       if (!payload.success) {
         // The server answers with a bare code, never prose, so the wording
         // here is the operator's own language.
-        setError(
-          payload.error === "PASSWORD_INVALID"
-            ? t("password.wrong")
-            : t("password.failed"),
-        );
+        const codes = {
+          PASSWORD_INVALID: "password.wrong",
+          PASSWORD_RATE_LIMITED: "password.tooManyAttempts",
+        };
+        setError(t(codes[payload.error] ?? "password.failed"));
         return;
       }
       writeHint(true);
@@ -188,8 +188,13 @@ export function PasswordGateProvider({ children }) {
           </p>
 
           <form onSubmit={submit}>
+            {/* The field's only visible text was its placeholder, which is
+                not an accessible name — a screen reader announced "edit text,
+                blank" for the one control standing between an unlocked
+                dashboard and a credential that outlives the session. */}
             <input
               type="password"
+              aria-label={t("password.title")}
               className="input mt-4 w-full"
               value={password}
               autoFocus

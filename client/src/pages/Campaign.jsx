@@ -1,54 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
+import CampaignDetailsDialog from "../components/CampaignDetailsDialog.jsx";
+import CampaignTable from "../components/CampaignTable.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
-import DataTable from "../components/DataTable.jsx";
-import {
-  CLICKABLE_ROW_CLASS,
-  DetailFacts,
-  DetailRow,
-  DetailsDialog,
-  DetailText,
-  rowClickProps,
-} from "../components/DetailsModal.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
+import useCampaignList from "../hooks/useCampaignList.js";
+import useCampaignRecipientPicker from "../hooks/useCampaignRecipientPicker.js";
+import useCampaignRevisions from "../hooks/useCampaignRevisions.js";
 import { api, apiJson } from "../lib/api.js";
+import {
+  campaignPayload,
+  EMPTY_CAMPAIGN_FORM as EMPTY_FORM,
+  MISSING_FIELD_MESSAGE,
+  missingCampaignField,
+} from "../lib/campaignForm.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { chatKindKey, looksLikePhone } from "../lib/recipientIdentity.js";
-import socket from "../lib/socket.js";
-
-const SOURCE_ICONS = {
-  label: "fa-tag",
-  local_group: "fa-folder-open",
-  manual: "fa-pen",
-  template: "fa-file-lines",
-};
-const STATUS_BADGE = {
-  draft: "badge-ghost",
-  queued: "badge-warning",
-  running: "badge-warning badge-outline",
-  done: "badge-success",
-  failed: "badge-error",
-};
-const EMPTY_FORM = {
-  name: "",
-  text: "",
-  platform: "whatsapp",
-  telegramIdentity: "",
-  delayMinSeconds: 3,
-  delayMaxSeconds: 8,
-  scheduledStartTime: "",
-  recipients: [],
-  // Set only when the message came from a template. `templateVersion` is the
-  // exact snapshot the campaign is pinned to — the server sends that version's
-  // content, not whatever the template says by the time the queue runs.
-  templateId: "",
-  templateVersion: "",
-};
 
 const CHANGE_TYPE_META = {
   create: {
@@ -96,103 +68,39 @@ export default function Campaign() {
   const navigate = useNavigate();
   const modal = useRef(null);
   const workingHoursModal = useRef(null);
-  const revisionModal = useRef(null);
   const detailsModal = useRef(null);
   const { confirm } = useAppDialog();
   const { notify } = useToast();
   const [details, setDetails] = useState(null);
-  const [revision, setRevision] = useState(null);
-  const [revisionText, setRevisionText] = useState("");
-  const [data, setData] = useState({
-    campaigns: [],
-    total: 0,
-    waGroups: [],
-    waContacts: [],
-    waChannels: [],
-    telegramBotConnected: false,
-    telegramPersonalConnected: false,
-    telegramChats: [],
-    telegramUserChats: [],
-    templates: [],
-  });
   const [templateVersions, setTemplateVersions] = useState([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
-  const [progress, setProgress] = useState({});
-  const [error, setError] = useState(null);
-  const [tab, setTab] = useState("groups");
-  const [search, setSearch] = useState("");
-  const [custom, setCustom] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
   const [warning, setWarning] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const result = await apiJson("/campaign");
-      setData({
-        campaigns: result.campaigns || [],
-        total: result.total || 0,
-        waGroups: result.waGroups || [],
-        waContacts: result.waContacts || [],
-        waChannels: result.waChannels || [],
-        telegramBotConnected: Boolean(result.telegramBotConnected),
-        telegramPersonalConnected: Boolean(result.telegramPersonalConnected),
-        telegramChats: result.telegramChats || [],
-        telegramUserChats: result.telegramUserChats || [],
-        templates: result.templates || [],
-      });
-      setError(null);
-    } catch (err) {
-      setError(err.message);
-    }
-  }, []);
+  // A logged-out session takes the directories with it, so a selection made
+  // against the old one would queue to JIDs this account can no longer reach.
+  const dropRecipients = useCallback(
+    () => setForm((current) => ({ ...current, recipients: [] })),
+    [],
+  );
+  const { data, progress, error, setError, load } =
+    useCampaignList(dropRecipients);
 
-  useEffect(() => {
-    load();
+  const picker = useCampaignRecipientPicker({
+    platform: form.platform,
+    telegramIdentity: form.telegramIdentity,
+  });
 
-    const onProgress = (event) => {
-      setProgress((current) => ({ ...current, [event.campaignId]: event }));
-      setData((current) => ({
-        ...current,
-        campaigns: current.campaigns.map((campaign) =>
-          campaign.id === event.campaignId
-            ? {
-                ...campaign,
-                status: event.isDone ? "done" : "running",
-                sentCount: event.sentCount,
-                failedCount: event.failedCount,
-              }
-            : campaign,
-        ),
-      }));
-    };
-    const onSession = (event) => {
-      if (event?.status !== "logged_out") return;
-      setData((current) => ({
-        ...current,
-        waGroups: [],
-        waContacts: [],
-      }));
-      setForm((current) => ({ ...current, recipients: [] }));
-    };
-    const onSync = (event) => {
-      if (event?.directoryUpdatedAt) void load();
-    };
-
-    socket.connect();
-    socket.on("wa:campaign:progress", onProgress);
-    // Telegram campaigns (bot or personal) publish the same event shape on
-    // their own channel — one handler covers both.
-    socket.on("tg:campaign:progress", onProgress);
-    socket.on("wa:session", onSession);
-    socket.on("wa:sync:progress", onSync);
-    return () => {
-      socket.off("wa:campaign:progress", onProgress);
-      socket.off("tg:campaign:progress", onProgress);
-      socket.off("wa:session", onSession);
-      socket.off("wa:sync:progress", onSync);
-    };
-  }, [load]);
+  const {
+    revisionModal,
+    revision,
+    revisionText,
+    setRevisionText,
+    openRevisionEdit,
+    submitRevisionEdit,
+    revokeCampaign,
+  } = useCampaignRevisions({ reload: load, setError, confirm, notify, t });
 
   /**
    * Open the campaign named in the URL.
@@ -323,6 +231,7 @@ export default function Campaign() {
 
     if (!result.success && result.code === "OUTSIDE_WORKING_HOURS") {
       setWarning({ id, ...result.details, error: result.error });
+      picker.setOpen(false);
       modal.current?.close();
       await load();
       if (!workingHoursModal.current?.open) {
@@ -339,21 +248,12 @@ export default function Campaign() {
   }
 
   async function submit(bypass = false) {
-    if (
-      !form.name.trim() ||
-      !form.text.trim() ||
-      form.recipients.length === 0 ||
-      (form.platform === "telegram" && !form.telegramIdentity)
-    ) {
-      setError(
-        !form.name.trim()
-          ? t("campaign.nameRequired")
-          : !form.text.trim()
-            ? t("campaign.messageRequired")
-            : form.recipients.length === 0
-              ? t("campaign.recipientRequired")
-              : t("campaign.identityRequired"),
-      );
+    // Named rather than disabled: a disabled button with no explanation is a
+    // page that looks broken, and there are four different reasons a campaign
+    // is incomplete.
+    const missing = missingCampaignField(form);
+    if (missing) {
+      setError(t(MISSING_FIELD_MESSAGE[missing]));
       return;
     }
 
@@ -362,16 +262,13 @@ export default function Campaign() {
       const response = await api("/campaign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-          messageType: "text",
-          recipientJids: JSON.stringify(form.recipients),
-        }),
+        body: JSON.stringify(campaignPayload(form)),
       });
       const result = await response.json();
       if (!result.success) throw new Error(result.error);
 
       if (await queueCampaign(result.data.campaignId, bypass)) {
+        picker.setOpen(false);
         modal.current?.close();
         await load();
       }
@@ -413,99 +310,13 @@ export default function Campaign() {
     }
   }
 
-  /**
-   * How many of a campaign's delivered messages are still inside WhatsApp's
-   * windows. The counts need the recipients array, which the campaign *list*
-   * deliberately never loads — tens of thousands of sub-documents per row — so
-   * they are fetched from the detail endpoint on demand, with the recipient
-   * page shrunk to nothing since only the aggregate is wanted here.
-   */
-  async function loadRevisionInfo(campaign) {
-    const detail = await apiJson(
-      `/campaign/${campaign.id}?recipientLimit=1&recipientOffset=0`,
-    );
-    return detail.campaign?.revision || {};
-  }
-
-  async function openRevisionEdit(campaign) {
-    try {
-      const info = await loadRevisionInfo(campaign);
-      if (info.personalized) {
-        setError(t("campaign.editPersonalized"));
-        return;
-      }
-      if (!info.editable && !info.pending) {
-        setError(t("campaign.editWindowClosed"));
-        return;
-      }
-      setRevision({ campaign, info });
-      setRevisionText(campaign.text || "");
-      revisionModal.current?.showModal();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function submitRevisionEdit() {
-    if (!revisionText.trim()) {
-      notify(t("campaign.editEmpty"), "error");
-      return;
-    }
-    const { campaign } = revision;
-    revisionModal.current?.close();
-    try {
-      const result = await apiJson(`/campaign/${campaign.id}/message`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: revisionText }),
-      });
-      notify(
-        t("campaign.editApplied", {
-          count: result.queued + result.rewritten,
-        }),
-        "success",
-      );
-      await load();
-    } catch (err) {
-      setError(err.message);
-      notify(err.message, "error");
-    }
-  }
-
-  async function revokeCampaign(campaign) {
-    try {
-      const info = await loadRevisionInfo(campaign);
-      if (!info.revocable) {
-        setError(t("campaign.revokeWindowClosed"));
-        return;
-      }
-      const accepted = await confirm({
-        title: t("campaign.revokeTitle"),
-        message: t("campaign.revokeBody", { count: info.revocable }),
-        confirmLabel: t("campaign.revokeConfirm"),
-        tone: "danger",
-      });
-      if (!accepted) return;
-
-      const result = await apiJson(`/campaign/${campaign.id}/message`, {
-        method: "DELETE",
-      });
-      notify(t("campaign.revokeQueued", { count: result.queued }), "success");
-      await load();
-    } catch (err) {
-      setError(err.message);
-      notify(err.message, "error");
-    }
-  }
-
   function openModal() {
     setForm(EMPTY_FORM);
     setTemplateVersions([]);
     setWarning(null);
     setError(null);
-    setSearch("");
-    setCustom("");
-    setTab("groups");
+    picker.reset(EMPTY_FORM.platform);
+    picker.setOpen(true);
     modal.current?.showModal();
   }
 
@@ -516,42 +327,13 @@ export default function Campaign() {
       telegramIdentity: "",
       recipients: [],
     }));
-    setTab(platform === "telegram" ? "chats" : "groups");
+    picker.setTab(platform === "telegram" ? "chats" : "groups");
   }
 
-  const telegramSourceChats =
-    form.telegramIdentity === "personal"
-      ? data.telegramUserChats
-      : data.telegramChats;
-  // Both the bot directory (`type`) and the personal dialog list (`type`)
-  // use "channel" for the same concept, so one filter covers either source.
-  const telegramPickerSource =
-    form.platform === "telegram" && form.telegramIdentity
-      ? telegramSourceChats
-          .filter((chat) =>
-            tab === "channels"
-              ? chat.type === "channel"
-              : chat.type !== "channel",
-          )
-          .map((chat) => ({ jid: chat.chatId, name: chat.label }))
-      : [];
-
-  const waPickerSource =
-    tab === "groups"
-      ? data.waGroups
-      : tab === "channels"
-        ? data.waChannels
-        : data.waContacts;
-
-  const pickerItems = (
-    form.platform === "telegram" ? telegramPickerSource : waPickerSource
-  ).filter(
-    (item) =>
-      !search ||
-      `${recipientLabel(item, "")} ${recipientPhone(item)}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+  function openDetails(campaign) {
+    setDetails(campaign);
+    detailsModal.current?.showModal();
+  }
 
   const stats = [
     {
@@ -638,204 +420,18 @@ export default function Campaign() {
 
         <div className="card bg-base-100 shadow-xl border border-base-200">
           <div className="card-body p-0">
-            <DataTable
-              columns={[
-                t("campaign.column"),
-                t("campaign.recipients"),
-                {
-                  label: t("campaign.progress"),
-                  className: "hidden md:table-cell",
-                },
-                t("common.status"),
-                {
-                  label: t("queue.created"),
-                  className: "hidden lg:table-cell",
-                },
-                t("common.actions"),
-              ]}
-              empty={data.campaigns.length === 0}
-              emptyIcon="fa-bullhorn"
-              emptyText={t("campaign.empty")}
-              tableClassName="table table-zebra"
-            >
-              {data.campaigns.map((campaign) => {
-                const percent =
-                  progress[campaign.id]?.progress ??
-                  (campaign.status === "done" ? 100 : 0);
-                return (
-                  <tr
-                    key={campaign.id}
-                    className={`hover ${CLICKABLE_ROW_CLASS}`}
-                    {...rowClickProps(() => {
-                      setDetails(campaign);
-                      detailsModal.current?.showModal();
-                    })}
-                  >
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-sm shrink-0">
-                          <i
-                            className={`fa-solid ${SOURCE_ICONS[campaign.source] || "fa-bullhorn"}`}
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <i
-                              className={`fa-brands ${campaign.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"} text-xs`}
-                              title={
-                                campaign.platform === "telegram"
-                                  ? `Telegram (${
-                                      campaign.telegramIdentity === "personal"
-                                        ? t("campaign.personalAccount")
-                                        : t("campaign.bot")
-                                    })`
-                                  : "WhatsApp"
-                              }
-                            />
-                            <div className="font-semibold text-sm truncate">
-                              {campaign.name}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-xs text-base-content/50">
-                            <span>
-                              {t(`messageType.${campaign.messageType}`, {
-                                defaultValue: campaign.messageType,
-                              })}
-                            </span>
-                            {campaign.templateId && (
-                              <span
-                                className="badge badge-outline badge-xs gap-1 font-mono"
-                                title={t("campaign.pinnedTo", {
-                                  version: campaign.templateVersion,
-                                  template:
-                                    data.templates.find(
-                                      (entry) =>
-                                        entry.id === campaign.templateId,
-                                    )?.name ?? t("campaign.deletedTemplate"),
-                                })}
-                              >
-                                <i className="fa-solid fa-code-branch" />
-                                {data.templates.find(
-                                  (entry) => entry.id === campaign.templateId,
-                                )?.name ?? t("campaign.templateFallback")}{" "}
-                                {t("templates.versionShort", {
-                                  version: formatCount(
-                                    campaign.templateVersion,
-                                  ),
-                                })}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="font-mono text-sm whitespace-nowrap">
-                      <span dir="ltr">
-                        <span className="text-success">
-                          {formatCount(campaign.sentCount || 0)}
-                        </span>{" "}
-                        / {formatCount(campaign.totalRecipients || 0)}
-                      </span>
-                      {campaign.failedCount > 0 && (
-                        <span className="text-error ms-1">
-                          (
-                          {t("campaign.failedCount", {
-                            count: campaign.failedCount,
-                          })}
-                          )
-                        </span>
-                      )}
-                    </td>
-                    <td className="hidden md:table-cell min-w-[150px]">
-                      <div className="flex items-center gap-2">
-                        <progress
-                          className={`progress w-full ${percent >= 100 ? "progress-success" : campaign.status === "failed" ? "progress-error" : "progress-warning"}`}
-                          value={percent}
-                          max="100"
-                        />
-                        <span className="text-xs">
-                          {t("session.percent", {
-                            value: formatCount(percent),
-                          })}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge badge-sm ${STATUS_BADGE[campaign.status] || "badge-ghost"}`}
-                      >
-                        {t(`campaignStatus.${campaign.status}`, {
-                          defaultValue: campaign.status,
-                        })}
-                      </span>
-                    </td>
-                    <td className="hidden lg:table-cell text-xs text-base-content/50">
-                      {campaign.createdAt && formatDateTime(campaign.createdAt)}
-                    </td>
-                    <td>
-                      <div className="flex gap-1">
-                        {campaign.status === "draft" && (
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-success gap-1"
-                            onClick={() =>
-                              queueCampaign(campaign.id).catch((err) =>
-                                setError(err.message),
-                              )
-                            }
-                          >
-                            <i className="fa-solid fa-play" />
-                            {t("campaign.queue")}
-                          </button>
-                        )}
-                        {/* WhatsApp only: this app never stored Telegram's
-                            message ids, so there is nothing to address there.
-                            Editing is offered from the moment a campaign is
-                            queued — that is when correcting a typo is cheapest,
-                            because the untouched recipients simply receive the
-                            fixed text. Recalling needs something delivered. */}
-                        {campaign.platform !== "telegram" &&
-                          ["queued", "running", "done"].includes(
-                            campaign.status,
-                          ) && (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-xs btn-ghost"
-                                title={t("campaign.editSent")}
-                                onClick={() => openRevisionEdit(campaign)}
-                              >
-                                <i className="fa-solid fa-pen text-primary" />
-                              </button>
-                              {campaign.sentCount > 0 && (
-                                <button
-                                  type="button"
-                                  className="btn btn-xs btn-ghost"
-                                  title={t("campaign.revoke")}
-                                  onClick={() => revokeCampaign(campaign)}
-                                >
-                                  <i className="fa-solid fa-rotate-left text-warning" />
-                                </button>
-                              )}
-                            </>
-                          )}
-                        {["draft", "done", "failed"].includes(
-                          campaign.status,
-                        ) && (
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-ghost text-error"
-                            onClick={() => deleteCampaign(campaign.id)}
-                          >
-                            <i className="fa-solid fa-trash" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </DataTable>
+            <CampaignTable
+              campaigns={data.campaigns}
+              templates={data.templates}
+              progress={progress}
+              onOpenDetails={openDetails}
+              onQueue={(id) =>
+                queueCampaign(id).catch((err) => setError(err.message))
+              }
+              onEdit={openRevisionEdit}
+              onRevoke={revokeCampaign}
+              onDelete={deleteCampaign}
+            />
           </div>
         </div>
 
@@ -966,8 +562,8 @@ export default function Campaign() {
                   id="recipients"
                   className="input  input-sm w-full"
                   placeholder={t("campaign.searchRecipients")}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  value={picker.search}
+                  onChange={(event) => picker.setSearch(event.target.value)}
                 />
               </div>
 
@@ -977,8 +573,8 @@ export default function Campaign() {
                 ariaLabel={t("campaign.recipients")}
                 size="sm"
                 className="bg-base-200"
-                value={tab}
-                onChange={setTab}
+                value={picker.tab}
+                onChange={picker.setTab}
                 items={[
                   ...(form.platform === "telegram"
                     ? [
@@ -1000,26 +596,26 @@ export default function Campaign() {
                 ]}
               />
 
-              {tab === "custom" ? (
+              {picker.tab === "custom" ? (
                 <div className="flex gap-2">
                   <input
                     autoComplete="off"
                     className="input  flex-1"
-                    value={custom}
+                    value={picker.custom}
                     placeholder={
                       form.platform === "telegram"
                         ? "-1001234567890"
                         : "+201000000000"
                     }
-                    onChange={(event) => setCustom(event.target.value)}
+                    onChange={(event) => picker.setCustom(event.target.value)}
                   />
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
                     onClick={() => {
-                      if (custom && !isSelected(custom))
-                        toggleRecipient(custom, custom);
-                      setCustom("");
+                      if (picker.custom && !isSelected(picker.custom))
+                        toggleRecipient(picker.custom, picker.custom);
+                      picker.setCustom("");
                     }}
                   >
                     {t("common.add")}
@@ -1027,9 +623,15 @@ export default function Campaign() {
                 </div>
               ) : (
                 <div className="max-h-40 overflow-y-auto border border-base-200 rounded-lg divide-y">
-                  {pickerItems.length === 0 && (
+                  {picker.loading && picker.items.length === 0 && (
+                    <p className="flex items-center justify-center gap-2 p-3 text-sm text-base-content/50">
+                      <span className="loading loading-spinner loading-xs" />
+                      {t("select.searching")}
+                    </p>
+                  )}
+                  {!picker.loading && picker.items.length === 0 && (
                     <p className="p-3 text-sm text-base-content/50 text-center">
-                      {search
+                      {picker.search
                         ? t("select.noMatches")
                         : form.platform === "telegram" && !form.telegramIdentity
                           ? t("campaign.chooseIdentityFirst")
@@ -1038,7 +640,7 @@ export default function Campaign() {
                             : t("campaign.noWhatsApp")}
                     </p>
                   )}
-                  {pickerItems.map((item) => {
+                  {picker.items.map((item) => {
                     // Never the JID: an unnamed group reads as "Group", not as
                     // the eighteen digits that address it.
                     const label = recipientLabel(
@@ -1310,7 +912,10 @@ export default function Campaign() {
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={() => modal.current?.close()}
+                onClick={() => {
+                  picker.setOpen(false);
+                  modal.current?.close();
+                }}
               >
                 {t("common.cancel")}
               </button>
@@ -1437,115 +1042,11 @@ export default function Campaign() {
           />
         </dialog>
 
-        <DetailsDialog
+        <CampaignDetailsDialog
           modalRef={detailsModal}
-          title={t("campaign.detailsTitle")}
-          icon="fa-bullhorn"
-        >
-          {details && (
-            <>
-              <p className="flex items-center gap-2 text-sm font-medium">
-                <i
-                  className={`fa-brands ${details.platform === "telegram" ? "fa-telegram text-info" : "fa-whatsapp text-success"}`}
-                />
-                <span className="min-w-0 truncate">{details.name}</span>
-                <span
-                  className={`badge badge-sm ms-auto ${STATUS_BADGE[details.status] || "badge-ghost"}`}
-                >
-                  {t(`campaignStatus.${details.status}`, {
-                    defaultValue: details.status,
-                  })}
-                </span>
-              </p>
-
-              <DetailRow label={t("details.technicalId")} value={details.id} />
-
-              <DetailText
-                label={t("details.description")}
-                value={details.description}
-              />
-              <DetailText label={t("details.message")} value={details.text} />
-              <DetailText
-                label={t("details.caption")}
-                value={details.caption}
-              />
-
-              <DetailFacts
-                items={[
-                  {
-                    label: t("details.platform"),
-                    value:
-                      details.platform === "telegram"
-                        ? `Telegram — ${
-                            details.telegramIdentity === "personal"
-                              ? t("campaign.personalAccount")
-                              : t("campaign.bot")
-                          }`
-                        : "WhatsApp",
-                  },
-                  {
-                    label: t("details.type"),
-                    value: t(`messageType.${details.messageType}`, {
-                      defaultValue: details.messageType,
-                    }),
-                  },
-                  {
-                    label: t("campaign.recipients"),
-                    value: (
-                      <>
-                        <span dir="ltr">
-                          {formatCount(details.sentCount || 0)} /{" "}
-                          {formatCount(details.totalRecipients || 0)}
-                        </span>
-                        {details.failedCount > 0 && (
-                          <span className="text-error ms-1">
-                            (
-                            {t("campaign.failedCount", {
-                              count: details.failedCount,
-                            })}
-                            )
-                          </span>
-                        )}
-                      </>
-                    ),
-                  },
-                  {
-                    label: t("details.template"),
-                    value: details.templateId
-                      ? t("campaign.pinnedTo", {
-                          version: formatCount(details.templateVersion),
-                          template:
-                            data.templates.find(
-                              (entry) => entry.id === details.templateId,
-                            )?.name ?? t("campaign.deletedTemplate"),
-                        })
-                      : null,
-                  },
-                  {
-                    label: t("details.scheduledFor"),
-                    value: details.scheduledStartTime
-                      ? formatDateTime(details.scheduledStartTime)
-                      : null,
-                  },
-                  {
-                    label: t("details.created"),
-                    value: details.createdAt
-                      ? `${formatDateTime(details.createdAt)}${
-                          details.createdBy ? ` — ${details.createdBy}` : ""
-                        }`
-                      : null,
-                  },
-                  {
-                    label: t("details.updated"),
-                    value: details.updatedAt
-                      ? formatDateTime(details.updatedAt)
-                      : null,
-                  },
-                ]}
-              />
-            </>
-          )}
-        </DetailsDialog>
+          campaign={details}
+          templates={data.templates}
+        />
       </div>
     </DashboardLayout>
   );

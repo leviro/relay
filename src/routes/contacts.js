@@ -51,7 +51,9 @@ router.delete("/:id", contactsController.remove);
 // Batch Operations
 router.post(
   "/upload",
-  handleUploadErrors(upload.single("file")),
+  // See `handleUploadErrors`: the spreadsheet imports filter by extension and
+  // are validated by the parser, not by a signature a CSV does not have.
+  handleUploadErrors(upload.single("file"), { verifyContent: false }),
   contactsController.upload,
 );
 router.get("/validation-status", contactsController.validationStatus);

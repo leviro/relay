@@ -1,0 +1,324 @@
+# The gate the repository did not have.
+#
+# Every one of these commands is one somebody was already expected to run by
+# hand, which is another way of saying nothing enforced them: a change that did
+# not lint, did not build, or broke a test could be merged, and the way anyone
+# found out was in production.
+#
+# Split into jobs so a failure names itself. One long job that says "failed"
+# makes you open the log to learn whether the lint, the build or a test broke,
+# and it serialises work that has no reason to be serial: `quality` answers in
+# under a minute and does not wait for a `mongod` to download.
+#
+# `npm ci`, not `npm install` — the lockfile is the point of running this.
+name: CI
+
+on:
+  push:
+    # `main` plus the working-branch prefixes. Scoped to `main` alone, a feature
+    # branch got no CI at all until a pull request existed — `pull_request`
+    # needs a PR — so the first time anybody saw whether a branch was green was
+    # the moment they opened one, which is the moment it is least useful.
+    branches: [main, "claude/**", "feat/**", "fix/**"]
+  pull_request:
+  # So this file can be verified without opening a pull request to test the
+  # pull-request trigger.
+  workflow_dispatch:
+
+# A second push to the same branch makes the first run's answer irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read-only, at the top level, so every job inherits the floor rather than the
+# default write-all token. Nothing here publishes, comments or tags, and no job
+# raises this. `pull_request` — never `pull_request_target` — so a fork's code
+# runs without the repository's token or secrets in reach.
+permissions:
+  contents: read
+
+env:
+  # The major the **container image** runs (`node:24-bookworm-slim` in the
+  # Dockerfile), not the `engines` floor.
+  #
+  # Those were different — CI on 20, the image on 24 — which meant the artefact
+  # that ships was the one runtime nothing had ever executed the suite on. The
+  # floor in package.json stays `>=20.19.0` because it is a compatibility
+  # statement for anyone running outside Docker; the version worth *testing* is
+  # the one production runs.
+  NODE_VERSION: "24"
+
+jobs:
+  quality:
+    name: Lint, complexity, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Complexity budget
+        # A ratchet, not a target: the files the audit called out may improve
+        # freely and may not get worse without the increase showing up in a
+        # diff a reviewer can see. See scripts/complexity-budget.mjs.
+        run: npm run complexity
+
+      - name: Audit runtime dependencies
+        # `--omit=dev` because an advisory in the build chain does not ship to
+        # anyone. Build-time findings are still visible in `npm audit`; they
+        # just do not block a merge.
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Refuse to start on an invalid environment
+        # CONFIG-01: an unset NODE_ENV used to boot with a known admin
+        # password, published secrets and CORS open to every origin. This
+        # asserts the process now exits instead.
+        run: |
+          if node -e 'import("./src/lib/config.js")' 2>/dev/null; then
+            echo "config.js booted without any secrets set — it must fail closed"
+            exit 1
+          fi
+        env:
+          NODE_ENV: ""
+
+      - name: Validate the Compose file
+        # Two things, and the first is free. `docker compose config` is the real
+        # parser: it resolves the YAML anchors, interpolates `${APP_PORT}` and
+        # rejects a key Compose does not know — none of which a YAML linter
+        # does, and all of which fail at `up` time on the operator's machine.
+        #
+        # The second is the one property the file exists to hold. The API
+        # accepts an upload and the *worker* sends it; backups run in the worker
+        # and read a gallery the API wrote. Give them separate volumes and both
+        # break with no error anywhere — the job queues, the worker runs, the
+        # file is not there; the archive is built, and it is empty.
+        run: |
+          set -euo pipefail
+          # `env_file: .env` is required and is gitignored, so supply an empty
+          # one. Nothing in it affects the topology being checked.
+          : > .env
+          config="$(docker compose config --format json)"
+          rm -f .env
+
+          if ! printf '%s' "$config" | jq -e '
+            (.services.api.volumes | map(select(.target == "/app/state"))) as $api |
+            (.services.worker.volumes | map(select(.target == "/app/state"))) as $worker |
+            ($api | length) == 1
+              and ($worker | length) == 1
+              and $api[0].type == "volume"
+              and $api[0].source == $worker[0].source
+              and .services.api.environment.DATA_ROOT == "/app/state"
+              and .services.worker.environment.DATA_ROOT == "/app/state"
+          ' > /dev/null; then
+            echo "api and worker must share one named volume mounted at /app/state."
+            printf '%s' "$config" | jq '.services | map_values(.volumes)'
+            exit 1
+          fi
+
+  test:
+    name: Tests (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Do not cancel the other projects when one fails: knowing that only the
+      # integration layer broke, and that unit and client are fine, is most of
+      # the diagnosis.
+      fail-fast: false
+      matrix:
+        project: [unit, client, integration]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install redis-server
+        # Only the integration project needs it. The harness starts its own
+        # server on a kernel-assigned port rather than using a service
+        # container, so the same code runs here and on a developer's machine —
+        # a service container would make CI the only place the port is fixed.
+        if: matrix.project == 'integration'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Resolve the mongod cache path
+        # `~` is expanded by `actions/cache` but **not** in a workflow `env:`
+        # value, which is a literal string. Setting both from the same
+        # shell-expanded value is what stops the cache being restored to
+        # `$HOME/.cache` while the download goes to a directory literally named
+        # `~` inside the workspace — a miss on every run, silently.
+        if: matrix.project == 'integration'
+        run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
+      - name: Cache the mongod binary
+        # `mongodb-memory-server` downloads ~100 MB on first use. Cached
+        # outside node_modules so `npm ci` cannot wipe it.
+        if: matrix.project == 'integration'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.MONGO_BINARIES }}
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Run
+        # No `--forceExit`: it hides workers, sockets and timers a test left
+        # running, which is exactly the class of bug this job exists to catch.
+        run: npm test -- --selectProjects ${{ matrix.project }} --runInBand
+        env:
+          MONGOMS_DOWNLOAD_DIR: ${{ env.MONGO_BINARIES }}
+
+  coverage:
+    name: Coverage thresholds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install redis-server
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Resolve the mongod cache path
+        # See the note in the `test` job: a workflow `env:` value does not
+        # expand `~`, and `actions/cache` does.
+        run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.MONGO_BINARIES }}
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Run with coverage
+        # The floor is in jest.config.js and is set just under what the suite
+        # actually achieves, so this catches a real drop rather than failing on
+        # noise.
+        run: npm run test:coverage
+        env:
+          MONGOMS_DOWNLOAD_DIR: ${{ env.MONGO_BINARIES }}
+
+      - name: Upload the report
+        # On failure as well as success: the numbers are how you find out which
+        # file lost its coverage, and they are gone with the runner otherwise.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        # Tailwind plus the Vite client bundle. A build that only breaks in
+        # production is the reason this is not folded into `quality`.
+        run: npm run build
+
+      - name: Check the bundle was actually produced
+        # `vite build` can succeed and write nothing if the entry moves, and a
+        # green build over an empty `public/app` is worse than a red one.
+        run: |
+          test -f public/app/index.html || { echo "No SPA bundle was written"; exit 1; }
+          test -s public/css/output.css || { echo "No stylesheet was written"; exit 1; }
+
+      - name: Upload the bundle on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            public/app/
+            public/css/output.css
+          retention-days: 7
+
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the client
+        # The E2E server serves the built SPA out of `public/app`, so there is
+        # nothing to test without this.
+        run: npm run build
+
+      - name: Install redis-server
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Resolve the mongod cache path
+        # See the note in the `test` job: a workflow `env:` value does not
+        # expand `~`, and `actions/cache` does.
+        run: echo "MONGO_BINARIES=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.MONGO_BINARIES }}
+          key: mongod-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Install Chromium
+        # Only Chromium: Web Share Target is Chromium-only anyway, and three
+        # browsers would triple the run for a dashboard that is not being
+        # tested for cross-engine rendering.
+        run: npx playwright install --with-deps chromium
+
+      - name: Run
+        # No WhatsApp account is involved and none should be:
+        # `scripts/e2e-server.mjs` starts the API with `WORKER_MODE=separate`,
+        # so Baileys is never loaded and every screen renders the disconnected
+        # state — which is the state a fresh install is in.
+        run: npm run test:e2e
+        env:
+          MONGOMS_DOWNLOAD_DIR: ${{ env.MONGO_BINARIES }}
+
+      - name: Upload the report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          # Traces and screenshots for the failures only — `trace:
+          # retain-on-failure` in playwright.config.js keeps this small.
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

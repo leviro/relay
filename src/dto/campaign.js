@@ -1,15 +1,15 @@
 /**
  * Campaign DTOs.
  *
- * A campaign's `recipients` array holds one sub-document per recipient and can
- * run to tens of thousands of entries, so the list DTO never touches it — only
- * the detail DTO does, and even then the recipient rows are trimmed.
+ * Recipients are their own collection now, so the detail DTO is handed the
+ * page and the counts that were already queried rather than being given every
+ * recipient and asked to slice. It stays a pure mapper — deciding *which* rows
+ * to fetch belongs to `services/campaignRecipients.js`, which can do it with
+ * an index.
  */
 
 import {
   EDIT_WINDOW_MINUTES,
-  minutesSince,
-  parseMessageKey,
   REVOKE_WINDOW_HOURS,
 } from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
@@ -85,14 +85,13 @@ export function toCampaignDto(doc) {
 }
 
 /**
- * @param {object|null} recipient a Campaign.recipients sub-document
- * @param {number} index
+ * @param {object|null} recipient a CampaignRecipient document
  * @returns {object|null}
  */
-export function toCampaignRecipientDto(recipient, index) {
+export function toCampaignRecipientDto(recipient) {
   if (!recipient) return null;
   return {
-    index,
+    index: num(recipient.index),
     jid: recipient.jid ?? null,
     name: recipient.name ?? null,
     status: recipient.status ?? "pending",
@@ -104,60 +103,40 @@ export function toCampaignRecipientDto(recipient, index) {
 }
 
 /**
- * How many delivered messages are still inside each of WhatsApp's windows.
- *
- * Counted over the whole recipients array rather than the rendered page: the
- * detail view paginates recipients, and "12 of 4000 can still be edited" has to
- * be true of the campaign, not of whichever 500 rows happen to be on screen.
- *
- * @param {object[]} recipients raw sub-documents
- */
-function revisionCounts(recipients) {
-  let editable = 0;
-  let revocable = 0;
-  let pending = 0;
-  for (const recipient of recipients) {
-    if (["pending", "queued"].includes(recipient?.status)) {
-      pending++;
-      continue;
-    }
-    if (recipient?.status !== "sent" || recipient.revokedAt) continue;
-    if (!parseMessageKey(recipient.messageKey)) continue;
-    const age = minutesSince(recipient.sentAt);
-    if (age <= EDIT_WINDOW_MINUTES) editable++;
-    if (age <= REVOKE_WINDOW_HOURS * 60) revocable++;
-  }
-  // `pending` is what makes a mid-send correction worth offering: those
-  // recipients have not been messaged yet, so the fix costs them nothing.
-  return { editable, revocable, pending };
-}
-
-/**
- * Detail view — the campaign plus its (optionally paginated) recipients.
+ * Detail view — the campaign plus one page of its recipients.
  *
  * @param {object|null} doc
- * @param {{offset?: number, limit?: number}} [options]
+ * @param {object} [page]
+ * @param {object[]} [page.recipients] the rows to render
+ * @param {number} [page.recipientTotal] how many there are in total
+ * @param {number} [page.offset] where the page starts
+ * @param {{editable: number, revocable: number, pending: number}} [page.counts]
+ *   counted over the whole campaign, not the page — "12 of 4,000 can still be
+ *   edited" has to be true of the campaign rather than of whichever 500 rows
+ *   are on screen
  * @returns {object|null}
  */
-export function toCampaignDetailDto(doc, { offset = 0, limit } = {}) {
+export function toCampaignDetailDto(
+  doc,
+  { recipients = [], recipientTotal = 0, offset = 0, counts = {} } = {},
+) {
   if (!doc) return null;
-  const recipients = doc.recipients ?? [];
-  const slice =
-    limit === undefined ? recipients : recipients.slice(offset, offset + limit);
   return {
     ...toCampaignDto(doc),
-    recipients: slice.map((recipient, i) =>
-      toCampaignRecipientDto(recipient, offset + i),
-    ),
+    recipients: recipients.map(toCampaignRecipientDto),
     recipientOffset: offset,
-    recipientTotal: recipients.length,
+    recipientTotal,
     revision: {
-      ...revisionCounts(recipients),
+      editable: num(counts.editable),
+      revocable: num(counts.revocable),
+      // `pending` is what makes a mid-send correction worth offering: those
+      // recipients have not been messaged yet, so the fix costs them nothing.
+      pending: num(counts.pending),
       // A personalized campaign cannot take one replacement body — it would
-      // overwrite every recipient's own rendering with the same string.
-      personalized: recipients.some(
-        (r) => r?.personalizedText || r?.personalizedCaption,
-      ),
+      // overwrite every recipient's own rendering with the same string. Stored
+      // on the campaign rather than derived, since deriving it meant reading
+      // every recipient.
+      personalized: Boolean(doc.personalized),
       editWindowMinutes: EDIT_WINDOW_MINUTES,
       revokeWindowHours: REVOKE_WINDOW_HOURS,
     },

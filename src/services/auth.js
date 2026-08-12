@@ -14,6 +14,7 @@ import {
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { AdminUser } from "../models/AdminUser.js";
+import { revokeSessions } from "./sessionVersion.js";
 
 const logger = createLogger("auth");
 
@@ -93,6 +94,21 @@ export async function ensureAdminExists() {
     const passwordHash = await hashPassword(config.adminPassword);
     await AdminUser.create({ username: config.adminUsername, passwordHash });
     logger.info(`Default admin user created: ${config.adminUsername}`);
+    return;
+  }
+  // Development only, and only when this machine generated the password
+  // rather than an operator setting one: the boot banner prints it, so it has
+  // to still be the password that works. Never reached in production, where
+  // ADMIN_PASSWORD is required and the flag is therefore false.
+  if (config.adminPasswordIsGenerated) {
+    const passwordHash = await hashPassword(config.adminPassword);
+    await AdminUser.updateOne(
+      { username: config.adminUsername },
+      { $set: { passwordHash } },
+    );
+    logger.warn(
+      `Development admin password reset to the generated one for ${config.adminUsername}`,
+    );
   }
 }
 
@@ -103,7 +119,7 @@ export async function authenticateAdmin(username, password, ipAddress = null) {
   await initializeAuth();
   const user = await AdminUser.findOne(
     { username },
-    { username: 1, passwordHash: 1 },
+    { username: 1, passwordHash: 1, sessionVersion: 1 },
   ).lean();
 
   const hashToVerify = user ? user.passwordHash : dummyHash;
@@ -123,6 +139,10 @@ export async function authenticateAdmin(username, password, ipAddress = null) {
   const token = generateToken({
     userId: user._id.toString(),
     username: user.username,
+    // The counter this token is bound to. Every request re-checks it, so
+    // bumping it (a password change, "sign out everywhere") kills this token
+    // wherever it has got to.
+    sv: Number(user.sessionVersion) || 0,
   });
   logger.info({ username }, "User logged in successfully");
 
@@ -141,6 +161,10 @@ export async function changePassword(userId, currentPassword, newPassword) {
     { _id: userId },
     { passwordHash: newHash, passwordChangedAt: new Date() },
   );
+  // The point of changing a password under duress is that whoever has the old
+  // one stops being able to act. Clearing the caller's own cookie never
+  // reached the copy of the token somebody else took.
+  await revokeSessions(userId);
   logger.info(`Password changed for user ID: ${userId}`);
   return true;
 }
@@ -167,6 +191,10 @@ export async function changeUsername(userId, currentPassword, newUsername) {
   if (taken) throw new Error("Username is already taken");
 
   await AdminUser.updateOne({ _id: userId }, { username: newUsername });
+  // Existing tokens carry the old username in their payload, and the endpoint
+  // already forced a re-login for the caller — so revoke them properly rather
+  // than leaving copies authenticating under a name that no longer exists.
+  await revokeSessions(userId);
   logger.info(`Username changed for user ID: ${userId} to ${newUsername}`);
   return true;
 }

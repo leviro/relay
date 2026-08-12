@@ -14,11 +14,8 @@ import {
   toContactGroupDtoList,
 } from "../dto/index.js";
 import { normalizeJid } from "../lib/jid.js";
-import { createLogger } from "../lib/logger.js";
 import { Contact } from "../models/Contact.js";
 import { ContactGroup } from "../models/ContactGroup.js";
-
-const logger = createLogger("contacts-service");
 
 // ──────────────────────────────────────────────────────────────
 // Local Contacts
@@ -136,33 +133,19 @@ export async function validateContact(id) {
   return { id, exists: !!result };
 }
 
-export async function batchValidateContacts() {
-  const { isOnWhatsApp } = await import("./whatsapp.js");
-  const contacts = await Contact.find({ validated: 0 }).lean();
-  let onWhatsApp = 0,
-    notOnWhatsApp = 0,
-    invalidNumbers = 0;
-  for (const contact of contacts) {
-    try {
-      const jid = normalizeJid(contact.phoneNumber);
-      if (!jid) {
-        await Contact.updateOne({ _id: contact._id }, { validated: 3 });
-        invalidNumbers++;
-        continue;
-      }
-      const result = await isOnWhatsApp(jid);
-      const status = result ? 1 : 2;
-      await Contact.updateOne({ _id: contact._id }, { validated: status });
-      if (result) onWhatsApp++;
-      else notOnWhatsApp++;
-    } catch (e) {
-      logger.error(`Failed to validate contact ${contact._id}:`, e);
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return { onWhatsApp, notOnWhatsApp, invalidNumbers };
-}
-
+/**
+ * The ids the validation queue should look up next.
+ *
+ * Bounded on purpose. This replaced a `batchValidateContacts()` that read
+ * every unvalidated contact into memory and then walked them serially with a
+ * 500 ms sleep between WhatsApp lookups — which, on an account that had just
+ * imported ten thousand numbers, was a request held open for over an hour. The
+ * work belongs on the worker, one job per contact, which is what
+ * `contactValidationProcessor` does; this only says which ones.
+ *
+ * @param {number} [limit]
+ * @returns {Promise<string[]>}
+ */
 export async function getUnvalidatedContactIds(limit = 1000) {
   const contacts = await Contact.find({ validated: 0 })
     .select("_id")
@@ -317,7 +300,6 @@ export default {
   updateContact,
   deleteContact,
   validateContact,
-  batchValidateContacts,
   getUnvalidatedContactIds,
   getGroups,
   createGroup,

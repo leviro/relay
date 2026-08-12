@@ -17,8 +17,10 @@ import {
   sendSuccess,
   sendValidationError,
 } from "../lib/responseHelpers.js";
+import { extensionFilter, mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import { queueCampaign } from "../services/campaign.js";
+import { setPersonalizedBodies } from "../services/campaignRecipients.js";
 import {
   createCategory,
   deleteCategory,
@@ -56,7 +58,22 @@ const storage = multer.diskStorage({
 });
 export const uploadTemplateFiles = multer({
   storage,
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: config.upload.maxFileSize },
+  fileFilter: mimeTypeFilter(),
+});
+
+/**
+ * The bulk-send import, which is a spreadsheet rather than media.
+ *
+ * By extension, not mime type, for the same reason the contacts import is:
+ * a Windows machine with Excel installed sends `application/vnd.ms-excel`
+ * for a plain `.csv`, so filtering that upload by its declared type rejects
+ * exactly the file it wants.
+ */
+export const uploadTemplateSpreadsheet = multer({
+  storage,
+  limits: { fileSize: config.upload.maxFileSize },
+  fileFilter: extensionFilter([".xlsx", ".xls", ".csv"]),
 });
 
 function actorOf(req) {
@@ -399,17 +416,25 @@ export async function handleBulkSend(req, res) {
       createdBy: actorOf(req),
     });
 
-    // Store all personalized texts in one update before queueing recipients.
-    const { Campaign: CampaignModel } = await import("../models/Campaign.js");
-    const personalized = Object.fromEntries(
-      validJobs.flatMap((job, index) => [
-        [`recipients.${index}.personalizedText`, job.text],
-        [`recipients.${index}.personalizedCaption`, job.caption],
-      ]),
+    // Each recipient's own rendering, written to its own row in chunks. This
+    // used to be one `$set` naming every `recipients.<n>.personalizedText` on
+    // the campaign document — an update whose *size grew with the campaign*,
+    // on the document that already held every recipient.
+    await setPersonalizedBodies(
+      campaign._id,
+      validJobs.map((job, index) => ({
+        index,
+        text: job.text,
+        caption: job.caption,
+      })),
     );
-    await CampaignModel.findByIdAndUpdate(campaign._id, {
-      $set: personalized,
-    });
+    // A personalized campaign cannot take a bulk edit; the flag is what the
+    // detail page reads to say so.
+    const { Campaign: CampaignModel } = await import("../models/Campaign.js");
+    await CampaignModel.updateOne(
+      { _id: campaign._id },
+      { $set: { personalized: true } },
+    );
 
     await queueCampaign(campaign._id, {
       bypassWorkingHours: req.body.bypassWorkingHours === "true",

@@ -60,7 +60,9 @@ docker compose logs --tail=100 api worker
 ```
 
 The API waits for MongoDB and Redis health checks. The worker uses the same
-image but runs `src/worker.js`; its inherited HTTP health check is disabled.
+image but runs `src/worker.js`; it serves no HTTP, so it answers a heartbeat
+check (`scripts/worker-healthcheck.mjs`) against Redis instead of the image's
+own `/health/ready` probe.
 
 The image runs as the unprivileged `node` user, drops Linux capabilities, and
 uses a one-minute shutdown grace period so an active BullMQ job can finish.
@@ -69,14 +71,42 @@ uses a one-minute shutdown grace period so an active BullMQ job can finish.
 
 | Service | Published port | Persistent data |
 | --- | --- | --- |
-| `api` | `${APP_PORT:-3000}` | Shared uploads and logs |
-| `worker` | None | Shared uploads and logs |
+| `api` | `${APP_PORT:-3000}` | `state` named volume at `/app/state` |
+| `worker` | None | the same `state` volume, same path |
 | `mongodb` | None | `mongodb` named volume |
 | `redis` | None | `redis` named volume with AOF enabled |
 
-The API and worker must share `uploads`; queued media paths refer to those files.
+**One volume holds everything the application writes**, mounted into both
+containers at the same path. `DATA_ROOT=/app/state` is set in the image and
+repeated in `compose.yaml`, and the app creates four directories beneath it at
+start-up:
+
+```
+/app/state/data      runtime state (dev secrets, session scratch)
+/app/state/uploads   transient media for queued and scheduled sends
+/app/state/gallery   media the operator chose to keep, quota-bounded
+/app/state/logs      rotated application logs
+```
+
+Sharing it is not a convenience. The API accepts an upload and the *worker*
+sends it, so a queued media path has to resolve in both containers. Backups run
+in the worker and read `gallery/`, which the API writes — mount them separately
+and a backup archives an empty directory without erroring. And `gallery/` on no
+volume at all is discarded by the next `--force-recreate`.
+
 MongoDB stores WhatsApp credentials, contacts, templates, campaigns, users, and
 job mirrors. Redis stores BullMQ jobs and durable commands.
+
+The volume is a **named** volume rather than a bind mount for an ownership
+reason. Docker initialises an empty named volume by copying the image's contents
+*and their ownership* from the path it is mounted over; the Dockerfile creates
+`/app/state` owned by `node`, so the volume arrives owned by uid 1000 and no
+container needs root. A bind mount copies nothing — a host directory keeps its
+own ownership — so if you replace it with `- ./state:/app/state`, run
+`chown -R 1000:1000 ./state` on the host first. `src/lib/stateDirs.js` creates
+each directory and proves it writable with a real write at boot, so a
+misowned mount fails at start-up with the path and the uid named, rather than
+hours later as a 500 on the first upload.
 
 ### Build or inspect the image
 
@@ -174,14 +204,22 @@ Test restores in a separate environment. Restoring over a live production
 database is destructive and should be performed only during a maintenance
 window.
 
-### Uploads
+### Application state
+
+One volume, so one archive — `uploads/`, `gallery/`, `data/` and `logs/`
+together:
 
 ```bash
 docker run --rm \
-  --volume wa-scheduler_uploads:/source:ro \
+  --volume wa-scheduler_state:/source:ro \
   --volume "$PWD":/backup \
-  alpine tar -czf /backup/wa-scheduler.uploads.tgz -C /source .
+  alpine tar -czf /backup/wa-scheduler.state.tgz -C /source .
 ```
+
+`gallery/` is the part whose loss is visible: it holds media the operator chose
+to keep. The application's own backup feature archives it alongside the database
+(**Settings → Backups**); this is the volume-level equivalent for an operator who
+would rather not depend on it.
 
 ### Redis
 
@@ -204,7 +242,7 @@ all named volumes.
 
 ## Upgrades
 
-1. Back up MongoDB and uploads.
+1. Back up MongoDB and the `state` volume.
 2. Review release notes and `.env.example` changes.
 3. Pull the new source.
 4. Rebuild and recreate application containers:
@@ -227,7 +265,7 @@ At minimum, monitor:
 - Worker restarts and WhatsApp connection state
 - MongoDB/Redis health and disk usage
 - Failed BullMQ jobs and campaign failure rate
-- Upload/log volume capacity
+- `state` volume capacity (uploads, gallery and logs share it)
 - Repeated login failures and authentication audit events
 
 Useful commands:
@@ -245,9 +283,10 @@ docker stats
 - Do not horizontally scale workers against the same MongoDB auth records.
 - API replicas require deliberate Socket.IO routing and coordinated deployment;
   the provided Compose file intentionally runs one API replica.
-- Campaign recipients are currently embedded in campaign documents. Very large
-  campaigns should be split into smaller batches until that data model is
-  migrated.
+- Campaign recipients live in their own collection (`CampaignRecipient`) and
+  are written, read and queued in chunks of 500, so a 5,000-recipient campaign
+  is ten `addBulk` calls rather than one 16 MB document. `migrateEmbeddedRecipients()`
+  moves what older installations wrote and runs at start-up in both processes.
 
 ## Recovery checklist
 
@@ -257,6 +296,137 @@ If the application starts but cannot send:
 2. Confirm the worker is running and not restarting.
 3. Open **Session** and inspect the connection state.
 4. Review worker logs for authentication, media, or retry errors.
-5. Confirm the uploads volume is mounted in both API and worker containers.
+5. Confirm the `state` volume is mounted at `/app/state` in **both** the API and
+   the worker (`docker compose config --volumes`, then
+   `docker compose exec worker ls /app/state`). A worker that cannot see the
+   API's `uploads/` fails every media job with a missing file.
 6. If WhatsApp explicitly logged the device out, pair again. Do not delete valid
    credentials merely to troubleshoot a temporary network outage.
+
+
+## Continuous delivery
+
+`.github/workflows/release.yml` builds the container image on a `v*` tag,
+verifies it against a real MongoDB and a real Redis, and publishes it to this
+repository's own registry at `ghcr.io/<owner>/<repo>`. It authenticates with
+the built-in `GITHUB_TOKEN`; no secret is created, stored or referenced, and
+`packages: write` is raised on that one job rather than at the workflow level.
+
+A `workflow_dispatch` run does everything except publish, which is the dry run
+to use before tagging.
+
+[RELEASING.md](RELEASING.md) is the operator-facing half: how to choose
+PATCH/MINOR/MAJOR, how to run the dry run, how to cut a tag, which image tags
+appear, and how to identify the exact image a container is running.
+
+### Why the automation stops at a published image
+
+The topology is defined — `compose.yaml` describes the four services — but the
+*host* is not. There is no inventory, no orchestrator and no environment
+definition anywhere in this repository, and a workflow written against a
+guessed one is worse than no workflow: it either names secrets nobody has set,
+so it fails on every run until somebody disables it, or it succeeds against
+something unintended. Both look like a deployment in the Actions tab.
+
+So the artefact is built and verified here, and putting it on a machine stays a
+deliberate act.
+
+### Verification before publish
+
+`scripts/docker-smoke.sh` is the verification, and it is a script rather than
+inline workflow YAML so that it can be run by hand:
+
+```bash
+docker build --tag wa-scheduler:local .
+./scripts/docker-smoke.sh wa-scheduler:local
+```
+
+It runs the image against a real `mongo:8.0` and `redis:8.2-alpine` — not a
+`--version` check — and waits for `/health/ready`, which is the endpoint that
+fails when a dependency is unreachable. It then checks the parts of the storage
+design that cannot be read off the Dockerfile: that the container is not root,
+that a named volume mounted over `/app/state` arrives owned by the app's user,
+that all four `DATA_ROOT` directories are writable, that an **authenticated**
+upload lands on the volume, and that the file both outlives the container and is
+visible to a second container sharing the volume — the API/worker relationship,
+tested rather than assumed. Its credentials are generated per run with
+`openssl`, used for under a minute, and never echoed or stored. No WhatsApp
+account is involved.
+
+**The image that is published is the image that passed.** The workflow builds
+once, records the image ID, and publishes with `docker tag` plus `docker push`
+— never a second `docker build`, because two builds are two artefacts and only
+one of them was tested. The ID is re-checked after the smoke test and again per
+tag before each push.
+
+### Adding a deploy step
+
+Add a second job to `release.yml`, after `image`:
+
+```yaml
+  deploy:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # A GitHub Environment, not a bare repository secret. It is what gives you
+    # a required reviewer, a deployment history, and secrets only this job can
+    # read.
+    environment: production
+    permissions:
+      contents: read      # and nothing more
+    steps:
+      - name: Deploy
+        run: <the one command your target needs>
+        env:
+          DEPLOY_CREDENTIAL: ${{ secrets.DEPLOY_CREDENTIAL }}
+```
+
+Four things it needs, whichever target you pick:
+
+1. **A GitHub Environment with a required reviewer.** This is the difference
+   between a tag pushed by mistake and a deployment performed by mistake.
+2. **A credential scoped to deploying and nothing else** — not a personal
+   access token, not one that can also push to this repository. `GITHUB_TOKEN`
+   is read-only in every job here except the one that publishes the image, and
+   a deploy credential should be no broader.
+3. **A rollback that does not need the workflow.** Images are tagged by semver
+   *and* by commit sha, so the previous version is always addressable by name:
+   change the tag in `compose.yaml` and `docker compose up -d`.
+4. **A migration answer.** The two migrations that exist
+   (`migrateEmbeddedRecipients`, `migratePlaintextRecords`) are idempotent and
+   run at start-up, so a rolling deploy is safe today. A migration added later
+   should be checked against a deploy that briefly runs two versions.
+
+For this stack specifically, the deploy is: point `compose.yaml`'s `image:` at
+the published tag instead of `wa-scheduler:local`, then on the host
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+What the repository cannot supply is *which* host and *what credential reaches
+it*. Those are the only two missing pieces.
+
+### What must be set on the target
+
+`.env.example` is the complete list. Four are worth repeating because getting
+them wrong fails quietly:
+
+- **`APP_BASE_URL`** is the CORS allowlist, the Socket.IO origin guard, the
+  Google Drive OAuth redirect and the FCM click target. Three of those four
+  fail silently when it is wrong.
+- **`SESSION_SECRET`** is what the stored WhatsApp credentials are encrypted
+  under unless `WA_SESSION_ENCRYPTION_KEY` is set. Rotating it without that key
+  forces a re-pair.
+- **`TRUST_PROXY`** must match the real hop count. Unset behind a proxy, every
+  client looks like the proxy and the login limiter counts them as one account.
+- **`DATA_ROOT`** relocates `data/`, `uploads/`, `gallery/` and `logs/` onto one
+  volume, and the Compose stack sets it to `/app/state`. Mount that single
+  directory rather than the four individually: separate mounts give the API and
+  the worker separate views of files they both need, and any directory left
+  unmounted lives on the container's writable layer and is discarded on
+  recreation.
+
+`gallery/` is the one whose loss is visible: it holds media the operator chose
+to keep, deliberately outside `uploads/` so the send-path cleanup cannot reach
+it. Back it up with MongoDB.

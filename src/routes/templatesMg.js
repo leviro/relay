@@ -45,7 +45,11 @@ router.post("/:id/preview", ctrl.handlePreviewTemplate);
 // POST /api/templates/:id/bulk-send — upload Excel + queue campaign
 router.post(
   "/:id/bulk-send",
-  handleUploadErrors(ctrl.uploadTemplateFiles.single("excel")),
+  // Extension-filtered, and exempt from the byte check: a CSV has no
+  // signature and the spreadsheet parser is the real validation here.
+  handleUploadErrors(ctrl.uploadTemplateSpreadsheet.single("excel"), {
+    verifyContent: false,
+  }),
   ctrl.handleBulkSend,
 );
 

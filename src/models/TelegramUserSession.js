@@ -11,6 +11,7 @@
  */
 
 import mongoose from "mongoose";
+import { getOrCreateSingleton } from "../lib/singletonDocument.js";
 
 const { Schema, model } = mongoose;
 
@@ -39,18 +40,15 @@ export const TelegramUserSession = model(
 );
 
 /**
- * The singleton account document, created on first access.
+ * The singleton session document, created on first access.
  *
+ * @see src/lib/singletonDocument.js — the API and the worker boot together, so
+ *   this is genuinely raced on a fresh install.
  * @returns {Promise<object>} a lean document — includes the encrypted
  *   session, so callers must not pass it straight to a response
  */
 export async function getTelegramUserSession() {
-  const existing = await TelegramUserSession.findOne({
-    key: "default",
-  }).lean();
-  if (existing) return existing;
-  const created = await TelegramUserSession.create({ key: "default" });
-  return created.toObject();
+  return getOrCreateSingleton(TelegramUserSession);
 }
 
 /**

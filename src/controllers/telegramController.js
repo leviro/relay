@@ -23,6 +23,7 @@ import {
   sendValidationError,
 } from "../lib/responseHelpers.js";
 import { renderPreview } from "../lib/richText.js";
+import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import {
   getTelegramAccount,
@@ -69,6 +70,9 @@ const storage = multer.diskStorage({
 export const uploadTelegramMedia = multer({
   storage,
   limits: { fileSize: config.upload.maxFileSize },
+  // The declared type; the bytes are checked afterwards by
+  // `handleUploadErrors`, since this filter only sees a client-written header.
+  fileFilter: mimeTypeFilter(),
 });
 
 function actorOf(req) {

@@ -33,6 +33,48 @@ import https from "node:https";
  *  GET/HEAD are followed at all. */
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+/**
+ * A `lookup` that answers with addresses somebody already approved.
+ *
+ * This is what closes the DNS-rebinding window that `lib/ssrfGuard.js`
+ * documents: without it the destination is resolved once for the check and
+ * again, independently, when the socket connects — and a hostname whose owner
+ * controls its DNS can answer differently the second time. Node calls this in
+ * place of its own resolver, so the socket dials an address that was actually
+ * checked.
+ *
+ * The hostname is untouched, so `Host` and the TLS SNI still carry it and a
+ * virtual host or a certificate keeps matching. Only the address changes.
+ *
+ * @param {Array<{address: string, family: number}>} addresses
+ * @returns {(hostname: string, options: object, callback: Function) => void}
+ */
+export function pinnedLookup(addresses) {
+  return (hostname, options, callback) => {
+    const wanted = options?.family;
+    // Node asks for a family when the socket has already committed to one;
+    // an empty match means we have nothing approved to offer it.
+    const matching =
+      wanted === 4 || wanted === 6
+        ? addresses.filter((entry) => entry.family === wanted)
+        : addresses;
+
+    if (matching.length === 0) {
+      callback(
+        new Error(`No verified address for ${hostname}`),
+        undefined,
+        undefined,
+      );
+      return;
+    }
+    if (options?.all) {
+      callback(null, matching);
+      return;
+    }
+    callback(null, matching[0].address, matching[0].family);
+  };
+}
+
 export class ResponseTooLargeError extends Error {
   /** @param {number} limit */
   constructor(limit) {
@@ -61,6 +103,11 @@ export class ResponseTooLargeError extends Error {
  * @param {number} [options.timeoutMs] deadline for the whole exchange
  * @param {number} [options.maxBytes] ceiling on the response body
  * @param {number} [options.maxRedirects]
+ * @param {Function} [options.lookup] a `dns.lookup` replacement — see
+ *   {@link pinnedLookup}. Note it is *not* carried across a redirect: the
+ *   addresses were approved for one host and say nothing about the next one,
+ *   so a redirect-following caller has to re-approve. Only GET/HEAD follow
+ *   redirects at all, and the SSRF-sensitive caller here is a POST.
  * @returns {Promise<AgentResponse>}
  */
 export async function requestThroughAgent(url, options = {}) {
@@ -72,6 +119,7 @@ export async function requestThroughAgent(url, options = {}) {
     timeoutMs = 30_000,
     maxBytes = Number.POSITIVE_INFINITY,
     maxRedirects = 3,
+    lookup,
   } = options;
 
   const deadline = Date.now() + timeoutMs;
@@ -88,6 +136,8 @@ export async function requestThroughAgent(url, options = {}) {
       agent,
       timeoutMs: remaining,
       maxBytes,
+      // Only on the first hop: see the note on `options.lookup`.
+      lookup: hop === 0 ? lookup : undefined,
     });
 
     const location = response.headers.location;
@@ -116,14 +166,55 @@ export async function requestThroughAgent(url, options = {}) {
  * @returns {Promise<AgentResponse>}
  */
 function singleRequest(url, options) {
-  const { method, headers, body, agent, timeoutMs, maxBytes } = options;
+  const { method, headers, body, agent, timeoutMs, maxBytes, lookup } = options;
   const parsed = new URL(url);
   const transport = parsed.protocol === "http:" ? http : https;
 
+  // A pinned request must not be served from the connection pool. Node keys
+  // pooled sockets by host:port — the *name*, not the address — and a reused
+  // socket never calls `lookup` at all, so the pin would silently apply to the
+  // first delivery to a host and to none of the ones that followed. An agent
+  // of our own, with keep-alive off, makes every pinned request a fresh
+  // connection to an address that was checked for it. Costs one handshake per
+  // webhook, which is not a rate anybody notices.
+  const connectionAgent =
+    agent ?? (lookup ? new transport.Agent({ keepAlive: false }) : undefined);
+
   return new Promise((resolve, reject) => {
+    /**
+     * The deadline, armed twice on purpose.
+     *
+     * `request.setTimeout` is documented as taking effect "once a socket is
+     * assigned to this request **and is connected**". So it covers a server
+     * that accepts the connection and then says nothing, and does not cover a
+     * host that never completes the handshake at all: a destination that
+     * black-holes the SYN — a firewall that drops rather than rejects, an
+     * address that routes nowhere — waited on the operating system's own TCP
+     * timeout instead, about two minutes on Linux.
+     *
+     * Inside a queue handler that is not a slow delivery, it is a stalled job:
+     * BullMQ stops waiting and runs the same webhook a second time. So a plain
+     * timer covers the connect phase and `setTimeout` still covers idleness
+     * once there is a connection to be idle on.
+     */
+    const deadline = setTimeout(() => {
+      request.destroy(new Error("Timed out"));
+    }, timeoutMs);
+    // Never keep the process alive for a deadline nobody is waiting on.
+    deadline.unref?.();
+
+    const succeed = (value) => {
+      clearTimeout(deadline);
+      resolve(value);
+    };
+    const failWith = (error) => {
+      clearTimeout(deadline);
+      reject(error);
+    };
+
     const request = transport.request(
       parsed,
-      { method, headers, agent: agent ?? undefined },
+      { method, headers, agent: connectionAgent, lookup },
       (response) => {
         const chunks = [];
         let received = 0;
@@ -138,9 +229,9 @@ function singleRequest(url, options) {
           }
           chunks.push(chunk);
         });
-        response.on("error", reject);
+        response.on("error", failWith);
         response.on("end", () =>
-          resolve({
+          succeed({
             statusCode: response.statusCode ?? 0,
             headers: response.headers,
             body: Buffer.concat(chunks),
@@ -153,7 +244,7 @@ function singleRequest(url, options) {
     request.setTimeout(timeoutMs, () => {
       request.destroy(new Error("Timed out"));
     });
-    request.on("error", reject);
+    request.on("error", failWith);
     if (body !== undefined) request.write(body);
     request.end();
   });

@@ -12,7 +12,10 @@ import { jest } from "@jest/globals";
 
 const findById = jest.fn();
 const s3Test = jest.fn(async () => ({ ok: true, detail: "Bucket reachable" }));
-const driveTest = jest.fn(async () => ({ ok: true, detail: "Drive reachable" }));
+const driveTest = jest.fn(async () => ({
+  ok: true,
+  detail: "Drive reachable",
+}));
 
 jest.unstable_mockModule("../src/models/BackupDestination.js", () => ({
   BackupDestination: {

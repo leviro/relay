@@ -1,0 +1,150 @@
+{
+  "client/src/components/InteractiveBuilder.jsx": {
+    "lines": 429,
+    "branches": 40
+  },
+  "client/src/components/JobActions.jsx": {
+    "lines": 420,
+    "branches": 48
+  },
+  "client/src/components/TelegramConnection.jsx": {
+    "lines": 405,
+    "branches": 38
+  },
+  "client/src/locales/ar.js": {
+    "lines": 2178,
+    "branches": 0
+  },
+  "client/src/locales/en.js": {
+    "lines": 1972,
+    "branches": 0
+  },
+  "client/src/pages/ApiAccess.jsx": {
+    "lines": 779,
+    "branches": 54
+  },
+  "client/src/pages/Backups.jsx": {
+    "lines": 1109,
+    "branches": 80
+  },
+  "client/src/pages/Calendar.jsx": {
+    "lines": 574,
+    "branches": 38
+  },
+  "client/src/pages/Campaign.jsx": {
+    "lines": 957,
+    "branches": 79
+  },
+  "client/src/pages/ConnectionProxy.jsx": {
+    "lines": 323,
+    "branches": 32
+  },
+  "client/src/pages/Contacts.jsx": {
+    "lines": 398,
+    "branches": 26
+  },
+  "client/src/pages/Dashboard.jsx": {
+    "lines": 346,
+    "branches": 40
+  },
+  "client/src/pages/Gallery.jsx": {
+    "lines": 686,
+    "branches": 73
+  },
+  "client/src/pages/Logs.jsx": {
+    "lines": 832,
+    "branches": 60
+  },
+  "client/src/pages/Mirroring.jsx": {
+    "lines": 814,
+    "branches": 66
+  },
+  "client/src/pages/Queue.jsx": {
+    "lines": 425,
+    "branches": 35
+  },
+  "client/src/pages/Session.jsx": {
+    "lines": 425,
+    "branches": 47
+  },
+  "client/src/pages/Settings.jsx": {
+    "lines": 488,
+    "branches": 31
+  },
+  "client/src/pages/Share.jsx": {
+    "lines": 310,
+    "branches": 46
+  },
+  "client/src/pages/Telegram.jsx": {
+    "lines": 1139,
+    "branches": 92
+  },
+  "client/src/pages/Templates.jsx": {
+    "lines": 395,
+    "branches": 25
+  },
+  "client/src/pages/TemplatesV2.jsx": {
+    "lines": 1200,
+    "branches": 85
+  },
+  "client/src/pages/Webhooks.jsx": {
+    "lines": 527,
+    "branches": 33
+  },
+  "src/controllers/apiController.js": {
+    "lines": 335,
+    "branches": 60
+  },
+  "src/controllers/apiExtrasController.js": {
+    "lines": 386,
+    "branches": 73
+  },
+  "src/controllers/campaignController.js": {
+    "lines": 429,
+    "branches": 77
+  },
+  "src/controllers/dashboardController.js": {
+    "lines": 1025,
+    "branches": 148
+  },
+  "src/controllers/telegramController.js": {
+    "lines": 487,
+    "branches": 65
+  },
+  "src/controllers/templatesMgController.js": {
+    "lines": 357,
+    "branches": 47
+  },
+  "src/dto/job.js": {
+    "lines": 305,
+    "branches": 61
+  },
+  "src/services/backups.js": {
+    "lines": 422,
+    "branches": 51
+  },
+  "src/services/campaign.js": {
+    "lines": 394,
+    "branches": 53
+  },
+  "src/services/queue.js": {
+    "lines": 659,
+    "branches": 98
+  },
+  "src/services/telegramUserClient.js": {
+    "lines": 437,
+    "branches": 90
+  },
+  "src/services/whatsapp.js": {
+    "lines": 1410,
+    "branches": 272
+  },
+  "src/services/whatsapp/senders.js": {
+    "lines": 370,
+    "branches": 51
+  },
+  "src/workers/runtime.js": {
+    "lines": 455,
+    "branches": 55
+  }
+}

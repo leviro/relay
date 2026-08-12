@@ -1,16 +1,7 @@
 import "dotenv/config";
-import { createServer } from "node:http";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import csrf from "@dr.pogodin/csurf";
-import compression from "compression";
-import cookieParser from "cookie-parser";
-import cors from "cors";
-import express from "express";
-import helmet from "helmet";
-import morgan from "morgan";
-import { Server as SocketIO } from "socket.io";
 
+import { Server as SocketIO } from "socket.io";
+import { createApp, socketOrigins } from "./app.js";
 import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
 import {
   createRedisPubSub,
@@ -20,12 +11,7 @@ import {
 import { CHANNELS } from "./events/channels.js";
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
-import { auditMiddleware } from "./middleware/audit.js";
-import { requireAuth } from "./middleware/auth.js";
-import { internalOnly } from "./middleware/internalOnly.js";
-import { responseEnvelope } from "./middleware/responseEnvelope.js";
-// Security middleware
-import { sanitizeBody } from "./middleware/sanitize.js";
+import { ensureStateDirectories } from "./lib/stateDirs.js";
 import { originGuard, requireSocketAuth } from "./middleware/socketAuth.js";
 import { WaSession } from "./models/WaSession.js";
 import { closeBackupQueue } from "./queues/backupQueue.js";
@@ -33,26 +19,9 @@ import { closeCommandQueue } from "./queues/commandQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { closeTelegramQueue } from "./queues/telegramQueue.js";
 import { closeWebhookQueue } from "./queues/webhookQueue.js";
-import apiRoutes, { tokenRoutes } from "./routes/api.js";
-// Routes
-import authRoutes from "./routes/auth.js";
-import backupsRoutes, {
-  oauthRouter as backupOauthRoutes,
-} from "./routes/backups.js";
-import calendarRoutes from "./routes/calendar.js";
-import campaignRoutes from "./routes/campaign.js";
-import contactsRoutes from "./routes/contacts.js";
-import dashboardRoutes from "./routes/dashboard.js";
-import docsRoutes from "./routes/docs.js";
-import galleryRoutes from "./routes/gallery.js";
-import mediaRoutes from "./routes/media.js";
-import notificationsRoutes from "./routes/notifications.js";
-import sessionRoutes from "./routes/session.js";
-import telegramRoutes from "./routes/telegram.js";
-import templatesRoutes from "./routes/templates.js";
-import templatesMgRoutes from "./routes/templatesMg.js";
-import webhooksRoutes from "./routes/webhooks.js";
+import { markShuttingDown } from "./routes/health.js";
 import { ensureAdminExists } from "./services/auth.js";
+import { migrateEmbeddedRecipients } from "./services/campaignRecipients.js";
 import { setNotificationPublisher } from "./services/notifications.js";
 import { setConnectionState, setSyncState } from "./services/sessionState.js";
 
@@ -65,237 +34,10 @@ let notificationPublisher = null;
 let embeddedWorkerRuntime = null;
 let shuttingDown = false;
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const app = express();
-const server = createServer(app);
-
-// Respect the real client IP only from explicitly trusted proxy hops. This is
-// required for per-client login throttling when deployed behind nginx/CDNs.
-app.set("trust proxy", config.trustProxy);
-
-// Security middleware
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: [
-          "'self'",
-          "'unsafe-inline'", // DaisyUI/Tailwind inline styles + React style props
-        ],
-        styleSrcAttr: ["'unsafe-inline'"],
-        fontSrc: ["'self'", "data:"],
-        imgSrc: ["'self'", "data:", "blob:"],
-        mediaSrc: ["'self'", "blob:"],
-        connectSrc: [
-          "'self'",
-          "ws:",
-          "wss:",
-          "https://api.country.is",
-          // Firebase Cloud Messaging, used only when an operator configures
-          // push. Listing the endpoints does not load anything — without a
-          // Firebase project the SDK is never even imported — but the policy
-          // has to permit them or registration fails with an opaque error.
-          "https://fcmregistrations.googleapis.com",
-          "https://firebaseinstallations.googleapis.com",
-          "https://fcm.googleapis.com",
-        ],
-      },
-    },
-  }),
-);
-app.use(compression());
-
-/**
- * Exact origins allowed to make credentialed cross-origin requests, HTTP and
- * WebSocket alike.
- *
- * `config.host` used to be listed here, but it is a hostname ("localhost",
- * "0.0.0.0") — never a full origin — so in production the allowlist could
- * only ever fail closed. `appBaseUrl` is the real externally reachable origin
- * and is already configured for the Google OAuth redirect.
- *
- * In development the list is empty, which both `cors` and the socket origin
- * guard read as "allow any" — a Vite dev server on an arbitrary port has to
- * be able to connect.
- */
-const socketOrigins = config.isProd
-  ? [config.appBaseUrl, process.env.EXTRA_ALLOWED_ORIGIN].filter(Boolean)
-  : [];
-
-app.use(
-  cors({
-    origin: socketOrigins.length ? socketOrigins : true,
-    credentials: true,
-  }),
-);
-
-// Body parsing
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
-app.use(cookieParser(config.sessionSecret));
-
-// Input sanitization (XSS protection)
-app.use(sanitizeBody());
-
-/**
- * Web Share Target — the fallback leg.
- *
- * The share arrives as a cross-origin POST from the OS, so it can never carry
- * a CSRF token; it is mounted here, ahead of the CSRF middleware, for the same
- * reason `/api/media` sits ahead of `internalOnly`. Nothing is read from the
- * body and nothing is written, so there is no state to forge.
- *
- * Normally this handler never runs: the service worker answers the POST from
- * inside the app and the request does not reach the network at all. It runs
- * when the worker is not yet controlling the page — the very first launch
- * after install, or a hard reload — and all it can do is say so. Accepting the
- * files here would mean uploading them to the server before the operator has
- * chosen what to do with them, which is exactly what the worker exists to
- * avoid.
- */
-app.post("/share-target", (_req, res) => {
-  res.redirect(303, "/share?error=unavailable");
-});
-
-// CSRF Protection
-const csrfProtection = csrf({
-  cookie: {
-    httpOnly: true,
-    secure: config.nodeEnv === "production",
-    sameSite: "strict",
-  },
-});
-
-// API-key routes do not use browser cookies; all cookie-authenticated routes
-// remain behind CSRF protection.
-app.use((req, res, next) => {
-  if (req.path.startsWith("/api/v1/")) {
-    return next();
-  }
-  csrfProtection(req, res, next);
-});
-
-// Make CSRF token available to all views
-app.use((req, res, next) => {
-  res.locals.csrfToken = req.csrfToken ? req.csrfToken() : null;
-  if (res.locals.csrfToken) {
-    res.cookie("XSRF-TOKEN", res.locals.csrfToken, {
-      httpOnly: false,
-      secure: config.nodeEnv === "production",
-      sameSite: "strict",
-      path: "/",
-    });
-  }
-  next();
-});
-
-app.use(morgan("dev"));
-
-// Static files
-app.use(express.static(path.join(__dirname, "../public")));
-app.use(
-  "/uploads",
-  requireAuth,
-  express.static(path.join(__dirname, "../uploads")),
-);
-
-// Cached binary media (channel avatars). Mounted ahead of the audit log and
-// the `internalOnly` gate because these URLs are loaded by <img> tags, which
-// cannot send custom headers and would otherwise flood the audit collection.
-app.use("/api/media", mediaRoutes);
-
-// Google's OAuth redirect lands here as a top-level browser navigation, so it
-// cannot send `X-Requested-With` either — same reason, same placement. Still
-// behind requireAuth (see src/routes/backups.js).
-app.use("/api/backups/oauth", backupOauthRoutes);
-
-// The public API reference. Outside /api entirely, so it sits ahead of the
-// audit log, the response envelope and the internalOnly gate — it is a page a
-// third-party developer opens in a browser, not an app endpoint.
-app.use("/docs", docsRoutes);
-
-// Audit logging — logs every API/mutation request to MongoDB
-app.use(auditMiddleware);
-app.use("/api", responseEnvelope);
-app.use("/api", internalOnly);
-
-// JSON API routes
-app.get("/api/auth/csrf", (_req, res) => {
-  res.json({
-    success: true,
-    data: null,
-    message: "CSRF token cookie refreshed",
-  });
-});
-app.use("/api/auth", authRoutes);
-app.use("/api/auth", tokenRoutes);
-app.use("/api/session", sessionRoutes);
-app.use("/api/contacts", contactsRoutes);
-app.use("/api/gallery", galleryRoutes);
-app.use("/api/simple-templates", templatesRoutes);
-app.use("/api/calendar", calendarRoutes);
-app.use("/api/campaign", campaignRoutes);
-app.use("/api/templates", templatesMgRoutes);
-app.use("/api/telegram", telegramRoutes);
-app.use("/api/backups", backupsRoutes);
-app.use("/api/webhooks", webhooksRoutes);
-app.use("/api/notifications", notificationsRoutes);
-app.use("/api/v1", apiRoutes);
-app.use("/api", dashboardRoutes);
-
-app.use("/api", (_req, res) => {
-  res.status(404).json({ success: false, error: "Endpoint not found" });
-});
-
-// Express 5 requires named wildcards. This SPA fallback also matches `/`.
-app.get("/{*splat}", (_req, res) => {
-  res.sendFile(path.join(__dirname, "../public/app/index.html"));
-});
-
-// Error handling middleware
-app.use((err, req, res, _next) => {
-  // Ensure err is an Error instance for proper serialization
-  let error = err;
-  if (!(err instanceof Error)) {
-    error = new Error(typeof err === "string" ? err : JSON.stringify(err));
-    error.originalError = err;
-  }
-
-  // Enhanced error logging with request context
-  logger.error(
-    {
-      err: error,
-      originalError: err,
-      request: {
-        method: req.method,
-        url: req.originalUrl,
-        contentType: req.get("content-type"),
-      },
-      stack: error.stack,
-    },
-    `Unhandled error on ${req.method} ${req.originalUrl}`,
-  );
-
-  if (req.path.startsWith("/api/")) {
-    return res.status(error.status || 500).json({
-      success: false,
-      error:
-        config.nodeEnv === "production"
-          ? "Internal server error"
-          : error.message,
-    });
-  }
-
-  res.status(error.status || 500).json({
-    success: false,
-    error:
-      config.nodeEnv === "production" ? "Internal server error" : error.message,
-  });
-});
+// The HTTP surface itself lives in `app.js`, which builds it without touching
+// the network. Everything below is about the *process*: bringing up MongoDB
+// and Redis, bridging worker events to Socket.IO, and shutting down cleanly.
+const { server } = createApp();
 
 /**
  * Initialize and start the application
@@ -303,6 +45,13 @@ app.use((err, req, res, _next) => {
 async function start() {
   try {
     logger.info("Starting WhatsApp Scheduler (API Server)...");
+
+    // Before anything writes: the four DATA_ROOT directories, created and
+    // proven writable. A state volume that arrived owned by root otherwise
+    // starts cleanly, reports ready, and fails on the first upload hours later.
+    for (const { dir, path: at } of ensureStateDirectories()) {
+      logger.debug({ dir, at }, "State directory ready");
+    }
 
     // Clean old log files
     const { cleanOldLogs } = await import("./lib/logger.js");
@@ -315,6 +64,16 @@ async function start() {
 
     // Ensure admin user exists
     await ensureAdminExists();
+
+    // Campaign recipients moved out of the campaign document. Run from here as
+    // well as from the worker, and idempotent, so a campaign opened before the
+    // worker is up does not render an empty recipient list.
+    await migrateEmbeddedRecipients().catch((error) => {
+      logger.error(
+        { err: error },
+        "Could not migrate embedded campaign recipients",
+      );
+    });
 
     // Set up Socket.io on the HTTP server.
     //
@@ -446,6 +205,9 @@ async function shutdown(signal) {
     process.exit(1);
   }
   shuttingDown = true;
+  // Readiness starts failing before the socket closes, so a load balancer
+  // stops sending new requests here while the in-flight ones finish.
+  markShuttingDown();
   logger.info({ signal }, "API shutting down gracefully...");
 
   const results = await Promise.allSettled([

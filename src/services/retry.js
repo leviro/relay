@@ -35,6 +35,18 @@ const RESTART_REQUIRED = 515;
 /** The longest gap between attempts. Beyond this, backing off further buys nothing. */
 const MAX_DELAY_MS = 5 * 60 * 1000;
 
+/**
+ * How far either side of the computed delay an attempt may land.
+ *
+ * Several installations that lost the same upstream — a WhatsApp incident, a
+ * shared proxy, a network blip in one datacentre — otherwise back off in
+ * lockstep and retry in a synchronized wave, which is what turns a brief
+ * outage into a sustained one. ±25% rather than full jitter because the
+ * Connections page prints the time to the next attempt, and a number that
+ * jumps between 0 and the ceiling reads as a bug.
+ */
+const JITTER_RATIO = 0.25;
+
 // Retry state management
 const retryState = {
   attempts: 0,
@@ -43,6 +55,12 @@ const retryState = {
   isRetrying: false,
   lastError: null,
   timer: null,
+  // When the pending attempt will actually fire. Recomputing it from the
+  // attempt counter was wrong by one step: the counter is incremented after
+  // the delay is chosen, so the page showed the *next* attempt's delay rather
+  // than the pending one's — and after jitter it could not be recomputed at
+  // all.
+  nextAttemptAt: null,
   alerted: false,
 };
 
@@ -90,6 +108,22 @@ export function calculateDelay(attempt) {
 }
 
 /**
+ * Spread the computed delay so a fleet does not reconnect in unison.
+ *
+ * Zero stays zero — the immediate first attempt and `restartRequired` are
+ * deliberate, not values to scatter.
+ *
+ * @param {number} delay
+ * @returns {number}
+ */
+export function applyJitter(delay) {
+  if (delay <= 0) return 0;
+  const spread = delay * JITTER_RATIO;
+  const jittered = delay - spread + Math.random() * spread * 2;
+  return Math.max(0, Math.round(jittered));
+}
+
+/**
  * Reset retry state
  */
 export function resetRetryState() {
@@ -97,6 +131,7 @@ export function resetRetryState() {
   retryState.isRetrying = false;
   retryState.lastError = null;
   retryState.alerted = false;
+  retryState.nextAttemptAt = null;
   if (retryState.timer) {
     clearTimeout(retryState.timer);
     retryState.timer = null;
@@ -116,9 +151,12 @@ export function getRetryState() {
     // it is still the number that matters — after it, the operator is told.
     maxAttempts: retryState.attemptsBeforeAlert,
     isRetrying: retryState.isRetrying,
-    nextAttemptInMs: retryState.isRetrying
-      ? calculateDelay(retryState.attempts)
-      : null,
+    // Measured against the attempt that is actually pending, not recomputed
+    // from a counter that has already moved on.
+    nextAttemptInMs:
+      retryState.isRetrying && retryState.nextAttemptAt !== null
+        ? Math.max(0, retryState.nextAttemptAt - Date.now())
+        : null,
     lastError: retryState.lastError?.message || null,
   };
 }
@@ -176,9 +214,12 @@ export async function handleConnectionFailure(
   }
 
   const delay =
-    statusCode === RESTART_REQUIRED ? 0 : calculateDelay(retryState.attempts);
+    statusCode === RESTART_REQUIRED
+      ? 0
+      : applyJitter(calculateDelay(retryState.attempts));
   retryState.attempts++;
   retryState.isRetrying = true;
+  retryState.nextAttemptAt = Date.now() + delay;
 
   // Told once, when it stops looking like a blip. Every attempt after that is
   // a log line — an alert per attempt, forever, is not a warning, it is noise.
@@ -202,13 +243,17 @@ export async function handleConnectionFailure(
 
   retryState.timer = setTimeout(async () => {
     retryState.timer = null;
+    retryState.nextAttemptAt = null;
     logger.info(`Attempting reconnection (${retryState.attempts})...`);
 
     try {
       await reconnectFn();
       // On success `resetRetryState` is called by the connection handler.
     } catch (retryError) {
-      logger.error("Reconnection attempt failed:", retryError);
+      // `{ err }`, not a second positional argument: Pino reads the first
+      // argument as the merged object, so passing the Error as a message
+      // parameter dropped its stack and its status code from the log line.
+      logger.error({ err: retryError }, "Reconnection attempt failed");
       // A throw here means no socket was created, so no `close` event will
       // arrive to schedule the next attempt — this has to do it itself, or the
       // loop ends silently on the first synchronous failure.
@@ -230,6 +275,7 @@ export function cancelRetry() {
     retryState.timer = null;
   }
   retryState.isRetrying = false;
+  retryState.nextAttemptAt = null;
   logger.info("Pending retry cancelled");
 }
 
@@ -239,5 +285,6 @@ export default {
   getRetryState,
   isLoggedOutError,
   calculateDelay,
+  applyJitter,
   cancelRetry,
 };

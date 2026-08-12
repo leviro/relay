@@ -59,16 +59,47 @@ COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/src ./src
 COPY --from=build --chown=node:node /app/public ./public
+# The worker container's health check. It runs as its own process, so it has
+# to exist in the image rather than being reachable over HTTP.
+COPY --chown=node:node scripts/worker-healthcheck.mjs ./scripts/worker-healthcheck.mjs
 
-RUN mkdir -p /app/logs /app/uploads/templates \
-    && chown -R node:node /app/logs /app/uploads
+# One state root, and the reason it is one.
+#
+# `DATA_ROOT` relocates all four writable directories together. Mounting them
+# individually — `uploads:/app/uploads`, `logs:/app/logs` — is what compose.yaml
+# used to do, and it left `gallery/` and `data/` on the container's writable
+# layer: gone on recreation, and invisible to the *other* container. That last
+# part is the sharp edge, because the API writes the gallery and the worker
+# runs the backups, so a backup archived whatever the worker's own empty
+# directory happened to contain.
+#
+# **The ownership here is load-bearing, not decoration.** Docker initialises an
+# empty named volume by copying the image's contents *and their ownership* from
+# the path it is mounted over. Because `/app/state` exists in this layer owned
+# by `node`, a fresh `state:` volume arrives owned by `node` and the container
+# never needs root. Create the volume over a path that does *not* exist in the
+# image and it arrives owned by root, and a non-root process cannot write to it.
+#
+# A **bind** mount is different: it does not copy anything, so a host directory
+# has to be chowned to the container's uid (1000 for `node`) on the host. The
+# app says so by name — see `src/lib/stateDirs.js`, which probes each directory
+# with a real write at boot rather than letting the first upload discover it.
+ENV DATA_ROOT=/app/state
+RUN mkdir -p /app/state/data /app/state/uploads/templates \
+             /app/state/gallery /app/state/logs \
+    && chown -R node:node /app/state \
+    && chmod -R 700 /app/state
 
 USER node
 
 EXPOSE 3000
 
+# `/health/ready`, not `/`. The latter is the SPA's static HTML shell, which
+# Express serves off disk with no MongoDB, no Redis and no worker — so a
+# container whose database had gone away reported healthy while every request
+# 500'd. This one pings both dependencies.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health/ready').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
 
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "src/index.js"]

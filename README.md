@@ -185,11 +185,66 @@ the database has no admin record. Later changes are managed from **Settings**.
 | `npm run build` | Build Tailwind CSS and the React application |
 | `npm start` | Build and start separate API/worker processes |
 | `npm run start:single` | Build and start one embedded process |
-| `npm test -- --runInBand` | Run the Jest regression suite |
+| `npm test -- --runInBand` | Run every Jest project (unit, integration, client) |
+| `npm run test:unit` | Unit tests only — fast, external boundaries mocked |
+| `npm run test:integration` | Against a real MongoDB and a real Redis |
+| `npm run test:client` | React component tests (jsdom) |
+| `npm run test:coverage` | Everything, with the coverage thresholds enforced |
+| `npm run test:e2e` | Playwright, in a real browser, against the real server |
 | `npm run lint` | Run Biome checks |
+| `npm run complexity` | The per-file size/branch ratchet CI enforces |
 | `docker compose up -d --build` | Build and start the complete container stack |
 | `docker compose logs -f api worker` | Follow application logs |
 | `docker compose down` | Stop containers while retaining data |
+
+## Testing
+
+Four layers, each answering something the others structurally cannot.
+
+| Layer | What it runs against | What only it can catch |
+| --- | --- | --- |
+| **unit** | Mocked boundaries | Logic, in isolation, on every save |
+| **integration** | A real `mongod` and a real `redis-server` | An index that does not enforce what the code assumes, an aggregation whose shape a stand-in was written to match, a BullMQ job id that collides |
+| **client** | jsdom + Testing Library | A row that swallows its own buttons' clicks, a tab with a duplicated accessible name |
+| **e2e** | The real server in Chromium | Whether the SPA sends back the CSRF token, whether the cookie survives a navigation, whether a page throws on the way in |
+
+Both service layers start their own throwaway instances on kernel-assigned
+ports, so a run can never touch a developer's own database — and everything
+written to disk goes under a temporary `DATA_ROOT` that is removed afterwards.
+
+**No WhatsApp account is involved, and none should be automated.** Baileys is
+replaced at the module boundary with a socket that records what it was asked to
+send, so `tests/whatsappSenders.test.js` can assert the actual payload — the
+`mimetype`, the `ptt`, the `fileName`, the album's parent key — against real
+service code. The E2E server runs with `WORKER_MODE=separate`, so it never
+loads Baileys at all and every screen renders the disconnected state, which is
+the state a fresh install is in anyway.
+
+Requirements beyond `npm ci`: `redis-server` on `PATH` for the integration and
+E2E layers (`mongod` is downloaded and cached by `mongodb-memory-server`), and
+`npx playwright install chromium` for E2E.
+
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request as four jobs — quality,
+tests (a matrix over the three Jest projects), coverage, and build — plus an
+end-to-end job. It has `permissions: contents: read` at the top level, uses
+`pull_request` rather than `pull_request_target`, and references no secrets at
+all.
+
+### Releases
+
+`.github/workflows/release.yml` builds the container image on a `v*` tag,
+verifies the image it built (`scripts/docker-smoke.sh`, runnable by hand), and
+publishes **that same image** to `ghcr.io` — one build, tagged and pushed, never
+rebuilt at publish time. A `workflow_dispatch` run is the dry run: it builds and
+verifies and publishes nothing.
+
+[docs/RELEASING.md](docs/RELEASING.md) covers choosing a version, the dry run,
+which tags appear, and how to identify the exact image a container is running.
+No deployment is automated: the repository defines the topology but not a host,
+so putting the image on a machine stays a deliberate act — see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## REST API
 
@@ -217,6 +272,22 @@ Public endpoints:
 Read the complete [API Reference](docs/API.md) or import the
 [Postman collection](docs/WhatsApp_Scheduler_API.postman_collection.json).
 
+### Health endpoints
+
+Unauthenticated, for load balancers and container runtimes. They answer with
+booleans only — never a connection string, a driver message or a version.
+
+| Method | Endpoint | 200 when | Use it for |
+| --- | --- | --- | --- |
+| `GET` | `/health/live` | The process is running | Liveness / restart policy |
+| `GET` | `/health/ready` | MongoDB and Redis both answer | Load balancer membership |
+| `GET` | `/health/worker` | A worker sent a heartbeat in the last minute | Alerting |
+
+`/health/live` deliberately checks nothing external: a liveness failure means
+"restart me", and restarting cannot fix a database that is down. A dead worker
+likewise fails only `/health/worker` — the dashboard is still worth serving, it
+just cannot send anything.
+
 ## Documentation
 
 - [User Guide](docs/USAGE.md) — pairing, contacts, compose, scheduling,
@@ -225,6 +296,9 @@ Read the complete [API Reference](docs/API.md) or import the
   upgrades, reverse proxies, and operations
 - [API Reference](docs/API.md) — authentication, payloads, responses, and
   examples
+- [Releasing](docs/RELEASING.md) — versioning, the dry run, cutting a tag, and
+  identifying a published image
+- [Changelog](CHANGELOG.md) — unreleased changes; there is no tagged release yet
 - [Validated Audit](audit-report.md) — security and reliability review status
 
 ## Data and security
@@ -234,6 +308,14 @@ Read the complete [API Reference](docs/API.md) or import the
 - Uploaded media is stored under `uploads/` and may be required until a queued
   job completes.
 - Production logs are written under `logs/` and emitted to container stdout.
+  They roll daily or at 20 MB, keeping the last 14 files.
+- Signing out changes the password, and changing the password ends every
+  session everywhere — including any copy of the token somebody else took.
+  **Settings → Security → Sign out on every device** does the same without a
+  password change.
+- Uploads are checked against their own leading bytes, not the type the client
+  declared, and anything that is not an image, video or audio file is served
+  with `Content-Disposition: attachment`.
 - The Compose stack does not publish MongoDB or Redis ports to the host.
 - Place production deployments behind HTTPS and never commit `.env` or API
   keys.

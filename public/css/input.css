@@ -569,9 +569,21 @@ label,
 .tg-chat-bg {
   background-color: #d3dfe8;
   background-image:
-    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 35%) 0 12%, transparent 13%),
-    radial-gradient(circle at 75% 65%, rgb(255 255 255 / 25%) 0 10%, transparent 11%),
-    radial-gradient(circle at 45% 85%, rgb(255 255 255 / 20%) 0 9%, transparent 10%);
+    radial-gradient(
+      circle at 20% 30%,
+      rgb(255 255 255 / 35%) 0 12%,
+      transparent 13%
+    ),
+    radial-gradient(
+      circle at 75% 65%,
+      rgb(255 255 255 / 25%) 0 10%,
+      transparent 11%
+    ),
+    radial-gradient(
+      circle at 45% 85%,
+      rgb(255 255 255 / 20%) 0 9%,
+      transparent 10%
+    );
   background-size: 140px 140px;
 }
 
@@ -614,9 +626,21 @@ label,
 [data-theme="night"] .tg-chat-bg {
   background-color: #0e1621;
   background-image:
-    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 5%) 0 12%, transparent 13%),
-    radial-gradient(circle at 75% 65%, rgb(255 255 255 / 4%) 0 10%, transparent 11%),
-    radial-gradient(circle at 45% 85%, rgb(255 255 255 / 3%) 0 9%, transparent 10%);
+    radial-gradient(
+      circle at 20% 30%,
+      rgb(255 255 255 / 5%) 0 12%,
+      transparent 13%
+    ),
+    radial-gradient(
+      circle at 75% 65%,
+      rgb(255 255 255 / 4%) 0 10%,
+      transparent 11%
+    ),
+    radial-gradient(
+      circle at 45% 85%,
+      rgb(255 255 255 / 3%) 0 9%,
+      transparent 10%
+    );
   background-size: 140px 140px;
 }
 
@@ -1187,8 +1211,16 @@ label,
   --indicator-color: var(--color-primary);
   --input-border-color: var(--color-base-300);
   --input-font-color: var(--color-base-content);
-  --input-placeholder-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
-  --button-active-background: color-mix(in oklab, var(--color-primary) 18%, transparent);
+  --input-placeholder-color: color-mix(
+    in oklab,
+    var(--color-base-content) 45%,
+    transparent
+  );
+  --button-active-background: color-mix(
+    in oklab,
+    var(--color-primary) 18%,
+    transparent
+  );
   --button-hover-background: var(--color-base-200);
   --outline-color: var(--color-primary);
   --num-columns: 8;
@@ -1216,7 +1248,8 @@ label,
  * punctuation too.
  */
 :root {
-  --wa-emoji-fallback: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
+  --wa-emoji-fallback:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
     "Twemoji Mozilla", "EmojiOne Color", "Android Emoji", sans-serif;
 }
 

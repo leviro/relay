@@ -19,6 +19,10 @@
     "dev:worker": "WORKER_MODE=separate node --watch src/worker.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
+    "test:unit": "node --experimental-vm-modules node_modules/jest/bin/jest.js --selectProjects unit",
+    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --selectProjects integration",
+    "test:client": "node --experimental-vm-modules node_modules/jest/bin/jest.js --selectProjects client",
+    "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
     "docs:dev": "cd docs && npm run start",
     "docs:build": "cd docs && npm run build",
     "build:css": "tailwindcss -i ./public/css/input.css -o ./public/css/output.css --minify",
@@ -29,7 +33,11 @@
     "audit:fix": "npm audit fix",
     "lint": "biome check .",
     "lint:fix": "biome check . --write",
-    "format": "biome format . --write"
+    "complexity": "node scripts/complexity-budget.mjs",
+    "complexity:update": "node scripts/complexity-budget.mjs --update",
+    "format": "biome format . --write",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "keywords": [
     "whatsapp",
@@ -88,12 +96,23 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.7",
+    "@babel/preset-react": "^7.29.7",
     "@biomejs/biome": "^2.5.6",
+    "@playwright/test": "^1.62.1",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.3",
     "@vitejs/plugin-react": "^6.0.5",
+    "babel-jest": "^30.4.1",
     "daisyui": "^5.7.14",
     "eslint": "^10.8.0",
     "jest": "^30.4.2",
+    "jest-environment-jsdom": "^30.4.1",
+    "mongodb-memory-server": "^11.2.0",
     "socket.io-client": "^4.8.3",
+    "supertest": "^7.2.2",
     "vite": "^8.2.0"
   },
   "engines": {
@@ -102,6 +121,9 @@
   "overrides": {
     "exceljs": {
       "uuid": "^11.1.1"
+    },
+    "postcss": {
+      "nanoid": "^3.3.17"
     }
   },
   "allowScripts": {

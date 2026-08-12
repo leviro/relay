@@ -81,6 +81,11 @@ export default function ScrollTabs({
     >
       {items.map((item) => {
         const active = item.value === value;
+        // Only an item with an icon can have its label hidden; a text-only tab
+        // would become a blank button.
+        const hasHiddenLabelTwin = Boolean(
+          (item.icon || item.iconNode) && labelClass,
+        );
         const tab = (
           <button
             key={item.value}
@@ -100,11 +105,26 @@ export default function ScrollTabs({
                   aria-hidden="true"
                 />
               ))}
-            {/* Hidden visually, never from the accessible name. */}
-            <span className={item.icon || item.iconNode ? labelClass : ""}>
+            {/*
+              Hidden visually, never from the accessible name — but named
+              exactly once.
+
+              When a label is hidden below a breakpoint there are two copies:
+              the visible one, and an `sr-only` twin that carries the name at
+              narrow widths where the first is `display: none`. Above the
+              breakpoint both are exposed, and the accessible name became the
+              label twice ("Pending Pending"). So the visible copy is
+              `aria-hidden` exactly when the twin exists — and only then, or a
+              strip without `hideLabelsBelow` would have no accessible name at
+              all.
+            */}
+            <span
+              aria-hidden={hasHiddenLabelTwin || undefined}
+              className={item.icon || item.iconNode ? labelClass : ""}
+            >
               {item.label}
             </span>
-            {(item.icon || item.iconNode) && labelClass && (
+            {hasHiddenLabelTwin && (
               <span className="sr-only">{item.label}</span>
             )}
             {item.badge}

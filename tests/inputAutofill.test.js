@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { glob } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { filesWithExtension } from "./support/sourceFiles.js";
 
 /**
  * Every text field says what it is.
@@ -49,13 +49,7 @@ function* inputTags(source) {
   }
 }
 
-async function jsxFiles() {
-  const found = [];
-  for await (const entry of glob("**/*.jsx", { cwd: clientDir })) {
-    found.push(path.join(clientDir, entry));
-  }
-  return found.sort();
-}
+const jsxFiles = () => filesWithExtension(clientDir, ".jsx");
 
 let inputs;
 

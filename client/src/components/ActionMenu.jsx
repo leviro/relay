@@ -67,12 +67,51 @@ export default function ActionMenu({
     if (!button) return;
     const rect = button.getBoundingClientRect();
     const gap = 4;
+    const margin = 8;
+    const viewport = window.innerHeight;
     const next = { minWidth: rect.width };
 
-    if (align === "top") {
-      next.bottom = window.innerHeight - rect.top + gap;
+    // How tall the menu is, once it exists. On the first open it does not yet,
+    // and the layout effect runs again after it is mounted — so the first pass
+    // guesses and the second corrects, which is invisible because both happen
+    // before paint.
+    const menuHeight = menuRef.current?.getBoundingClientRect().height ?? 0;
+    const roomBelow = viewport - rect.bottom - gap - margin;
+    const roomAbove = rect.top - gap - margin;
+
+    /**
+     * Which way the menu opens.
+     *
+     * `position: fixed` is what stops a table's `overflow-x: auto` clipping
+     * this — and it is also why running off the bottom edge is not "further
+     * down the page" but *unreachable*: no scroll brings a fixed element back.
+     * A trigger on the last row of a long list therefore opened a menu the
+     * operator could not see or click, and the click looked like it had done
+     * nothing at all.
+     *
+     * So: below when it fits, above when it does not, and whichever side has
+     * more room when neither does — with `maxHeight` in that last case, so the
+     * menu is scrollable rather than cut off.
+     */
+    const wantsAbove = align === "top";
+    const fitsBelow = menuHeight === 0 || menuHeight <= roomBelow;
+    const fitsAbove = menuHeight === 0 || menuHeight <= roomAbove;
+    const openAbove = wantsAbove
+      ? fitsAbove || !fitsBelow
+      : !fitsBelow && fitsAbove;
+
+    if (openAbove) {
+      next.bottom = viewport - rect.top + gap;
     } else {
       next.top = rect.bottom + gap;
+    }
+    if (menuHeight > 0 && !fitsBelow && !fitsAbove) {
+      // Neither side fits: pin inside the viewport and let it scroll. Half a
+      // menu that scrolls is usable; a menu past an edge is not.
+      next.top = margin;
+      next.bottom = undefined;
+      next.maxHeight = `${Math.max(viewport - margin * 2, 96)}px`;
+      next.overflowY = "auto";
     }
     // `align` is logical: "end" means the trigger's trailing edge, which is the
     // right edge in English and the left edge in Arabic. Computing it from the
@@ -88,9 +127,20 @@ export default function ActionMenu({
     setPosition(next);
   }, [align, isRtl]);
 
+  /**
+   * Two passes, and the second is the one that can flip it.
+   *
+   * The portal is not rendered until `position` is set, so on the first pass
+   * there is no menu to measure and the placement is a guess. `hasPosition`
+   * flips false→true exactly once per open, which re-runs this after the list
+   * exists — and cannot loop, because the second pass leaves it true.
+   * Both happen before paint, so nothing is seen to move.
+   */
+  const hasPosition = position !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hasPosition is the trigger for the second pass, not a value the effect reads
   useLayoutEffect(() => {
     if (open) updatePosition();
-  }, [open, updatePosition]);
+  }, [open, updatePosition, hasPosition]);
 
   useEffect(() => {
     if (!open) return undefined;

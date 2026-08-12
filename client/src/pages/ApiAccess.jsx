@@ -83,6 +83,21 @@ export default function ApiAccess() {
     loadTokens();
   }, [loadTokens]);
 
+  /**
+   * Dismiss the one-time key dialog.
+   *
+   * Clearing `createdToken` is the point, not the reload: a closed `<dialog>`
+   * is only `display: none`, so the plaintext key stayed in the document — and
+   * in React state — for the rest of the session, long after the operator said
+   * they had copied it. It is the one credential this app ever holds in
+   * cleartext on the client, and nothing needs it once the dialog is shut.
+   */
+  function dismissGeneratedKey() {
+    setCreatedToken("");
+    setCopied(false);
+    loadTokens();
+  }
+
   function openCreateModal() {
     setForm(emptyCreate);
     setErrorMsg("");
@@ -675,7 +690,7 @@ export default function ApiAccess() {
                 className="btn"
                 onClick={() => {
                   successModal.current?.close();
-                  loadTokens();
+                  dismissGeneratedKey();
                 }}
               >
                 {t("common.done")}
@@ -685,7 +700,7 @@ export default function ApiAccess() {
           <ModalBackdrop
             modalRef={successModal}
             label={t("apiAccess.closeGenerated")}
-            onClose={loadTokens}
+            onClose={dismissGeneratedKey}
           />
         </dialog>
 
