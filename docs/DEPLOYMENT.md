@@ -60,7 +60,9 @@ docker compose logs --tail=100 api worker
 ```
 
 The API waits for MongoDB and Redis health checks. The worker uses the same
-image but runs `src/worker.js`; its inherited HTTP health check is disabled.
+image but runs `src/worker.js`; it serves no HTTP, so it answers a heartbeat
+check (`scripts/worker-healthcheck.mjs`) against Redis instead of the image's
+own `/health/ready` probe.
 
 The image runs as the unprivileged `node` user, drops Linux capabilities, and
 uses a one-minute shutdown grace period so an active BullMQ job can finish.
@@ -69,14 +71,42 @@ uses a one-minute shutdown grace period so an active BullMQ job can finish.
 
 | Service | Published port | Persistent data |
 | --- | --- | --- |
-| `api` | `${APP_PORT:-3000}` | Shared uploads and logs |
-| `worker` | None | Shared uploads and logs |
+| `api` | `${APP_PORT:-3000}` | `state` named volume at `/app/state` |
+| `worker` | None | the same `state` volume, same path |
 | `mongodb` | None | `mongodb` named volume |
 | `redis` | None | `redis` named volume with AOF enabled |
 
-The API and worker must share `uploads`; queued media paths refer to those files.
+**One volume holds everything the application writes**, mounted into both
+containers at the same path. `DATA_ROOT=/app/state` is set in the image and
+repeated in `compose.yaml`, and the app creates four directories beneath it at
+start-up:
+
+```
+/app/state/data      runtime state (dev secrets, session scratch)
+/app/state/uploads   transient media for queued and scheduled sends
+/app/state/gallery   media the operator chose to keep, quota-bounded
+/app/state/logs      rotated application logs
+```
+
+Sharing it is not a convenience. The API accepts an upload and the *worker*
+sends it, so a queued media path has to resolve in both containers. Backups run
+in the worker and read `gallery/`, which the API writes — mount them separately
+and a backup archives an empty directory without erroring. And `gallery/` on no
+volume at all is discarded by the next `--force-recreate`.
+
 MongoDB stores WhatsApp credentials, contacts, templates, campaigns, users, and
 job mirrors. Redis stores BullMQ jobs and durable commands.
+
+The volume is a **named** volume rather than a bind mount for an ownership
+reason. Docker initialises an empty named volume by copying the image's contents
+*and their ownership* from the path it is mounted over; the Dockerfile creates
+`/app/state` owned by `node`, so the volume arrives owned by uid 1000 and no
+container needs root. A bind mount copies nothing — a host directory keeps its
+own ownership — so if you replace it with `- ./state:/app/state`, run
+`chown -R 1000:1000 ./state` on the host first. `src/lib/stateDirs.js` creates
+each directory and proves it writable with a real write at boot, so a
+misowned mount fails at start-up with the path and the uid named, rather than
+hours later as a 500 on the first upload.
 
 ### Build or inspect the image
 
@@ -174,14 +204,22 @@ Test restores in a separate environment. Restoring over a live production
 database is destructive and should be performed only during a maintenance
 window.
 
-### Uploads
+### Application state
+
+One volume, so one archive — `uploads/`, `gallery/`, `data/` and `logs/`
+together:
 
 ```bash
 docker run --rm \
-  --volume wa-scheduler_uploads:/source:ro \
+  --volume wa-scheduler_state:/source:ro \
   --volume "$PWD":/backup \
-  alpine tar -czf /backup/wa-scheduler.uploads.tgz -C /source .
+  alpine tar -czf /backup/wa-scheduler.state.tgz -C /source .
 ```
+
+`gallery/` is the part whose loss is visible: it holds media the operator chose
+to keep. The application's own backup feature archives it alongside the database
+(**Settings → Backups**); this is the volume-level equivalent for an operator who
+would rather not depend on it.
 
 ### Redis
 
@@ -204,7 +242,7 @@ all named volumes.
 
 ## Upgrades
 
-1. Back up MongoDB and uploads.
+1. Back up MongoDB and the `state` volume.
 2. Review release notes and `.env.example` changes.
 3. Pull the new source.
 4. Rebuild and recreate application containers:
@@ -227,7 +265,7 @@ At minimum, monitor:
 - Worker restarts and WhatsApp connection state
 - MongoDB/Redis health and disk usage
 - Failed BullMQ jobs and campaign failure rate
-- Upload/log volume capacity
+- `state` volume capacity (uploads, gallery and logs share it)
 - Repeated login failures and authentication audit events
 
 Useful commands:
@@ -258,7 +296,10 @@ If the application starts but cannot send:
 2. Confirm the worker is running and not restarting.
 3. Open **Session** and inspect the connection state.
 4. Review worker logs for authentication, media, or retry errors.
-5. Confirm the uploads volume is mounted in both API and worker containers.
+5. Confirm the `state` volume is mounted at `/app/state` in **both** the API and
+   the worker (`docker compose config --volumes`, then
+   `docker compose exec worker ls /app/state`). A worker that cannot see the
+   API's `uploads/` fails every media job with a missing file.
 6. If WhatsApp explicitly logged the device out, pair again. Do not delete valid
    credentials merely to troubleshoot a temporary network outage.
 
@@ -358,9 +399,11 @@ them wrong fails quietly:
 - **`TRUST_PROXY`** must match the real hop count. Unset behind a proxy, every
   client looks like the proxy and the login limiter counts them as one account.
 - **`DATA_ROOT`** relocates `data/`, `uploads/`, `gallery/` and `logs/` onto one
-  volume. Mount that single directory rather than the four individually — a
-  volume mounted over one of them arrives owned by root, and the app runs as
-  `node`.
+  volume, and the Compose stack sets it to `/app/state`. Mount that single
+  directory rather than the four individually: separate mounts give the API and
+  the worker separate views of files they both need, and any directory left
+  unmounted lives on the container's writable layer and is discarded on
+  recreation.
 
 `gallery/` is the one whose loss is visible: it holds media the operator chose
 to keep, deliberately outside `uploads/` so the send-path cleanup cannot reach

@@ -13,6 +13,7 @@ import "dotenv/config";
 import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
 import { ensureRedisCompatibility, redisConnection } from "./config/redis.js";
 import { createLogger } from "./lib/logger.js";
+import { ensureStateDirectories } from "./lib/stateDirs.js";
 import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeMessageQueue } from "./queues/messageQueue.js";
 import { closeTelegramQueue } from "./queues/telegramQueue.js";
@@ -27,6 +28,13 @@ let shuttingDown = false;
 async function startWorker() {
   try {
     workerLogger.info("Starting background worker...");
+
+    // The same four directories the API ensures. In Docker these two run as
+    // separate containers over one shared `DATA_ROOT` volume, so whichever
+    // starts first creates them and the other confirms it can write — which is
+    // exactly the property a backup run (worker) reading the gallery (written
+    // by the API) depends on.
+    ensureStateDirectories();
 
     await ensureRedisCompatibility();
 

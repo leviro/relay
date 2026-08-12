@@ -4,6 +4,7 @@
  * /api/v1 endpoints
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
@@ -19,10 +20,22 @@ import { requirePassword } from "../middleware/requirePassword.js";
 const router = express.Router();
 export const tokenRoutes = express.Router();
 
-// Configure multer for file uploads
+/**
+ * Where the public API's uploads land.
+ *
+ * `config.uploadsDir`, not the relative `"uploads/"` this used to pass. A
+ * relative destination is resolved against the *process's working directory*,
+ * so with `DATA_ROOT` set — which is the whole point of `DATA_ROOT` — this
+ * wrote to a directory the worker never reads. Nothing errored: the job queued,
+ * the worker ran, and the file was not there. Every other multer in this app
+ * already uses the configured path; this was the one that did not.
+ */
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    cb(null, "uploads/");
+    if (!fs.existsSync(config.uploadsDir)) {
+      fs.mkdirSync(config.uploadsDir, { recursive: true, mode: 0o700 });
+    }
+    cb(null, config.uploadsDir);
   },
   filename: (_req, file, cb) => {
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
@@ -62,10 +75,17 @@ router.post(
   apiController.sendMessage,
 );
 
+// The same controller handles `scheduleAt`, and docs/API.md documents this as
+// taking "the same body as /messages/send" — which includes `media`. Without
+// the upload middleware a multipart request left `req.body` undefined and
+// answered 500 rather than scheduling anything.
 router.post(
   "/messages/schedule",
   requireApiKey,
-  apiController.sendMessage, // Same controller handles scheduleAt
+  handleUploadErrors(upload.single("media"), {
+    maxBytes: API_MAX_UPLOAD_BYTES,
+  }),
+  apiController.sendMessage,
 );
 
 // Interactive formats. Declared before `/messages/:jobId` so "poll" and

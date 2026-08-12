@@ -14,6 +14,12 @@ x-app: &app
     MONGODB_URI: mongodb://mongodb:27017/wa-scheduler
     REDIS_HOST: redis
     REDIS_PORT: 6379
+    # One root for everything this app writes. `data/`, `uploads/`, `gallery/`
+    # and `logs/` are created beneath it — see `src/lib/stateDirs.js`, which
+    # creates them and proves them writable at boot. The Dockerfile sets the
+    # same value; it is repeated here so `docker compose config` shows an
+    # operator where the state lives without reading the image.
+    DATA_ROOT: /app/state
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
@@ -26,8 +32,20 @@ x-app: &app
     redis:
       condition: service_healthy
   volumes:
-    - uploads:/app/uploads
-    - logs:/app/logs
+    # **One volume, mounted into both containers.** This used to be two —
+    # `uploads:/app/uploads` and `logs:/app/logs` — and that was wrong twice
+    # over. `gallery/` and `data/` were on neither, so they lived on the
+    # container's writable layer: every `docker compose up --force-recreate`
+    # silently discarded the operator's kept media. And each container had its
+    # *own* view of the two that were mounted, so the API's uploads were
+    # invisible to the worker that has to send them, and a backup — which runs
+    # in the worker — archived whatever the worker's own empty `gallery/`
+    # happened to contain, which was nothing.
+    #
+    # Sharing one named volume between two services is safe here because the
+    # writes do not overlap: a file is written once, under a unique name, and
+    # read afterwards. Nothing appends to a file two containers hold open.
+    - state:/app/state
 
 services:
   api:
@@ -85,5 +103,14 @@ services:
 volumes:
   mongodb:
   redis:
-  uploads:
-  logs:
+  # The application's own state: `data/`, `uploads/`, `gallery/`, `logs/`.
+  #
+  # A *named* volume, deliberately, and not a bind mount to a host directory.
+  # Docker initialises an empty named volume by copying the image's contents
+  # **and their ownership** from the path it is mounted over, and the Dockerfile
+  # creates `/app/state` owned by `node` — so this arrives owned by uid 1000 and
+  # neither container ever needs root. A bind mount copies nothing: the host
+  # directory keeps its own ownership, so `- ./state:/app/state` would need a
+  # `chown -R 1000:1000 ./state` on the host first. The app reports that by
+  # name at start-up rather than at the first upload.
+  state:

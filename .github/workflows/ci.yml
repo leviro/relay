@@ -90,6 +90,40 @@ jobs:
         env:
           NODE_ENV: ""
 
+      - name: Validate the Compose file
+        # Two things, and the first is free. `docker compose config` is the real
+        # parser: it resolves the YAML anchors, interpolates `${APP_PORT}` and
+        # rejects a key Compose does not know — none of which a YAML linter
+        # does, and all of which fail at `up` time on the operator's machine.
+        #
+        # The second is the one property the file exists to hold. The API
+        # accepts an upload and the *worker* sends it; backups run in the worker
+        # and read a gallery the API wrote. Give them separate volumes and both
+        # break with no error anywhere — the job queues, the worker runs, the
+        # file is not there; the archive is built, and it is empty.
+        run: |
+          set -euo pipefail
+          # `env_file: .env` is required and is gitignored, so supply an empty
+          # one. Nothing in it affects the topology being checked.
+          : > .env
+          config="$(docker compose config --format json)"
+          rm -f .env
+
+          if ! printf '%s' "$config" | jq -e '
+            (.services.api.volumes | map(select(.target == "/app/state"))) as $api |
+            (.services.worker.volumes | map(select(.target == "/app/state"))) as $worker |
+            ($api | length) == 1
+              and ($worker | length) == 1
+              and $api[0].type == "volume"
+              and $api[0].source == $worker[0].source
+              and .services.api.environment.DATA_ROOT == "/app/state"
+              and .services.worker.environment.DATA_ROOT == "/app/state"
+          ' > /dev/null; then
+            echo "api and worker must share one named volume mounted at /app/state."
+            printf '%s' "$config" | jq '.services | map_values(.volumes)'
+            exit 1
+          fi
+
   test:
     name: Tests (${{ matrix.project }})
     runs-on: ubuntu-latest

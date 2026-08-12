@@ -11,6 +11,7 @@ import {
 import { CHANNELS } from "./events/channels.js";
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
+import { ensureStateDirectories } from "./lib/stateDirs.js";
 import { originGuard, requireSocketAuth } from "./middleware/socketAuth.js";
 import { WaSession } from "./models/WaSession.js";
 import { closeBackupQueue } from "./queues/backupQueue.js";
@@ -44,6 +45,13 @@ const { server } = createApp();
 async function start() {
   try {
     logger.info("Starting WhatsApp Scheduler (API Server)...");
+
+    // Before anything writes: the four DATA_ROOT directories, created and
+    // proven writable. A state volume that arrived owned by root otherwise
+    // starts cleanly, reports ready, and fails on the first upload hours later.
+    for (const { dir, path: at } of ensureStateDirectories()) {
+      logger.debug({ dir, at }, "State directory ready");
+    }
 
     // Clean old log files
     const { cleanOldLogs } = await import("./lib/logger.js");

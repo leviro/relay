@@ -63,21 +63,32 @@ COPY --from=build --chown=node:node /app/public ./public
 # to exist in the image rather than being reachable over HTTP.
 COPY --chown=node:node scripts/worker-healthcheck.mjs ./scripts/worker-healthcheck.mjs
 
-# Every directory the app writes to, created up front and owned by the user it
-# runs as.
+# One state root, and the reason it is one.
 #
-# `gallery/` and `data/` were missing, and `/app` itself is owned by root — so
-# the first gallery upload in a container hit `mkdir` on a directory it could
-# not create, inside a parent it could not write. `gallery/` in particular is
-# the media an operator chose to keep, and it is deliberately outside
-# `uploads/` so the send-path cleanup can never reach it.
+# `DATA_ROOT` relocates all four writable directories together. Mounting them
+# individually — `uploads:/app/uploads`, `logs:/app/logs` — is what compose.yaml
+# used to do, and it left `gallery/` and `data/` on the container's writable
+# layer: gone on recreation, and invisible to the *other* container. That last
+# part is the sharp edge, because the API writes the gallery and the worker
+# runs the backups, so a backup archived whatever the worker's own empty
+# directory happened to contain.
 #
-# `DATA_ROOT` moves all four onto a mounted volume; these are where they land
-# when it is unset, which is what a plain `docker run` does. A volume mounted
-# over one of them arrives owned by root on most runtimes, so mount `DATA_ROOT`
-# as a whole and let the app create the four beneath it, or chown the mount.
-RUN mkdir -p /app/logs /app/uploads/templates /app/gallery /app/data \
-    && chown -R node:node /app/logs /app/uploads /app/gallery /app/data
+# **The ownership here is load-bearing, not decoration.** Docker initialises an
+# empty named volume by copying the image's contents *and their ownership* from
+# the path it is mounted over. Because `/app/state` exists in this layer owned
+# by `node`, a fresh `state:` volume arrives owned by `node` and the container
+# never needs root. Create the volume over a path that does *not* exist in the
+# image and it arrives owned by root, and a non-root process cannot write to it.
+#
+# A **bind** mount is different: it does not copy anything, so a host directory
+# has to be chowned to the container's uid (1000 for `node`) on the host. The
+# app says so by name — see `src/lib/stateDirs.js`, which probes each directory
+# with a real write at boot rather than letting the first upload discover it.
+ENV DATA_ROOT=/app/state
+RUN mkdir -p /app/state/data /app/state/uploads/templates \
+             /app/state/gallery /app/state/logs \
+    && chown -R node:node /app/state \
+    && chmod -R 700 /app/state
 
 USER node
 

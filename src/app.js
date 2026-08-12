@@ -230,13 +230,19 @@ export function createApp() {
   // of the assertions, which is how a real failure scrolls out of a CI log.
   app.use(morgan("dev", { skip: () => config.nodeEnv === "test" }));
 
-  // Static files
+  // Static files. `../public` is the *code* — the built SPA and its assets —
+  // and is correctly derived from this file's location.
   app.use(express.static(path.join(__dirname, "../public")));
-  app.use(
-    "/uploads",
-    requireAuth,
-    express.static(path.join(__dirname, "../uploads")),
-  );
+  /**
+   * Uploaded media, from `config.uploadsDir`.
+   *
+   * Not `__dirname + "/../uploads"`, which is where this pointed: that is the
+   * code tree, so with `DATA_ROOT` set every file the app had just written
+   * answered 404 from the very URL the app hands out. The write and the read
+   * have to name the same directory, and `config.uploadsDir` is the one that
+   * moves with `DATA_ROOT`.
+   */
+  app.use("/uploads", requireAuth, express.static(config.uploadsDir));
 
   // Cached binary media (channel avatars). Mounted ahead of the audit log and
   // the `internalOnly` gate because these URLs are loaded by <img> tags, which
