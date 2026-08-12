@@ -54,22 +54,35 @@ export default function useComposeRecipient({ pageData }) {
     if (targetType !== "label") setLabelChats([]);
   }, [targetType]);
 
-  const loadLabelChats = useCallback(async (labelId) => {
-    if (!labelId) return setLabelChats([]);
-    try {
-      setLabelChats([]);
-      const data = await apiJson(
-        `/compose/label-chats?labelId=${encodeURIComponent(labelId)}`,
-      );
-      setLabelChats(data.chats || []);
-    } catch {
-      setLabelChats([]);
-    }
-  }, []);
-
+  /**
+   * The chats a label stands for, cancelled when the label changes.
+   *
+   * The cancellation is the point. A label send fans out into a campaign, and
+   * this chip list is the only thing on screen that says who it will reach —
+   * so a list belonging to the previous label, sitting under the currently
+   * selected one, is the app stating something false about a send that goes to
+   * thousands of people. Two selections in quick succession is all it takes:
+   * whichever request answered last used to win, and the slower one is not
+   * reliably the first.
+   */
   useEffect(() => {
-    if (targetType === "label" && target) loadLabelChats(target);
-  }, [loadLabelChats, target, targetType]);
+    if (targetType !== "label" || !target) return;
+    let cancelled = false;
+    setLabelChats([]);
+    (async () => {
+      try {
+        const data = await apiJson(
+          `/compose/label-chats?labelId=${encodeURIComponent(target)}`,
+        );
+        if (!cancelled) setLabelChats(data.chats || []);
+      } catch {
+        if (!cancelled) setLabelChats([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [target, targetType]);
 
   // Land on whichever Telegram identity is actually connected. Defaulting to
   // "Bot" when only the personal account is linked leaves the form pointing at

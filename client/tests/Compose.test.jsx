@@ -58,7 +58,12 @@ const PAGE = {
       messageType: "text",
     },
   ],
-  labels: [{ value: "lab1", label: "VIP" }],
+  // Labels are the one picker fed a raw document rather than a server-built
+  // option: `{waId, name}`, mapped in `WhatsAppTargetField`.
+  labels: [
+    { waId: "lab1", name: "VIP" },
+    { waId: "lab2", name: "Regulars" },
+  ],
   connectionState: { status: "connected", everConnected: true },
   telegramChats: [{ value: "-100200", label: "TG Team" }],
   telegramConnected: true,
@@ -656,5 +661,52 @@ describe("the connection banner", () => {
     await chooseContact(user);
 
     await waitFor(() => expect(sendButton()).toBeEnabled());
+  });
+});
+
+describe("the label picker's chat list", () => {
+  /**
+   * Two label selections in flight at once, answered out of order.
+   *
+   * A label send fans out into a campaign, and the chip list under the picker
+   * is the only thing that says who it will reach — so a list belonging to the
+   * *previous* label, sitting under the currently selected one, is the app
+   * stating something false about a send that goes to thousands of people.
+   *
+   * Every other async-in-effect on this page cancels a superseded response
+   * (`useRecipientProfile`, `useRecipientSearch`, `useContactGroups`); this one
+   * did not, so whichever request happened to answer last won.
+   */
+  test("a superseded request cannot overwrite the current label's chats", async () => {
+    const user = userEvent.setup();
+    const releases = [];
+    apiJson.mockImplementation(async (url) => {
+      if (!url.startsWith("/compose/label-chats")) return PAGE;
+      return new Promise((resolve) => {
+        releases.push({ url, resolve });
+      });
+    });
+
+    renderWithProviders(<Compose />);
+    await screen.findByRole("heading", { name: /select recipient/i });
+
+    await user.click(screen.getByRole("button", { name: /label/i }));
+    const picker = screen.getAllByRole("combobox")[0];
+    await user.click(picker);
+    await user.click(await screen.findByText("VIP"));
+
+    // A second label, before the first has answered.
+    await user.click(picker);
+    await user.click(await screen.findByText("Regulars"));
+
+    await waitFor(() => expect(releases).toHaveLength(2));
+    // The slow first request lands *after* the second.
+    releases[1].resolve({ chats: [{ jid: "2@s.whatsapp.net", name: "Nour" }] });
+    releases[0].resolve({ chats: [{ jid: "1@s.whatsapp.net", name: "Sara" }] });
+
+    await screen.findByText("Nour");
+    await waitFor(() => {
+      expect(screen.queryByText("Sara")).not.toBeInTheDocument();
+    });
   });
 });
