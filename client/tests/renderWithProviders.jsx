@@ -21,6 +21,14 @@ import { I18nProvider } from "../src/lib/i18n.jsx";
  * is not a subtly different render; it is an exception in the middle of one,
  * blamed on the component under test.
  *
+ * `PasswordGateProvider` is deliberately **not** here, even though the app
+ * mounts it. It imports `lib/api.js`, and a static import in this file would
+ * load that module before a test's `jest.unstable_mockModule` call has run —
+ * binding the gate to the real `api` while every other component gets the
+ * double, which surfaces as a password prompt that submits into the void. A
+ * page that needs it wraps its own `ui`, after the mocks (see
+ * `ApiAccess.test.jsx`).
+ *
  * @param {import("react").ReactElement} ui
  * @param {{route?: string} & import("@testing-library/react").RenderOptions} [options]
  */
