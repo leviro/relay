@@ -31,6 +31,59 @@ export function isQueued(job) {
   return ["pending", "scheduled"].includes(job?.status);
 }
 
+/** Types whose payload the builder owns rather than a text box. */
+const INTERACTIVE_EDIT_TYPES = ["poll", "buttons", "list"];
+
+/** Types that carry files. */
+const MEDIA_EDIT_TYPES = ["image", "video", "audio", "document", "album"];
+
+/**
+ * The PATCH an edit becomes.
+ *
+ * Multipart whenever files are attached, JSON otherwise — and the difference
+ * matters beyond efficiency: **no `media` part at all** is what tells the
+ * server to leave the existing attachments alone, which is what editing a
+ * caption means. Sending an empty file list instead would replace them with
+ * nothing.
+ *
+ * `Content-Type` is deliberately unset on the multipart branch. `FormData`
+ * needs the boundary the browser generates, and naming the type by hand
+ * produces a body the server cannot parse.
+ *
+ * @param {object} edit
+ * @returns {object} fetch options
+ */
+function buildEditRequest({
+  retyping,
+  nextType,
+  interactiveEdit,
+  needsMedia,
+  interactive,
+  text,
+  files,
+}) {
+  const fields = {};
+  if (retyping) fields.type = nextType;
+  if (interactiveEdit) fields.interactive = interactive;
+  else if (needsMedia) fields.caption = text;
+  else fields.text = text;
+
+  if (files.length === 0) {
+    return {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    };
+  }
+
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    form.append(key, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  for (const file of files) form.append("media", file);
+  return { method: "PATCH", body: form };
+}
+
 /**
  * @param {object} options
  * @param {() => (void|Promise<void>)} options.reload re-read the list after a
@@ -52,6 +105,10 @@ export function useJobActions({ reload, onError }) {
   const [editInteractive, setEditInteractive] = useState(null);
   const [editSchedule, setEditSchedule] = useState("");
   const [editPreviewPlatform, setEditPreviewPlatform] = useState("whatsapp");
+  // What the message will *be* after this edit, and the files it will carry.
+  // Only meaningful while it is queued — see `revision.canRetype`.
+  const [editType, setEditType] = useState("text");
+  const [editFiles, setEditFiles] = useState([]);
 
   /**
    * One request, then a reload. `runMutations` is the same thing for the edit
@@ -131,6 +188,11 @@ export function useJobActions({ reload, onError }) {
     setEditPreviewPlatform(
       job.platform === "telegram" ? "telegram" : "whatsapp",
     );
+    setEditType(job.type || "text");
+    // Never seeded from the job. A queued message's files are on the server,
+    // and the dialog holds only what the operator is *adding* — an empty list
+    // is "keep what it has", which is what editing a caption means.
+    setEditFiles([]);
 
     if (job.revision?.editKind === "interactive") {
       // `interactive` is the stored, already-normalized payload; falling back
@@ -159,14 +221,33 @@ export function useJobActions({ reload, onError }) {
     const job = editing;
     if (!job) return;
 
-    const editable = Boolean(job.revision?.canEdit);
     const movable = isQueued(job);
-    const interactiveEdit = job.revision?.editKind === "interactive";
+    // While it is queued the message can become anything the destination
+    // accepts; once delivered, only its words can change, so the type strip is
+    // absent and `editType` stays whatever it already was.
+    const retyping = Boolean(job.revision?.canRetype) && editType !== job.type;
+    const nextType = job.revision?.canRetype ? editType : job.type;
+    const editable = Boolean(job.revision?.canEdit) || retyping;
+    const interactiveEdit = INTERACTIVE_EDIT_TYPES.includes(nextType);
+    const needsMedia = MEDIA_EDIT_TYPES.includes(nextType);
+    // Files it already has, which a retype to another media kind can reuse —
+    // an image becoming a document is the same bytes with a different envelope.
+    const hasStoredMedia = Boolean(job.media_path || job.mediaPath);
 
     if (editable) {
       if (interactiveEdit) {
-        if (!isInteractiveComplete(job.type, editInteractive)) {
+        if (!isInteractiveComplete(nextType, editInteractive)) {
           notify(t("queue.editIncomplete"), "error");
+          return;
+        }
+      } else if (needsMedia) {
+        const count = editFiles.length || (hasStoredMedia ? 1 : 0);
+        if (count === 0) {
+          notify(t("queue.editNeedsMedia"), "error");
+          return;
+        }
+        if (nextType === "album" && editFiles.length < 2) {
+          notify(t("queue.editNeedsAlbum"), "error");
           return;
         }
       } else if (!editText.trim()) {
@@ -183,17 +264,15 @@ export function useJobActions({ reload, onError }) {
     if (editable) {
       steps.push({
         path: `/queue/${job.job_id}`,
-        options: {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            interactiveEdit
-              ? { interactive: editInteractive }
-              : job.type === "text"
-                ? { text: editText }
-                : { caption: editText },
-          ),
-        },
+        options: buildEditRequest({
+          retyping,
+          nextType,
+          interactiveEdit,
+          needsMedia,
+          interactive: editInteractive,
+          text: editText,
+          files: editFiles,
+        }),
       });
     }
     // Only when it actually moved. Reposting the same time would re-queue the
@@ -310,6 +389,10 @@ export function useJobActions({ reload, onError }) {
       onTextChange={setEditText}
       interactive={editInteractive}
       onInteractiveChange={setEditInteractive}
+      messageType={editType}
+      onMessageTypeChange={setEditType}
+      files={editFiles}
+      onFilesChange={setEditFiles}
       schedule={editSchedule}
       onScheduleChange={setEditSchedule}
       previewPlatform={editPreviewPlatform}

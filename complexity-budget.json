@@ -4,19 +4,19 @@
     "branches": 40
   },
   "client/src/components/JobActions.jsx": {
-    "lines": 397,
-    "branches": 67
+    "lines": 447,
+    "branches": 83
   },
   "client/src/components/TelegramConnection.jsx": {
     "lines": 405,
     "branches": 38
   },
   "client/src/locales/ar.js": {
-    "lines": 2193,
+    "lines": 2209,
     "branches": 0
   },
   "client/src/locales/en.js": {
-    "lines": 1987,
+    "lines": 1999,
     "branches": 0
   },
   "client/src/pages/ApiAccess.jsx": {

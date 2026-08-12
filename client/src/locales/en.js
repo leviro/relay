@@ -1644,6 +1644,18 @@ export default {
     editBeforeSending: "Edit before sending",
     editSent: "Edit on WhatsApp",
     editLabel: "Message text",
+    editType: "Message type",
+    editCaption: "Caption",
+    editMedia: "Attachment",
+    editMediaKeeping: "Keeping the file it already has.",
+    editMediaReplacing: {
+      one: "Replacing with 1 file.",
+      other: "Replacing with {count} files.",
+    },
+    editMediaRequired: "Choose a file for this message type.",
+    editMediaUndo: "Keep the current file",
+    editNeedsMedia: "This message type needs a file",
+    editNeedsAlbum: "An album needs at least two files",
     editQueuedHint:
       "This message has not been sent yet — the new text is what will go out.",
     editSentHint:

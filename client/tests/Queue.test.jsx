@@ -36,7 +36,39 @@ const PENDING = {
   text: "Original text",
   schedule_at: "2026-09-01T10:00:00.000Z",
   created_at: "2026-08-01T10:00:00.000Z",
-  revision: { canEdit: true, canRevoke: false, queued: true },
+  revision: {
+    canEdit: true,
+    canRevoke: false,
+    queued: true,
+    canRetype: true,
+    // What the server says this destination accepts. A person takes
+    // everything; the strip is built from this and never from a local copy.
+    allowedTypes: [
+      "text",
+      "image",
+      "video",
+      "audio",
+      "document",
+      "album",
+      "poll",
+      "buttons",
+      "list",
+    ],
+  },
+};
+
+/** Queued to a channel, which WhatsApp will not let carry a document. */
+const CHANNEL_PENDING = {
+  ...PENDING,
+  job_id: "job-5",
+  recipient_name: "Leviro Insights",
+  revision: {
+    canEdit: true,
+    canRevoke: false,
+    queued: true,
+    canRetype: true,
+    allowedTypes: ["text", "image", "video", "audio", "album", "poll"],
+  },
 };
 
 /** A delivered message, inside both of WhatsApp's windows. */
@@ -468,5 +500,111 @@ describe("what a row shows and what it hides", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Original text")).toBeVisible();
+  });
+});
+
+/**
+ * Changing what a scheduled message *is*.
+ *
+ * The type strip is built from `revision.allowedTypes` — the server's own
+ * answer for the destination this message is already addressed to — rather
+ * than from a copy of the rules kept in the browser. That is what stops the
+ * dialog offering a send the endpoint would refuse, and it is the reason a
+ * channel's strip is shorter than a person's with no branch here saying so.
+ */
+describe("retyping a queued message", () => {
+  test("offers exactly the types the server allowed", async () => {
+    const user = userEvent.setup();
+    await renderQueue([CHANNEL_PENDING]);
+
+    await openRowMenu(user, "Leviro Insights");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const strip = within(dialog).getByRole("tablist", {
+      name: /message type/i,
+    });
+    const offered = within(strip)
+      .getAllByRole("tab")
+      .map((tab) => tab.textContent.trim().toLowerCase());
+
+    expect(offered).toContain("image");
+    // WhatsApp refuses a document on a channel, so the strip does too — and
+    // the omission comes from the payload, not from a rule written twice.
+    expect(offered).not.toContain("document");
+  });
+
+  test("a delivered message is offered no type strip at all", async () => {
+    // WhatsApp's edit replaces the body text of a message already on
+    // someone's phone. There is no operation that turns a delivered photo
+    // into a video, so offering the choice would be a lie.
+    const user = userEvent.setup();
+    await renderQueue([SENT]);
+
+    await openRowMenu(user, "Omar");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("tablist", { name: /message type/i }),
+    ).toBeNull();
+  });
+
+  test("picking a media type asks for a file and sends the new type", async () => {
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: /image/i }));
+
+    const picker = within(dialog).getByLabelText(/attachment/i);
+    await user.upload(
+      picker,
+      new File(["bytes"], "photo.png", { type: "image/png" }),
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      // Multipart, and with no `Content-Type` set by hand: `FormData` needs
+      // the boundary the browser generates.
+      expect(request.body).toBeInstanceOf(FormData);
+      expect(request.headers?.["Content-Type"]).toBeUndefined();
+      expect(request.body.get("type")).toBe("image");
+      expect(request.body.getAll("media")).toHaveLength(1);
+    });
+  });
+
+  test("keeping the type sends no type and stays JSON", async () => {
+    // Nothing was retyped, so the request must not claim a change — and with
+    // no files it stays a plain JSON body, which is what tells the server to
+    // leave the existing attachments alone.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "Just the words");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      const sent = JSON.parse(request.body);
+      expect(sent).toMatchObject({ text: "Just the words" });
+      expect(sent.type).toBeUndefined();
+    });
   });
 });
