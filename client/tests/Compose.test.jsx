@@ -710,3 +710,138 @@ describe("the label picker's chat list", () => {
     });
   });
 });
+
+describe("which Telegram account the form is addressed to", () => {
+  /**
+   * The identity strip has to name an account that is actually linked.
+   *
+   * It is not cosmetic: the chat picker beside it reads a different directory
+   * per identity, so a form pointing at an unconnected one shows a disabled tab
+   * over an empty chat list — which reads as "Telegram is broken", not as "you
+   * have not linked a bot". The initial selection already corrected for this;
+   * `reset()` after a successful send did not, and set `"bot"` outright. On an
+   * installation with only the personal account linked, that meant every send
+   * left the form unusable until the operator reloaded the page.
+   */
+
+  /** The identity tabs, which only exist once Telegram is the platform. */
+  const identityTab = (name) => screen.getByRole("tab", { name });
+  const botTab = () => identityTab(/^Bot$/i);
+  const personalTab = () => identityTab(/^My account$/i);
+
+  /** Switch to Telegram, which is what makes the identity strip appear. */
+  async function openTelegram(user) {
+    await user.click(screen.getByRole("tab", { name: /^Telegram$/i }));
+  }
+
+  test("the bot is selected when the bot is the only account linked", async () => {
+    const user = userEvent.setup();
+    await renderCompose({
+      telegramConnected: true,
+      telegramPersonalConnected: false,
+    });
+    await openTelegram(user);
+
+    expect(botTab()).toHaveAttribute("aria-selected", "true");
+    expect(personalTab()).toBeDisabled();
+  });
+
+  test("the personal account is selected when it is the only one linked", async () => {
+    const user = userEvent.setup();
+    await renderCompose({
+      telegramConnected: false,
+      telegramPersonalConnected: true,
+      telegramUserChats: [{ value: "-100999", label: "TG Personal" }],
+    });
+    await openTelegram(user);
+
+    // Nothing was clicked to get here: the default is "bot", and landing on a
+    // disabled tab is the state this correction exists to avoid.
+    expect(personalTab()).toHaveAttribute("aria-selected", "true");
+    expect(botTab()).toBeDisabled();
+  });
+
+  test("the bot default stands when both are linked", async () => {
+    const user = userEvent.setup();
+    await renderCompose({
+      telegramConnected: true,
+      telegramPersonalConnected: true,
+    });
+    await openTelegram(user);
+
+    expect(botTab()).toHaveAttribute("aria-selected", "true");
+    expect(personalTab()).toBeEnabled();
+  });
+
+  test("Telegram is refused outright when neither is linked", async () => {
+    await renderCompose({
+      telegramConnected: false,
+      telegramPersonalConnected: false,
+    });
+
+    // No identity to choose, so no strip — and the platform itself is refused
+    // rather than offering a send that cannot leave.
+    expect(screen.getByRole("tab", { name: /^Telegram$/i })).toBeDisabled();
+    expect(screen.queryByRole("tab", { name: /^My account$/i })).toBeNull();
+  });
+
+  test("a successful send leaves a personal-only install still usable", async () => {
+    const user = userEvent.setup();
+    await renderCompose({
+      telegramConnected: false,
+      telegramPersonalConnected: true,
+      telegramUserChats: [{ value: "-100999", label: "TG Personal" }],
+    });
+    await openTelegram(user);
+    await user.type(screen.getByRole("textbox"), "hello");
+
+    const picker = screen.getAllByRole("combobox")[0];
+    await user.click(picker);
+    await user.click(await screen.findByText("TG Personal"));
+
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await user.click(sendButton());
+
+    await waitFor(() => {
+      expect(lastSendBody()).toMatchObject({
+        sendPlatforms: "telegram",
+        telegramIdentity: "personal",
+        telegramChatId: "-100999",
+      });
+    });
+
+    // The form is cleared, so it is back on WhatsApp — that part is intended.
+    // What must not have happened is the identity underneath it reverting to a
+    // bot this installation does not have.
+    await openTelegram(user);
+    expect(personalTab()).toHaveAttribute("aria-selected", "true");
+    expect(botTab()).toBeDisabled();
+  });
+
+  test("a successful send returns to the default when both are linked", async () => {
+    const user = userEvent.setup();
+    await renderCompose({
+      telegramConnected: true,
+      telegramPersonalConnected: true,
+      telegramUserChats: [{ value: "-100999", label: "TG Personal" }],
+    });
+    await openTelegram(user);
+    await user.click(personalTab());
+    await user.type(screen.getByRole("textbox"), "hello");
+
+    const picker = screen.getAllByRole("combobox")[0];
+    await user.click(picker);
+    await user.click(await screen.findByText("TG Personal"));
+
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await user.click(sendButton());
+    await waitFor(() => {
+      expect(lastSendBody()).toMatchObject({ telegramIdentity: "personal" });
+    });
+
+    // Every other field goes back to its default after a send, and with both
+    // accounts linked the default is valid — so this one does too.
+    await openTelegram(user);
+    expect(botTab()).toHaveAttribute("aria-selected", "true");
+  });
+});

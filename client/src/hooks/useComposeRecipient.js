@@ -3,6 +3,38 @@ import { apiJson } from "../lib/api.js";
 import usePhoneNumberInput from "./usePhoneNumberInput.js";
 
 /**
+ * The Telegram identity to land on, given what is actually connected.
+ *
+ * The rule is "keep what you have unless it is unavailable". An operator with
+ * both accounts linked who chose the bot stays on the bot; an operator with
+ * only one linked is moved onto it, because a form pointing at a disabled tab
+ * over an empty chat list reads as broken rather than as unconfigured.
+ *
+ * It is a function rather than an effect because two callers need it and only
+ * one of them is a render: the initial selection when `/compose` answers, and
+ * `reset()` after a successful send. `reset()` used to set `"bot"` outright,
+ * so on an installation with only the personal account linked every send
+ * silently left the form addressed to an account that is not connected — and
+ * the effect below does not re-run, because `pageData` has not changed. The
+ * only way back was a page reload.
+ *
+ * @param {"bot"|"personal"} current
+ * @param {{telegramConnected?: boolean, telegramPersonalConnected?: boolean}|null} pageData
+ * @returns {"bot"|"personal"}
+ */
+export function preferredTelegramIdentity(current, pageData) {
+  if (!pageData) return current;
+  const { telegramConnected, telegramPersonalConnected } = pageData;
+  if (current === "bot" && !telegramConnected && telegramPersonalConnected)
+    return "personal";
+  if (current === "personal" && !telegramPersonalConnected && telegramConnected)
+    return "bot";
+  // Including "neither is connected", where nothing is a better answer than
+  // the default and both tabs are disabled anyway.
+  return current;
+}
+
+/**
  * Everything about **who** a composed message goes to.
  *
  * One domain, not one screenful: the platform choice, the WhatsApp target and
@@ -84,23 +116,13 @@ export default function useComposeRecipient({ pageData }) {
     };
   }, [target, targetType]);
 
-  // Land on whichever Telegram identity is actually connected. Defaulting to
-  // "Bot" when only the personal account is linked leaves the form pointing at
-  // a disabled tab with an empty chat list, which reads as broken.
+  // Land on whichever Telegram identity is actually connected, once the page
+  // payload says which that is.
   useEffect(() => {
     if (!pageData) return;
-    const { telegramConnected, telegramPersonalConnected } = pageData;
-    setTelegramIdentity((current) => {
-      if (current === "bot" && !telegramConnected && telegramPersonalConnected)
-        return "personal";
-      if (
-        current === "personal" &&
-        !telegramPersonalConnected &&
-        telegramConnected
-      )
-        return "bot";
-      return current;
-    });
+    setTelegramIdentity((current) =>
+      preferredTelegramIdentity(current, pageData),
+    );
   }, [pageData]);
 
   const wantsTelegram = sendPlatforms !== "whatsapp";
@@ -149,7 +171,11 @@ export default function useComposeRecipient({ pageData }) {
 
   const reset = useCallback(() => {
     setSendPlatforms("whatsapp");
-    setTelegramIdentity("bot");
+    // The default, *corrected for what is connected* — not `"bot"` outright.
+    // Every other field here goes back to its default because the default is
+    // always valid; this one's is not, and a form left addressed to an
+    // unconnected account after a successful send is unusable until a reload.
+    setTelegramIdentity(preferredTelegramIdentity("bot", pageData));
     setTelegramChatId("");
     setTargetType("contact");
     setTarget("");
@@ -157,7 +183,7 @@ export default function useComposeRecipient({ pageData }) {
     resetPhoneInput();
     setCustomJid("");
     setLabelChats([]);
-  }, [resetPhoneInput]);
+  }, [resetPhoneInput, pageData]);
 
   return {
     sendPlatforms,
