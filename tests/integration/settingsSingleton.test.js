@@ -1,8 +1,10 @@
 import { Settings } from "../../src/models/Settings.js";
+import { TelegramAccount } from "../../src/models/TelegramAccount.js";
+import { TelegramUserSession } from "../../src/models/TelegramUserSession.js";
 import { clearCollections, ensureIndexes, startMongo } from "./harness.js";
 
 /**
- * The settings singleton, created concurrently.
+ * The three singleton documents, created concurrently.
  *
  * `Settings` carries a unique index on `key`, and `getSettings()` used to be a
  * plain read-then-write: `findOne`, and if nothing came back, `create`. Two
@@ -28,7 +30,7 @@ let mongo;
 
 beforeAll(async () => {
   mongo = await startMongo();
-  await ensureIndexes(Settings);
+  await ensureIndexes(Settings, TelegramAccount, TelegramUserSession);
 }, 120_000);
 
 afterAll(async () => {
@@ -39,7 +41,7 @@ beforeEach(async () => {
   await clearCollections();
   // The unique index is what turns the race into an error rather than two
   // documents, so it has to be in place before each attempt.
-  await ensureIndexes(Settings);
+  await ensureIndexes(Settings, TelegramAccount, TelegramUserSession);
 });
 
 describe("creating the singleton under concurrency", () => {
@@ -124,5 +126,62 @@ describe("creating the singleton under concurrency", () => {
 
     for (const value of results) expect(value).toBeTruthy();
     expect(await Settings.countDocuments()).toBe(1);
+  });
+});
+
+/**
+ * The same shape, twice more.
+ *
+ * `Settings`, `TelegramAccount` and `TelegramUserSession` are all "one
+ * document keyed `default`", all carry a unique index on that key, and all had
+ * their own copy of `findOne`-then-`create`. Three copies of one bug is what
+ * `getOrCreateSingleton` exists to stop being four.
+ *
+ * These two matter for a reason the settings one does not: both hold a
+ * credential — a bot token and an encrypted MTProto session — so the failure
+ * lands on the path that decides whether Telegram can send at all, on exactly
+ * the boot where two processes come up together.
+ */
+describe("the other singletons", () => {
+  it("creates the Telegram account document once under concurrency", async () => {
+    const { getTelegramAccount } = await import(
+      "../../src/models/TelegramAccount.js"
+    );
+
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => getTelegramAccount()),
+    );
+
+    for (const doc of results) expect(doc.key).toBe("default");
+    expect(await TelegramAccount.countDocuments()).toBe(1);
+  });
+
+  it("creates the Telegram user session document once under concurrency", async () => {
+    const { getTelegramUserSession } = await import(
+      "../../src/models/TelegramUserSession.js"
+    );
+
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => getTelegramUserSession()),
+    );
+
+    for (const doc of results) expect(doc.key).toBe("default");
+    expect(await TelegramUserSession.countDocuments()).toBe(1);
+  });
+
+  it("keeps what is stored rather than resetting it", async () => {
+    const { getTelegramAccount, updateTelegramAccount } = await import(
+      "../../src/models/TelegramAccount.js"
+    );
+    await updateTelegramAccount({ botUsername: "wa_scheduler_bot" });
+
+    const [first, second] = await Promise.all([
+      getTelegramAccount(),
+      getTelegramAccount(),
+    ]);
+
+    expect(first.botUsername).toBe("wa_scheduler_bot");
+    expect(second.botUsername).toBe("wa_scheduler_bot");
+    expect(await TelegramAccount.countDocuments()).toBe(1);
   });
 });

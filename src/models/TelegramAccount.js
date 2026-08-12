@@ -10,6 +10,7 @@
  */
 
 import mongoose from "mongoose";
+import { getOrCreateSingleton } from "../lib/singletonDocument.js";
 
 const { Schema, model } = mongoose;
 
@@ -41,14 +42,13 @@ export const TelegramAccount = model("TelegramAccount", TelegramAccountSchema);
 /**
  * The singleton account document, created on first access.
  *
+ * @see src/lib/singletonDocument.js — the API and the worker boot together, so
+ *   this is genuinely raced on a fresh install.
  * @returns {Promise<object>} a lean document — includes the token, so callers
  *   must not pass it straight to a response
  */
 export async function getTelegramAccount() {
-  const existing = await TelegramAccount.findOne({ key: "default" }).lean();
-  if (existing) return existing;
-  const created = await TelegramAccount.create({ key: "default" });
-  return created.toObject();
+  return getOrCreateSingleton(TelegramAccount);
 }
 
 /**

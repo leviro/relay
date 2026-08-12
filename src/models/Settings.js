@@ -5,6 +5,7 @@
  */
 
 import mongoose from "mongoose";
+import { getOrCreateSingleton } from "../lib/singletonDocument.js";
 
 const { Schema, model } = mongoose;
 
@@ -87,43 +88,11 @@ export const Settings = model("Settings", SettingsSchema);
 /**
  * Get (or initialize) the singleton settings document.
  *
- * An upsert rather than `findOne`-then-`create`, because `key` is unique and
- * two callers arriving before the document exists both saw nothing and both
- * inserted — the loser got `E11000`. One request is enough to do it:
- * `getGalleryLimit` awaits `getSettings()` and `getGalleryUsage()` in the same
- * `Promise.all`, and the second reaches `getSettings()` through
- * `getGalleryQuotaBytes()`. So on a fresh installation
- * `GET /api/gallery/storage/limit` answered 500 until something else happened
- * to create the document first. The API and the worker booting together are
- * the same race across processes.
- *
- * `$setOnInsert` writes nothing on an existing document, so this never resets
- * settings the operator has changed; Mongoose applies the schema defaults on
- * insert (`setDefaultsOnInsert`, on by default), which is what `create()` did.
- *
- * The retry is not belt-and-braces: MongoDB's own documentation is explicit
- * that concurrent upserts on a unique index can still raise a duplicate key
- * error, because the insert and the index check are not one atomic step. The
- * loser's document is already there, so re-reading is the whole recovery.
+ * @see src/lib/singletonDocument.js for why this is not `findOne`-then-`create`.
+ * @returns {Promise<object>}
  */
 export async function getSettings() {
-  // The read stays a read. This runs on every notification and every
-  // working-hours check, and after the first boot the document is always
-  // there — turning the warm path into a `findAndModify` to fix a
-  // once-per-installation race would be paying for it for ever.
-  const existing = await Settings.findOne({ key: "default" }).lean();
-  if (existing) return existing;
-
-  try {
-    return await Settings.findOneAndUpdate(
-      { key: "default" },
-      { $setOnInsert: { key: "default" } },
-      { upsert: true, returnDocument: "after", lean: true },
-    );
-  } catch (error) {
-    if (error?.code !== 11000) throw error;
-    return Settings.findOne({ key: "default" }).lean();
-  }
+  return getOrCreateSingleton(Settings);
 }
 
 /**
