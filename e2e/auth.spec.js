@@ -29,10 +29,7 @@ test.describe("the login page", () => {
 
   test("the password field is masked", async ({ page }) => {
     await page.goto("/auth/login");
-    await expect(page.getByLabel(/password/i)).toHaveAttribute(
-      "type",
-      "password",
-    );
+    await expect(page.locator("#password")).toHaveAttribute("type", "password");
   });
 
   test("a wrong password is refused, on the page, without a crash", async ({
@@ -40,7 +37,7 @@ test.describe("the login page", () => {
   }) => {
     await page.goto("/auth/login");
     await page.getByLabel(/username/i).fill(ADMIN.username);
-    await page.getByLabel(/password/i).fill("definitely-not-the-password");
+    await page.locator("#password").fill("definitely-not-the-password");
     await page.getByRole("button", { name: /sign in|log ?in/i }).click();
 
     // Still on the login page, with something visible said about it.

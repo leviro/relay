@@ -54,10 +54,10 @@ export default {
    */
   coverageThreshold: {
     global: {
-      statements: 33,
-      branches: 27,
-      functions: 25,
-      lines: 34,
+      statements: 45,
+      branches: 37,
+      functions: 38,
+      lines: 46,
     },
     // The modules an operator's messages and credentials pass through. These
     // are held far higher than the repository average on purpose.

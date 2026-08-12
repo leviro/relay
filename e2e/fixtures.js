@@ -41,7 +41,11 @@ export const STORAGE_STATE = "test-results/.auth/operator.json";
 export async function signIn(page, credentials = ADMIN) {
   await page.goto("/auth/login");
   await page.getByLabel(/username/i).fill(credentials.username);
-  await page.getByLabel(/password/i).fill(credentials.password);
+  // `#password`, not `getByLabel(/password/i)`: `PasswordGateProvider` wraps
+  // the whole app, so its (closed) confirmation dialog puts a second field
+  // labelled "Confirm your password" in the DOM on every route — including
+  // this one. A regex label match resolves to both and Playwright refuses.
+  await page.locator("#password").fill(credentials.password);
   await page.getByRole("button", { name: /sign in|log ?in/i }).click();
   // `not.toHaveURL(/auth\/login/)`, not a positive pattern for "anywhere
   // else": `/\/(?!auth\/login)/` looks like it means that and matches the `//`

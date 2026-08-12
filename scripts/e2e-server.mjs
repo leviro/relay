@@ -56,6 +56,32 @@ async function freePort() {
   });
 }
 
+/**
+ * Build the SPA before serving it.
+ *
+ * `src/index.js` serves `public/app` off disk, so without this a local
+ * `npx playwright test` runs the *previous* build — and a change to a
+ * component passes or fails according to a bundle that no longer matches the
+ * source. That is the worst kind of green: it looks like the fix worked.
+ *
+ * CI already has an explicit build step before this runs, so there it is a
+ * no-op costing about a second. Locally it is the difference between testing
+ * the code and testing a memory of it.
+ */
+function buildClient() {
+  return new Promise((resolve, reject) => {
+    const child = spawn("npm", ["run", "build"], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    child.on("error", reject);
+    child.on("exit", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`npm run build exited with ${code}`)),
+    );
+  });
+}
+
 async function startRedis() {
   const port = await freePort();
   const child = spawn(
@@ -90,6 +116,8 @@ async function startRedis() {
   });
   return { port, stop: () => child.kill("SIGTERM") };
 }
+
+await buildClient();
 
 const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wa-scheduler-e2e-"));
 for (const dir of ["data", "uploads", "gallery", "logs"]) {

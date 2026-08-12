@@ -90,7 +90,9 @@ test.describe("the signed-in session", () => {
     // uses `ADMIN`, whose sign-in budget the limiter counts per username.
     await page.goto("/auth/login");
     await page.getByLabel(/username/i).fill(ADMIN.username);
-    await page.getByLabel(/password/i).fill(ADMIN.password);
+    // See `fixtures.js`: the app-wide password prompt puts a second
+    // "…password" field in the DOM, so this addresses the form's own.
+    await page.locator("#password").fill(ADMIN.password);
     await page.getByRole("button", { name: /sign in|log ?in/i }).click();
 
     await expect(page).not.toHaveURL(/auth\/login/);
