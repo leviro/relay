@@ -906,6 +906,7 @@ export default {
     add: "Add Contact",
     addNew: "Add New Contact",
     searchPlaceholder: "Search contacts\u2026",
+    searchChannels: "Search channels\u2026",
     phone: "Phone",
     phoneWithCode: "Phone Number (with country code)",
     phonePlaceholder: "e.g. 201012345678",
@@ -1579,7 +1580,15 @@ export default {
     cancelled: "Cancelled",
   },
 
+  pager: {
+    label: "Pagination",
+    range: "{from}\u2013{to} of {total}",
+    page: "{page} / {pages}",
+    previous: "Previous page",
+    next: "Next page",
+  },
   queue: {
+    editMessage: "Edit message",
     openCampaign: "Open the campaign",
     campaignProgress: "Sent so far",
     campaignRecipients: {
@@ -1976,6 +1985,7 @@ export default {
   },
 
   gallery: {
+    saveDetails: "Save name & tags",
     filterByType: "Filter by media type",
     uploaded: {
       one: "Added 1 file to the gallery.",

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import ActionMenu from "../components/ActionMenu.jsx";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import Pager from "../components/Pager.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api, apiJson, isAbortError } from "../lib/api.js";
@@ -15,6 +16,7 @@ import {
   readShare,
 } from "../lib/shareInbox.js";
 import { fetchUploadLimits } from "../lib/uploadLimits.js";
+import usePagedList from "../lib/usePagedList.js";
 
 const MEDIA_FILTERS = [
   { key: "all", labelKey: "common.all", icon: "fa-layer-group" },
@@ -349,6 +351,16 @@ export default function Gallery() {
     }
   }
 
+  // The gallery is quota-bounded, not small: 4 GB of thumbnails is a very
+  // long scroll.
+  const gallery = usePagedList(items, 20);
+
+  /** Whether the two editable fields differ from what the item holds. */
+  const detailsChanged =
+    Boolean(selectedItem) &&
+    (editTitle !== (selectedItem.title || "") ||
+      editTags !== (selectedItem.tags || []).join(", "));
+
   function openDetails(item) {
     setSelectedItem(item);
     setEditTitle(item.title || "");
@@ -463,103 +475,106 @@ export default function Gallery() {
             {t("gallery.empty")}
           </div>
         ) : (
-          <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            {items.map((item) => (
-              <div
-                key={item.id}
-                className="card overflow-hidden border border-base-200 bg-base-100 shadow hover:shadow-md"
-              >
-                <button
-                  type="button"
-                  className="relative flex h-28 items-center justify-center bg-base-200"
-                  onClick={() => openDetails(item)}
+          <>
+            <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+              {gallery.visible.map((item) => (
+                <div
+                  key={item.id}
+                  className="card overflow-hidden border border-base-200 bg-base-100 shadow hover:shadow-md"
                 >
-                  {item.thumbnailUrl ? (
-                    <img
-                      src={item.thumbnailUrl}
-                      alt={item.title}
-                      className="h-full w-full object-cover"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : item.mediaType === "video" ? (
-                    /* A grid of identical grey film icons said nothing about
+                  <button
+                    type="button"
+                    className="relative flex h-28 items-center justify-center bg-base-200"
+                    onClick={() => openDetails(item)}
+                  >
+                    {item.thumbnailUrl ? (
+                      <img
+                        src={item.thumbnailUrl}
+                        alt={item.title}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : item.mediaType === "video" ? (
+                      /* A grid of identical grey film icons said nothing about
                        which clip is which. The browser can draw the frame
                        itself: `preload="metadata"` plus `#t=0.1` fetches only
                        the header and the first frame — no server-side
                        thumbnailing, and ffmpeg is not installed anyway. */
-                    <>
-                      <video
-                        src={`${item.url}#t=0.1`}
-                        className="h-full w-full object-cover"
-                        preload="metadata"
-                        muted
-                        playsInline
-                        aria-label={item.title}
+                      <>
+                        <video
+                          src={`${item.url}#t=0.1`}
+                          className="h-full w-full object-cover"
+                          preload="metadata"
+                          muted
+                          playsInline
+                          aria-label={item.title}
+                        >
+                          <track kind="captions" />
+                        </video>
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                          <i className="fa-solid fa-circle-play text-3xl drop-shadow" />
+                        </span>
+                      </>
+                    ) : (
+                      <i
+                        className={`fa-solid ${TYPE_ICONS[item.mediaType] || "fa-file"} text-4xl opacity-40`}
+                      />
+                    )}
+                  </button>
+                  <div className="card-body p-3">
+                    <div className="flex items-start justify-between gap-1">
+                      <p
+                        className="truncate text-xs font-medium"
+                        title={item.title}
                       >
-                        <track kind="captions" />
-                      </video>
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
-                        <i className="fa-solid fa-circle-play text-3xl drop-shadow" />
-                      </span>
-                    </>
-                  ) : (
-                    <i
-                      className={`fa-solid ${TYPE_ICONS[item.mediaType] || "fa-file"} text-4xl opacity-40`}
-                    />
-                  )}
-                </button>
-                <div className="card-body p-3">
-                  <div className="flex items-start justify-between gap-1">
-                    <p
-                      className="truncate text-xs font-medium"
-                      title={item.title}
-                    >
-                      {item.title}
+                        {item.title}
+                      </p>
+                      <ActionMenu
+                        label={t("gallery.itemActions", { title: item.title })}
+                        buttonClassName="btn btn-ghost btn-xs btn-square"
+                        menuClassName="w-40"
+                      >
+                        <li>
+                          <button
+                            type="button"
+                            className="gap-2"
+                            onClick={() => openDetails(item)}
+                          >
+                            <i className="fa-solid fa-pen" />
+                            {t("gallery.details")}
+                          </button>
+                        </li>
+                        <li>
+                          <a href={item.url} download className="gap-2">
+                            <i className="fa-solid fa-download" />
+                            {t("gallery.download")}
+                          </a>
+                        </li>
+                        <li>
+                          <button
+                            type="button"
+                            className="gap-2 text-error"
+                            onClick={() => removeItem(item)}
+                          >
+                            <i className="fa-solid fa-trash" />
+                            {t("common.delete")}
+                          </button>
+                        </li>
+                      </ActionMenu>
+                    </div>
+                    <p className="text-[0.65rem] text-base-content/60">
+                      {item.sizeLabel}
+                      {item.usageCount > 0
+                        ? ` · ${t("gallery.usedTimes", { count: item.usageCount })}`
+                        : ""}
                     </p>
-                    <ActionMenu
-                      label={t("gallery.itemActions", { title: item.title })}
-                      buttonClassName="btn btn-ghost btn-xs btn-square"
-                      menuClassName="w-40"
-                    >
-                      <li>
-                        <button
-                          type="button"
-                          className="gap-2"
-                          onClick={() => openDetails(item)}
-                        >
-                          <i className="fa-solid fa-pen" />
-                          {t("gallery.details")}
-                        </button>
-                      </li>
-                      <li>
-                        <a href={item.url} download className="gap-2">
-                          <i className="fa-solid fa-download" />
-                          {t("gallery.download")}
-                        </a>
-                      </li>
-                      <li>
-                        <button
-                          type="button"
-                          className="gap-2 text-error"
-                          onClick={() => removeItem(item)}
-                        >
-                          <i className="fa-solid fa-trash" />
-                          {t("common.delete")}
-                        </button>
-                      </li>
-                    </ActionMenu>
                   </div>
-                  <p className="text-[0.65rem] text-base-content/60">
-                    {item.sizeLabel}
-                    {item.usageCount > 0
-                      ? ` · ${t("gallery.usedTimes", { count: item.usageCount })}`
-                      : ""}
-                  </p>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <Pager {...gallery} onChange={gallery.setPage} className="mb-8" />
+          </>
         )}
 
         <div className="card border border-base-200 bg-base-100 shadow">
@@ -661,9 +676,16 @@ export default function Gallery() {
           </div>
         </div>
 
+        {/* `onClose` clears the item, which unmounts the `<video>`/`<audio>`
+            inside. A `<dialog>` that is closed is still in the DOM and a media
+            element in it keeps playing — so closing this dialog left a clip
+            audible with nothing on screen to pause it. Clearing on the
+            element's own `close` event covers Escape and the backdrop too, not
+            just the button. */}
         <dialog
           ref={detailModal}
           className="modal modal-bottom sm:modal-middle"
+          onClose={() => setSelectedItem(null)}
         >
           <div className="modal-box">
             <form onSubmit={saveDetails}>
@@ -731,6 +753,22 @@ export default function Gallery() {
                 </dl>
               )}
               <div className="modal-action">
+                {/* Download sits with the verbs, not with the metadata: the
+                    operator's question here is "what is this clip", and after
+                    looking at it the next thing they want is a copy. It is a
+                    plain link so the browser's own download machinery handles
+                    it — a fetch-and-blob would buffer a 20 MB video in memory
+                    to achieve the same thing. */}
+                {selectedItem && (
+                  <a
+                    href={selectedItem.url}
+                    download={selectedItem.originalName}
+                    className="btn btn-outline gap-2 me-auto"
+                  >
+                    <i className="fa-solid fa-download" />
+                    {t("gallery.download")}
+                  </a>
+                )}
                 <button
                   type="button"
                   className="btn"
@@ -738,8 +776,16 @@ export default function Gallery() {
                 >
                   {t("common.close")}
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  {t("common.save")}
+                {/* Disabled until something changed, which is what says what
+                    it saves: the name and the tags directly above it. Always
+                    enabled, it read as a general-purpose "save" with no
+                    visible subject. */}
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!detailsChanged}
+                >
+                  {t("gallery.saveDetails")}
                 </button>
               </div>
             </form>

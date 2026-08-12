@@ -50,9 +50,11 @@ const spyHandlers = (overrides = {}) => ({
   onCancel: jest.fn(),
   onDelete: jest.fn(),
   onStatusDelete: jest.fn(),
-  onReschedule: jest.fn(),
   onEdit: jest.fn(),
   onRevoke: jest.fn(),
+  // The hook computes this from the job: editable, or still queued and
+  // therefore movable.
+  canEdit: true,
   showStatusDelete: false,
   ...overrides,
 });
@@ -79,15 +81,15 @@ const actionRow = () =>
   within(screen.getByRole("button", { name: /^close$/i }).closest("div"));
 
 describe("the verbs a queued message offers", () => {
-  test("a scheduled message can be rescheduled, edited and cancelled", async () => {
+  test("a scheduled message can be edited and cancelled", async () => {
     openDetails();
 
+    // One button, because the dialog behind it holds both the text and the
+    // send time.
     expect(
-      screen.getByRole("button", { name: /reschedule/i }),
+      screen.getByRole("button", { name: /edit message/i }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /edit before sending/i }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^reschedule$/i })).toBeNull();
     expect(
       actionRow().getByRole("button", { name: /^cancel$/i }),
     ).toBeVisible();
@@ -115,7 +117,6 @@ describe("the verbs a queued message offers", () => {
       screen.getByRole("button", { name: /delete for everyone/i }),
     ).toBeInTheDocument();
     expect(actionRow().queryByRole("button", { name: /^cancel$/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /reschedule/i })).toBeNull();
   });
 
   test("a message past both windows offers only delete", () => {
@@ -129,9 +130,10 @@ describe("the verbs a queued message offers", () => {
           editKind: null,
         },
       }),
+      handlers: spyHandlers({ canEdit: false }),
     });
 
-    expect(screen.queryByRole("button", { name: /edit/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /edit message/i })).toBeNull();
     expect(
       screen.queryByRole("button", { name: /delete for everyone/i }),
     ).toBeNull();
@@ -143,7 +145,7 @@ describe("the verbs a queued message offers", () => {
     // operation, and the campaign page is where that verb lives.
     openDetails({ dto: job({ campaign: true, campaignId: "c1" }) });
 
-    expect(screen.queryByRole("button", { name: /reschedule/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /edit message/i })).toBeNull();
     expect(actionRow().queryByRole("button", { name: /^cancel$/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
   });
@@ -178,9 +180,9 @@ describe("running a verb", () => {
     const handlers = spyHandlers();
     openDetails({ handlers });
 
-    await user.click(screen.getByRole("button", { name: /reschedule/i }));
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
 
-    expect(handlers.onReschedule).toHaveBeenCalledTimes(1);
+    expect(handlers.onEdit).toHaveBeenCalledTimes(1);
     expect(handlers.onCancel).not.toHaveBeenCalled();
   });
 });

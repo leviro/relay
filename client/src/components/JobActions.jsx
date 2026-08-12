@@ -7,13 +7,8 @@ import { useTranslation } from "../lib/i18n.jsx";
 import { isInteractiveComplete } from "../lib/interactive.js";
 import ActionMenu from "./ActionMenu.jsx";
 import { useAppDialog } from "./AppDialog.jsx";
-import InteractiveBuilder, { emptyInteractive } from "./InteractiveBuilder.jsx";
-import MarkdownEditor from "./MarkdownEditor.jsx";
-import MessagePreview, {
-  PreviewFrame,
-  PreviewPlatformToggle,
-} from "./MessagePreview.jsx";
-import ModalBackdrop from "./ModalBackdrop.jsx";
+import { emptyInteractive } from "./InteractiveBuilder.jsx";
+import JobEditDialog from "./JobEditDialog.jsx";
 import { useToast } from "./Toast.jsx";
 
 /**
@@ -31,6 +26,11 @@ import { useToast } from "./Toast.jsx";
  * the menu offers exactly what the endpoint would accept.
  */
 
+/** A message that has not left yet: the only kind whose time can be moved. */
+export function isQueued(job) {
+  return ["pending", "scheduled"].includes(job?.status);
+}
+
 /**
  * @param {object} options
  * @param {() => (void|Promise<void>)} options.reload re-read the list after a
@@ -43,31 +43,55 @@ export function useJobActions({ reload, onError }) {
   const { notify } = useToast();
   const { confirm } = useAppDialog();
 
-  const rescheduleModal = useRef(null);
   const editModal = useRef(null);
 
-  const [selectedJobId, setSelectedJobId] = useState(null);
-  const [selectedPlatform, setSelectedPlatform] = useState("whatsapp");
-  const [rescheduleDate, setRescheduleDate] = useState("");
   const [editing, setEditing] = useState(null);
   const [editText, setEditText] = useState("");
   // A poll edited through a text box would silently lose its options, so the
   // dialog opens whichever editor matches the message it is editing.
   const [editInteractive, setEditInteractive] = useState(null);
+  const [editSchedule, setEditSchedule] = useState("");
   const [editPreviewPlatform, setEditPreviewPlatform] = useState("whatsapp");
 
+  /**
+   * One request, then a reload. `runMutations` is the same thing for the edit
+   * dialog, which can produce two.
+   */
   async function mutate(path, options, successMessage) {
+    return runMutations([{ path, options }], successMessage);
+  }
+
+  /**
+   * A sequence of requests, then **one** reload.
+   *
+   * The edit dialog rewrites the body and moves the send time, and those are
+   * two endpoints — the first replaces the queued job's data, the second moves
+   * it. Run in order, because rescheduling a job the edit is about to replace
+   * would discard the new time. Reloading between them would also make the
+   * list flicker through an intermediate state that was never what the
+   * operator asked for.
+   *
+   * @param {{path: string, options: object}[]} steps
+   * @param {string} [successMessage]
+   */
+  async function runMutations(steps, successMessage) {
     try {
-      const response = await api(path, options);
-      const result = await response.json();
-      if (!result.success)
-        throw new Error(result.error || t("queue.requestFailed"));
+      for (const step of steps) {
+        const response = await api(step.path, step.options);
+        const result = await response.json();
+        if (!result.success)
+          throw new Error(result.error || t("queue.requestFailed"));
+      }
       onError?.(null);
       await reload();
       if (successMessage) notify(successMessage, "success");
     } catch (mutationError) {
       onError?.(mutationError.message);
       notify(mutationError.message, "error");
+      // Still reload: the first of two steps may well have succeeded, and a
+      // list showing the pre-edit state after a half-applied change is the
+      // one thing worse than the error itself.
+      await reload();
     }
   }
 
@@ -88,38 +112,18 @@ export function useJobActions({ reload, onError }) {
     if (accepted) await mutate(path, options, successMessage);
   }
 
-  function openReschedule(job) {
-    setSelectedJobId(job.job_id);
-    setSelectedPlatform(job.platform || "whatsapp");
-    // Seeded with the time it is already set to, not with "now": the operator
-    // is nudging a date, not inventing one.
-    setRescheduleDate(
-      toDateTimeLocalValue(parseDate(job.schedule_at) || new Date()),
-    );
-    rescheduleModal.current?.showModal();
-  }
-
-  function submitReschedule() {
-    if (!rescheduleDate) {
-      notify(t("queue.pickDateTime"), "error");
-      return;
-    }
-    rescheduleModal.current?.close();
-    const path =
-      selectedPlatform === "telegram"
-        ? `/telegram/messages/${selectedJobId}/reschedule`
-        : `/queue/${selectedJobId}/reschedule`;
-    mutate(
-      path,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scheduleAt: parseDate(rescheduleDate)?.toISOString(),
-        }),
-      },
-      t("queue.rescheduled"),
-    );
+  /**
+   * Whether this job has anything for the dialog to offer.
+   *
+   * Two separate menu entries — "Reschedule" and "Edit before sending" — are
+   * one decision presented as two, and the operator who wants to move a
+   * message *and* fix a typo had to make it twice, through two dialogs, with
+   * two confirmations. They are one dialog now, and this is the question of
+   * whether to offer it at all: a Telegram job cannot be edited but can be
+   * moved, and a delivered WhatsApp message can be edited but not moved.
+   */
+  function canOpenEditor(job) {
+    return Boolean(job?.revision?.canEdit) || isQueued(job);
   }
 
   function openEdit(job) {
@@ -140,37 +144,81 @@ export function useJobActions({ reload, onError }) {
       setEditInteractive(null);
       setEditText((job.type === "text" ? job.text : job.caption) || "");
     }
+
+    // Seeded with the time it is already set to, not with "now": the operator
+    // is nudging a date, not inventing one.
+    setEditSchedule(
+      isQueued(job)
+        ? toDateTimeLocalValue(parseDate(job.schedule_at) || new Date())
+        : "",
+    );
     editModal.current?.showModal();
   }
 
   function submitEdit() {
     const job = editing;
-    const interactiveEdit = job?.revision?.editKind === "interactive";
+    if (!job) return;
 
-    if (interactiveEdit) {
-      if (!isInteractiveComplete(job.type, editInteractive)) {
-        notify(t("queue.editIncomplete"), "error");
+    const editable = Boolean(job.revision?.canEdit);
+    const movable = isQueued(job);
+    const interactiveEdit = job.revision?.editKind === "interactive";
+
+    if (editable) {
+      if (interactiveEdit) {
+        if (!isInteractiveComplete(job.type, editInteractive)) {
+          notify(t("queue.editIncomplete"), "error");
+          return;
+        }
+      } else if (!editText.trim()) {
+        notify(t("queue.editEmpty"), "error");
         return;
       }
-    } else if (!editText.trim()) {
-      notify(t("queue.editEmpty"), "error");
+    }
+    if (movable && !editSchedule) {
+      notify(t("queue.pickDateTime"), "error");
       return;
     }
 
+    const steps = [];
+    if (editable) {
+      steps.push({
+        path: `/queue/${job.job_id}`,
+        options: {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            interactiveEdit
+              ? { interactive: editInteractive }
+              : job.type === "text"
+                ? { text: editText }
+                : { caption: editText },
+          ),
+        },
+      });
+    }
+    // Only when it actually moved. Reposting the same time would re-queue the
+    // BullMQ job for no reason, and on a delivered message there is no time to
+    // change at all.
+    const movedTo = movable ? parseDate(editSchedule) : null;
+    const originalTime = parseDate(job.schedule_at)?.getTime();
+    if (movedTo && movedTo.getTime() !== originalTime) {
+      steps.push({
+        path:
+          job.platform === "telegram"
+            ? `/telegram/messages/${job.job_id}/reschedule`
+            : `/queue/${job.job_id}/reschedule`,
+        options: {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scheduleAt: movedTo.toISOString() }),
+        },
+      });
+    }
+
     editModal.current?.close();
-    mutate(
-      `/queue/${job.job_id}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          interactiveEdit
-            ? { interactive: editInteractive }
-            : job.type === "text"
-              ? { text: editText }
-              : { caption: editText },
-        ),
-      },
+    if (steps.length === 0) return;
+    runMutations(
+      steps,
       job.revision?.queued ? t("queue.editedQueued") : t("queue.editedSent"),
     );
   }
@@ -239,8 +287,8 @@ export function useJobActions({ reload, onError }) {
           options: { method: "DELETE" },
           successMessage: t("queue.statusDeleted"),
         }),
-      onReschedule: () => openReschedule(job),
       onEdit: () => openEdit(job),
+      canEdit: canOpenEditor(job),
       onRevoke: () =>
         confirmMutation({
           title: t("queue.revokeTitle"),
@@ -255,133 +303,19 @@ export function useJobActions({ reload, onError }) {
   }
 
   const dialogs = (
-    <>
-      <dialog
-        ref={rescheduleModal}
-        className="modal modal-bottom sm:modal-middle"
-      >
-        <div className="modal-box">
-          <h3 className="font-bold text-lg flex items-center gap-2">
-            <i className="fa-solid fa-calendar-pen text-primary" />
-            {t("queue.rescheduleTitle")}
-          </h3>
-          <div className="form-control mt-4">
-            <label htmlFor="new-schedule-time" className="label">
-              <span>{t("queue.newScheduleTime")}</span>
-            </label>
-            <input
-              autoComplete="off"
-              id="new-schedule-time"
-              type="datetime-local"
-              className="input w-full"
-              value={rescheduleDate}
-              min={toDateTimeLocalValue(new Date())}
-              onChange={(event) => setRescheduleDate(event.target.value)}
-            />
-          </div>
-          <div className="modal-action">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => rescheduleModal.current?.close()}
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary gap-2"
-              onClick={submitReschedule}
-            >
-              <i className="fa-solid fa-check" />
-              {t("queue.reschedule")}
-            </button>
-          </div>
-        </div>
-        <ModalBackdrop
-          modalRef={rescheduleModal}
-          label={t("queue.closeReschedule")}
-        />
-      </dialog>
-
-      <dialog ref={editModal} className="modal modal-bottom sm:modal-middle">
-        <div className="modal-box max-w-4xl">
-          <h3 className="font-bold text-lg flex items-center gap-2">
-            <i className="fa-solid fa-pen text-primary" />
-            {editing?.revision?.queued
-              ? t("queue.editBeforeSending")
-              : t("queue.editSent")}
-          </h3>
-          <p className="text-sm text-base-content/70 mt-1">
-            {editing?.revision?.queued
-              ? t("queue.editQueuedHint")
-              : t("queue.editSentHint")}
-          </p>
-          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-            <div className="min-w-0">
-              {editing?.revision?.editKind === "interactive" ? (
-                <InteractiveBuilder
-                  type={editing.type}
-                  value={editInteractive ?? {}}
-                  onChange={setEditInteractive}
-                />
-              ) : (
-                <MarkdownEditor
-                  value={editText}
-                  onChange={setEditText}
-                  rows={5}
-                  platform="whatsapp"
-                  label={t("queue.editLabel")}
-                />
-              )}
-            </div>
-
-            {/* The same preview the compose page shows, so "what will this
-                look like after the edit" is answered here rather than after
-                the message has gone. */}
-            <div className="hidden lg:flex lg:flex-col lg:gap-2">
-              <div className="flex justify-end">
-                <PreviewPlatformToggle
-                  value={editPreviewPlatform}
-                  onChange={setEditPreviewPlatform}
-                />
-              </div>
-              <div className="h-80">
-                <PreviewFrame
-                  platform={editPreviewPlatform}
-                  title={editing?.recipient_name || t("common.unknown")}
-                >
-                  <MessagePreview
-                    platform={editPreviewPlatform}
-                    type={editing?.type || "text"}
-                    text={editText}
-                    caption={editText}
-                    interactive={editInteractive}
-                  />
-                </PreviewFrame>
-              </div>
-            </div>
-          </div>
-          <div className="modal-action">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => editModal.current?.close()}
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary gap-2"
-              onClick={submitEdit}
-            >
-              <i className="fa-solid fa-check" />
-              {t("common.save")}
-            </button>
-          </div>
-        </div>
-        <ModalBackdrop modalRef={editModal} label={t("queue.closeEdit")} />
-      </dialog>
-    </>
+    <JobEditDialog
+      modalRef={editModal}
+      job={editing}
+      text={editText}
+      onTextChange={setEditText}
+      interactive={editInteractive}
+      onInteractiveChange={setEditInteractive}
+      schedule={editSchedule}
+      onScheduleChange={setEditSchedule}
+      previewPlatform={editPreviewPlatform}
+      onPreviewPlatformChange={setEditPreviewPlatform}
+      onSubmit={submitEdit}
+    />
   );
 
   return { handlers, dialogs };
@@ -401,9 +335,9 @@ export function JobActionMenu({ job, handlers }) {
     onCancel,
     onDelete,
     onStatusDelete,
-    onReschedule,
     onEdit,
     onRevoke,
+    canEdit,
     showStatusDelete,
   } = handlers;
 
@@ -420,29 +354,23 @@ export function JobActionMenu({ job, handlers }) {
           </Link>
         </li>
       )}
-      {!job.campaign && ["pending", "scheduled"].includes(job.status) && (
-        <>
-          <li>
-            <button type="button" className="gap-2" onClick={onCancel}>
-              <i className="fa-solid fa-ban text-warning" />
-              {t("common.cancel")}
-            </button>
-          </li>
-          <li>
-            <button type="button" className="gap-2" onClick={onReschedule}>
-              <i className="fa-solid fa-calendar-pen text-info" />
-              {t("queue.reschedule")}
-            </button>
-          </li>
-        </>
+      {!job.campaign && isQueued(job) && (
+        <li>
+          <button type="button" className="gap-2" onClick={onCancel}>
+            <i className="fa-solid fa-ban text-warning" />
+            {t("common.cancel")}
+          </button>
+        </li>
       )}
-      {revision.canEdit && (
+      {/* One entry, not two. "Reschedule" and "Edit before sending" were the
+          same decision — change something about this message before it goes —
+          split across two menu items and two dialogs, so fixing a typo *and*
+          moving the time meant doing it twice. */}
+      {!job.campaign && canEdit && (
         <li>
           <button type="button" className="gap-2" onClick={onEdit}>
             <i className="fa-solid fa-pen text-primary" />
-            {revision.queued
-              ? t("queue.editBeforeSending")
-              : t("queue.editSent")}
+            {t("queue.editMessage")}
           </button>
         </li>
       )}
@@ -521,7 +449,7 @@ export function JobActionMenu({ job, handlers }) {
 export function JobDetailActions({ job, handlers, onDone }) {
   const { t } = useTranslation();
   const revision = job?.revision || {};
-  const queued = ["pending", "scheduled"].includes(job?.status);
+  const queued = isQueued(job);
   const run = (action) => () => {
     onDone?.();
     action();
@@ -530,20 +458,9 @@ export function JobDetailActions({ job, handlers, onDone }) {
   if (!job || job.campaign) return null;
 
   const buttons = [];
-  if (queued) {
-    buttons.push(
-      <button
-        key="reschedule"
-        type="button"
-        className="btn btn-sm btn-outline gap-2"
-        onClick={run(handlers.onReschedule)}
-      >
-        <i className="fa-solid fa-calendar-pen text-info" />
-        {t("queue.reschedule")}
-      </button>,
-    );
-  }
-  if (revision.canEdit) {
+  // One button covering both, matching the row menu: the dialog behind it
+  // holds the text and the send time together.
+  if (handlers.canEdit) {
     buttons.push(
       <button
         key="edit"
@@ -552,7 +469,7 @@ export function JobDetailActions({ job, handlers, onDone }) {
         onClick={run(handlers.onEdit)}
       >
         <i className="fa-solid fa-pen text-primary" />
-        {revision.queued ? t("queue.editBeforeSending") : t("queue.editSent")}
+        {t("queue.editMessage")}
       </button>,
     );
   }

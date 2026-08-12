@@ -22,6 +22,7 @@ import {
   DetailsDialog,
   DetailText,
 } from "../components/DetailsModal.jsx";
+import Pager from "../components/Pager.jsx";
 import { useToast } from "../components/Toast.jsx";
 import useContactCrud from "../hooks/useContactCrud.js";
 import useContactDirectory from "../hooks/useContactDirectory.js";
@@ -32,6 +33,7 @@ import { api } from "../lib/api.js";
 import { contactId, contactPhone } from "../lib/contactIdentity.js";
 import { formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
+import usePagedList from "../lib/usePagedList.js";
 
 /**
  * Contacts is a coordinator.
@@ -166,6 +168,26 @@ export default function Contacts() {
     if (!selectedGroup) return true;
     return selectedGroupMemberIds.has(contactId(contact));
   });
+
+  /**
+   * Channels narrowed by the same box that narrows contacts.
+   *
+   * One search field serves both halves, so it has to be applied to both — a
+   * box that visibly does nothing on one tab is worse than no box at all.
+   */
+  const visibleChannels = channels.filter((channel) => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return (
+      (channel.name || "").toLowerCase().includes(q) ||
+      (channel.description || "").toLowerCase().includes(q)
+    );
+  });
+
+  // A page each, over the already-filtered lists. An address book of two
+  // thousand rendered every one of them into a single scroll.
+  const contactPage = usePagedList(visibleContacts, 25);
+  const channelPage = usePagedList(visibleChannels, 12);
 
   async function handleCreateContact(event) {
     event.preventDefault();
@@ -317,7 +339,7 @@ export default function Contacts() {
 
                   {curTab === "contacts" && (
                     <ContactsTable
-                      contacts={visibleContacts}
+                      contacts={contactPage.visible}
                       searching={Boolean(search)}
                       validatingId={validatingId}
                       onOpenDetails={(contact) => {
@@ -329,16 +351,22 @@ export default function Contacts() {
                       onDelete={deleteContact}
                     />
                   )}
+                  {curTab === "contacts" && (
+                    <Pager {...contactPage} onChange={contactPage.setPage} />
+                  )}
 
                   {curTab === "channels" && (
                     <ChannelGrid
-                      channels={channels}
+                      channels={channelPage.visible}
                       loading={loadingChannels}
                       onSelect={(channel) => {
                         setSelectedChannel(channel);
                         channelModal.current?.showModal();
                       }}
                     />
+                  )}
+                  {curTab === "channels" && !loadingChannels && (
+                    <Pager {...channelPage} onChange={channelPage.setPage} />
                   )}
                 </div>
               </div>

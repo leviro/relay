@@ -41,7 +41,11 @@ export default function ContactsToolbar({
   return (
     <>
       <div className="flex flex-col gap-4 w-full items-center">
+        {/* Two things, so a segmented control rather than a scrolling strip
+            — see ScrollTabs. A strip cut short at two reads as the start of a
+            longer list, and an operator looks for the rest of it. */}
         <ScrollTabs
+          variant="segmented"
           ariaLabel={t("nav.contacts")}
           value={tab}
           onChange={onTabChange}
@@ -58,19 +62,37 @@ export default function ContactsToolbar({
             },
           ]}
         />
-        {tab === "contacts" && (
-          <div className="flex flex-col gap-2 flex-wrap justify-end w-full">
-            <div className="form-control w-full sm:w-auto relative">
-              <i className="fa-solid fa-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-base-content/50" />
-              <input
-                autoComplete="off"
-                type="text"
-                value={search}
-                onChange={(event) => onSearchChange(event.target.value)}
-                placeholder={t("contacts.searchPlaceholder")}
-                className="input  w-full ps-10"
-              />
-            </div>
+        {/* Searching applies to both halves. It used to be inside the
+            `contacts` branch, so opening Channels removed the search box
+            entirely and left a grid with no way to narrow it. The icon is
+            inside the field rather than absolutely positioned over it —
+            daisyUI's `.input` is itself a flex container in v5, so an overlaid
+            icon sat under the control instead of in it. */}
+        <div className="flex w-full flex-col gap-2">
+          <label className="input w-full">
+            <i
+              className="fa-solid fa-magnifying-glass text-base-content/50"
+              aria-hidden="true"
+            />
+            <input
+              autoComplete="off"
+              type="search"
+              value={search}
+              onChange={(event) => onSearchChange(event.target.value)}
+              placeholder={
+                tab === "channels"
+                  ? t("contacts.searchChannels")
+                  : t("contacts.searchPlaceholder")
+              }
+              aria-label={
+                tab === "channels"
+                  ? t("contacts.searchChannels")
+                  : t("contacts.searchPlaceholder")
+              }
+              className="grow"
+            />
+          </label>
+          {tab === "contacts" && (
             <div className="flex flex-wrap items-stretch gap-2">
               <ActionMenu
                 label={t("contacts.import")}
@@ -136,8 +158,8 @@ export default function ContactsToolbar({
                 <span>{t("contacts.add")}</span>
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {progress.active && (

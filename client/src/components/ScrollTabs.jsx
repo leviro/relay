@@ -19,6 +19,14 @@ import { useCallback, useEffect, useRef } from "react";
  * `hideLabelsBelow` is for strips whose icons carry the meaning on their own
  * (a WhatsApp mark, a Telegram mark). The label stays in the accessible name
  * either way, so the control is never icon-only to a screen reader.
+ *
+ * **`variant="segmented"` is for a choice between two.** A scrolling strip is
+ * the answer to "six filters do not fit"; with two items there is nothing to
+ * scroll and the strip reads as the beginning of a longer list that happens to
+ * have been cut short — an operator looks for the rest. A segmented control
+ * says the opposite: these two are all there is, and one of them is on. Same
+ * component, same `role="tablist"`, because a second hand-rolled tab strip is
+ * how the two drift apart.
  */
 
 const SIZE_CLASS = {
@@ -47,9 +55,21 @@ const HIDE_LABEL_CLASS = {
  * @param {"xs"|"sm"|"md"|"lg"} [props.size]
  * @param {"sm"|"md"|"lg"} [props.hideLabelsBelow] show icons only below this
  *   breakpoint; ignored for items that have no icon
+ * @param {"tabs"|"segmented"} [props.variant] `segmented` for a binary choice
  * @param {string} [props.className] extra classes on the tablist
  */
-export default function ScrollTabs({
+export default function ScrollTabs({ variant = "tabs", ...props }) {
+  // Dispatched here, before any hook runs: an early return *inside* a component
+  // that has already called one is a conditional hook, and React's order rule
+  // is not negotiable.
+  return variant === "segmented" ? (
+    <SegmentedTabs {...props} />
+  ) : (
+    <ScrollingTabs {...props} />
+  );
+}
+
+function ScrollingTabs({
   items,
   value,
   onChange,
@@ -144,6 +164,72 @@ export default function ScrollTabs({
           </span>
         ) : (
           tab
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The same choice, as a segmented control.
+ *
+ * Two halves of one pill, the selected one filled. It carries the identical
+ * `role="tablist"` / `role="tab"` / `aria-selected` semantics as the scrolling
+ * strip — the difference is entirely visual, and the point of it is what the
+ * shape *says*: a scrolling strip implies more items off the edge, and a
+ * segmented control implies these are all of them.
+ *
+ * `hideLabelsBelow` is deliberately not supported here. With two items there
+ * is room for both labels at any width, and an icon-only half of a binary
+ * control is a guess ("is the megaphone channels or broadcasts?").
+ *
+ * @param {object} props see {@link ScrollTabs}
+ */
+function SegmentedTabs({
+  items,
+  value,
+  onChange,
+  ariaLabel,
+  size = "md",
+  className = "",
+}) {
+  const compact = size === "xs" || size === "sm";
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`inline-flex w-full max-w-md rounded-box bg-base-200 p-1 ${className}`}
+    >
+      {items.map((item) => {
+        const active = item.value === value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            data-active={active}
+            disabled={item.disabled}
+            title={item.title || item.label}
+            className={`flex flex-1 items-center justify-center gap-2 rounded-[calc(var(--radius-box)-0.25rem)] font-medium transition ${
+              compact ? "px-3 py-1.5 text-sm" : "px-4 py-2"
+            } ${
+              active
+                ? "bg-primary text-primary-content shadow-sm"
+                : "text-base-content/70 hover:bg-base-300/60 hover:text-base-content"
+            } ${item.disabled ? "cursor-not-allowed opacity-50" : ""}`}
+            onClick={() => !item.disabled && onChange(item.value)}
+          >
+            {item.iconNode ??
+              (item.icon && (
+                <i
+                  className={`${item.brand ? "fa-brands" : "fa-solid"} ${item.icon}`}
+                  aria-hidden="true"
+                />
+              ))}
+            <span className="truncate">{item.label}</span>
+            {item.badge}
+          </button>
         );
       })}
     </div>

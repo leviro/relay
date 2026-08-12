@@ -6,6 +6,7 @@ import CampaignTable from "../components/CampaignTable.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import MarkdownEditor from "../components/MarkdownEditor.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
+import Pager from "../components/Pager.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import { useToast } from "../components/Toast.jsx";
 import useCampaignList from "../hooks/useCampaignList.js";
@@ -21,6 +22,7 @@ import {
 import { formatCount, formatDateTime } from "../lib/date.js";
 import { useTranslation } from "../lib/i18n.jsx";
 import { chatKindKey, looksLikePhone } from "../lib/recipientIdentity.js";
+import usePagedList from "../lib/usePagedList.js";
 
 const CHANGE_TYPE_META = {
   create: {
@@ -335,6 +337,10 @@ export default function Campaign() {
     detailsModal.current?.showModal();
   }
 
+  // One page of campaigns. The list is append-only and every send an
+  // operator ever ran stays in it.
+  const campaignPage = usePagedList(data.campaigns, 15);
+
   const stats = [
     {
       key: "campaign.statTotal",
@@ -421,7 +427,7 @@ export default function Campaign() {
         <div className="card bg-base-100 shadow-xl border border-base-200">
           <div className="card-body p-0">
             <CampaignTable
-              campaigns={data.campaigns}
+              campaigns={campaignPage.visible}
               templates={data.templates}
               progress={progress}
               onOpenDetails={openDetails}
@@ -431,6 +437,11 @@ export default function Campaign() {
               onEdit={openRevisionEdit}
               onRevoke={revokeCampaign}
               onDelete={deleteCampaign}
+            />
+            <Pager
+              {...campaignPage}
+              onChange={campaignPage.setPage}
+              className="px-4 pb-4"
             />
           </div>
         </div>
@@ -465,9 +476,9 @@ export default function Campaign() {
                   {t("campaign.platform")}
                 </span>
                 <ScrollTabs
+                  variant="segmented"
                   ariaLabel={t("campaign.platform")}
                   size="sm"
-                  className="bg-base-200"
                   value={form.platform}
                   onChange={setPlatform}
                   items={[
