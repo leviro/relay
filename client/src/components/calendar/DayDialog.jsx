@@ -78,6 +78,15 @@ export default function CalendarDayDialog({
                 // summary, and everything else about the message — its id, its
                 // full text, its errors, and the verbs it accepts — is one
                 // click away rather than one page away.
+                //
+                // It carries no `role="button"`, which is the app's pattern
+                // rather than an oversight: `rowClickProps` gives the tab stop
+                // and the Enter/Space handling, and every other clickable row
+                // is a `<tr>` that cannot claim an interactive role without
+                // leaving its table. The card is therefore focusable and
+                // operable but announced as prose — a real shortcoming, shared
+                // with every table in the app, and not one to fix in one
+                // component by introducing a second pattern beside the first.
                 className={`group rounded-xl border border-base-200 bg-base-100 p-4 transition hover:border-primary/35 hover:shadow-md ${CLICKABLE_ROW_CLASS}`}
                 aria-label={t("calendar.openMessage", {
                   recipient: eventRecipient(props, t),

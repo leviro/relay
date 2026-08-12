@@ -1,5 +1,5 @@
 import { jest } from "@jest/globals";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ScrollTabs from "../src/components/ScrollTabs.jsx";
 import { renderWithProviders } from "./renderWithProviders.jsx";
@@ -130,5 +130,83 @@ describe("choosing a tab", () => {
     const { onChange } = renderTabs({ value: "all" });
     await userEvent.click(screen.getByRole("tab", { name: "All" }));
     expect(onChange).toHaveBeenCalledWith("all");
+  });
+});
+
+/**
+ * The segmented variant.
+ *
+ * A scrolling strip of two tabs is a shape that lies: it implies there is more
+ * off the edge, and a `tabs-box` drawn around two items looks like a container
+ * missing its contents. So a binary choice — Contacts / Channels — renders as
+ * a pill with the selected half filled.
+ *
+ * The difference is meant to be **entirely visual**. Assistive technology has
+ * no notion of "pill" or "strip", so if the two variants disagree about roles
+ * or `aria-selected` then one of two identical-sounding controls is announced
+ * wrongly, and nothing on screen says which.
+ */
+describe("the segmented variant", () => {
+  const PAIR = [
+    { value: "contacts", label: "Contacts", icon: "fa-address-book" },
+    { value: "channels", label: "Channels", icon: "fa-bullhorn" },
+  ];
+
+  const renderSegmented = (props = {}) => {
+    const onChange = props.onChange ?? jest.fn();
+    renderWithProviders(
+      <ScrollTabs
+        variant="segmented"
+        items={PAIR}
+        value="contacts"
+        onChange={onChange}
+        ariaLabel="Directory"
+        {...props}
+      />,
+    );
+    return onChange;
+  };
+
+  test("is a tablist of tabs, exactly like the strip", () => {
+    renderSegmented();
+    const list = screen.getByRole("tablist", { name: "Directory" });
+    expect(within(list).getAllByRole("tab")).toHaveLength(2);
+  });
+
+  test("marks the selected half, and only that half", () => {
+    renderSegmented();
+    expect(screen.getByRole("tab", { name: "Contacts" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Channels" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+  });
+
+  test("choosing the other half reports its value", async () => {
+    const onChange = renderSegmented();
+    await userEvent.click(screen.getByRole("tab", { name: "Channels" }));
+    expect(onChange).toHaveBeenCalledWith("channels");
+  });
+
+  test("both halves keep their labels, never icons alone", () => {
+    // `hideLabelsBelow` is unsupported here on purpose: an icon-only half of a
+    // binary control is a guess, and there is room for both at any width.
+    renderSegmented();
+    for (const item of PAIR) {
+      expect(screen.getByRole("tab", { name: item.label })).toBeInTheDocument();
+    }
+  });
+
+  test("a disabled half reports nothing", async () => {
+    const onChange = renderSegmented({
+      items: [PAIR[0], { ...PAIR[1], disabled: true }],
+    });
+    const disabled = screen.getByRole("tab", { name: "Channels" });
+    expect(disabled).toBeDisabled();
+    await userEvent.click(disabled);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
