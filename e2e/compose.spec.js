@@ -210,6 +210,13 @@ test.describe("the queue view", () => {
     // message going to the wrong person, noticed just after the click — so it
     // has to be reachable from the list and it has to actually remove the job
     // rather than only the row.
+    //
+    // A tall viewport, because /scheduled accumulates every send this run has
+    // made and the card this test needs ends up near the bottom of it. Where
+    // the row menu opens when it is close to an edge is its own question, with
+    // its own test (`client/tests/ActionMenu.test.jsx`); making *this* test
+    // depend on it makes a cancel assertion fail for a layout reason.
+    await page.setViewportSize({ width: 1280, height: 1600 });
     const text = uniqueText("cancel me");
     await composeTo(page, text);
     await page.getByText(/schedule later/i).click();
@@ -225,7 +232,6 @@ test.describe("the queue view", () => {
     // `count()` does not auto-wait, so it has to follow something that does —
     // otherwise it reads zero off a list that has not loaded yet.
     await expect(menus.first()).toBeVisible();
-    const before = await menus.count();
 
     const card = page
       .locator("div")
@@ -234,10 +240,14 @@ test.describe("the queue view", () => {
       .last();
     await card.getByRole("button", { name: /^Actions for message/ }).click();
 
-    await page
-      .getByRole("button", { name: /^cancel$/i })
-      .first()
-      .click();
+    // The open menu, not the page. `ActionMenu` portals its list to
+    // `document.body` and positions it `fixed`, so a page-wide
+    // `getByRole("button", {name: /^cancel$/})` can resolve to an item in some
+    // other row's rendering — visible to Playwright, off-viewport, and
+    // unclickable, which times out looking like the app hung.
+    const openMenu = page.locator("body > ul.menu");
+    await expect(openMenu).toBeVisible();
+    await openMenu.getByRole("button", { name: /^cancel$/i }).click();
 
     // Confirmed first, because a cancelled send cannot be un-cancelled.
     //
@@ -249,11 +259,20 @@ test.describe("the queue view", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel message" }).click();
 
-    // Gone from the list *and* one fewer than before — a page that merely
-    // stopped rendering the row would satisfy the first check alone.
-    await expect
-      .poll(async () => menus.count(), { timeout: 10_000 })
-      .toBe(before - 1);
+    // Gone from the list, and still gone after a reload.
+    //
+    // The reload is the half that matters: a page which merely stopped
+    // rendering the row would pass the first check while the job sat in the
+    // queue, and this test exists because "cancel" has to remove the *job*.
+    // Deliberately not an absolute count of every card on the page — every
+    // other spec in this run schedules its own sends, and a shared list that
+    // other tests are writing to makes `before - 1` a race rather than an
+    // assertion.
+    await expect(page.getByText(text, { exact: false })).toHaveCount(0, {
+      timeout: 10_000,
+    });
+    await page.reload();
+    await expect(menus.first()).toBeVisible();
     await expect(page.getByText(text, { exact: false })).toHaveCount(0);
   });
 });
