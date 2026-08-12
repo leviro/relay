@@ -9,7 +9,11 @@ import {
   NOTIFICATION_TYPE_NAMES,
 } from "../events/notificationEvents.js";
 import { createLogger } from "../lib/logger.js";
-import { sendError, sendSuccess } from "../lib/responseHelpers.js";
+import {
+  clientSafeMessage,
+  sendError,
+  sendSuccess,
+} from "../lib/responseHelpers.js";
 import { encryptSecret } from "../lib/secretCrypto.js";
 import { PushToken } from "../models/PushToken.js";
 import { getSettings, Settings, updateSettings } from "../models/Settings.js";
@@ -235,7 +239,16 @@ export async function testPush(_req, res) {
     if (!result.configured) {
       return sendError(res, "Push is not set up yet", 400);
     }
-    return sendSuccess(res, result);
+    // `result.error` is whatever `pushToBrowsers` caught — a driver message, a
+    // DNS failure naming an internal host, a stack. It rides out on the
+    // *success* envelope, so it never passed through `sendError`, which is the
+    // one place that decides what an internal error may say to a client. Same
+    // rule, applied here; `failures[].reason` is Google's own wording about
+    // the caller's own token and is deliberately kept.
+    return sendSuccess(res, {
+      ...result,
+      ...(result.error ? { error: clientSafeMessage(result.error) } : {}),
+    });
   } catch (error) {
     logger.error({ err: error }, "Test push failed");
     return sendError(res, error, 500);
