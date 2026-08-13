@@ -31,6 +31,80 @@ export function isQueued(job) {
   return ["pending", "scheduled"].includes(job?.status);
 }
 
+/** Types whose payload the builder owns rather than a text box. */
+const INTERACTIVE_EDIT_TYPES = ["poll", "buttons", "list"];
+
+/** Types that carry files. */
+const MEDIA_EDIT_TYPES = ["image", "video", "audio", "document", "album"];
+
+/**
+ * How many files a job is already holding.
+ *
+ * Both fields, because an album stores its files only in `mediaPaths` while
+ * every other type uses `mediaPath` — and the DTO spells each of them twice.
+ *
+ * @param {object} job a job DTO
+ * @returns {number}
+ */
+export function storedMediaCount(job) {
+  const many = job?.media_paths ?? job?.mediaPaths;
+  if (Array.isArray(many) && many.length > 0) return many.length;
+  return job?.media_path || job?.mediaPath ? 1 : 0;
+}
+
+/**
+ * The PATCH an edit becomes.
+ *
+ * Multipart whenever files are attached, JSON otherwise. Which one it is does
+ * not decide anything on its own — the `replaceMedia` field below does that,
+ * because multer cannot tell an empty multipart request from one carrying no
+ * `media` part. A request without that field leaves the message's existing
+ * attachments alone, which is what editing a caption means.
+ *
+ * `Content-Type` is deliberately unset on the multipart branch. `FormData`
+ * needs the boundary the browser generates, and naming the type by hand
+ * produces a body the server cannot parse.
+ *
+ * @param {object} edit
+ * @returns {object} fetch options
+ */
+function buildEditRequest({
+  retyping,
+  nextType,
+  interactiveEdit,
+  needsMedia,
+  interactive,
+  text,
+  files,
+}) {
+  const fields = {};
+  if (retyping) fields.type = nextType;
+  if (interactiveEdit) fields.interactive = interactive;
+  else if (needsMedia) fields.caption = text;
+  else fields.text = text;
+
+  if (files.length === 0) {
+    return {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    };
+  }
+
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    form.append(key, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  // Said explicitly rather than inferred from the parts. multer reports `[]`
+  // for every multipart request whether or not files arrived, so the server
+  // cannot tell "here are the new attachments" from "I only changed the
+  // caption and sent it as a form" — and guessing wrong wipes the attachment
+  // off a queued message and deletes its file.
+  form.append("replaceMedia", "true");
+  for (const file of files) form.append("media", file);
+  return { method: "PATCH", body: form };
+}
+
 /**
  * @param {object} options
  * @param {() => (void|Promise<void>)} options.reload re-read the list after a
@@ -52,6 +126,25 @@ export function useJobActions({ reload, onError }) {
   const [editInteractive, setEditInteractive] = useState(null);
   const [editSchedule, setEditSchedule] = useState("");
   const [editPreviewPlatform, setEditPreviewPlatform] = useState("whatsapp");
+  // What the message will *be* after this edit, and the files it will carry.
+  // Only meaningful while it is queued — see `revision.canRetype`.
+  const [editType, setEditType] = useState("text");
+  const [editFiles, setEditFiles] = useState([]);
+
+  /**
+   * Change the type, discarding an attachment the new type cannot carry.
+   *
+   * The correction lives beside the state it corrects, as everywhere else in
+   * this app. Without it, picking a photo and then switching to Text still
+   * uploaded the photo: the request builder decides multipart from
+   * `files.length` alone, so the file travelled, the server attached it to a
+   * text message, and the original was deleted to make room for it — a queued
+   * text message owning a picture it will never send.
+   */
+  function changeEditType(next) {
+    setEditType(next);
+    if (!MEDIA_EDIT_TYPES.includes(next)) setEditFiles([]);
+  }
 
   /**
    * One request, then a reload. `runMutations` is the same thing for the edit
@@ -131,6 +224,11 @@ export function useJobActions({ reload, onError }) {
     setEditPreviewPlatform(
       job.platform === "telegram" ? "telegram" : "whatsapp",
     );
+    setEditType(job.type || "text");
+    // Never seeded from the job. A queued message's files are on the server,
+    // and the dialog holds only what the operator is *adding* — an empty list
+    // is "keep what it has", which is what editing a caption means.
+    setEditFiles([]);
 
     if (job.revision?.editKind === "interactive") {
       // `interactive` is the stored, already-normalized payload; falling back
@@ -159,14 +257,42 @@ export function useJobActions({ reload, onError }) {
     const job = editing;
     if (!job) return;
 
-    const editable = Boolean(job.revision?.canEdit);
     const movable = isQueued(job);
-    const interactiveEdit = job.revision?.editKind === "interactive";
+    // While it is queued the message can become anything the destination
+    // accepts; once delivered, only its words can change, so the type strip is
+    // absent and `editType` stays whatever it already was.
+    const retyping = Boolean(job.revision?.canRetype) && editType !== job.type;
+    const nextType = job.revision?.canRetype ? editType : job.type;
+    const editable = Boolean(job.revision?.canEdit) || retyping;
+    const interactiveEdit = INTERACTIVE_EDIT_TYPES.includes(nextType);
+    const needsMedia = MEDIA_EDIT_TYPES.includes(nextType);
+    // How many files the message will end up with: the ones being uploaded,
+    // or the ones it already has when nothing is being replaced.
+    //
+    // `storedMediaCount` counts `media_paths` as well as `media_path`, because
+    // **an album has only the former** — compose writes `mediaPaths` and never
+    // sets `mediaPath` for one. Reading the singular field alone made every
+    // album look like it had no attachment, so rewording an album's caption was
+    // refused with "this message type needs a file" and no request was sent at
+    // all.
+    const stored = storedMediaCount(job);
+    const willHave = editFiles.length || stored;
 
     if (editable) {
       if (interactiveEdit) {
-        if (!isInteractiveComplete(job.type, editInteractive)) {
+        if (!isInteractiveComplete(nextType, editInteractive)) {
           notify(t("queue.editIncomplete"), "error");
+          return;
+        }
+      } else if (needsMedia) {
+        if (willHave === 0) {
+          notify(t("queue.editNeedsMedia"), "error");
+          return;
+        }
+        // Counted against what the message will hold, not against the upload:
+        // an album keeping its own files is still an album.
+        if (nextType === "album" && willHave < 2) {
+          notify(t("queue.editNeedsAlbum"), "error");
           return;
         }
       } else if (!editText.trim()) {
@@ -183,17 +309,15 @@ export function useJobActions({ reload, onError }) {
     if (editable) {
       steps.push({
         path: `/queue/${job.job_id}`,
-        options: {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            interactiveEdit
-              ? { interactive: editInteractive }
-              : job.type === "text"
-                ? { text: editText }
-                : { caption: editText },
-          ),
-        },
+        options: buildEditRequest({
+          retyping,
+          nextType,
+          interactiveEdit,
+          needsMedia,
+          interactive: editInteractive,
+          text: editText,
+          files: editFiles,
+        }),
       });
     }
     // Only when it actually moved. Reposting the same time would re-queue the
@@ -310,6 +434,10 @@ export function useJobActions({ reload, onError }) {
       onTextChange={setEditText}
       interactive={editInteractive}
       onInteractiveChange={setEditInteractive}
+      messageType={editType}
+      onMessageTypeChange={changeEditType}
+      files={editFiles}
+      onFilesChange={setEditFiles}
       schedule={editSchedule}
       onScheduleChange={setEditSchedule}
       previewPlatform={editPreviewPlatform}
@@ -341,6 +469,18 @@ export function JobActionMenu({ job, handlers }) {
     showStatusDelete,
   } = handlers;
 
+  // Whether anything renders on each side of the rule below. Computed rather
+  // than re-derived inline, so the two lists and the separator cannot disagree
+  // about which entries exist.
+  const hasEditEntry =
+    (!job.campaign && canEdit) ||
+    (!revision.canEdit && Boolean(revision.editBlockedReason));
+  const hasClosingEntry =
+    Boolean(revision.canRevoke) ||
+    (!job.campaign && isQueued(job)) ||
+    Boolean(showStatusDelete) ||
+    Boolean(onDelete && !job.campaign);
+
   return (
     <ActionMenu label={t("queue.rowActions", { id: job.job_id })}>
       {/* A campaign row stands for many sends: cancelling or rescheduling
@@ -354,18 +494,18 @@ export function JobActionMenu({ job, handlers }) {
           </Link>
         </li>
       )}
-      {!job.campaign && isQueued(job) && (
-        <li>
-          <button type="button" className="gap-2" onClick={onCancel}>
-            <i className="fa-solid fa-ban text-warning" />
-            {t("common.cancel")}
-          </button>
-        </li>
-      )}
-      {/* One entry, not two. "Reschedule" and "Edit before sending" were the
-          same decision — change something about this message before it goes —
-          split across two menu items and two dialogs, so fixing a typo *and*
-          moving the time meant doing it twice. */}
+      {/* Edit leads, and everything that stops or removes the message is
+          below the rule. Cancel used to be the first entry — so the pointer
+          landed on "stop this send" on the way to "fix the typo", and the two
+          sit a few pixels apart on a phone. The order also matches
+          `JobDetailActions` below, which an operator reaches from the same
+          rows: two lists of the same verbs in two orders is a trap of its
+          own.
+
+          One Edit entry, not two. "Reschedule" and "Edit before sending" were
+          the same decision — change something about this message before it
+          goes — split across two menu items and two dialogs, so fixing a typo
+          *and* moving the time meant doing it twice. */}
       {!job.campaign && canEdit && (
         <li>
           <button type="button" className="gap-2" onClick={onEdit}>
@@ -390,6 +530,18 @@ export function JobActionMenu({ job, handlers }) {
           </span>
         </li>
       )}
+      {/* An `<li>`, not a `<div>`: a `<ul>` admits only `<li>`, and a bare
+          element inside `role="menu"` is announced as a malformed menu. The
+          sidebar's separator has always been written this way. `aria-hidden`
+          because a rule is not a menu item.
+
+          Drawn only when there is something on **both** sides of it. A failed
+          job offers no Edit and no reason for its absence, so its only entry
+          is Delete — and the menu opened with a horizontal rule and nothing
+          above it. */}
+      {hasEditEntry && hasClosingEntry && (
+        <li aria-hidden="true" className="divider my-1 h-0.5!" />
+      )}
       {revision.canRevoke && (
         <li>
           <button
@@ -399,6 +551,18 @@ export function JobActionMenu({ job, handlers }) {
           >
             <i className="fa-solid fa-rotate-left" />
             {t("queue.revoke")}
+          </button>
+        </li>
+      )}
+      {!job.campaign && isQueued(job) && (
+        <li>
+          <button
+            type="button"
+            className="gap-2 text-warning"
+            onClick={onCancel}
+          >
+            <i className="fa-solid fa-ban" />
+            {t("common.cancel")}
           </button>
         </li>
       )}

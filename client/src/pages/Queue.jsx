@@ -12,6 +12,7 @@ import {
   useJobActions,
 } from "../components/JobActions.jsx";
 import JobDetails from "../components/JobDetails.jsx";
+import Pager from "../components/Pager.jsx";
 import ScrollTabs from "../components/ScrollTabs.jsx";
 import { api } from "../lib/api.js";
 import { formatCount, formatDateTime } from "../lib/date.js";
@@ -281,38 +282,39 @@ export default function Queue() {
                 />
               ))}
             </DataTable>
-            {data.jobs.length > 0 ? (
-              <div className="flex justify-center py-4 border-t border-base-200">
-                <div className="join">
-                  {data.currentPage > 1 && (
-                    <button
-                      type="button"
-                      className="join-item btn"
-                      onClick={() => setPage(data.currentPage - 1)}
-                    >
-                      {t("common.previous")}
-                    </button>
-                  )}
-                  <button type="button" className="join-item btn btn-disabled">
-                    {t("queue.pageNumber", { page: data.currentPage })}
-                  </button>
-                  {data.jobs.length === PAGE_SIZE && (
-                    <button
-                      type="button"
-                      className="join-item btn"
-                      onClick={() => setPage(data.currentPage + 1)}
-                    >
-                      {t("common.next")}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
+            {/* Three states, not two. An empty queue gets the invitation to
+                write something; a queue that spans pages gets the pager; a
+                queue that fits on one page gets neither — the wrapper used to
+                render regardless, leaving a bordered empty strip under the
+                table, because `Pager` correctly draws nothing for a single
+                page. */}
+            {data.jobs.length === 0 && (
               <div className="flex justify-center border-t border-base-200 py-4">
                 <Link to="/compose" className="btn btn-primary gap-2">
                   <i className="fa-solid fa-pen-to-square" />
                   {t("queue.sendMessage")}
                 </Link>
+              </div>
+            )}
+            {/* The shared pager, on the server's own numbers. What was here
+                counted rows instead: "next" appeared only when the page came
+                back exactly full, so the last page of a queue whose length is a
+                multiple of twenty offered a next page that does not exist, and
+                there was no way to tell 40 messages from 4,000 — the response
+                carries `total` and `pages` and the page threw them away. */}
+            {data.jobs.length > 0 && (data.pages ?? 1) > 1 && (
+              <div className="border-t border-base-200 px-4 pb-4">
+                <Pager
+                  page={data.currentPage ?? page}
+                  pageCount={Math.max(data.pages ?? 1, 1)}
+                  total={data.total ?? data.jobs.length}
+                  from={((data.currentPage ?? page) - 1) * PAGE_SIZE + 1}
+                  to={
+                    ((data.currentPage ?? page) - 1) * PAGE_SIZE +
+                    data.jobs.length
+                  }
+                  onChange={setPage}
+                />
               </div>
             )}
           </div>

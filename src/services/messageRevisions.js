@@ -19,6 +19,11 @@
 
 import { COMMANDS } from "../events/channels.js";
 import {
+  contentGap,
+  INTERACTIVE_TYPES as EDITABLE_INTERACTIVE,
+  typeRefusal,
+} from "../lib/editableTypes.js";
+import {
   interactivePreviewText,
   normalizeInteractivePayload,
 } from "../lib/interactiveMessage.js";
@@ -51,6 +56,58 @@ export {
   revisionCapabilities,
 };
 
+/**
+ * How each destination rule is worded when it refuses a retype.
+ *
+ * `editableTypes.js` returns a key rather than a sentence so the DTO can hand
+ * the same verdict to the client's catalogue; this is the API's wording of it.
+ */
+const TYPE_REFUSALS = {
+  channel: (type) => `A channel cannot carry a ${type} message`,
+  status: (type) => `A status update cannot carry a ${type} message`,
+  telegram: (type) => `Telegram cannot send a ${type} message`,
+  telegramPersonal: (type) =>
+    `The Telegram personal account cannot send a ${type} message — send it from the bot`,
+  unknown: (type) => `${type} is not a message type this app can send`,
+};
+
+/** Which half of the content the request left out. */
+const CONTENT_GAPS = {
+  text: () => "Replacement text is required",
+  media: (type) => `A ${type} message needs a file`,
+  album: () => "An album needs at least two files",
+  interactive: (type) => `A ${type} needs its own editor, not a text box`,
+};
+
+/**
+ * The files a job currently holds, whichever field they are in.
+ *
+ * An album keeps them in `mediaPaths` and everything else in `mediaPath`, and
+ * an edit that only changes the caption has to carry them through unchanged.
+ *
+ * @param {object} job
+ * @returns {string[]}
+ */
+function currentMediaPaths(job) {
+  if (Array.isArray(job.mediaPaths) && job.mediaPaths.length > 0) {
+    return job.mediaPaths;
+  }
+  return job.mediaPath ? [job.mediaPath] : [];
+}
+
+/**
+ * The words a job is carrying, wherever the send path keeps them.
+ *
+ * `text` for a text message, `caption` for media — so retyping one into the
+ * other has to move the body across rather than lose it.
+ *
+ * @param {object} job
+ * @returns {string}
+ */
+function bodyOf(job) {
+  return (job.type === "text" ? job.text : job.caption) || "";
+}
+
 // ──────────────────────────────────────────────────────────────
 // Single messages
 // ──────────────────────────────────────────────────────────────
@@ -65,7 +122,7 @@ export {
  */
 export async function editJobMessage(
   jobId,
-  { text, caption, interactive } = {},
+  { text, caption, interactive, type, mediaPaths } = {},
 ) {
   const job = await MessageQueue.findOne({ jobId }).lean();
   if (!job) throw new Error("Job not found");
@@ -73,24 +130,109 @@ export async function editJobMessage(
   const capabilities = revisionCapabilities(job);
 
   if (capabilities.queued) {
-    if (!capabilities.canEdit) {
+    /**
+     * The type the message will have after this edit.
+     *
+     * Nothing has been sent, so there is no reason it has to be the one it
+     * started with — an operator who scheduled a photo and now wants a video
+     * used to have to cancel and rebuild the whole send from the compose
+     * page, losing the recipient, the time and the recurrence, none of which
+     * they wanted to change.
+     *
+     * What does not change is the destination, so the destination's rules are
+     * re-applied here rather than trusted from the dialog: a request can name
+     * any type it likes, and `document` on a channel is a send WhatsApp
+     * refuses hours later at the scheduled time with nobody watching.
+     */
+    const nextType = type ?? job.type ?? "text";
+    const retyping = nextType !== job.type;
+
+    const refusal = typeRefusal(nextType, {
+      platform: "whatsapp",
+      jid: job.jid,
+    });
+    if (refusal) throw new Error(TYPE_REFUSALS[refusal](nextType));
+
+    if (!retyping && !capabilities.canEdit) {
       throw new Error(`A ${job.type} message cannot be edited`);
     }
-    const update = {};
 
-    if (capabilities.editKind === "interactive") {
-      if (!interactive) {
-        throw new Error(`A ${job.type} needs its own editor, not a text box`);
-      }
+    const update = {};
+    const wantsInteractive = EDITABLE_INTERACTIVE.includes(nextType);
+    // Replacement files when the request carried any, otherwise whatever the
+    // job is already holding — "change the caption" must not drop the photo.
+    const nextMedia = Array.isArray(mediaPaths)
+      ? mediaPaths
+      : currentMediaPaths(job);
+
+    const gap = contentGap(nextType, {
+      text: wantsInteractive ? undefined : (text ?? caption ?? bodyOf(job)),
+      mediaPaths: nextMedia,
+      interactive: wantsInteractive
+        ? (interactive ?? (job.type === nextType ? job.interactive : null))
+        : undefined,
+    });
+    if (gap) throw new Error(CONTENT_GAPS[gap](nextType));
+
+    if (wantsInteractive) {
+      const payload =
+        interactive ?? (job.type === nextType ? job.interactive : null);
       // Validated by the same builder the send path uses, so an edit cannot
       // put a shape into the queue that the compose form would have refused.
-      update.interactive = normalizeInteractivePayload(job.type, interactive);
+      update.interactive = normalizeInteractivePayload(nextType, payload);
       // Kept in step so the queue row, the mirror and any fallback client all
       // read the new content rather than the old rendering.
-      update.text = interactivePreviewText(job.type, update.interactive);
+      update.text = interactivePreviewText(nextType, update.interactive);
+      update.caption = null;
     } else {
-      if (text !== undefined) update.text = text;
-      if (caption !== undefined) update.caption = caption;
+      /**
+       * The body, in whichever field the new shape reads it from — and
+       * **null in the other one**, unconditionally when the type changed.
+       *
+       * The earlier version only cleared the unused field when the request had
+       * omitted the corresponding one, which the dialog never does: it always
+       * sends a caption for a media type. So retyping a poll to an image wrote
+       * the caption and left `text` holding the poll's rendered question,
+       * which `messageMirror` then sends as the photo's caption. Deciding the
+       * whole pair here rather than patching one half of it is what makes that
+       * unrepresentable.
+       */
+      const body = retyping
+        ? ((nextType === "text" ? text : caption) ?? bodyOf(job))
+        : undefined;
+
+      if (retyping) {
+        update.interactive = null;
+        update.text = nextType === "text" ? body : null;
+        update.caption = nextType === "text" ? null : body;
+      } else {
+        if (text !== undefined) update.text = text;
+        if (caption !== undefined) update.caption = caption;
+      }
+    }
+
+    if (retyping) update.type = nextType;
+    /**
+     * The files, normalized whenever the request replaced them **or** the type
+     * changed.
+     *
+     * An album keeps its files in `mediaPaths` and every other type in
+     * `mediaPath`, so retyping an album to an image without uploading anything
+     * used to leave `mediaPath` null beside a populated `mediaPaths` — a
+     * record that contradicts its own type, whose picture the DTO and the
+     * details dialog both read as absent, and which only sends at all because
+     * the processor falls back to `mediaPaths[0]`.
+     */
+    if (mediaPaths !== undefined || retyping) {
+      update.mediaPath = nextMedia[0] ?? null;
+      update.mediaPaths = nextType === "album" ? nextMedia : [];
+    }
+    if (mediaPaths !== undefined) {
+      // The gallery ids described the files being replaced, so they no longer
+      // describe anything. Keeping them would make the details dialog show a
+      // picture that is not the one queued. A retype that reuses the same
+      // files keeps them — they still describe what is there.
+      update.galleryItemIds = [];
     }
 
     if (Object.keys(update).length === 0) {
@@ -114,7 +256,11 @@ export async function editJobMessage(
     );
     await replaceStoredMessageJob(updated);
     logger.info({ jobId }, "Queued message rewritten before sending");
-    return { mode: "queued", job: updated };
+    // `previous` so the caller can delete files this edit replaced. It cannot
+    // work that out from `updated` — the old paths are gone from it — and it
+    // must not delete them before this point, since the queue reads the record
+    // and a failed write would leave a job pointing at a file that is gone.
+    return { mode: "queued", job: updated, previous: job };
   }
 
   if (!capabilities.canEdit) {

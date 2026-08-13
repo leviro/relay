@@ -17,6 +17,7 @@ import {
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
+import { cleanupFiles } from "../lib/fileCleanup.js";
 import {
   INTERACTIVE_TYPES,
   interactivePreviewText,
@@ -1121,8 +1122,42 @@ export async function handleRescheduleJob(req, res) {
  */
 export async function handleEditJob(req, res) {
   try {
-    const { text, caption, interactive } = req.body || {};
-    if (text === undefined && caption === undefined && !interactive) {
+    const { text, caption, type } = req.body || {};
+    // Multipart, so everything arrives as a string — the builder's payload is
+    // sent as JSON in a field rather than as a nested object. A field that was
+    // sent and could not be parsed is an error rather than an absence: falling
+    // back to the stored payload would answer 200 having discarded the edit.
+    const interactive = parseInteractiveField(req.body?.interactive);
+    if (interactive === MALFORMED) {
+      return sendValidationError(res, [
+        "Interactive payload is not valid JSON",
+      ]);
+    }
+
+    /**
+     * Whether this request is replacing the message's files.
+     *
+     * **Not** `Array.isArray(req.files)`. multer sets `req.files = []` on every
+     * multipart request whether or not a `media` part arrived, so testing it
+     * cannot tell "here are the new files" from "I only changed the caption,
+     * and I happened to send it as a form" — and getting that wrong wipes the
+     * attachment off a queued message and deletes the file. An explicit field
+     * says which request this is; anything that does not send it keeps what the
+     * message already has.
+     */
+    const replacing =
+      isTrue(req.body?.replaceMedia) || uploadedFiles(req).length > 0;
+    const mediaPaths = replacing
+      ? uploadedFiles(req).map((file) => file.path)
+      : undefined;
+
+    if (
+      text === undefined &&
+      caption === undefined &&
+      !interactive &&
+      !type &&
+      mediaPaths === undefined
+    ) {
       return sendValidationError(res, ["New content is required"]);
     }
     if (text !== undefined && typeof text !== "string") {
@@ -1131,23 +1166,131 @@ export async function handleEditJob(req, res) {
     if (caption !== undefined && typeof caption !== "string") {
       return sendValidationError(res, ["Caption must be a string"]);
     }
+    if (type !== undefined && typeof type !== "string") {
+      return sendValidationError(res, ["Type must be a string"]);
+    }
 
-    const result = await editJobMessage(req.params.jobId, {
-      text,
-      caption,
-      interactive,
-    });
-    return sendSuccess(
-      res,
-      { mode: result.mode },
-      result.mode === "queued"
-        ? "Message updated before sending"
-        : "Message edited on WhatsApp",
-    );
+    // The same rule the compose path lives by: a file is deleted unless a
+    // queued job claimed it. Every refusal below this point has already
+    // written the upload to disk, and a validation error that leaves the bytes
+    // behind is invisible until a disk fills.
+    const media = createMediaClaim(uploadedFiles(req));
+    try {
+      const result = await editJobMessage(req.params.jobId, {
+        text,
+        caption,
+        interactive,
+        type,
+        mediaPaths,
+      });
+      // Claimed only when the edit actually took them. The delivered branch
+      // rewrites text on WhatsApp and ignores `mediaPaths` entirely, so
+      // claiming there would orphan the upload on disk with no record naming
+      // it — `release()` in the `finally` is what deletes it instead.
+      if (result.mode === "queued" && mediaPaths !== undefined) {
+        media.claim();
+        // The files the job was holding before this edit, now that a new set
+        // has replaced them. Deleted after the record is written, never
+        // before: the queue reads the record, so a delete that ran first would
+        // leave a job pointing at a file that is gone if the write failed.
+        cleanupFiles(replacedFiles(result.previous));
+      }
+      return sendSuccess(
+        res,
+        { mode: result.mode },
+        result.mode === "queued"
+          ? "Message updated before sending"
+          : "Message edited on WhatsApp",
+      );
+    } finally {
+      media.release();
+    }
   } catch (error) {
     logger.error({ err: error }, "Edit job error");
     return sendError(res, error.message || error, 400);
   }
+}
+
+/** A payload that was sent and could not be read. Never a valid value. */
+const MALFORMED = Symbol("malformed-interactive");
+
+/**
+ * The builder's payload, which arrives as a JSON string under multipart.
+ *
+ * A malformed one is reported, not swallowed. Treating it as absent looks
+ * harmless and is not: the service falls back to the payload already stored,
+ * so the endpoint would answer 200 "Message updated" having thrown the
+ * operator's edit away.
+ *
+ * @param {unknown} value
+ * @returns {object|null|typeof MALFORMED}
+ */
+function parseInteractiveField(value) {
+  if (!value) return null;
+  if (typeof value === "object") return value;
+  try {
+    const parsed = JSON.parse(String(value));
+    return parsed && typeof parsed === "object" ? parsed : MALFORMED;
+  } catch {
+    return MALFORMED;
+  }
+}
+
+/**
+ * The files multer saved for this request, as an array either way.
+ *
+ * `req.files` is `[]` on every multipart request and `undefined` on a JSON
+ * one, so callers that need "did files arrive" must count rather than check
+ * the shape.
+ *
+ * @param {object} req
+ * @returns {object[]}
+ */
+function uploadedFiles(req) {
+  return Array.isArray(req.files) ? req.files : [];
+}
+
+/**
+ * The files a job was holding before an edit replaced them.
+ *
+ * Only the ones under `uploads/` — a gallery original is the operator's kept
+ * copy and lives outside the send path's reach on purpose, and the queue only
+ * ever holds copies of it.
+ *
+ * @param {object|null} previous the pre-edit record
+ * @returns {string[]}
+ */
+function replacedFiles(previous) {
+  if (!previous) return [];
+  const paths =
+    Array.isArray(previous.mediaPaths) && previous.mediaPaths.length > 0
+      ? previous.mediaPaths
+      : previous.mediaPath
+        ? [previous.mediaPath]
+        : [];
+  return paths.filter(isInsideUploads);
+}
+
+/**
+ * Whether a stored path is one of the send path's own scratch copies.
+ *
+ * `path.relative` answering without a leading `..` is the reliable test; a
+ * `startsWith` on the string accepts a sibling directory whose name begins the
+ * same way.
+ *
+ * @param {string} stored
+ * @returns {boolean}
+ */
+function isInsideUploads(stored) {
+  const relative = path.relative(
+    config.uploadsDir,
+    path.resolve(String(stored)),
+  );
+  return (
+    Boolean(relative) &&
+    !relative.startsWith("..") &&
+    !path.isAbsolute(relative)
+  );
 }
 
 /**

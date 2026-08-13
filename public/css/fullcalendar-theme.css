@@ -107,8 +107,24 @@
 
 .scheduler-calendar .scheduler-toolbar {
   align-items: center;
+  /* Wraps, unlike the app's own tab strips, which scroll. Those hold one
+     repeated kind of thing, so an off-screen edge reads as "there is more";
+     this holds three unrelated groups — paging, the month being shown, and
+     the view picker — and hiding any of them past an edge hides a control the
+     operator has no reason to look for. Nine buttons and a title do not fit
+     across a 320px phone in either language, so they take two rows. */
+  flex-wrap: wrap;
   gap: 1rem;
+  justify-content: center;
   margin-bottom: 1.5rem;
+}
+
+.scheduler-calendar .scheduler-toolbar__section {
+  min-width: 0;
+}
+
+.scheduler-calendar .scheduler-toolbar__group {
+  flex-wrap: wrap;
 }
 
 .scheduler-calendar .scheduler-toolbar__title {

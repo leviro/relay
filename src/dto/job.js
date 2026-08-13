@@ -6,6 +6,7 @@
  * `messageKey` — the UI only needs to know whether one exists — or `__v`.
  */
 
+import { allowedTypesFor } from "../lib/editableTypes.js";
 import { revisionCapabilities } from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
@@ -67,10 +68,36 @@ export const JOB_SUMMARY_FIELDS = [
 export const JOB_SUMMARY_PROJECTION = projection(JOB_SUMMARY_FIELDS);
 
 /**
+ * The revision verdict, plus what the message could be turned into.
+ *
+ * A queued message has not been sent, so its *kind* can change as freely as
+ * its words — and the dialog needs to know which kinds, because the answer
+ * depends on the destination it is already addressed to. A delivered one
+ * cannot: WhatsApp's edit replaces the body text of a message on someone's
+ * phone, and there is no operation that turns a delivered photo into a video.
+ *
+ * Computed here for the same reason the windows are: the row offers exactly
+ * what the endpoint would accept, rather than the client keeping a second copy
+ * of the rules that drifts.
+ *
+ * @param {object} capabilities from `revisionCapabilities`
+ * @param {object} doc the lean document
+ * @param {"whatsapp"|"telegram"} platform
+ */
+function withRetype(capabilities, doc, platform) {
+  return {
+    ...capabilities,
+    canRetype: capabilities.queued,
+    allowedTypes: capabilities.queued ? allowedTypesFor(doc, platform) : [],
+  };
+}
+
+/**
  * @param {object|null} doc a lean MessageQueue document
  * @param {{recipientName?: string|null, recipientPhone?: string|null}} [extra]
  * @returns {object|null}
  */
+
 export function toJobDto(doc, extra = {}) {
   if (!doc) return null;
 
@@ -131,7 +158,7 @@ export function toJobDto(doc, extra = {}) {
     // Computed here rather than in the client so the row offers exactly what
     // the server would accept. Both windows are wall-clock, so a row that has
     // been on screen a while can go stale — the endpoint re-checks.
-    revision: revisionCapabilities(doc),
+    revision: withRetype(revisionCapabilities(doc), doc, "whatsapp"),
     statusDeleted: Boolean(doc.statusDeleted),
     status_deleted: Boolean(doc.statusDeleted),
     statusDeletedAt: iso(doc.statusDeletedAt),
@@ -227,11 +254,22 @@ export function toTelegramJobDto(doc) {
     // Telegram's Bot API can edit and delete too, but this app never stored the
     // returned message id, so there is nothing to address. Reported as "no
     // actions" rather than omitted, so `JobRow` needs no platform branch.
+    //
+    // `canRetype` is false for the same reason, and deliberately not wired to
+    // `allowedTypesFor(doc, "telegram")` even though that answer exists and is
+    // tested: `editJobMessage` reads `MessageQueue`, so a retype aimed at a
+    // Telegram row would answer "Job not found". Offering the strip would be
+    // offering an action the endpoint cannot perform. The Telegram half of
+    // `editableTypes.js` is what a Telegram edit endpoint will need on the day
+    // it exists, and until then the restriction is honoured by the action not
+    // being offered at all.
     revision: {
       canEdit: false,
       canRevoke: false,
       queued: false,
       editKind: null,
+      canRetype: false,
+      allowedTypes: [],
     },
     statusDeleted: false,
     status_deleted: false,

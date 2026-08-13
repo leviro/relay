@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAppDialog } from "../components/AppDialog.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
+import ExplainedAction from "../components/ExplainedAction.jsx";
 import TelegramConnection from "../components/TelegramConnection.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { api } from "../lib/api.js";
@@ -365,44 +366,61 @@ export default function Session() {
                   </button>
                 )}
 
-                {/* Keeps the pairing — no QR afterwards. This is how a changed
-                    connection setting (a new proxy) reaches a live session,
-                    since Connect is a no-op while connected. */}
-                <div className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    className="btn btn-outline w-full justify-start gap-3"
-                    onClick={() =>
-                      perform(
-                        "/session/reconnect",
-                        t("session.reconnectFailed"),
-                      )
-                    }
-                    disabled={loading || state.status === "logged_out"}
-                  >
-                    <i className="fa-solid fa-plug-circle-bolt text-info" />
-                    <span className="truncate">{t("session.reconnect")}</span>
-                  </button>
-                  <p className="px-1 text-xs text-base-content/55">
-                    {t("session.reconnectHint")}
-                  </p>
-                </div>
+                {/* Two routine, safe actions, side by side and the same
+                    weight — reconnect keeps the pairing (no QR afterwards, and
+                    it is how a changed proxy reaches a live session, since
+                    Connect is a no-op while connected), refresh only re-reads
+                    the directory.
 
-                <div className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    className="btn btn-outline w-full justify-start gap-3"
-                    onClick={() =>
-                      perform("/session/refresh", t("session.refreshFailed"))
-                    }
-                    disabled={loading || state.status !== "connected"}
+                    Their explanations used to sit under them as two paragraphs
+                    each, which is four lines of prose about two buttons and
+                    pushed the QR card off a phone screen entirely. The
+                    explanation is a hover tooltip now and, for anyone not
+                    hovering, a description the screen reader still reads —
+                    `sr-only` rather than dropped, because "reconnect" and
+                    "refresh data" are close enough in name that the difference
+                    between them is the part worth keeping. */}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <ExplainedAction
+                    id="session-reconnect"
+                    hint={t("session.reconnectHint")}
                   >
-                    <i className="fa-solid fa-cloud-arrow-down text-primary" />
-                    <span className="truncate">{t("session.refreshData")}</span>
-                  </button>
-                  <p className="px-1 text-xs text-base-content/55">
-                    {t("session.refreshDataHint")}
-                  </p>
+                    <button
+                      type="button"
+                      aria-describedby="session-reconnect-hint"
+                      className="btn btn-outline w-full justify-center gap-2"
+                      onClick={() =>
+                        perform(
+                          "/session/reconnect",
+                          t("session.reconnectFailed"),
+                        )
+                      }
+                      disabled={loading || state.status === "logged_out"}
+                    >
+                      <i className="fa-solid fa-plug-circle-bolt text-info" />
+                      <span className="truncate">{t("session.reconnect")}</span>
+                    </button>
+                  </ExplainedAction>
+
+                  <ExplainedAction
+                    id="session-refresh"
+                    hint={t("session.refreshDataHint")}
+                  >
+                    <button
+                      type="button"
+                      aria-describedby="session-refresh-hint"
+                      className="btn btn-outline w-full justify-center gap-2"
+                      onClick={() =>
+                        perform("/session/refresh", t("session.refreshFailed"))
+                      }
+                      disabled={loading || state.status !== "connected"}
+                    >
+                      <i className="fa-solid fa-cloud-arrow-down text-primary" />
+                      <span className="truncate">
+                        {t("session.refreshData")}
+                      </span>
+                    </button>
+                  </ExplainedAction>
                 </div>
               </div>
             </div>

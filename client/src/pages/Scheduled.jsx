@@ -247,11 +247,26 @@ export default function Scheduled() {
                                 </p>
                               )}
                             </div>
-                            <div className="flex w-full shrink-0 items-start justify-between gap-2 text-start sm:w-auto sm:justify-end sm:text-end">
-                              <div>
-                                <p className="flex items-center justify-start gap-2 whitespace-nowrap text-sm font-semibold sm:justify-end">
-                                  <i className="fa-solid fa-clock text-warning" />
-                                  {formatDateTime(job.schedule_at)}
+                            {/* `shrink-0` only from `sm` up. Below it this
+                                block is `w-full` and shares the row with the
+                                action menu, so refusing to shrink made its
+                                *content* the row's minimum width — and on a
+                                320px phone in Arabic, where the date string is
+                                longer, that pushed the menu button past the
+                                screen edge. */}
+                            <div className="flex w-full min-w-0 items-start justify-between gap-2 text-start sm:w-auto sm:shrink-0 sm:justify-end sm:text-end">
+                              <div className="min-w-0">
+                                {/* `truncate`, not `whitespace-nowrap`. Both
+                                    keep the date on one line — which is the
+                                    point, a wrapped timestamp is unreadable —
+                                    but `truncate` also lets the box get
+                                    narrower than its text instead of forcing
+                                    everything beside it off the screen. */}
+                                <p className="flex min-w-0 items-center justify-start gap-2 text-sm font-semibold sm:justify-end">
+                                  <i className="fa-solid fa-clock text-warning shrink-0" />
+                                  <span className="truncate">
+                                    {formatDateTime(job.schedule_at)}
+                                  </span>
                                 </p>
                                 <p className="text-xs text-base-content/60 mt-1">
                                   <CountdownBadge

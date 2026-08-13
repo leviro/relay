@@ -65,10 +65,16 @@ export default function MessageCard({
             <i className="fa-solid fa-message text-primary" />
             {t("compose.step2")}
           </h2>
+          {/* Named and outlined, not a bare ghost icon. `ActionMenu` hides the
+              label unless a call site asks for it, which is right for a row of
+              per-item "⋮" triggers and wrong here: this is the only control in
+              the card's header, a document glyph on its own says nothing about
+              templates, and there is no row of neighbours to infer it from. */}
           <ActionMenu
             label={t("compose.loadTemplate")}
+            showLabel
             icon="fa-file-lines"
-            buttonClassName="btn btn-sm btn-ghost gap-2"
+            buttonClassName="btn btn-sm btn-outline gap-2"
             menuClassName="w-48 sm:w-64 max-h-60 overflow-y-auto"
           >
             {templates.length === 0 ? (

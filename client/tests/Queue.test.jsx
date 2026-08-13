@@ -36,7 +36,39 @@ const PENDING = {
   text: "Original text",
   schedule_at: "2026-09-01T10:00:00.000Z",
   created_at: "2026-08-01T10:00:00.000Z",
-  revision: { canEdit: true, canRevoke: false, queued: true },
+  revision: {
+    canEdit: true,
+    canRevoke: false,
+    queued: true,
+    canRetype: true,
+    // What the server says this destination accepts. A person takes
+    // everything; the strip is built from this and never from a local copy.
+    allowedTypes: [
+      "text",
+      "image",
+      "video",
+      "audio",
+      "document",
+      "album",
+      "poll",
+      "buttons",
+      "list",
+    ],
+  },
+};
+
+/** Queued to a channel, which WhatsApp will not let carry a document. */
+const CHANNEL_PENDING = {
+  ...PENDING,
+  job_id: "job-5",
+  recipient_name: "Leviro Insights",
+  revision: {
+    canEdit: true,
+    canRevoke: false,
+    queued: true,
+    canRetype: true,
+    allowedTypes: ["text", "image", "video", "audio", "album", "poll"],
+  },
 };
 
 /** A delivered message, inside both of WhatsApp's windows. */
@@ -468,5 +500,245 @@ describe("what a row shows and what it hides", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Original text")).toBeVisible();
+  });
+});
+
+/**
+ * Changing what a scheduled message *is*.
+ *
+ * The type strip is built from `revision.allowedTypes` — the server's own
+ * answer for the destination this message is already addressed to — rather
+ * than from a copy of the rules kept in the browser. That is what stops the
+ * dialog offering a send the endpoint would refuse, and it is the reason a
+ * channel's strip is shorter than a person's with no branch here saying so.
+ */
+describe("retyping a queued message", () => {
+  test("offers exactly the types the server allowed", async () => {
+    const user = userEvent.setup();
+    await renderQueue([CHANNEL_PENDING]);
+
+    await openRowMenu(user, "Leviro Insights");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const strip = within(dialog).getByRole("tablist", {
+      name: /message type/i,
+    });
+    const offered = within(strip)
+      .getAllByRole("tab")
+      .map((tab) => tab.textContent.trim().toLowerCase());
+
+    expect(offered).toContain("image");
+    // WhatsApp refuses a document on a channel, so the strip does too — and
+    // the omission comes from the payload, not from a rule written twice.
+    expect(offered).not.toContain("document");
+  });
+
+  test("a delivered message is offered no type strip at all", async () => {
+    // WhatsApp's edit replaces the body text of a message already on
+    // someone's phone. There is no operation that turns a delivered photo
+    // into a video, so offering the choice would be a lie.
+    const user = userEvent.setup();
+    await renderQueue([SENT]);
+
+    await openRowMenu(user, "Omar");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("tablist", { name: /message type/i }),
+    ).toBeNull();
+  });
+
+  test("picking a media type asks for a file and sends the new type", async () => {
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: /image/i }));
+
+    const picker = within(dialog).getByLabelText(/attachment/i);
+    await user.upload(
+      picker,
+      new File(["bytes"], "photo.png", { type: "image/png" }),
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      // Multipart, and with no `Content-Type` set by hand: `FormData` needs
+      // the boundary the browser generates.
+      expect(request.body).toBeInstanceOf(FormData);
+      expect(request.headers?.["Content-Type"]).toBeUndefined();
+      expect(request.body.get("type")).toBe("image");
+      expect(request.body.getAll("media")).toHaveLength(1);
+    });
+  });
+
+  test("keeping the type sends no type and stays JSON", async () => {
+    // Nothing was retyped, so the request must not claim a change — and with
+    // no files it stays a plain JSON body, which is what tells the server to
+    // leave the existing attachments alone.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "Just the words");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      const sent = JSON.parse(request.body);
+      expect(sent).toMatchObject({ text: "Just the words" });
+      expect(sent.type).toBeUndefined();
+    });
+  });
+});
+
+/**
+ * The client half of the same review. Each of these shipped broken in the
+ * first pass and none of them raised an error — they either sent nothing, or
+ * sent something the operator did not ask for.
+ */
+describe("what the first pass got wrong", () => {
+  /** Failed: no Edit, no reason for its absence, so Delete is the only entry. */
+  const FAILED = {
+    job_id: "job-7",
+    status: "failed",
+    type: "text",
+    platform: "whatsapp",
+    recipient_name: "Nadia",
+    recipient_phone: "201000000007",
+    text: "Did not go",
+    created_at: "2026-08-12T07:00:00.000Z",
+    revision: { canEdit: false, canRevoke: false, queued: false },
+  };
+
+  /** A queued album: files in `media_paths`, nothing in `media_path`. */
+  const ALBUM = {
+    ...PENDING,
+    job_id: "job-6",
+    type: "album",
+    recipient_name: "Album Target",
+    text: null,
+    caption: "three photos",
+    media_path: null,
+    media_paths: ["/uploads/a.png", "/uploads/b.png", "/uploads/c.png"],
+  };
+
+  test("an album's caption can be edited without re-uploading it", async () => {
+    // `hasStoredMedia` read only `media_path`, which an album never sets, so
+    // Save was refused with "this message type needs a file" and no request
+    // was sent at all.
+    const user = userEvent.setup();
+    await renderQueue([ALBUM], [["/queue/job-6", () => ok({})]]);
+
+    await openRowMenu(user, "Album Target");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "four photos");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-6", "PATCH");
+      expect(JSON.parse(request.body)).toMatchObject({
+        caption: "four photos",
+      });
+    });
+  });
+
+  test("switching away from a media type drops the file that was picked", async () => {
+    // Otherwise the photo is uploaded anyway, the server attaches it to a text
+    // message, and the original is deleted to make room for it.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: /image/i }));
+    await user.upload(
+      within(dialog).getByLabelText(/attachment/i),
+      new File(["bytes"], "photo.png", { type: "image/png" }),
+    );
+
+    await user.click(within(dialog).getByRole("tab", { name: /^text$/i }));
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "words only");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      // JSON, not multipart: no file travels with a text message.
+      expect(request.body).not.toBeInstanceOf(FormData);
+      expect(JSON.parse(request.body)).toMatchObject({ text: "words only" });
+    });
+  });
+
+  test("a multipart edit says outright that it is replacing the files", async () => {
+    // multer reports an empty file list for every multipart request, so the
+    // server cannot infer this from the parts that arrived.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: /image/i }));
+    await user.upload(
+      within(dialog).getByLabelText(/attachment/i),
+      new File(["bytes"], "photo.png", { type: "image/png" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      expect(request.body.get("replaceMedia")).toBe("true");
+    });
+  });
+
+  test("a menu with one entry does not open with a horizontal rule", async () => {
+    // A failed job offers no Edit and no reason for its absence, so Delete is
+    // its only entry — and the separator rendered above it with nothing over
+    // it. It is also an `<li>`, since a `<ul>` admits nothing else.
+    const user = userEvent.setup();
+    await renderQueue([FAILED]);
+
+    await openRowMenu(user, "Nadia");
+    // Reached through the entry rather than by role: `ActionMenu` portals the
+    // list, so the assertion is about the element the item actually sits in.
+    const remove = await screen.findByRole("button", { name: /^delete$/i });
+    const menu = remove.closest("ul");
+
+    expect(menu.querySelector(".divider")).toBeNull();
+    // Nothing but `<li>` inside a `<ul>`, and nothing outside `role="menuitem"`
+    // inside a `role="menu"`.
+    expect(menu.querySelector(":scope > div")).toBeNull();
   });
 });

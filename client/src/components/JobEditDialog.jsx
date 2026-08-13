@@ -8,6 +8,90 @@ import MessagePreview, {
   PreviewPlatformToggle,
 } from "./MessagePreview.jsx";
 import ModalBackdrop from "./ModalBackdrop.jsx";
+import ScrollTabs from "./ScrollTabs.jsx";
+
+/** Types whose payload the builder owns rather than a text box. */
+const INTERACTIVE_TYPES = ["poll", "buttons", "list"];
+
+/** Types that carry files. */
+const MEDIA_TYPES = ["image", "video", "audio", "document", "album"];
+
+/** The glyph each type wears, matching the compose page's strip. */
+const TYPE_ICONS = {
+  text: "fa-align-left",
+  image: "fa-image",
+  video: "fa-video",
+  audio: "fa-microphone",
+  document: "fa-file-lines",
+  album: "fa-images",
+  poll: "fa-chart-simple",
+  buttons: "fa-hand-pointer",
+  list: "fa-list-ul",
+};
+
+/** What each type will accept from the file picker. */
+const ACCEPTS = {
+  image: "image/*",
+  album: "image/*,video/*",
+  video: "video/*",
+  audio: "audio/*",
+  document: "*/*",
+};
+
+/**
+ * Attach a replacement file, or keep the one the message already has.
+ *
+ * The distinction is the whole reason this is not a bare file picker: the
+ * message's own file lives on the server, and picking nothing means "leave it
+ * alone" rather than "send this with no picture". Saying so is what stops an
+ * operator clearing the caption field's neighbour by accident.
+ *
+ * @param {object} props
+ * @param {string} props.messageType
+ * @param {File[]} props.files
+ * @param {(files: File[]) => void} props.onFilesChange
+ * @param {boolean} props.hasStoredMedia
+ */
+function EditMediaField({ messageType, files, onFilesChange, hasStoredMedia }) {
+  const { t } = useTranslation();
+  const multiple = messageType === "album";
+
+  return (
+    <div className="form-control">
+      <label htmlFor="edit-media" className="label py-1 text-sm">
+        <span>{t("queue.editMedia")}</span>
+      </label>
+      <input
+        autoComplete="off"
+        id="edit-media"
+        type="file"
+        multiple={multiple}
+        accept={ACCEPTS[messageType] ?? "*/*"}
+        className="file-input file-input-bordered w-full"
+        onChange={(event) =>
+          onFilesChange(Array.from(event.target.files ?? []))
+        }
+      />
+      <p className="mt-1 text-xs text-base-content/55">
+        {files.length > 0
+          ? t("queue.editMediaReplacing", { count: files.length })
+          : hasStoredMedia
+            ? t("queue.editMediaKeeping")
+            : t("queue.editMediaRequired")}
+      </p>
+      {files.length > 0 && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs mt-1 self-start gap-1"
+          onClick={() => onFilesChange([])}
+        >
+          <i className="fa-solid fa-arrow-rotate-left" />
+          {t("queue.editMediaUndo")}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * "Change something about this message before it goes" — the text and the
@@ -49,6 +133,10 @@ export default function JobEditDialog({
   onTextChange,
   interactive,
   onInteractiveChange,
+  messageType,
+  onMessageTypeChange,
+  files,
+  onFilesChange,
   schedule,
   onScheduleChange,
   previewPlatform,
@@ -56,7 +144,14 @@ export default function JobEditDialog({
   onSubmit,
 }) {
   const { t } = useTranslation();
-  const editable = Boolean(job?.revision?.canEdit);
+  const retypable = Boolean(job?.revision?.canRetype);
+  const allowedTypes = job?.revision?.allowedTypes ?? [];
+  // The shape the *edited* message will have, which is not necessarily the one
+  // it has now — picking "Poll" has to swap the text box for the builder
+  // before anything is saved.
+  const interactiveNow = INTERACTIVE_TYPES.includes(messageType);
+  const mediaNow = MEDIA_TYPES.includes(messageType);
+  const editable = Boolean(job?.revision?.canEdit) || retypable;
   const movable = isQueued(job);
 
   return (
@@ -74,10 +169,35 @@ export default function JobEditDialog({
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
           <div className="min-w-0 space-y-4">
+            {/* Nothing has been sent yet, so the message can become anything
+                this destination accepts — the list is the server's
+                (`revision.allowedTypes`), not a copy of the rules kept here.
+                A delivered message gets no strip at all: WhatsApp's edit
+                replaces body text on a phone, and there is no operation that
+                turns a delivered photo into a video. */}
+            {retypable && (
+              <div>
+                <span className="label py-1 text-sm">
+                  {t("queue.editType")}
+                </span>
+                <ScrollTabs
+                  ariaLabel={t("queue.editType")}
+                  size="sm"
+                  value={messageType}
+                  onChange={onMessageTypeChange}
+                  items={allowedTypes.map((value) => ({
+                    value,
+                    label: t(`messageType.${value}`, { defaultValue: value }),
+                    icon: TYPE_ICONS[value],
+                  }))}
+                />
+              </div>
+            )}
+
             {editable &&
-              (job?.revision?.editKind === "interactive" ? (
+              (interactiveNow ? (
                 <InteractiveBuilder
-                  type={job.type}
+                  type={messageType}
                   value={interactive ?? {}}
                   onChange={onInteractiveChange}
                 />
@@ -87,9 +207,20 @@ export default function JobEditDialog({
                   onChange={onTextChange}
                   rows={5}
                   platform="whatsapp"
-                  label={t("queue.editLabel")}
+                  label={
+                    mediaNow ? t("queue.editCaption") : t("queue.editLabel")
+                  }
                 />
               ))}
+
+            {editable && mediaNow && (
+              <EditMediaField
+                messageType={messageType}
+                files={files}
+                onFilesChange={onFilesChange}
+                hasStoredMedia={Boolean(job?.media_path || job?.mediaPath)}
+              />
+            )}
 
             {movable && (
               <div className="form-control">

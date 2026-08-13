@@ -78,8 +78,16 @@ router.post(
   dashboardController.handleRescheduleJob,
 );
 
-// PATCH /queue/:jobId - Rewrite a queued or already-delivered message
-router.patch("/queue/:jobId", requireAuth, dashboardController.handleEditJob);
+// PATCH /queue/:jobId - Rewrite a queued or already-delivered message.
+// Multipart like /compose, because a queued message can be retyped and the
+// new type may carry files. A JSON body still works — multer passes a request
+// with no multipart part straight through.
+router.patch(
+  "/queue/:jobId",
+  requireAuth,
+  handleUploadErrors(dashboardController.upload.array("media", 10)),
+  dashboardController.handleEditJob,
+);
 
 // DELETE /queue/:jobId/message - Recall a delivered message for everyone
 router.delete(
