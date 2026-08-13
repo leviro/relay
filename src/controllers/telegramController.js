@@ -15,6 +15,12 @@ import {
 } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
+import {
+  MALFORMED_INTERACTIVE,
+  parseInteractiveField,
+  replacedUploads,
+  uploadedFiles,
+} from "../lib/editRequest.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
 import {
@@ -451,9 +457,6 @@ export async function cancelMessage(req, res) {
 }
 
 /**
- * POST /api/telegram/messages/:jobId/reschedule
- */
-/**
  * PATCH /api/telegram/messages/:jobId — rewrite a queued Telegram message.
  *
  * The twin of `handleEditJob`, and multipart for the same reason: a queued
@@ -462,16 +465,14 @@ export async function cancelMessage(req, res) {
  * changed the caption" — multer reports an empty file list either way.
  */
 export async function editMessage(req, res) {
-  const uploaded = Array.isArray(req.files)
-    ? req.files
-    : req.file
-      ? [req.file]
-      : [];
+  // `.single("media")`, so at most one — Telegram has no album, the only type
+  // that takes more than one.
+  const uploaded = uploadedFiles(req);
   const media = createMediaClaim(uploaded);
   try {
     const { text, caption, type } = req.body || {};
-    const interactive = parseTelegramInteractive(req.body?.interactive);
-    if (interactive === MALFORMED_PAYLOAD) {
+    const interactive = parseInteractiveField(req.body?.interactive);
+    if (interactive === MALFORMED_INTERACTIVE) {
       return sendValidationError(res, [
         "Interactive payload is not valid JSON",
       ]);
@@ -491,6 +492,17 @@ export async function editMessage(req, res) {
     ) {
       return sendValidationError(res, ["New content is required"]);
     }
+    // Checked by type before the service sees them, so a non-string arrives as
+    // a sentence the operator can act on rather than as a Mongoose CastError.
+    for (const [name, value] of [
+      ["Text", text],
+      ["Caption", caption],
+      ["Type", type],
+    ]) {
+      if (value !== undefined && typeof value !== "string") {
+        return sendValidationError(res, [`${name} must be a string`]);
+      }
+    }
 
     const result = await editTelegramMessage(req.params.jobId, {
       text,
@@ -503,8 +515,8 @@ export async function editMessage(req, res) {
     // The file this edit replaced, deleted after the record is written — the
     // queue reads the record, so a delete that ran first would leave a job
     // pointing at a file that is gone if the write then failed.
-    if (mediaPaths !== undefined && result.previous?.mediaPath) {
-      cleanupFiles([result.previous.mediaPath]);
+    if (mediaPaths !== undefined) {
+      cleanupFiles(replacedUploads(result.previous?.mediaPath));
     }
     return sendSuccess(res, { mode: result.mode }, "Message updated");
   } catch (err) {
@@ -516,24 +528,9 @@ export async function editMessage(req, res) {
   }
 }
 
-/** A payload that was sent and could not be read. Never a valid value. */
-const MALFORMED_PAYLOAD = Symbol("malformed-telegram-interactive");
-
 /**
- * @param {unknown} value
- * @returns {object|null|typeof MALFORMED_PAYLOAD}
+ * POST /api/telegram/messages/:jobId/reschedule
  */
-function parseTelegramInteractive(value) {
-  if (!value) return null;
-  if (typeof value === "object") return value;
-  try {
-    const parsed = JSON.parse(String(value));
-    return parsed && typeof parsed === "object" ? parsed : MALFORMED_PAYLOAD;
-  } catch {
-    return MALFORMED_PAYLOAD;
-  }
-}
-
 export async function rescheduleMessage(req, res) {
   try {
     if (!req.body.scheduleAt) {

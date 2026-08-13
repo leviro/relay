@@ -24,6 +24,7 @@ import {
   normalizeInteractivePayload,
 } from "../lib/interactiveMessage.js";
 import { createLogger } from "../lib/logger.js";
+import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
 import { addTelegramJob, removeTelegramJob } from "../queues/telegramQueue.js";
 import { labelForChat } from "./telegramDirectory.js";
@@ -275,8 +276,8 @@ export const EDITABLE_TELEGRAM = [
  * **Queued only, and that is not a simplification.** The Bot API can edit a
  * delivered message, but this app has never stored the `message_id` the send
  * returned, so there is nothing to address; MTProto is the same. Once it has
- * gone it is gone, which is what `toTelegramJobDto`'s `canEdit: false` has
- * always said.
+ * gone it is gone, which is what the DTO reports as `editBlockedReason:
+ * "type"` — permanent, rather than a window that has closed.
  *
  * The WhatsApp twin is `editJobMessage` and the two deliberately do not share
  * an implementation: they read different collections, feed different queues,
@@ -334,6 +335,16 @@ export async function editTelegramMessage(
       nextType,
       interactive ?? (record.type === nextType ? record.interactive : null),
     );
+    // The Telegram-specific check the compose path applies to every payload
+    // bound for this platform, and which the WhatsApp normalizer above cannot
+    // make: one `reply_markup` per message, so quick replies and call-to-action
+    // buttons cannot be combined. Without it the edit is accepted, the job
+    // burns all five retries at the scheduled time, and the failure arrives
+    // with nobody watching.
+    // Note the shape: `{ok, reason}`, not a string. Testing the return value
+    // for truthiness refuses every payload with "[object Object]".
+    const verdict = checkTelegramInteractive(nextType, update.interactive);
+    if (!verdict.ok) throw new Error(verdict.reason);
     update.text = interactivePreviewText(nextType, update.interactive);
     update.caption = null;
   } else {
@@ -347,22 +358,56 @@ export async function editTelegramMessage(
   }
   if (mediaPaths !== undefined || retyping) {
     update.mediaPath = nextMedia[0] ?? null;
+    // The gallery ids described the file being replaced, so they no longer
+    // describe anything — the same reason the WhatsApp path clears them.
+    if (mediaPaths !== undefined) update.galleryItemIds = [];
   }
 
-  // MongoDB first, then the queue — the other order can leave a queued job
-  // carrying content the record no longer has, which is the version the
-  // recipient would actually receive.
+  /**
+   * The queue first, then MongoDB, then the queue again — which is the
+   * opposite of the WhatsApp path and deliberately so.
+   *
+   * `removeTelegramJob` **refuses** while the job is active, and that refusal
+   * has to happen before anything is written: with the record rewritten first,
+   * a message the worker had just picked up would be sent with the old content
+   * while the dashboard showed the new, and the controller's cleanup would
+   * then delete the file the record now points at. Removing first means a
+   * refusal changes nothing at all.
+   */
+  await removeTelegramJob(jobId);
+
   const updated = await TelegramMessage.findOneAndUpdate(
     { jobId, status: { $in: EDITABLE_TELEGRAM } },
     { $set: update },
     { returnDocument: "after" },
   ).lean();
   if (!updated) {
+    // The row moved out from under us between the two calls. Put back what was
+    // there, so removing the job has not silently unscheduled the message.
+    await addTelegramJob(record).catch(() => {});
     throw new Error("The message started sending before it could be edited");
   }
 
-  await removeTelegramJob(jobId);
-  await addTelegramJob(updated);
+  try {
+    await addTelegramJob(updated);
+  } catch (error) {
+    // The record is edited and nothing will ever run it. Nothing recovers this
+    // on its own — `reconcileBullMessageJobs` walks `MessageQueue` only — so
+    // it is marked failed rather than left looking scheduled forever, which is
+    // exactly what `addTelegramMessage` does with the same failure.
+    await TelegramMessage.updateOne(
+      { jobId },
+      {
+        $set: {
+          status: TelegramJobStatus.FAILED,
+          lastError: `Queue handoff failed: ${error.message}`,
+          processedAt: new Date(),
+        },
+      },
+    );
+    throw error;
+  }
+
   logger.info({ jobId }, "Queued Telegram message rewritten before sending");
   return { mode: "queued", job: updated, previous: record };
 }

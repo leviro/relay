@@ -10,7 +10,10 @@ import {
   allowedTypesFor,
   INTERACTIVE_TYPES as INTERACTIVE_JOB_TYPES,
 } from "../lib/editableTypes.js";
-import { revisionCapabilities } from "../lib/revisionWindows.js";
+import {
+  EDITABLE_QUEUED,
+  revisionCapabilities,
+} from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
 /** Fields a queue row needs to render. */
@@ -87,15 +90,6 @@ export const JOB_SUMMARY_PROJECTION = projection(JOB_SUMMARY_FIELDS);
  * @param {object} doc the lean document
  * @param {"whatsapp"|"telegram"} platform
  */
-/**
- * Telegram statuses whose content can still be rewritten.
- *
- * Spelled out rather than imported from `services/telegramMessages.js`: the
- * DTO layer must not reach into a service that opens BullMQ queues at import
- * time, which is the same rule `revisionWindows.js` exists to keep.
- */
-const TELEGRAM_EDITABLE = ["pending", "scheduled"];
-
 function withRetype(capabilities, doc, platform) {
   return {
     ...capabilities,
@@ -239,6 +233,11 @@ export function toTelegramJobDto(doc) {
     media_url: null,
     galleryItemIds: doc.galleryItemIds ?? [],
     gallery_item_ids: doc.galleryItemIds ?? [],
+    // The normalized poll / buttons / list payload, so the edit dialog can
+    // reopen the builder on what was actually queued. Omitting it while
+    // reporting `editKind: "interactive"` gives the operator a blank builder
+    // and a Save that refuses — on a message they only wanted to reschedule.
+    interactive: doc.interactive ?? null,
     scheduleAt,
     schedule_at: scheduleAt,
     attempts: num(doc.attempts),
@@ -276,12 +275,16 @@ export function toTelegramJobDto(doc) {
     // with a different token.
     revision: withRetype(
       {
-        canEdit: TELEGRAM_EDITABLE.includes(doc.status),
+        canEdit: EDITABLE_QUEUED.includes(doc.status),
         canRevoke: false,
-        queued: TELEGRAM_EDITABLE.includes(doc.status),
+        queued: EDITABLE_QUEUED.includes(doc.status),
         editKind: INTERACTIVE_JOB_TYPES.includes(doc.type)
           ? "interactive"
           : "text",
+        // Why a delivered row offers nothing, so the menu can say so rather
+        // than silently omitting the action. "type" rather than "window":
+        // this never becomes possible, however recently it was sent.
+        editBlockedReason: EDITABLE_QUEUED.includes(doc.status) ? null : "type",
       },
       doc,
       "telegram",

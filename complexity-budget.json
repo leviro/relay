@@ -104,20 +104,20 @@
     "branches": 77
   },
   "src/controllers/dashboardController.js": {
-    "lines": 1104,
-    "branches": 171
+    "lines": 1080,
+    "branches": 159
   },
   "src/controllers/telegramController.js": {
     "lines": 547,
-    "branches": 84
+    "branches": 79
   },
   "src/controllers/templatesMgController.js": {
     "lines": 357,
     "branches": 47
   },
   "src/dto/job.js": {
-    "lines": 323,
-    "branches": 63
+    "lines": 327,
+    "branches": 65
   },
   "src/services/backups.js": {
     "lines": 422,
@@ -136,8 +136,8 @@
     "branches": 110
   },
   "src/services/telegramMessages.js": {
-    "lines": 334,
-    "branches": 56
+    "lines": 353,
+    "branches": 60
   },
   "src/services/telegramUserClient.js": {
     "lines": 437,

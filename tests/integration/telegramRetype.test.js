@@ -32,6 +32,15 @@ let agent;
 let send;
 let redis;
 let redisConnection;
+/**
+ * Imported inside `beforeAll`, not at the top of the file.
+ *
+ * `src/queues/telegramQueue.js` builds its `Queue` at import time, so a static
+ * import binds it to whatever `REDIS_PORT` said before this suite set one —
+ * which is a different server, and every call then fails with "Connection is
+ * closed".
+ */
+let queues;
 
 beforeAll(async () => {
   redis = await startRedis();
@@ -39,27 +48,38 @@ beforeAll(async () => {
   process.env.REDIS_PORT = String(redis.port);
   ({ redisConnection } = await import("../../src/config/redis.js"));
   await redisConnection.connect();
+  queues = await import("../../src/queues/telegramQueue.js");
   http = await startHttpApp();
 }, 120_000);
 
 afterAll(async () => {
   await http?.stop();
+  await queues?.closeTelegramQueue?.().catch(() => {});
   await redisConnection?.quit().catch(() => {});
   await redis?.stop();
 });
 
 beforeEach(async () => {
   await clearCollections();
+  await queues.telegramQueue.obliterate({ force: true });
   await clearMediaDirs();
   agent = http.newAgent();
   await login(agent, await createAdmin());
   send = await browser(agent);
 });
 
-/** A queued Telegram message, written straight to the collection. */
+/**
+ * A queued Telegram message — **on the queue as well as in the collection**.
+ *
+ * Writing only the document would make every assertion below pass against a
+ * broken implementation: the point of the feature is that the BullMQ job is
+ * replaced so the *new* content is what gets sent, and a record-only fixture
+ * cannot see that. `addTelegramJob` also gives `removeTelegramJob` something
+ * real to remove, which is the path that refuses while a job is active.
+ */
 async function queueTelegram(overrides = {}) {
   const jobId = overrides.jobId || `tg-${Math.random().toString(36).slice(2)}`;
-  await TelegramMessage.create({
+  const doc = await TelegramMessage.create({
     jobId,
     chatId: "-1001234567890",
     identity: "bot",
@@ -70,7 +90,14 @@ async function queueTelegram(overrides = {}) {
     ...overrides,
     ...{ jobId },
   });
+  await queues.addTelegramJob(doc.toObject());
   return jobId;
+}
+
+/** What the worker would actually pick up for this message. */
+async function queuedJobData(jobId) {
+  const job = await queues.telegramQueue.getJob(String(jobId));
+  return job?.data ?? null;
 }
 
 const patch = (jobId) => send("patch", `/api/telegram/messages/${jobId}`);
@@ -278,5 +305,130 @@ describe("what the row tells the dialog", () => {
     const { revision } = response.body.data.job;
     expect(revision.canRetype).toBe(false);
     expect(revision.allowedTypes).toEqual([]);
+  });
+});
+
+/**
+ * The half a record-only fixture cannot see.
+ *
+ * Rewriting the MongoDB document is not the feature — replacing the BullMQ
+ * job is, because that is what the worker reads at the scheduled time. A test
+ * that asserts only the document passes against an implementation that forgets
+ * to re-queue, or re-queues the old content, and the operator finds out when
+ * the recipient gets the message they thought they had corrected.
+ */
+describe("what the worker will actually send", () => {
+  it("carries the rewritten text", async () => {
+    const jobId = await queueTelegram({ text: "before" });
+
+    await patch(jobId)
+      .send({ text: "after" })
+      .set("Content-Type", "application/json");
+
+    expect((await queuedJobData(jobId)).text).toBe("after");
+  });
+
+  it("carries the new type, the caption and the file", async () => {
+    const jobId = await queueTelegram({ text: "the announcement" });
+
+    await patch(jobId)
+      .field("type", "image")
+      .attach("media", pngBytes(), "photo.png");
+
+    const data = await queuedJobData(jobId);
+    expect(data.type).toBe("image");
+    expect(data.caption).toBe("the announcement");
+    expect(data.text).toBeNull();
+    expect(data.mediaPath).toBeTruthy();
+  });
+
+  it("carries the poll payload, not just its rendering", async () => {
+    const jobId = await queueTelegram();
+
+    await patch(jobId)
+      .send({
+        type: "poll",
+        interactive: { name: "Which day?", options: ["Mon", "Tue"] },
+      })
+      .set("Content-Type", "application/json");
+
+    const data = await queuedJobData(jobId);
+    expect(data.type).toBe("poll");
+    expect(data.interactive.options).toEqual(["Mon", "Tue"]);
+  });
+
+  it("leaves no job behind when the edit is refused", async () => {
+    // The refusal happens before anything is written, so the original job is
+    // still there and still carries the original content.
+    const jobId = await queueTelegram({
+      identity: "personal",
+      text: "keep me",
+    });
+
+    await patch(jobId)
+      .send({
+        type: "poll",
+        interactive: { name: "Which day?", options: ["Mon", "Tue"] },
+      })
+      .set("Content-Type", "application/json");
+
+    const data = await queuedJobData(jobId);
+    expect(data.type).toBe("text");
+    expect(data.text).toBe("keep me");
+  });
+});
+
+describe("payloads Telegram itself refuses", () => {
+  it("will not accept quick replies mixed with a link button", async () => {
+    // One `reply_markup` per message, so the two cannot be combined. The
+    // WhatsApp normalizer accepts the mix, which is why the Telegram-specific
+    // check has to run too — otherwise the job is queued, burns its five
+    // retries at the scheduled time, and fails with nobody watching.
+    const jobId = await queueTelegram();
+
+    const response = await patch(jobId)
+      .send({
+        type: "buttons",
+        interactive: {
+          buttons: [
+            { type: "reply", text: "Yes" },
+            { type: "url", text: "Site", url: "https://example.com" },
+          ],
+        },
+      })
+      .set("Content-Type", "application/json");
+
+    expect(response.status).toBe(400);
+    const stored = await TelegramMessage.findOne({ jobId }).lean();
+    expect(stored.type).toBe("text");
+  });
+});
+
+describe("what the row tells a delivered message's menu", () => {
+  it("gives a reason rather than silently omitting Edit", async () => {
+    const jobId = await queueTelegram({ status: "completed" });
+
+    const response = await send("get", `/api/queue/${jobId}`);
+
+    // "type", not "window": this never becomes possible, however recently it
+    // was sent, because the message id an edit would address was never stored.
+    expect(response.body.data.job.revision.editBlockedReason).toBe("type");
+  });
+
+  it("carries the interactive payload so the builder is not blank", async () => {
+    // Reporting `editKind: "interactive"` without the payload gave the
+    // operator an empty builder and a Save that refused — on a message they
+    // may only have wanted to reschedule.
+    const jobId = await queueTelegram({
+      type: "poll",
+      text: "Which day?",
+      interactive: { name: "Which day?", options: ["Mon", "Tue"] },
+    });
+
+    const response = await send("get", `/api/queue/${jobId}`);
+
+    const job = response.body.data.job;
+    expect(job.revision.editKind).toBe("interactive");
+    expect(job.interactive.options).toEqual(["Mon", "Tue"]);
   });
 });
