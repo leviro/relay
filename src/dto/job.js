@@ -6,7 +6,10 @@
  * `messageKey` — the UI only needs to know whether one exists — or `__v`.
  */
 
-import { allowedTypesFor } from "../lib/editableTypes.js";
+import {
+  allowedTypesFor,
+  INTERACTIVE_TYPES as INTERACTIVE_JOB_TYPES,
+} from "../lib/editableTypes.js";
 import { revisionCapabilities } from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
 
@@ -84,6 +87,15 @@ export const JOB_SUMMARY_PROJECTION = projection(JOB_SUMMARY_FIELDS);
  * @param {object} doc the lean document
  * @param {"whatsapp"|"telegram"} platform
  */
+/**
+ * Telegram statuses whose content can still be rewritten.
+ *
+ * Spelled out rather than imported from `services/telegramMessages.js`: the
+ * DTO layer must not reach into a service that opens BullMQ queues at import
+ * time, which is the same rule `revisionWindows.js` exists to keep.
+ */
+const TELEGRAM_EDITABLE = ["pending", "scheduled"];
+
 function withRetype(capabilities, doc, platform) {
   return {
     ...capabilities,
@@ -251,26 +263,29 @@ export function toTelegramJobDto(doc) {
     edited_at: null,
     revokedAt: null,
     revoked_at: null,
-    // Telegram's Bot API can edit and delete too, but this app never stored the
-    // returned message id, so there is nothing to address. Reported as "no
-    // actions" rather than omitted, so `JobRow` needs no platform branch.
+    // A **queued** Telegram message can be rewritten and retyped, through
+    // `PATCH /api/telegram/messages/:jobId` — nothing has been sent, so the
+    // record is rewritten and the BullMQ job replaced, exactly as the WhatsApp
+    // path does.
     //
-    // `canRetype` is false for the same reason, and deliberately not wired to
-    // `allowedTypesFor(doc, "telegram")` even though that answer exists and is
-    // tested: `editJobMessage` reads `MessageQueue`, so a retype aimed at a
-    // Telegram row would answer "Job not found". Offering the strip would be
-    // offering an action the endpoint cannot perform. The Telegram half of
-    // `editableTypes.js` is what a Telegram edit endpoint will need on the day
-    // it exists, and until then the restriction is honoured by the action not
-    // being offered at all.
-    revision: {
-      canEdit: false,
-      canRevoke: false,
-      queued: false,
-      editKind: null,
-      canRetype: false,
-      allowedTypes: [],
-    },
+    // A delivered one cannot, and that is not a gap this app can close: the
+    // Bot API has an edit call, but the `message_id` it needs was never stored,
+    // so there is nothing to address. `canRevoke` is false for the same reason.
+    // Which types are on offer depends on the identity — the personal account
+    // has no voice notes and no keyboards, because MTProto is not the Bot API
+    // with a different token.
+    revision: withRetype(
+      {
+        canEdit: TELEGRAM_EDITABLE.includes(doc.status),
+        canRevoke: false,
+        queued: TELEGRAM_EDITABLE.includes(doc.status),
+        editKind: INTERACTIVE_JOB_TYPES.includes(doc.type)
+          ? "interactive"
+          : "text",
+      },
+      doc,
+      "telegram",
+    ),
     statusDeleted: false,
     status_deleted: false,
     statusDeletedAt: null,

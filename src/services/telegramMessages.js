@@ -13,13 +13,47 @@ import {
 } from "../dto/index.js";
 import { config } from "../lib/config.js";
 import { optionalDate, requireDate } from "../lib/dates.js";
+import {
+  contentGap,
+  INTERACTIVE_TYPES,
+  typeRefusal,
+} from "../lib/editableTypes.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
+import {
+  interactivePreviewText,
+  normalizeInteractivePayload,
+} from "../lib/interactiveMessage.js";
 import { createLogger } from "../lib/logger.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
 import { addTelegramJob, removeTelegramJob } from "../queues/telegramQueue.js";
 import { labelForChat } from "./telegramDirectory.js";
 
 const logger = createLogger("telegram-messages");
+
+/**
+ * How each rule is worded when Telegram refuses a retype.
+ *
+ * `editableTypes.js` answers with a key rather than a sentence so the DTO can
+ * hand the same verdict to the client's catalogue; this is the API's wording.
+ * The WhatsApp keys cannot arrive here — a Telegram destination is never a
+ * channel or a status update — so only the reachable ones are spelled out.
+ */
+const TELEGRAM_TYPE_REFUSALS = {
+  telegram: (type) => `Telegram cannot send a ${type} message`,
+  telegramPersonal: (type) =>
+    `The Telegram personal account cannot send a ${type} message — send it from the bot`,
+  unknown: (type) => `${type} is not a message type this app can send`,
+  channel: (type) => `That chat cannot carry a ${type} message`,
+  status: (type) => `That chat cannot carry a ${type} message`,
+};
+
+/** Which half of the content the request left out. */
+const TELEGRAM_CONTENT_GAPS = {
+  text: () => "Replacement text is required",
+  media: (type) => `A ${type} message needs a file`,
+  album: () => "Telegram cannot send an album",
+  interactive: (type) => `A ${type} needs its own editor, not a text box`,
+};
 
 export const TelegramJobStatus = {
   PENDING: "pending",
@@ -227,6 +261,110 @@ export async function rescheduleTelegramMessage(jobId, newScheduleAt) {
     },
   );
   return toTelegramMessageDto(updated);
+}
+
+/** The statuses whose content can still be rewritten before it is sent. */
+export const EDITABLE_TELEGRAM = [
+  TelegramJobStatus.PENDING,
+  TelegramJobStatus.SCHEDULED,
+];
+
+/**
+ * Rewrite a queued Telegram message — its words, its files, and its type.
+ *
+ * **Queued only, and that is not a simplification.** The Bot API can edit a
+ * delivered message, but this app has never stored the `message_id` the send
+ * returned, so there is nothing to address; MTProto is the same. Once it has
+ * gone it is gone, which is what `toTelegramJobDto`'s `canEdit: false` has
+ * always said.
+ *
+ * The WhatsApp twin is `editJobMessage` and the two deliberately do not share
+ * an implementation: they read different collections, feed different queues,
+ * and refuse different types. What they *do* share is `editableTypes.js`, so
+ * the one thing that must not drift — which types a destination accepts —
+ * has a single answer.
+ *
+ * @param {string} jobId
+ * @param {{text?: string, caption?: string, interactive?: object,
+ *   type?: string, mediaPaths?: string[]}} [content]
+ * @returns {Promise<{mode: "queued", job: object, previous: object}>}
+ */
+export async function editTelegramMessage(
+  jobId,
+  { text, caption, interactive, type, mediaPaths } = {},
+) {
+  const record = await TelegramMessage.findOne({ jobId }).lean();
+  if (!record) throw new Error("Message not found");
+  if (!EDITABLE_TELEGRAM.includes(record.status)) {
+    throw new Error(`Cannot edit a ${record.status} message`);
+  }
+
+  const nextType = type ?? record.type ?? "text";
+  const retyping = nextType !== record.type;
+
+  // The identity is the whole reason this cannot reuse the WhatsApp rules: the
+  // personal account has no voice notes and no keyboards, because MTProto is
+  // not the Bot API with a different token.
+  const refusal = typeRefusal(nextType, {
+    platform: "telegram",
+    identity: record.identity || "bot",
+  });
+  if (refusal) throw new Error(TELEGRAM_TYPE_REFUSALS[refusal](nextType));
+
+  const wantsInteractive = INTERACTIVE_TYPES.includes(nextType);
+  const nextMedia = mediaPaths ?? (record.mediaPath ? [record.mediaPath] : []);
+  const body = wantsInteractive
+    ? undefined
+    : ((nextType === "text" ? text : caption) ??
+      (record.type === "text" ? record.text : record.caption) ??
+      "");
+
+  const gap = contentGap(nextType, {
+    text: body,
+    mediaPaths: nextMedia,
+    interactive: wantsInteractive
+      ? (interactive ?? (record.type === nextType ? record.interactive : null))
+      : undefined,
+  });
+  if (gap) throw new Error(TELEGRAM_CONTENT_GAPS[gap](nextType));
+
+  const update = { type: nextType };
+  if (wantsInteractive) {
+    update.interactive = normalizeInteractivePayload(
+      nextType,
+      interactive ?? (record.type === nextType ? record.interactive : null),
+    );
+    update.text = interactivePreviewText(nextType, update.interactive);
+    update.caption = null;
+  } else {
+    update.interactive = null;
+    // The body goes in whichever field the new shape reads, and null in the
+    // other — the same rule as the WhatsApp path, and for the same reason: a
+    // poll's `text` is a rendering of its question, and left behind it is sent
+    // as the caption of whatever the message became.
+    update.text = nextType === "text" ? body : null;
+    update.caption = nextType === "text" ? null : body;
+  }
+  if (mediaPaths !== undefined || retyping) {
+    update.mediaPath = nextMedia[0] ?? null;
+  }
+
+  // MongoDB first, then the queue — the other order can leave a queued job
+  // carrying content the record no longer has, which is the version the
+  // recipient would actually receive.
+  const updated = await TelegramMessage.findOneAndUpdate(
+    { jobId, status: { $in: EDITABLE_TELEGRAM } },
+    { $set: update },
+    { returnDocument: "after" },
+  ).lean();
+  if (!updated) {
+    throw new Error("The message started sending before it could be edited");
+  }
+
+  await removeTelegramJob(jobId);
+  await addTelegramJob(updated);
+  logger.info({ jobId }, "Queued Telegram message rewritten before sending");
+  return { mode: "queued", job: updated, previous: record };
 }
 
 /**

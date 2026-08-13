@@ -40,6 +40,8 @@ import {
   upsertLinks,
   whatsappTargetsFor,
 } from "../services/channelLinks.js";
+import { isTrue } from "../services/compose/composePlan.js";
+import { createMediaClaim } from "../services/compose/mediaClaim.js";
 import { tokenHintOf, verifyToken } from "../services/telegramApi.js";
 import {
   addChatManually,
@@ -49,6 +51,7 @@ import {
 import {
   addTelegramMessage,
   cancelTelegramMessage,
+  editTelegramMessage,
   getTelegramStats,
   listTelegramMessages,
   rescheduleTelegramMessage,
@@ -450,6 +453,87 @@ export async function cancelMessage(req, res) {
 /**
  * POST /api/telegram/messages/:jobId/reschedule
  */
+/**
+ * PATCH /api/telegram/messages/:jobId — rewrite a queued Telegram message.
+ *
+ * The twin of `handleEditJob`, and multipart for the same reason: a queued
+ * message can be retyped, and the new type may carry a file. The `replaceMedia`
+ * field is what distinguishes "here are the new attachments" from "I only
+ * changed the caption" — multer reports an empty file list either way.
+ */
+export async function editMessage(req, res) {
+  const uploaded = Array.isArray(req.files)
+    ? req.files
+    : req.file
+      ? [req.file]
+      : [];
+  const media = createMediaClaim(uploaded);
+  try {
+    const { text, caption, type } = req.body || {};
+    const interactive = parseTelegramInteractive(req.body?.interactive);
+    if (interactive === MALFORMED_PAYLOAD) {
+      return sendValidationError(res, [
+        "Interactive payload is not valid JSON",
+      ]);
+    }
+
+    const replacing = isTrue(req.body?.replaceMedia) || uploaded.length > 0;
+    const mediaPaths = replacing
+      ? uploaded.map((file) => file.path)
+      : undefined;
+
+    if (
+      text === undefined &&
+      caption === undefined &&
+      !interactive &&
+      !type &&
+      mediaPaths === undefined
+    ) {
+      return sendValidationError(res, ["New content is required"]);
+    }
+
+    const result = await editTelegramMessage(req.params.jobId, {
+      text,
+      caption,
+      interactive,
+      type,
+      mediaPaths,
+    });
+    media.claim();
+    // The file this edit replaced, deleted after the record is written — the
+    // queue reads the record, so a delete that ran first would leave a job
+    // pointing at a file that is gone if the write then failed.
+    if (mediaPaths !== undefined && result.previous?.mediaPath) {
+      cleanupFiles([result.previous.mediaPath]);
+    }
+    return sendSuccess(res, { mode: result.mode }, "Message updated");
+  } catch (err) {
+    return sendError(res, err.message, 400);
+  } finally {
+    // Anything the edit did not take is deleted, which is every refusal above:
+    // the bytes were on disk before the first rule ran.
+    media.release();
+  }
+}
+
+/** A payload that was sent and could not be read. Never a valid value. */
+const MALFORMED_PAYLOAD = Symbol("malformed-telegram-interactive");
+
+/**
+ * @param {unknown} value
+ * @returns {object|null|typeof MALFORMED_PAYLOAD}
+ */
+function parseTelegramInteractive(value) {
+  if (!value) return null;
+  if (typeof value === "object") return value;
+  try {
+    const parsed = JSON.parse(String(value));
+    return parsed && typeof parsed === "object" ? parsed : MALFORMED_PAYLOAD;
+  } catch {
+    return MALFORMED_PAYLOAD;
+  }
+}
+
 export async function rescheduleMessage(req, res) {
   try {
     if (!req.body.scheduleAt) {

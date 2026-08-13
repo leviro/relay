@@ -4,8 +4,8 @@
     "branches": 40
   },
   "client/src/components/JobActions.jsx": {
-    "lines": 465,
-    "branches": 91
+    "lines": 468,
+    "branches": 92
   },
   "client/src/components/TelegramConnection.jsx": {
     "lines": 405,
@@ -108,16 +108,16 @@
     "branches": 171
   },
   "src/controllers/telegramController.js": {
-    "lines": 487,
-    "branches": 65
+    "lines": 547,
+    "branches": 84
   },
   "src/controllers/templatesMgController.js": {
     "lines": 357,
     "branches": 47
   },
   "src/dto/job.js": {
-    "lines": 315,
-    "branches": 62
+    "lines": 323,
+    "branches": 63
   },
   "src/services/backups.js": {
     "lines": 422,
@@ -134,6 +134,10 @@
   "src/services/queue.js": {
     "lines": 693,
     "branches": 110
+  },
+  "src/services/telegramMessages.js": {
+    "lines": 334,
+    "branches": 56
   },
   "src/services/telegramUserClient.js": {
     "lines": 437,

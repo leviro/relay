@@ -308,7 +308,13 @@ export function useJobActions({ reload, onError }) {
     const steps = [];
     if (editable) {
       steps.push({
-        path: `/queue/${job.job_id}`,
+        // Each platform edits its own collection: `/queue` reads
+        // `MessageQueue` and would answer "Job not found" for a Telegram row.
+        // Same split as the reschedule step below.
+        path:
+          job.platform === "telegram"
+            ? `/telegram/messages/${job.job_id}`
+            : `/queue/${job.job_id}`,
         options: buildEditRequest({
           retyping,
           nextType,
