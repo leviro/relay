@@ -51,6 +51,49 @@ WORKER_MODE=separate
 
 There is normally no need to change those values in `compose.yaml`.
 
+### Upgrading from a WA Scheduler installation
+
+The database was renamed from `wa-scheduler` to `leviro-relay` with the
+product. **Nothing migrates it automatically, and nothing deletes the old
+one** — after the upgrade the application simply looks at a database that
+does not exist yet and starts empty, while the previous data sits untouched
+under its old name.
+
+That is deliberate: a rename that silently moved or dropped a database would
+be the one operation in this upgrade you could not undo.
+
+If the old database holds anything worth keeping, copy it across once before
+starting the new version:
+
+```bash
+# Inside the running MongoDB container, or against your own server.
+mongodump   --db wa-scheduler --archive=/tmp/relay.archive
+mongorestore --archive=/tmp/relay.archive \
+             --nsFrom 'wa-scheduler.*' --nsTo 'leviro-relay.*'
+```
+
+Verify the copy before removing anything:
+
+```bash
+mongosh --quiet --eval 'db.getSiblingDB("leviro-relay").getCollectionNames()'
+```
+
+Then drop the old database by hand, when you are satisfied:
+
+```bash
+mongosh --quiet --eval 'db.getSiblingDB("wa-scheduler").dropDatabase()'
+```
+
+Two things are **not** carried over by this, and neither needs to be:
+
+- **Every session is signed out once.** The JWT issuer changed with the
+  product name and is verified, not merely signed, so tokens minted by the
+  old version are rejected. Sign in again; nothing else is affected.
+- **Redis is not migrated.** It holds queue state, not records. Any job still
+  queued at the moment of the upgrade is re-armed from MongoDB by
+  `reconcileBullMessageJobs` and `resyncAllSchedules()` on worker start-up,
+  which is the same path a lost Redis already takes.
+
 ### Start and verify
 
 ```bash
