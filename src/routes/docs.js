@@ -23,10 +23,7 @@ const router = Router();
 
 const DOCS_DIR = path.join(process.cwd(), "docs");
 const API_DOC = path.join(DOCS_DIR, "API.md");
-const POSTMAN = path.join(
-  DOCS_DIR,
-  "Leviro_Relay_API.postman_collection.json",
-);
+const POSTMAN = path.join(DOCS_DIR, "Leviro_Relay_API.postman_collection.json");
 
 let cachedPage = null;
 

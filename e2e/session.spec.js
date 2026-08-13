@@ -79,7 +79,7 @@ test.describe("the signed-in session", () => {
     // The half that matters: the server refuses the cookie the browser still
     // has, rather than the client merely declining to use it.
     const response = await page.request.get("/api/auth/me", {
-      headers: { "X-Requested-With": "wa-scheduler-spa" },
+      headers: { "X-Requested-With": "leviro-relay-spa" },
     });
     expect(response.status()).toBe(401);
   });

@@ -49,13 +49,13 @@ describe("error responses in production", () => {
     sendError(
       res,
       new Error(
-        'E11000 duplicate key error collection: wa-scheduler.templates index: name_1 dup key: { name: "x" }',
+        'E11000 duplicate key error collection: leviro-relay.templates index: name_1 dup key: { name: "x" }',
       ),
       500,
     );
     expect(res.statusCode).toBe(409);
     expect(res.body.error).toBe("That already exists");
-    expect(JSON.stringify(res.body)).not.toContain("wa-scheduler.templates");
+    expect(JSON.stringify(res.body)).not.toContain("leviro-relay.templates");
   });
 
   test("a cast error becomes a 400 without naming the model", () => {

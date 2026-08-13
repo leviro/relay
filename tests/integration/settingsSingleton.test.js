@@ -173,15 +173,15 @@ describe("the other singletons", () => {
     const { getTelegramAccount, updateTelegramAccount } = await import(
       "../../src/models/TelegramAccount.js"
     );
-    await updateTelegramAccount({ botUsername: "wa_scheduler_bot" });
+    await updateTelegramAccount({ botUsername: "leviro_relay_bot" });
 
     const [first, second] = await Promise.all([
       getTelegramAccount(),
       getTelegramAccount(),
     ]);
 
-    expect(first.botUsername).toBe("wa_scheduler_bot");
-    expect(second.botUsername).toBe("wa_scheduler_bot");
+    expect(first.botUsername).toBe("leviro_relay_bot");
+    expect(second.botUsername).toBe("leviro_relay_bot");
     expect(await TelegramAccount.countDocuments()).toBe(1);
   });
 });

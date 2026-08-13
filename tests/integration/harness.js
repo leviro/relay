@@ -96,7 +96,7 @@ export async function startRedis() {
  */
 export async function startMongo() {
   const server = await MongoMemoryServer.create();
-  const uri = server.getUri("wa-scheduler-test");
+  const uri = server.getUri("leviro-relay-test");
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10_000 });
 
   return {

@@ -168,7 +168,7 @@ async function networkFirstNavigation(request) {
     return (
       (await caches.match(APP_SHELL)) ||
       new Response(
-        "WA Scheduler is offline. Reconnect once to prepare the application shell.",
+        "Leviro Relay is offline. Reconnect once to prepare the application shell.",
         {
           status: 503,
           headers: { "Content-Type": "text/plain; charset=utf-8" },
@@ -311,7 +311,7 @@ self.addEventListener("fetch", (event) => {
  * notification — a browser default would otherwise show the origin.
  */
 const NOTIFICATION_ICON = "/images/pwa-icon-192.png";
-const APP_NAME = "WA Scheduler";
+const APP_NAME = "Leviro Relay";
 
 self.addEventListener("push", (event) => {
   if (!event.data) return;

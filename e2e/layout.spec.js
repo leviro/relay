@@ -132,7 +132,7 @@ for (const { label, width } of WIDTHS) {
           // would measure a layout that was built for the other direction.
           await page.addInitScript(
             (value) =>
-              window.localStorage.setItem("wa-scheduler-locale", value),
+              window.localStorage.setItem("leviro-relay-locale", value),
             locale,
           );
           await page.goto(route);

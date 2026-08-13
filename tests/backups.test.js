@@ -333,7 +333,7 @@ describe("S3 request signing", () => {
 
     const result = await uploadObject({
       credentials,
-      key: "wa-scheduler/2026/08/backup.tar.gz",
+      key: "leviro-relay/2026/08/backup.tar.gz",
       filePath,
       sizeBytes: 7,
       checksum,
@@ -344,7 +344,7 @@ describe("S3 request signing", () => {
     // Path-style addressing: every S3-compatible service supports it, while
     // virtual-host style needs per-provider DNS assumptions.
     expect(url.origin).toBe("https://s3.eu-central-1.amazonaws.com");
-    expect(url.pathname).toBe("/my-backups/wa-scheduler/2026/08/backup.tar.gz");
+    expect(url.pathname).toBe("/my-backups/leviro-relay/2026/08/backup.tar.gz");
     expect(options.method).toBe("PUT");
     // Never UNSIGNED-PAYLOAD: a truncated upload has to fail the signature
     // check rather than land as a corrupt backup.
@@ -352,7 +352,7 @@ describe("S3 request signing", () => {
     expect(options.headers.Authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/\d{8}\/eu-central-1\/s3\/aws4_request, SignedHeaders=[a-z0-9;-]+, Signature=[0-9a-f]{64}$/,
     );
-    expect(result.key).toBe("wa-scheduler/2026/08/backup.tar.gz");
+    expect(result.key).toBe("leviro-relay/2026/08/backup.tar.gz");
   });
 
   test("every signed header is listed, in order", async () => {
