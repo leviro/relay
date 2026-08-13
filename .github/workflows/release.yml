@@ -147,7 +147,7 @@ jobs:
 
       - name: Build the image, once
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           # Loaded into the local daemon, not pushed. Everything below runs
