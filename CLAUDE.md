@@ -971,7 +971,7 @@ OS share sheet. The share arrives as a **cross-origin multipart POST** at
   itself — `request.method === "POST"` is checked *before* the
   `if (request.method !== "GET") return` bail-out, or the handler never runs —
   parks the payload in a Cache Storage bucket of its own
-  (`wa-scheduler-share-<id>`, records `/__share/meta` and `/__share/file/<i>`)
+  (`leviro-relay-share-<id>`, records `/__share/meta` and `/__share/file/<i>`)
   and answers `303` to `/share?id=<id>`. Only the id travels in the URL; a
   query string or `data:` URL big enough for a shared video would land the file
   in history, the referrer and every log on the way.
@@ -1002,7 +1002,7 @@ OS share sheet. The share arrives as a **cross-origin multipart POST** at
   by the page on every visit to `/share`, and deleted outright once a
   destination has consumed them — after the files are in Compose's state or the
   gallery upload returned, so a failure can be retried from the same bucket.
-  The `activate` sweep, which deletes every stale `wa-scheduler-*` cache,
+  The `activate` sweep, which deletes every stale `leviro-relay-*` cache,
   exempts share buckets: an update landing mid-share must not throw away a file
   the OS just handed over.
 - **A login does not lose the share.** The payload is already in Cache Storage;
@@ -1230,7 +1230,7 @@ Six things that are easy to get wrong in this arrangement:
 - **A fresh supertest agent per test.** One agent for a whole file carries the
   previous test's session cookie into the next, and "a forged token is refused"
   then passes on the *valid* cookie still in the jar.
-- **`internalOnly` wants `X-Requested-With: wa-scheduler-spa`** — not the
+- **`internalOnly` wants `X-Requested-With: leviro-relay-spa`** — not the
   conventional `XMLHttpRequest` — and answers **404**, not 403.
 
 **Nothing may touch real data.** `tests/integration/setup.js` points

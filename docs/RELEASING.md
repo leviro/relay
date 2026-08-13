@@ -88,8 +88,8 @@ The same verification can be run locally, and is worth doing when changing the
 Dockerfile or anything about the state layout:
 
 ```bash
-docker build --tag wa-scheduler:local .
-./scripts/docker-smoke.sh wa-scheduler:local
+docker build --tag leviro-relay:local .
+./scripts/docker-smoke.sh leviro-relay:local
 ```
 
 That script needs Docker and nothing else. It starts a real MongoDB and a real

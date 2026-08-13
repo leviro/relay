@@ -43,7 +43,7 @@ scheme and port when non-standard, such as
 Compose overrides the service-discovery variables internally:
 
 ```dotenv
-MONGODB_URI=mongodb://mongodb:27017/wa-scheduler
+MONGODB_URI=mongodb://mongodb:27017/leviro-relay
 REDIS_HOST=redis
 REDIS_PORT=6379
 WORKER_MODE=separate
@@ -111,8 +111,8 @@ hours later as a 500 on the first upload.
 ### Build or inspect the image
 
 ```bash
-docker build --tag wa-scheduler:local .
-docker image inspect wa-scheduler:local
+docker build --tag leviro-relay:local .
+docker image inspect leviro-relay:local
 ```
 
 The multi-stage build installs development dependencies only in the build stage,
@@ -197,7 +197,7 @@ Redis should also be retained when scheduled/pending jobs matter.
 
 ```bash
 docker compose exec -T mongodb \
-  mongodump --archive --gzip --db wa-scheduler > wa-scheduler.mongodb.gz
+  mongodump --archive --gzip --db leviro-relay > leviro-relay.mongodb.gz
 ```
 
 Test restores in a separate environment. Restoring over a live production
@@ -211,9 +211,9 @@ together:
 
 ```bash
 docker run --rm \
-  --volume wa-scheduler_state:/source:ro \
+  --volume leviro-relay_state:/source:ro \
   --volume "$PWD":/backup \
-  alpine tar -czf /backup/wa-scheduler.state.tgz -C /source .
+  alpine tar -czf /backup/leviro-relay.state.tgz -C /source .
 ```
 
 `gallery/` is the part whose loss is visible: it holds media the operator chose
@@ -337,8 +337,8 @@ deliberate act.
 inline workflow YAML so that it can be run by hand:
 
 ```bash
-docker build --tag wa-scheduler:local .
-./scripts/docker-smoke.sh wa-scheduler:local
+docker build --tag leviro-relay:local .
+./scripts/docker-smoke.sh leviro-relay:local
 ```
 
 It runs the image against a real `mongo:8.0` and `redis:8.2-alpine` — not a
@@ -398,7 +398,7 @@ Four things it needs, whichever target you pick:
    should be checked against a deploy that briefly runs two versions.
 
 For this stack specifically, the deploy is: point `compose.yaml`'s `image:` at
-the published tag instead of `wa-scheduler:local`, then on the host
+the published tag instead of `leviro-relay:local`, then on the host
 
 ```bash
 docker compose pull && docker compose up -d

@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "WA Scheduler API",
+    "name": "Leviro Relay API",
     "description": "API-key-authenticated requests: messages, polls, interactive menus, status updates, campaigns, templates and session state.\n\nSet the `baseUrl` and `apiKey` collection variables first. Dashboard-only cookie/CSRF endpoints are intentionally excluded \u2014 they are not part of this API.\n\nWebhooks are configured in the dashboard, not here; see docs/API.md for the payloads and the signature scheme.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
