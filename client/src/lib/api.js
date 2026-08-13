@@ -1,4 +1,4 @@
-const INTERNAL_HEADER = { "X-Requested-With": "wa-scheduler-spa" };
+const INTERNAL_HEADER = { "X-Requested-With": "leviro-relay-spa" };
 
 function readCookie(name) {
   const prefix = `${name}=`;

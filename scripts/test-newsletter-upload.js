@@ -152,7 +152,7 @@ async function main() {
       keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "error" })),
     },
     logger: pino({ level: "error" }),
-    browser: ["WA Scheduler TEST", "Chrome", "120.0.0"],
+    browser: ["Leviro Relay TEST", "Chrome", "120.0.0"],
     markOnlineOnConnect: false,
     syncFullHistory: false,
   });

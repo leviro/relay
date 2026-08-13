@@ -160,7 +160,7 @@ describe("what is sent", () => {
     expect(headers[WEBHOOK_HEADERS.DELIVERY.toLowerCase()]).toBe("d-1");
     expect(headers[WEBHOOK_HEADERS.TIMESTAMP.toLowerCase()]).toMatch(/^\d+$/);
     expect(headers["content-type"]).toMatch(/application\/json/);
-    expect(headers["user-agent"]).toBe("wa-scheduler-webhooks/1");
+    expect(headers["user-agent"]).toBe("leviro-relay-webhooks/1");
   });
 
   test("the signature covers the timestamp and the body together", async () => {

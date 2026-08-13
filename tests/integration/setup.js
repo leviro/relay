@@ -44,7 +44,7 @@ process.env.QUEUE_RETRY_DELAY_MS ||= "50";
  */
 const testDataRoot = path.join(
   os.tmpdir(),
-  `wa-scheduler-test-${process.env.JEST_WORKER_ID ?? "1"}`,
+  `leviro-relay-test-${process.env.JEST_WORKER_ID ?? "1"}`,
 );
 fs.rmSync(testDataRoot, { recursive: true, force: true });
 for (const dir of ["data", "uploads", "gallery", "logs"]) {

@@ -271,7 +271,7 @@ describe("mirroring safety", () => {
       }),
     }));
     jest.unstable_mockModule("../src/lib/config.js", () => ({
-      config: { uploadsDir: "/tmp/wa-scheduler-test-uploads" },
+      config: { uploadsDir: "/tmp/leviro-relay-test-uploads" },
     }));
     jest.unstable_mockModule("../src/services/channelLinks.js", () => ({
       telegramTargetsFor: jest.fn().mockResolvedValue([]),

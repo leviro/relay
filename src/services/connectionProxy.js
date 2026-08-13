@@ -155,7 +155,7 @@ function getThroughAgent(url, agent) {
   return new Promise((resolve, reject) => {
     const request = https.get(
       url,
-      { agent, headers: { "user-agent": "wa-scheduler" } },
+      { agent, headers: { "user-agent": "leviro-relay" } },
       (response) => {
         if (response.statusCode !== 200) {
           response.resume();

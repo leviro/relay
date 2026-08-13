@@ -76,7 +76,10 @@ describe("Authentication Service", () => {
       const token = generateToken(payload);
       const decoded = verifyToken(token);
 
-      expect(decoded.iss).toBe("wa-scheduler");
+      // Asserted by name, not read from the module: the issuer is verified as
+      // well as signed, so changing it invalidates every token minted under
+      // the old one. That is a decision, and it should have to be made twice.
+      expect(decoded.iss).toBe("leviro-relay");
       expect(decoded.iat).toBeDefined();
       expect(decoded.exp).toBeDefined();
     });

@@ -38,7 +38,7 @@ export async function sendTelegramNotification(message, type = "info") {
   };
 
   const prefix = emoji[type] || emoji.info;
-  const fullMessage = `${prefix} *WhatsApp Scheduler*\\n\\n${message}`;
+  const fullMessage = `${prefix} *Leviro Relay*\\n\\n${message}`;
 
   try {
     // Don't store URL in variable that might be logged

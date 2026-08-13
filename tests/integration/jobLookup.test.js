@@ -126,7 +126,7 @@ describe("GET /queue/:jobId", () => {
     const res = await http
       .newAgent()
       .get(`/api/queue/${jobId}`)
-      .set("X-Requested-With", "wa-scheduler-spa");
+      .set("X-Requested-With", "leviro-relay-spa");
     expect(res.status).toBe(401);
   });
 });

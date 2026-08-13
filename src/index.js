@@ -44,7 +44,7 @@ const { server } = createApp();
  */
 async function start() {
   try {
-    logger.info("Starting WhatsApp Scheduler (API Server)...");
+    logger.info("Starting Leviro Relay (API Server)...");
 
     // Before anything writes: the four DATA_ROOT directories, created and
     // proven writable. A state volume that arrived owned by root otherwise

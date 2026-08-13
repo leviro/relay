@@ -269,7 +269,7 @@ describe("who may upload", () => {
   test("an upload without a CSRF token is refused", async () => {
     const res = await agent
       .post("/api/gallery")
-      .set("X-Requested-With", "wa-scheduler-spa")
+      .set("X-Requested-With", "leviro-relay-spa")
       .attach("media", pngBytes(), {
         filename: "sunset.png",
         contentType: "image/png",

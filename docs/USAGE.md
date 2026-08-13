@@ -1,4 +1,4 @@
-# WA Scheduler User Guide
+# Leviro Relay User Guide
 
 This guide covers the browser dashboard. For installation and service
 operations, see the [Deployment Guide](DEPLOYMENT.md). For programmatic access,

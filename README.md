@@ -1,4 +1,4 @@
-# WA Scheduler
+# Leviro Relay
 
 A self-hosted WhatsApp scheduling dashboard for composing messages, managing
 contacts and campaigns, and exposing a controlled REST API. The application
@@ -122,7 +122,7 @@ npm run dev
 
 ## Install as an app
 
-WA Scheduler includes a web app manifest, maskable icons, and a service worker.
+Leviro Relay includes a web app manifest, maskable icons, and a service worker.
 On Chromium browsers, use the footer's **Install app** action or the browser's
 install control. On iPhone or iPad, open the site in Safari, choose **Share**,
 then **Add to Home Screen**.
@@ -133,11 +133,11 @@ uploads, and Socket.IO traffic remain network-only. The dashboard therefore
 opens cleanly when offline and shows connectivity status, but sending messages
 or loading live data still requires the server.
 
-### Sharing into WA Scheduler
+### Sharing into Leviro Relay
 
-Once installed, WA Scheduler appears in the operating system's share sheet.
+Once installed, Leviro Relay appears in the operating system's share sheet.
 Sharing a photo, a video, a document, a link or a piece of text from any other
-app opens the **Shared with WA Scheduler** screen, which shows what arrived and
+app opens the **Shared with Leviro Relay** screen, which shows what arrived and
 asks where it should go — **Compose a message**, with the files attached and
 the text filled in, or **Save to the gallery**. Nothing is ever sent to anyone
 automatically; the recipient is always chosen by hand afterwards.
@@ -167,7 +167,7 @@ important values:
 | `SESSION_SECRET` | Signs cookies and worker commands; minimum 32 characters | Different random secret |
 | `ADMIN_USERNAME` | Initial administrator username | `admin` |
 | `ADMIN_PASSWORD` | Initial administrator password; minimum 8 characters | Strong unique password |
-| `MONGODB_URI` | MongoDB connection URI | `mongodb://localhost:27017/wa-scheduler` |
+| `MONGODB_URI` | MongoDB connection URI | `mongodb://localhost:27017/leviro-relay` |
 | `REDIS_HOST` / `REDIS_PORT` | Redis connection | `localhost` / `6379` |
 | `REDIS_PASSWORD` | Optional Redis password | Empty for the private Compose network |
 | `WORKER_MODE` | `separate` or `single` | `separate` |
@@ -255,7 +255,7 @@ only once. Pass it as `X-API-Key`:
 curl --request POST http://localhost:3000/api/v1/messages/send \
   --header "X-API-Key: wask_your_key" \
   --header "Content-Type: application/json" \
-  --data '{"to":"201001234567","message":"Hello from WA Scheduler"}'
+  --data '{"to":"201001234567","message":"Hello from Leviro Relay"}'
 ```
 
 Public endpoints:
@@ -270,7 +270,7 @@ Public endpoints:
 | `POST` | `/api/v1/templates/:id/send` | Render and queue a template |
 
 Read the complete [API Reference](docs/API.md) or import the
-[Postman collection](docs/WhatsApp_Scheduler_API.postman_collection.json).
+[Postman collection](docs/Leviro_Relay_API.postman_collection.json).
 
 ### Health endpoints
 

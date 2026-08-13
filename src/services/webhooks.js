@@ -174,7 +174,7 @@ export async function deliverWebhook(delivery, context = {}) {
       headers: {
         "Content-Type": "application/json",
         "Content-Length": String(Buffer.byteLength(body)),
-        "User-Agent": "wa-scheduler-webhooks/1",
+        "User-Agent": "leviro-relay-webhooks/1",
         [WEBHOOK_HEADERS.EVENT]: delivery.event,
         [WEBHOOK_HEADERS.DELIVERY]: delivery.deliveryId,
         [WEBHOOK_HEADERS.TIMESTAMP]: timestamp,

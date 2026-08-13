@@ -250,7 +250,7 @@ describe("minting a key", () => {
         },
       ],
     ]);
-    window.sessionStorage.setItem("wa-scheduler-password-confirmed", "1");
+    window.sessionStorage.setItem("leviro-relay-password-confirmed", "1");
 
     await submitCreateForm(user, "Reporting");
 

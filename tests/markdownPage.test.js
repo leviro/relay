@@ -114,7 +114,7 @@ describe("the real API reference", () => {
       "utf8",
     );
     html = renderDocumentPage(
-      "WA Scheduler API Reference",
+      "Leviro Relay API Reference",
       renderMarkdown(markdown),
     );
   });

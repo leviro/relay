@@ -1034,7 +1034,7 @@ async function createConnection(manual = true) {
     },
     printQRInTerminal: false,
     logger: pino({ level: "error" }),
-    browser: ["WhatsApp Scheduler", "Chrome", "120.0.0"],
+    browser: ["Leviro Relay", "Chrome", "120.0.0"],
     generateHighQualityLinkPreview: false,
     syncFullHistory: true, // Sync more chat history to get contacts from past conversations
     markOnlineOnConnect: false,

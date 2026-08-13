@@ -23,10 +23,7 @@ const router = Router();
 
 const DOCS_DIR = path.join(process.cwd(), "docs");
 const API_DOC = path.join(DOCS_DIR, "API.md");
-const POSTMAN = path.join(
-  DOCS_DIR,
-  "WhatsApp_Scheduler_API.postman_collection.json",
-);
+const POSTMAN = path.join(DOCS_DIR, "Leviro_Relay_API.postman_collection.json");
 
 let cachedPage = null;
 
@@ -34,7 +31,7 @@ async function apiPage() {
   if (cachedPage) return cachedPage;
   const markdown = await fs.readFile(API_DOC, "utf8");
   cachedPage = renderDocumentPage(
-    "WA Scheduler API Reference",
+    "Leviro Relay API Reference",
     renderMarkdown(markdown),
   );
   return cachedPage;
@@ -69,7 +66,7 @@ router.get("/postman", async (_req, res) => {
     res.type("application/json");
     res.setHeader(
       "Content-Disposition",
-      'attachment; filename="WhatsApp_Scheduler_API.postman_collection.json"',
+      'attachment; filename="Leviro_Relay_API.postman_collection.json"',
     );
     res.send(body);
   } catch (error) {

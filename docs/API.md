@@ -1,6 +1,6 @@
-# WA Scheduler API Reference
+# Leviro Relay API Reference
 
-WA Scheduler exposes an API-key-authenticated surface for sending WhatsApp
+Leviro Relay exposes an API-key-authenticated surface for sending WhatsApp
 messages, polls, interactive menus and status updates, for running campaigns,
 and for receiving webhooks when something happens.
 
@@ -603,5 +603,5 @@ the first differing byte, which leaks the signature one byte at a time.
   omit punctuation.
 
 Import
-[WhatsApp_Scheduler_API.postman_collection.json](WhatsApp_Scheduler_API.postman_collection.json)
+[Leviro_Relay_API.postman_collection.json](Leviro_Relay_API.postman_collection.json)
 for ready-made requests covering everything above.

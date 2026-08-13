@@ -105,7 +105,7 @@ const EMPTY_FORM = {
   name: "",
   provider: "s3",
   enabled: true,
-  pathTemplate: "wa-scheduler/{{YYYY}}/{{MM}}",
+  pathTemplate: "leviro-relay/{{YYYY}}/{{MM}}",
   nameTemplate: "backup-{{datetime}}.tar.gz",
   contents: { database: true, gallery: true, uploads: false },
   schedule: { enabled: true, cron: "0 3 * * *", timezone: "UTC" },
@@ -833,7 +833,7 @@ export default function Backups() {
                     autoComplete="off"
                     className="input input-sm w-full font-mono"
                     aria-label={t("backups.folderTemplate")}
-                    placeholder="wa-scheduler/{{YYYY}}/{{MM}}"
+                    placeholder="leviro-relay/{{YYYY}}/{{MM}}"
                     value={form.pathTemplate}
                     onChange={(event) =>
                       setForm({ ...form, pathTemplate: event.target.value })

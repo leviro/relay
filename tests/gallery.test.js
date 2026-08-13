@@ -76,14 +76,14 @@ describe("gallery DTOs", () => {
 });
 
 describe("gallery quota", () => {
-  const galleryDir = "/tmp/wa-scheduler-test-gallery";
+  const galleryDir = "/tmp/leviro-relay-test-gallery";
 
   test("clamps the stored limit to the configured hard maximum", async () => {
     jest.resetModules();
     jest.unstable_mockModule("../src/lib/config.js", () => ({
       config: {
         galleryDir,
-        uploadsDir: "/tmp/wa-scheduler-test-uploads",
+        uploadsDir: "/tmp/leviro-relay-test-uploads",
         gallery: {
           defaultMaxBytes: 1000,
           hardMaxBytes: 5000,
@@ -126,7 +126,7 @@ describe("gallery quota", () => {
     jest.unstable_mockModule("../src/lib/config.js", () => ({
       config: {
         galleryDir,
-        uploadsDir: "/tmp/wa-scheduler-test-uploads",
+        uploadsDir: "/tmp/leviro-relay-test-uploads",
         gallery: { defaultMaxBytes: 1000, hardMaxBytes: 5000 },
       },
     }));

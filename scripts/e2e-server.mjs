@@ -119,7 +119,7 @@ async function startRedis() {
 
 await buildClient();
 
-const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wa-scheduler-e2e-"));
+const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "leviro-relay-e2e-"));
 for (const dir of ["data", "uploads", "gallery", "logs"]) {
   fs.mkdirSync(path.join(dataRoot, dir), { recursive: true });
 }
@@ -141,7 +141,7 @@ process.env.WORKER_MODE = "separate";
 process.env.PORT = String(PORT);
 process.env.HOST = "127.0.0.1";
 process.env.APP_BASE_URL = `http://127.0.0.1:${PORT}`;
-process.env.MONGODB_URI = mongo.getUri("wa-scheduler-e2e");
+process.env.MONGODB_URI = mongo.getUri("leviro-relay-e2e");
 process.env.REDIS_HOST = "127.0.0.1";
 process.env.REDIS_PORT = String(redis.port);
 process.env.DATA_ROOT = dataRoot;

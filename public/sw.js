@@ -1,5 +1,20 @@
-const CACHE_PREFIX = "wa-scheduler";
-const CACHE_VERSION = "v4";
+const CACHE_PREFIX = "leviro-relay";
+/**
+ * Bumped with the rename, so the shell cached under the old name is replaced
+ * rather than served alongside the new one — an old shell sends the old
+ * `X-Requested-With` value and looks like a broken app.
+ */
+const CACHE_VERSION = "v5";
+
+/**
+ * The prefix these caches used before the rename.
+ *
+ * The sweep below filters on `CACHE_PREFIX`, so renaming it alone would leave
+ * every `wa-scheduler-*` cache on disk for ever, unreferenced and never
+ * collected. Listed explicitly so both generations are cleaned, and removable
+ * once no browser can still be carrying one.
+ */
+const LEGACY_CACHE_PREFIX = "wa-scheduler";
 const SHELL_CACHE = `${CACHE_PREFIX}-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `${CACHE_PREFIX}-assets-${CACHE_VERSION}`;
 const APP_SHELL = "/app/index.html";
@@ -24,6 +39,13 @@ const NETWORK_ONLY_PREFIXES = ["/api/", "/socket.io/", "/uploads/"];
  * carries an id rather than the data.
  */
 const SHARE_CACHE_PREFIX = `${CACHE_PREFIX}-share-`;
+/**
+ * A share parked by the previous build, exempted from the sweep for the same
+ * reason its successor is: it is a payload the operator is in the middle of,
+ * not a stale version of anything. `prunePendingShares` expires it on the
+ * usual clock.
+ */
+const LEGACY_SHARE_CACHE_PREFIX = `${LEGACY_CACHE_PREFIX}-share-`;
 const SHARE_META_URL = "/__share/meta";
 const SHARE_FILE_URL = "/__share/file/";
 /** Long enough to log in and choose a destination; short enough not to linger. */
@@ -146,7 +168,7 @@ async function networkFirstNavigation(request) {
     return (
       (await caches.match(APP_SHELL)) ||
       new Response(
-        "WA Scheduler is offline. Reconnect once to prepare the application shell.",
+        "Leviro Relay is offline. Reconnect once to prepare the application shell.",
         {
           status: 503,
           headers: { "Content-Type": "text/plain; charset=utf-8" },
@@ -196,13 +218,15 @@ self.addEventListener("activate", (event) => {
           names
             .filter(
               (name) =>
-                name.startsWith(`${CACHE_PREFIX}-`) &&
+                (name.startsWith(`${CACHE_PREFIX}-`) ||
+                  name.startsWith(`${LEGACY_CACHE_PREFIX}-`)) &&
                 // Share buckets are not a stale version of anything — they are
                 // a payload the operator is in the middle of. They expire on
                 // their own clock (`prunePendingShares`); wiping them here
                 // would throw away a file the OS just handed over because an
                 // update happened to land at the same moment.
                 !name.startsWith(SHARE_CACHE_PREFIX) &&
+                !name.startsWith(LEGACY_SHARE_CACHE_PREFIX) &&
                 ![SHELL_CACHE, ASSET_CACHE].includes(name),
             )
             .map((name) => caches.delete(name)),
@@ -287,7 +311,7 @@ self.addEventListener("fetch", (event) => {
  * notification — a browser default would otherwise show the origin.
  */
 const NOTIFICATION_ICON = "/images/pwa-icon-192.png";
-const APP_NAME = "WA Scheduler";
+const APP_NAME = "Leviro Relay";
 
 self.addEventListener("push", (event) => {
   if (!event.data) return;
@@ -309,7 +333,7 @@ self.addEventListener("push", (event) => {
       badge: NOTIFICATION_ICON,
       // Same type replaces the previous one rather than stacking: ten failed
       // sends should leave one notification saying so, not ten.
-      tag: payload.type || "wa-scheduler",
+      tag: payload.type || "leviro-relay",
       renotify: true,
       data: { link: payload.link || "/" },
     }),

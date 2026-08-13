@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
-  <title id="title">WA Scheduler</title>
+  <title id="title">Leviro Relay</title>
   <desc id="description">A message bubble with a scheduled calendar check mark</desc>
   <defs>
     <linearGradient id="background" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">

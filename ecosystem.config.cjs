@@ -59,7 +59,7 @@ const sharedEnv = {
 module.exports = {
   apps: [
     {
-      name: "wa-scheduler-api",
+      name: "leviro-relay-api",
       script: "src/index.js",
       cwd: __dirname,
       // Fork with a single instance on purpose. Cluster mode would break
@@ -80,7 +80,7 @@ module.exports = {
       env: sharedEnv,
     },
     {
-      name: "wa-scheduler-worker",
+      name: "leviro-relay-worker",
       script: "src/worker.js",
       cwd: __dirname,
       // Exactly one worker, always: it owns the Baileys socket, and two

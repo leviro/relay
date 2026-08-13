@@ -43,13 +43,56 @@ scheme and port when non-standard, such as
 Compose overrides the service-discovery variables internally:
 
 ```dotenv
-MONGODB_URI=mongodb://mongodb:27017/wa-scheduler
+MONGODB_URI=mongodb://mongodb:27017/leviro-relay
 REDIS_HOST=redis
 REDIS_PORT=6379
 WORKER_MODE=separate
 ```
 
 There is normally no need to change those values in `compose.yaml`.
+
+### Upgrading from a WA Scheduler installation
+
+The database was renamed from `wa-scheduler` to `leviro-relay` with the
+product. **Nothing migrates it automatically, and nothing deletes the old
+one** — after the upgrade the application simply looks at a database that
+does not exist yet and starts empty, while the previous data sits untouched
+under its old name.
+
+That is deliberate: a rename that silently moved or dropped a database would
+be the one operation in this upgrade you could not undo.
+
+If the old database holds anything worth keeping, copy it across once before
+starting the new version:
+
+```bash
+# Inside the running MongoDB container, or against your own server.
+mongodump   --db wa-scheduler --archive=/tmp/relay.archive
+mongorestore --archive=/tmp/relay.archive \
+             --nsFrom 'wa-scheduler.*' --nsTo 'leviro-relay.*'
+```
+
+Verify the copy before removing anything:
+
+```bash
+mongosh --quiet --eval 'db.getSiblingDB("leviro-relay").getCollectionNames()'
+```
+
+Then drop the old database by hand, when you are satisfied:
+
+```bash
+mongosh --quiet --eval 'db.getSiblingDB("wa-scheduler").dropDatabase()'
+```
+
+Two things are **not** carried over by this, and neither needs to be:
+
+- **Every session is signed out once.** The JWT issuer changed with the
+  product name and is verified, not merely signed, so tokens minted by the
+  old version are rejected. Sign in again; nothing else is affected.
+- **Redis is not migrated.** It holds queue state, not records. Any job still
+  queued at the moment of the upgrade is re-armed from MongoDB by
+  `reconcileBullMessageJobs` and `resyncAllSchedules()` on worker start-up,
+  which is the same path a lost Redis already takes.
 
 ### Start and verify
 
@@ -111,8 +154,8 @@ hours later as a 500 on the first upload.
 ### Build or inspect the image
 
 ```bash
-docker build --tag wa-scheduler:local .
-docker image inspect wa-scheduler:local
+docker build --tag leviro-relay:local .
+docker image inspect leviro-relay:local
 ```
 
 The multi-stage build installs development dependencies only in the build stage,
@@ -197,7 +240,7 @@ Redis should also be retained when scheduled/pending jobs matter.
 
 ```bash
 docker compose exec -T mongodb \
-  mongodump --archive --gzip --db wa-scheduler > wa-scheduler.mongodb.gz
+  mongodump --archive --gzip --db leviro-relay > leviro-relay.mongodb.gz
 ```
 
 Test restores in a separate environment. Restoring over a live production
@@ -211,9 +254,9 @@ together:
 
 ```bash
 docker run --rm \
-  --volume wa-scheduler_state:/source:ro \
+  --volume leviro-relay_state:/source:ro \
   --volume "$PWD":/backup \
-  alpine tar -czf /backup/wa-scheduler.state.tgz -C /source .
+  alpine tar -czf /backup/leviro-relay.state.tgz -C /source .
 ```
 
 `gallery/` is the part whose loss is visible: it holds media the operator chose
@@ -337,8 +380,8 @@ deliberate act.
 inline workflow YAML so that it can be run by hand:
 
 ```bash
-docker build --tag wa-scheduler:local .
-./scripts/docker-smoke.sh wa-scheduler:local
+docker build --tag leviro-relay:local .
+./scripts/docker-smoke.sh leviro-relay:local
 ```
 
 It runs the image against a real `mongo:8.0` and `redis:8.2-alpine` — not a
@@ -398,7 +441,7 @@ Four things it needs, whichever target you pick:
    should be checked against a deploy that briefly runs two versions.
 
 For this stack specifically, the deploy is: point `compose.yaml`'s `image:` at
-the published tag instead of `wa-scheduler:local`, then on the host
+the published tag instead of `leviro-relay:local`, then on the host
 
 ```bash
 docker compose pull && docker compose up -d

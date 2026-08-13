@@ -1,11 +1,28 @@
 export const LIGHT_THEME = "emerald";
 export const DARK_THEME = "night";
-export const THEME_STORAGE_KEY = "wa-scheduler-theme";
+export const THEME_STORAGE_KEY = "leviro-relay-theme";
+
+/**
+ * Where the theme lived before the rename, read once and migrated.
+ *
+ * A chosen theme is not a cache — silently resetting an operator to light
+ * mode because the product's name changed is a visible regression for no
+ * reason. The old key is deleted as it is copied, so this reads the fallback
+ * exactly once per browser.
+ */
+const LEGACY_THEME_KEY = "wa-scheduler-theme";
 export const THEME_CHANGE_EVENT = "wa:theme-change";
 
 function storedTheme() {
   try {
-    const theme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    let theme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (theme === null) {
+      theme = window.localStorage.getItem(LEGACY_THEME_KEY);
+      if (theme !== null) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+        window.localStorage.removeItem(LEGACY_THEME_KEY);
+      }
+    }
     return [LIGHT_THEME, DARK_THEME].includes(theme) ? theme : null;
   } catch {
     return null;

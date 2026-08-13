@@ -35,8 +35,8 @@ const storedSettings = {
   push: {
     fcm: {
       enabled: true,
-      projectId: "wa-schedular",
-      clientEmail: "sender@wa-schedular.iam.gserviceaccount.com",
+      projectId: "leviro-relay",
+      clientEmail: "sender@leviro-relay.iam.gserviceaccount.com",
       privateKeyEncrypted: "ciphertext",
     },
   },

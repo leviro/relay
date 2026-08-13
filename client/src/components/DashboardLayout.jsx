@@ -19,7 +19,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import WhatsAppAvatar from "./WhatsAppAvatar.jsx";
 
 const DashboardShellContext = createContext(false);
-const SIDEBAR_STORAGE_KEY = "wa-scheduler-sidebar-collapsed";
+const SIDEBAR_STORAGE_KEY = "leviro-relay-sidebar-collapsed";
 const ROUTE_META = {
   "/": { key: "nav.dashboard", icon: "fa-solid fa-gauge-high" },
   "/session": { key: "nav.connections", icon: "fa-solid fa-plug" },

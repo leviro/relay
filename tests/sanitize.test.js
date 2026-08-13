@@ -32,15 +32,15 @@ describe("request body hardening", () => {
 
   test("leaves cron expressions and path templates intact", () => {
     // `/` was escaped to `&#x2F;`, which silently corrupts both of these — a
-    // backup would then upload to a folder literally named "wa-scheduler&#x2F;…".
+    // backup would then upload to a folder literally named "leviro-relay&#x2F;…".
     const body = run({
       cron: "*/15 * * * *",
-      pathTemplate: "wa-scheduler/{{YYYY}}/{{MM}}",
+      pathTemplate: "leviro-relay/{{YYYY}}/{{MM}}",
       nameTemplate: "backup-{{datetime}}.tar.gz",
     });
 
     expect(body.cron).toBe("*/15 * * * *");
-    expect(body.pathTemplate).toBe("wa-scheduler/{{YYYY}}/{{MM}}");
+    expect(body.pathTemplate).toBe("leviro-relay/{{YYYY}}/{{MM}}");
     expect(body.nameTemplate).toBe("backup-{{datetime}}.tar.gz");
   });
 

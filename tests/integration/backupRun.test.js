@@ -91,7 +91,7 @@ async function destination(overrides = {}) {
   return backups.createDestination({
     name: "Nightly",
     provider: "s3",
-    pathTemplate: "wa-scheduler/{{YYYY}}/{{MM}}",
+    pathTemplate: "leviro-relay/{{YYYY}}/{{MM}}",
     nameTemplate: "backup-{{YYYY}}{{MM}}{{DD}}.tar.gz",
     credentials: {
       accessKeyId: "AKIAIOSFODNN7EXAMPLE",
@@ -219,7 +219,7 @@ describe("what the archive contains", () => {
     expect(Object.keys(entries)).toContain("manifest.json");
     const manifest = JSON.parse(entries["manifest.json"].toString("utf8"));
     expect(manifest).toMatchObject({
-      application: "wa-scheduler",
+      application: "leviro-relay",
       format: "tar.gz",
       databaseFormat: "mongodb-extended-json-ndjson",
     });
@@ -285,12 +285,12 @@ describe("retention deletes only what this app put there", () => {
 
   test("an expired run's own key is deleted, and the row remembers it was", async () => {
     const dest = await destination({ retentionDays: 7 });
-    await agedRun(dest, { daysAgo: 30, remoteKey: "wa-scheduler/old.tar.gz" });
+    await agedRun(dest, { daysAgo: 30, remoteKey: "leviro-relay/old.tar.gz" });
 
     await backups.runBackup(dest.id);
 
     expect(removals.map((call) => call.key)).toEqual([
-      "wa-scheduler/old.tar.gz",
+      "leviro-relay/old.tar.gz",
     ]);
     const pruned = await BackupRun.findOne({
       startedAt: { $lt: new Date(Date.now() - 86_400_000) },
@@ -304,7 +304,7 @@ describe("retention deletes only what this app put there", () => {
     // because its name matched a pattern — so the only keys that can be
     // deleted are ones a BackupRun row recorded.
     const dest = await destination({ retentionDays: 7 });
-    await agedRun(dest, { daysAgo: 30, remoteKey: "wa-scheduler/mine.tar.gz" });
+    await agedRun(dest, { daysAgo: 30, remoteKey: "leviro-relay/mine.tar.gz" });
 
     await backups.runBackup(dest.id);
 
@@ -314,7 +314,7 @@ describe("retention deletes only what this app put there", () => {
       // of ours a moment ago — what must never appear here is a key no row
       // ever held.
       expect(owned ?? { remoteKey: null }).toBeTruthy();
-      expect(call.key.startsWith("wa-scheduler/")).toBe(true);
+      expect(call.key.startsWith("leviro-relay/")).toBe(true);
     }
     expect(removals).toHaveLength(1);
   });
@@ -323,7 +323,7 @@ describe("retention deletes only what this app put there", () => {
     const dest = await destination({ retentionDays: 30 });
     await agedRun(dest, {
       daysAgo: 3,
-      remoteKey: "wa-scheduler/recent.tar.gz",
+      remoteKey: "leviro-relay/recent.tar.gz",
     });
 
     await backups.runBackup(dest.id);
@@ -335,7 +335,7 @@ describe("retention deletes only what this app put there", () => {
     const theirs = await destination({ name: "Theirs", retentionDays: 7 });
     await agedRun(theirs, {
       daysAgo: 30,
-      remoteKey: "wa-scheduler/theirs.tar.gz",
+      remoteKey: "leviro-relay/theirs.tar.gz",
     });
 
     await backups.runBackup(mine.id);
@@ -346,7 +346,7 @@ describe("retention deletes only what this app put there", () => {
     const dest = await destination({ retentionDays: 0 });
     await agedRun(dest, {
       daysAgo: 3_650,
-      remoteKey: "wa-scheduler/ancient.tar.gz",
+      remoteKey: "leviro-relay/ancient.tar.gz",
     });
 
     await backups.runBackup(dest.id);
@@ -363,13 +363,13 @@ describe("retention deletes only what this app put there", () => {
     const dest = await destination({ retentionDays: 7 });
     const old = await agedRun(dest, {
       daysAgo: 30,
-      remoteKey: "wa-scheduler/stuck.tar.gz",
+      remoteKey: "leviro-relay/stuck.tar.gz",
     });
 
     const run = await backups.runBackup(dest.id);
     expect(run.status).toBe("success");
     expect((await BackupRun.findById(old._id).lean()).remoteKey).toBe(
-      "wa-scheduler/stuck.tar.gz",
+      "leviro-relay/stuck.tar.gz",
     );
   });
 });

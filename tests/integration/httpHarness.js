@@ -26,7 +26,7 @@ import { startMongo } from "./harness.js";
  * without it is answered **404**, not 403 — the internal surface does not
  * confirm that it exists.
  */
-export const INTERNAL_HEADER = ["X-Requested-With", "wa-scheduler-spa"];
+export const INTERNAL_HEADER = ["X-Requested-With", "leviro-relay-spa"];
 
 /**
  * A supertest agent against the real app, plus the MongoDB behind it.

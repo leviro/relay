@@ -146,7 +146,7 @@ async function main() {
     },
     printQRInTerminal: false,
     logger: baileysLogger,
-    browser: ["WA Scheduler TEST", "Chrome", "120.0.0"],
+    browser: ["Leviro Relay TEST", "Chrome", "120.0.0"],
     generateHighQualityLinkPreview: false,
     syncFullHistory: false,
     markOnlineOnConnect: false,

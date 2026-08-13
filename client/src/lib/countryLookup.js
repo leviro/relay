@@ -1,5 +1,5 @@
 const COUNTRY_ENDPOINT = "https://api.country.is/";
-const COUNTRY_CACHE_KEY = "wa-scheduler-country";
+const COUNTRY_CACHE_KEY = "leviro-relay-country";
 
 function validCountryCode(value) {
   return typeof value === "string" && /^[a-z]{2}$/i.test(value);

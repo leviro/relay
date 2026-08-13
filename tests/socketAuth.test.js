@@ -84,7 +84,7 @@ describe("socket handshake authentication", () => {
 
   test("rejects a forged token", async () => {
     const forged = jwt.sign({ userId: "1" }, "not-the-real-secret", {
-      issuer: "wa-scheduler",
+      issuer: "leviro-relay",
     });
     const error = await runGuard(
       fakeSocket({ cookie: `auth_token=${forged}` }),
@@ -124,7 +124,7 @@ describe("socket handshake authentication", () => {
 
   test("rejects an expired token", async () => {
     const expired = jwt.sign({ userId: "1" }, config.jwtSecret, {
-      issuer: "wa-scheduler",
+      issuer: "leviro-relay",
       algorithm: "HS256",
       expiresIn: -10,
     });
@@ -146,7 +146,7 @@ describe("socket handshake authentication", () => {
   test("rejects an unsigned (alg: none) token", async () => {
     const unsigned = jwt.sign({ userId: "1" }, "", {
       algorithm: "none",
-      issuer: "wa-scheduler",
+      issuer: "leviro-relay",
     });
     const socket = fakeSocket({ cookie: `auth_token=${unsigned}` });
     expect(await runGuard(socket)).toBeInstanceOf(Error);

@@ -31,7 +31,7 @@ process.env.TELEGRAM_ENABLED = "false";
  */
 const unitDataRoot = path.join(
   os.tmpdir(),
-  `wa-scheduler-unit-${process.env.JEST_WORKER_ID ?? "1"}`,
+  `leviro-relay-unit-${process.env.JEST_WORKER_ID ?? "1"}`,
 );
 fs.mkdirSync(unitDataRoot, { recursive: true });
 process.env.DATA_ROOT = unitDataRoot;

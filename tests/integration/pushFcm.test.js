@@ -104,8 +104,8 @@ async function configurePush(overrides = {}) {
       $set: {
         "push.fcm": {
           enabled: true,
-          projectId: "wa-scheduler-demo",
-          clientEmail: "pusher@wa-scheduler-demo.iam.gserviceaccount.com",
+          projectId: "leviro-relay-demo",
+          clientEmail: "pusher@leviro-relay-demo.iam.gserviceaccount.com",
           privateKeyEncrypted: encryptSecret(
             privateKey,
             push.FCM_SECRET_PURPOSE,
@@ -223,7 +223,7 @@ describe("what FCM receives", () => {
 
     await push.pushToBrowsers(NOTIFICATION);
     expect(sends()[0].url).toBe(
-      "https://fcm.googleapis.com/v1/projects/wa-scheduler-demo/messages:send",
+      "https://fcm.googleapis.com/v1/projects/leviro-relay-demo/messages:send",
     );
   });
 
@@ -294,7 +294,7 @@ describe("what FCM receives", () => {
     expect(
       JSON.parse(Buffer.from(claims, "base64url").toString()),
     ).toMatchObject({
-      iss: "pusher@wa-scheduler-demo.iam.gserviceaccount.com",
+      iss: "pusher@leviro-relay-demo.iam.gserviceaccount.com",
       scope: "https://www.googleapis.com/auth/firebase.messaging",
       aud: "https://oauth2.googleapis.com/token",
     });

@@ -51,6 +51,6 @@ describe("client API request lifecycle", () => {
     await api("/logs/error.log/download");
 
     const [, options] = fetch.mock.calls[0];
-    expect(options.headers.get("X-Requested-With")).toBe("wa-scheduler-spa");
+    expect(options.headers.get("X-Requested-With")).toBe("leviro-relay-spa");
   });
 });

@@ -92,7 +92,7 @@ async function main() {
   // Same default as src/config/mongoose.js, so the script talks to the same
   // database the app does without needing its own configuration.
   const uri =
-    process.env.MONGODB_URI || "mongodb://localhost:27017/wa-scheduler";
+    process.env.MONGODB_URI || "mongodb://localhost:27017/leviro-relay";
   await mongoose.connect(uri);
   const db = mongoose.connection.db;
   const collections = await db.listCollections().toArray();

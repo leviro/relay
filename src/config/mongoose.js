@@ -14,7 +14,7 @@ export async function connectMongoDB() {
   if (isConnected) return;
 
   const uri =
-    process.env.MONGODB_URI || "mongodb://localhost:27017/wa-scheduler";
+    process.env.MONGODB_URI || "mongodb://localhost:27017/leviro-relay";
 
   if (!listenersAttached) {
     listenersAttached = true;
