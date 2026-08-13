@@ -220,7 +220,7 @@ jobs:
         # On failure as well as success: the numbers are how you find out which
         # file lost its coverage, and they are gone with the runner otherwise.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage/
@@ -254,7 +254,7 @@ jobs:
 
       - name: Upload the bundle on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-output
           path: |
@@ -313,7 +313,7 @@ jobs:
 
       - name: Upload the report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           # Traces and screenshots for the failures only — `trace:
