@@ -42,6 +42,13 @@ router.post(
 router.get("/messages", ctrl.getMessages);
 router.post("/messages/:jobId/cancel", ctrl.cancelMessage);
 router.post("/messages/:jobId/reschedule", ctrl.rescheduleMessage);
+// Multipart like /send, because a queued message can be retyped and the new
+// type may carry a file. A JSON body passes straight through multer.
+router.patch(
+  "/messages/:jobId",
+  handleUploadErrors(ctrl.uploadTelegramMedia.single("media")),
+  ctrl.editMessage,
+);
 
 // Personal account (MTProto) — a real Telegram user, not the bot above
 router.get("/user-session/status", ctrl.getUserSessionStatus);

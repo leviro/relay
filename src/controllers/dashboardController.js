@@ -17,6 +17,12 @@ import {
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
 import { hoursBetween } from "../lib/dates.js";
+import {
+  MALFORMED_INTERACTIVE,
+  parseInteractiveField,
+  replacedUploads,
+  uploadedFiles,
+} from "../lib/editRequest.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import {
   INTERACTIVE_TYPES,
@@ -1128,7 +1134,7 @@ export async function handleEditJob(req, res) {
     // sent and could not be parsed is an error rather than an absence: falling
     // back to the stored payload would answer 200 having discarded the edit.
     const interactive = parseInteractiveField(req.body?.interactive);
-    if (interactive === MALFORMED) {
+    if (interactive === MALFORMED_INTERACTIVE) {
       return sendValidationError(res, [
         "Interactive payload is not valid JSON",
       ]);
@@ -1193,7 +1199,12 @@ export async function handleEditJob(req, res) {
         // has replaced them. Deleted after the record is written, never
         // before: the queue reads the record, so a delete that ran first would
         // leave a job pointing at a file that is gone if the write failed.
-        cleanupFiles(replacedFiles(result.previous));
+        cleanupFiles(
+          replacedUploads(
+            result.previous?.mediaPaths,
+            result.previous?.mediaPath,
+          ),
+        );
       }
       return sendSuccess(
         res,
@@ -1209,88 +1220,6 @@ export async function handleEditJob(req, res) {
     logger.error({ err: error }, "Edit job error");
     return sendError(res, error.message || error, 400);
   }
-}
-
-/** A payload that was sent and could not be read. Never a valid value. */
-const MALFORMED = Symbol("malformed-interactive");
-
-/**
- * The builder's payload, which arrives as a JSON string under multipart.
- *
- * A malformed one is reported, not swallowed. Treating it as absent looks
- * harmless and is not: the service falls back to the payload already stored,
- * so the endpoint would answer 200 "Message updated" having thrown the
- * operator's edit away.
- *
- * @param {unknown} value
- * @returns {object|null|typeof MALFORMED}
- */
-function parseInteractiveField(value) {
-  if (!value) return null;
-  if (typeof value === "object") return value;
-  try {
-    const parsed = JSON.parse(String(value));
-    return parsed && typeof parsed === "object" ? parsed : MALFORMED;
-  } catch {
-    return MALFORMED;
-  }
-}
-
-/**
- * The files multer saved for this request, as an array either way.
- *
- * `req.files` is `[]` on every multipart request and `undefined` on a JSON
- * one, so callers that need "did files arrive" must count rather than check
- * the shape.
- *
- * @param {object} req
- * @returns {object[]}
- */
-function uploadedFiles(req) {
-  return Array.isArray(req.files) ? req.files : [];
-}
-
-/**
- * The files a job was holding before an edit replaced them.
- *
- * Only the ones under `uploads/` — a gallery original is the operator's kept
- * copy and lives outside the send path's reach on purpose, and the queue only
- * ever holds copies of it.
- *
- * @param {object|null} previous the pre-edit record
- * @returns {string[]}
- */
-function replacedFiles(previous) {
-  if (!previous) return [];
-  const paths =
-    Array.isArray(previous.mediaPaths) && previous.mediaPaths.length > 0
-      ? previous.mediaPaths
-      : previous.mediaPath
-        ? [previous.mediaPath]
-        : [];
-  return paths.filter(isInsideUploads);
-}
-
-/**
- * Whether a stored path is one of the send path's own scratch copies.
- *
- * `path.relative` answering without a leading `..` is the reliable test; a
- * `startsWith` on the string accepts a sibling directory whose name begins the
- * same way.
- *
- * @param {string} stored
- * @returns {boolean}
- */
-function isInsideUploads(stored) {
-  const relative = path.relative(
-    config.uploadsDir,
-    path.resolve(String(stored)),
-  );
-  return (
-    Boolean(relative) &&
-    !relative.startsWith("..") &&
-    !path.isAbsolute(relative)
-  );
 }
 
 /**

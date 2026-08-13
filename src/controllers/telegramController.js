@@ -15,6 +15,12 @@ import {
 } from "../dto/index.js";
 import { COMMANDS } from "../events/channels.js";
 import { config } from "../lib/config.js";
+import {
+  MALFORMED_INTERACTIVE,
+  parseInteractiveField,
+  replacedUploads,
+  uploadedFiles,
+} from "../lib/editRequest.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
 import { createLogger } from "../lib/logger.js";
 import {
@@ -40,6 +46,8 @@ import {
   upsertLinks,
   whatsappTargetsFor,
 } from "../services/channelLinks.js";
+import { isTrue } from "../services/compose/composePlan.js";
+import { createMediaClaim } from "../services/compose/mediaClaim.js";
 import { tokenHintOf, verifyToken } from "../services/telegramApi.js";
 import {
   addChatManually,
@@ -49,6 +57,7 @@ import {
 import {
   addTelegramMessage,
   cancelTelegramMessage,
+  editTelegramMessage,
   getTelegramStats,
   listTelegramMessages,
   rescheduleTelegramMessage,
@@ -444,6 +453,83 @@ export async function cancelMessage(req, res) {
     return sendSuccess(res, null, "Message cancelled");
   } catch (err) {
     return sendError(res, err.message, 400);
+  }
+}
+
+/**
+ * PATCH /api/telegram/messages/:jobId — rewrite a queued Telegram message.
+ *
+ * The twin of `handleEditJob`, and multipart for the same reason: a queued
+ * message can be retyped, and the new type may carry a file. The `replaceMedia`
+ * field is what distinguishes "here are the new attachments" from "I only
+ * changed the caption" — multer reports an empty file list either way.
+ */
+export async function editMessage(req, res) {
+  // `.single("media")`, so at most one — Telegram has no album, the only type
+  // that takes more than one.
+  const uploaded = uploadedFiles(req);
+  const media = createMediaClaim(uploaded);
+  try {
+    const { text, caption, type } = req.body || {};
+    const interactive = parseInteractiveField(req.body?.interactive);
+    if (interactive === MALFORMED_INTERACTIVE) {
+      return sendValidationError(res, [
+        "Interactive payload is not valid JSON",
+      ]);
+    }
+
+    const replacing = isTrue(req.body?.replaceMedia) || uploaded.length > 0;
+    const mediaPaths = replacing
+      ? uploaded.map((file) => file.path)
+      : undefined;
+
+    if (
+      text === undefined &&
+      caption === undefined &&
+      !interactive &&
+      !type &&
+      mediaPaths === undefined
+    ) {
+      return sendValidationError(res, ["New content is required"]);
+    }
+    // Checked by type before the service sees them, so a non-string arrives as
+    // a sentence the operator can act on rather than as a Mongoose CastError.
+    for (const [name, value] of [
+      ["Text", text],
+      ["Caption", caption],
+      ["Type", type],
+    ]) {
+      if (value !== undefined && typeof value !== "string") {
+        return sendValidationError(res, [`${name} must be a string`]);
+      }
+    }
+
+    const result = await editTelegramMessage(req.params.jobId, {
+      text,
+      caption,
+      interactive,
+      type,
+      mediaPaths,
+    });
+    media.claim();
+    // The file this edit replaced, deleted after the record is written — the
+    // queue reads the record, so a delete that ran first would leave a job
+    // pointing at a file that is gone if the write then failed.
+    if (mediaPaths !== undefined) {
+      cleanupFiles(replacedUploads(result.previous?.mediaPath));
+    }
+    return sendSuccess(res, { mode: result.mode }, "Message updated");
+  } catch (err) {
+    // Logged before answering, like the WhatsApp twin. A Redis outage or a
+    // failed write during an edit is reported to the operator as a bare 400
+    // with a redacted message — the class of failure that most needs a server
+    // trace is otherwise the one that leaves none.
+    logger.error({ err }, "Edit Telegram message error");
+    return sendError(res, err.message, 400);
+  } finally {
+    // Anything the edit did not take is deleted, which is every refusal above:
+    // the bytes were on disk before the first rule ran.
+    media.release();
   }
 }
 

@@ -6,9 +6,16 @@
  * `messageKey` — the UI only needs to know whether one exists — or `__v`.
  */
 
-import { allowedTypesFor } from "../lib/editableTypes.js";
-import { revisionCapabilities } from "../lib/revisionWindows.js";
+import {
+  allowedTypesFor,
+  INTERACTIVE_TYPES as INTERACTIVE_JOB_TYPES,
+} from "../lib/editableTypes.js";
+import {
+  EDITABLE_QUEUED,
+  revisionCapabilities,
+} from "../lib/revisionWindows.js";
 import { idOf, iso, mapList, num, projection } from "./common.js";
+import { TELEGRAM_MESSAGE_FIELDS } from "./telegram.js";
 
 /** Fields a queue row needs to render. */
 export const JOB_FIELDS = [
@@ -203,6 +210,23 @@ export function toJobDtoList(docs, names, phoneOf) {
  * @param {object|null} doc a lean TelegramMessage document
  * @returns {object|null}
  */
+/**
+ * The Telegram fields the **job** row needs, which are more than the Telegram
+ * *message* row needs.
+ *
+ * `TELEGRAM_MESSAGE_PROJECTION` feeds `toTelegramMessageDto`, which renders
+ * neither the interactive payload nor the gallery ids — widening it to serve
+ * this mapper would pull a full poll payload per row on every fifty-row page
+ * that nothing then reads. Same arrangement as `JOB_FIELDS` and
+ * `JOB_SUMMARY_FIELDS` above.
+ */
+export const TELEGRAM_JOB_PROJECTION = projection([
+  ...TELEGRAM_MESSAGE_FIELDS,
+  // So the edit dialog reopens the builder on what was actually queued.
+  "interactive",
+  "galleryItemIds",
+]);
+
 export function toTelegramJobDto(doc) {
   if (!doc) return null;
 
@@ -227,6 +251,11 @@ export function toTelegramJobDto(doc) {
     media_url: null,
     galleryItemIds: doc.galleryItemIds ?? [],
     gallery_item_ids: doc.galleryItemIds ?? [],
+    // The normalized poll / buttons / list payload, so the edit dialog can
+    // reopen the builder on what was actually queued. Omitting it while
+    // reporting `editKind: "interactive"` gives the operator a blank builder
+    // and a Save that refuses — on a message they only wanted to reschedule.
+    interactive: doc.interactive ?? null,
     scheduleAt,
     schedule_at: scheduleAt,
     attempts: num(doc.attempts),
@@ -251,26 +280,40 @@ export function toTelegramJobDto(doc) {
     edited_at: null,
     revokedAt: null,
     revoked_at: null,
-    // Telegram's Bot API can edit and delete too, but this app never stored the
-    // returned message id, so there is nothing to address. Reported as "no
-    // actions" rather than omitted, so `JobRow` needs no platform branch.
+    // A **queued** Telegram message can be rewritten and retyped, through
+    // `PATCH /api/telegram/messages/:jobId` — nothing has been sent, so the
+    // record is rewritten and the BullMQ job replaced, exactly as the WhatsApp
+    // path does.
     //
-    // `canRetype` is false for the same reason, and deliberately not wired to
-    // `allowedTypesFor(doc, "telegram")` even though that answer exists and is
-    // tested: `editJobMessage` reads `MessageQueue`, so a retype aimed at a
-    // Telegram row would answer "Job not found". Offering the strip would be
-    // offering an action the endpoint cannot perform. The Telegram half of
-    // `editableTypes.js` is what a Telegram edit endpoint will need on the day
-    // it exists, and until then the restriction is honoured by the action not
-    // being offered at all.
-    revision: {
-      canEdit: false,
-      canRevoke: false,
-      queued: false,
-      editKind: null,
-      canRetype: false,
-      allowedTypes: [],
-    },
+    // A delivered one cannot, and that is not a gap this app can close: the
+    // Bot API has an edit call, but the `message_id` it needs was never stored,
+    // so there is nothing to address. `canRevoke` is false for the same reason.
+    // Which types are on offer depends on the identity — the personal account
+    // has no voice notes and no keyboards, because MTProto is not the Bot API
+    // with a different token.
+    revision: withRetype(
+      {
+        canEdit: EDITABLE_QUEUED.includes(doc.status),
+        canRevoke: false,
+        queued: EDITABLE_QUEUED.includes(doc.status),
+        // Null unless the dialog can actually open, matching
+        // `revisionWindows.blocked()`.
+        editKind: EDITABLE_QUEUED.includes(doc.status)
+          ? INTERACTIVE_JOB_TYPES.includes(doc.type)
+            ? "interactive"
+            : "text"
+          : null,
+        // A reason only where there is one to give. "type" says *this kind of
+        // message* can never be edited, which is true of a delivered Telegram
+        // message — its `message_id` was never stored — and false of a
+        // cancelled or failed one, where the obstacle is the status. Naming
+        // the type there would have a cancelled text message assert that text
+        // cannot be edited, which the WhatsApp side avoids by answering null.
+        editBlockedReason: doc.status === "completed" ? "type" : null,
+      },
+      doc,
+      "telegram",
+    ),
     statusDeleted: false,
     status_deleted: false,
     statusDeletedAt: null,
