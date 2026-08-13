@@ -1,7 +1,11 @@
 {
-  "name": "wa-scheduler",
+  "name": "@leviro/relay",
   "version": "1.0.0",
-  "description": "Production-ready WhatsApp Scheduler System using Baileys v7",
+  "private": true,
+  "description": "Self-hosted messaging automation platform for WhatsApp and Telegram",
+  "license": "UNLICENSED",
+  "author": "Leviro",
+  "publisher": "Leviro",
   "type": "module",
   "main": "src/index.js",
   "scripts": {
@@ -41,13 +45,15 @@
   },
   "keywords": [
     "whatsapp",
-    "scheduler",
-    "baileys",
+    "telegram",
+    "messaging",
     "automation",
-    "messaging"
+    "scheduler",
+    "mirroring",
+    "campaigns",
+    "self-hosted",
+    "relay"
   ],
-  "author": "",
-  "license": "MIT",
   "dependencies": {
     "@dr.pogodin/csurf": "^1.17.1",
     "@fortawesome/fontawesome-free": "^7.3.1",
