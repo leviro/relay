@@ -178,11 +178,6 @@ export const TELEGRAM_MESSAGE_FIELDS = [
   "text",
   "caption",
   "mediaPath",
-  // The normalized poll/buttons payload. Needed because the edit dialog
-  // reopens the builder on what was actually queued — without it the builder
-  // opens blank and refuses to save a message nobody meant to change.
-  "interactive",
-  "galleryItemIds",
   "scheduleAt",
   "status",
   "attempts",

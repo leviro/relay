@@ -432,3 +432,84 @@ describe("what the row tells a delivered message's menu", () => {
     expect(job.interactive.options).toEqual(["Mon", "Tue"]);
   });
 });
+
+/**
+ * The three a review confirmed against the real stack, each of which answered
+ * 200 while doing the wrong thing.
+ */
+describe("what a second review caught", () => {
+  it("drops the file when the message stops carrying one", async () => {
+    // Falling back to the stored path on every retype left a text message
+    // holding a mediaPath: `hasMedia` reported true, the media route served
+    // the orphan, and a retype back to image re-sent a file nobody chose.
+    const jobId = await queueTelegram();
+    await patch(jobId)
+      .field("type", "image")
+      .attach("media", pngBytes(), "a.png");
+
+    await patch(jobId)
+      .send({ type: "text", text: "plain now" })
+      .set("Content-Type", "application/json");
+
+    const stored = await TelegramMessage.findOne({ jobId }).lean();
+    expect(stored.type).toBe("text");
+    expect(stored.mediaPath).toBeNull();
+    expect((await queuedJobData(jobId)).mediaPath).toBeNull();
+  });
+
+  it("refuses to re-attach a file the operator never chose", async () => {
+    const jobId = await queueTelegram();
+    await patch(jobId)
+      .field("type", "image")
+      .attach("media", pngBytes(), "a.png");
+    await patch(jobId)
+      .send({ type: "text", text: "plain now" })
+      .set("Content-Type", "application/json");
+
+    const response = await patch(jobId)
+      .send({ type: "image" })
+      .set("Content-Type", "application/json");
+
+    // There is no file any more, so an image needs one.
+    expect(response.status).toBe(400);
+    expect(String(response.body.error)).toMatch(/file/i);
+  });
+
+  it("stores the words whichever field carried them", async () => {
+    // `PATCH {text}` on a photo used to answer 200 "Message updated" having
+    // kept the old caption — the endpoint reported success and discarded the
+    // edit, and the WhatsApp twin stored it for the identical request.
+    const jobId = await queueTelegram();
+    await patch(jobId)
+      .field("type", "image")
+      .field("caption", "original caption")
+      .attach("media", pngBytes(), "a.png");
+
+    await patch(jobId)
+      .send({ text: "the operator's new words" })
+      .set("Content-Type", "application/json");
+
+    const stored = await TelegramMessage.findOne({ jobId }).lean();
+    expect(stored.caption).toBe("the operator's new words");
+  });
+
+  it("gives a cancelled message no reason rather than a false one", async () => {
+    // "type" claims *this kind of message* can never be edited. On a
+    // cancelled text message that is simply untrue — the obstacle is the
+    // status — and the menu rendered "This message type can't be edited".
+    const jobId = await queueTelegram({ status: "cancelled" });
+
+    const response = await send("get", `/api/queue/${jobId}`);
+
+    expect(response.body.data.job.revision.editBlockedReason).toBeNull();
+    expect(response.body.data.job.revision.canEdit).toBe(false);
+  });
+
+  it("still explains a delivered message, where the reason is real", async () => {
+    const jobId = await queueTelegram({ status: "completed" });
+
+    const response = await send("get", `/api/queue/${jobId}`);
+
+    expect(response.body.data.job.revision.editBlockedReason).toBe("type");
+  });
+});

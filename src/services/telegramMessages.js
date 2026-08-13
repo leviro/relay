@@ -16,6 +16,7 @@ import { optionalDate, requireDate } from "../lib/dates.js";
 import {
   contentGap,
   INTERACTIVE_TYPES,
+  MEDIA_TYPES,
   typeRefusal,
 } from "../lib/editableTypes.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -24,6 +25,7 @@ import {
   normalizeInteractivePayload,
 } from "../lib/interactiveMessage.js";
 import { createLogger } from "../lib/logger.js";
+import { EDITABLE_QUEUED } from "../lib/revisionWindows.js";
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
 import { addTelegramJob, removeTelegramJob } from "../queues/telegramQueue.js";
@@ -264,12 +266,6 @@ export async function rescheduleTelegramMessage(jobId, newScheduleAt) {
   return toTelegramMessageDto(updated);
 }
 
-/** The statuses whose content can still be rewritten before it is sent. */
-export const EDITABLE_TELEGRAM = [
-  TelegramJobStatus.PENDING,
-  TelegramJobStatus.SCHEDULED,
-];
-
 /**
  * Rewrite a queued Telegram message — its words, its files, and its type.
  *
@@ -296,7 +292,7 @@ export async function editTelegramMessage(
 ) {
   const record = await TelegramMessage.findOne({ jobId }).lean();
   if (!record) throw new Error("Message not found");
-  if (!EDITABLE_TELEGRAM.includes(record.status)) {
+  if (!EDITABLE_QUEUED.includes(record.status)) {
     throw new Error(`Cannot edit a ${record.status} message`);
   }
 
@@ -313,28 +309,40 @@ export async function editTelegramMessage(
   if (refusal) throw new Error(TELEGRAM_TYPE_REFUSALS[refusal](nextType));
 
   const wantsInteractive = INTERACTIVE_TYPES.includes(nextType);
+  const carriesMedia = MEDIA_TYPES.includes(nextType);
   const nextMedia = mediaPaths ?? (record.mediaPath ? [record.mediaPath] : []);
+  // Hoisted, so the shape `contentGap` checks is the shape that gets stored.
+  // Written out twice, the two can be edited apart and then disagree.
+  const payload = wantsInteractive
+    ? (interactive ?? (record.type === nextType ? record.interactive : null))
+    : null;
+
+  /**
+   * The new words, taken from **whichever field the request actually sent**.
+   *
+   * Reading only the one that matches `nextType` looks tidier and silently
+   * discards the edit: `PATCH {text}` against a queued photo passed the
+   * controller's emptiness guard, fell through this expression to the stored
+   * caption, and answered 200 "Message updated" having changed nothing. The
+   * WhatsApp twin stores it, so the two endpoints disagreed about the same
+   * request.
+   */
   const body = wantsInteractive
     ? undefined
-    : ((nextType === "text" ? text : caption) ??
+    : ((nextType === "text" ? (text ?? caption) : (caption ?? text)) ??
       (record.type === "text" ? record.text : record.caption) ??
       "");
 
   const gap = contentGap(nextType, {
     text: body,
-    mediaPaths: nextMedia,
-    interactive: wantsInteractive
-      ? (interactive ?? (record.type === nextType ? record.interactive : null))
-      : undefined,
+    mediaPaths: carriesMedia ? nextMedia : [],
+    interactive: wantsInteractive ? payload : undefined,
   });
   if (gap) throw new Error(TELEGRAM_CONTENT_GAPS[gap](nextType));
 
   const update = { type: nextType };
   if (wantsInteractive) {
-    update.interactive = normalizeInteractivePayload(
-      nextType,
-      interactive ?? (record.type === nextType ? record.interactive : null),
-    );
+    update.interactive = normalizeInteractivePayload(nextType, payload);
     // The Telegram-specific check the compose path applies to every payload
     // bound for this platform, and which the WhatsApp normalizer above cannot
     // make: one `reply_markup` per message, so quick replies and call-to-action
@@ -357,10 +365,18 @@ export async function editTelegramMessage(
     update.caption = nextType === "text" ? null : body;
   }
   if (mediaPaths !== undefined || retyping) {
-    update.mediaPath = nextMedia[0] ?? null;
-    // The gallery ids described the file being replaced, so they no longer
-    // describe anything — the same reason the WhatsApp path clears them.
-    if (mediaPaths !== undefined) update.galleryItemIds = [];
+    /**
+     * Null unless the new type actually carries a file.
+     *
+     * Falling back to the stored path on every retype left a text message
+     * holding a `mediaPath`: `hasMedia` then reported true, `/api/media/job`
+     * served the orphan, and a later retype back to `image` passed the content
+     * check on that same path and re-sent a file the operator never chose.
+     */
+    update.mediaPath = carriesMedia ? (nextMedia[0] ?? null) : null;
+    // The gallery ids describe files this message no longer sends — because
+    // they were replaced, or because its type stopped carrying any.
+    if (mediaPaths !== undefined || !carriesMedia) update.galleryItemIds = [];
   }
 
   /**
@@ -376,14 +392,23 @@ export async function editTelegramMessage(
    */
   await removeTelegramJob(jobId);
 
-  const updated = await TelegramMessage.findOneAndUpdate(
-    { jobId, status: { $in: EDITABLE_TELEGRAM } },
-    { $set: update },
-    { returnDocument: "after" },
-  ).lean();
+  let updated;
+  try {
+    updated = await TelegramMessage.findOneAndUpdate(
+      { jobId, status: { $in: EDITABLE_QUEUED } },
+      { $set: update },
+      { returnDocument: "after" },
+    ).lean();
+  } catch (error) {
+    // The write failed after the job was already removed. Put the original
+    // back before reporting, or the message stays `scheduled` for ever with
+    // nothing in BullMQ to run it and nothing that reconciles the difference.
+    await addTelegramJob(record).catch(() => {});
+    throw error;
+  }
   if (!updated) {
-    // The row moved out from under us between the two calls. Put back what was
-    // there, so removing the job has not silently unscheduled the message.
+    // Same restoration for the lost race: the row moved out from under us
+    // between the two calls.
     await addTelegramJob(record).catch(() => {});
     throw new Error("The message started sending before it could be edited");
   }

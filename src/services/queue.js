@@ -14,7 +14,7 @@ import {
   toJobDtoList,
   toTelegramJobDtoList,
 } from "../dto/index.js";
-import { TELEGRAM_MESSAGE_PROJECTION } from "../dto/telegram.js";
+import { TELEGRAM_JOB_PROJECTION } from "../dto/job.js";
 import { config } from "../lib/config.js";
 import { optionalDate, requireDate } from "../lib/dates.js";
 import { cleanupFiles } from "../lib/fileCleanup.js";
@@ -175,7 +175,7 @@ export async function getUnifiedJob(jobId) {
   // from the same generator, so a hit in the first is the answer.
   const telegram = await TelegramMessage.findOne(
     { jobId },
-    TELEGRAM_MESSAGE_PROJECTION,
+    TELEGRAM_JOB_PROJECTION,
   ).lean();
   return telegram ? toTelegramJobDtoList([telegram])[0] : null;
 }
@@ -359,7 +359,7 @@ export async function getUnifiedJobs({
   }
   if (platform === "telegram") {
     const [docs, total, campaigns, campaignTotal] = await Promise.all([
-      TelegramMessage.find(filter, TELEGRAM_MESSAGE_PROJECTION)
+      TelegramMessage.find(filter, TELEGRAM_JOB_PROJECTION)
         .sort({ createdAt: -1 })
         .limit(limit + offset)
         .lean(),
@@ -391,7 +391,7 @@ export async function getUnifiedJobs({
       .limit(fetchDepth)
       .lean(),
     MessageQueue.countDocuments(filter),
-    TelegramMessage.find(filter, TELEGRAM_MESSAGE_PROJECTION)
+    TelegramMessage.find(filter, TELEGRAM_JOB_PROJECTION)
       .sort({ createdAt: -1 })
       .limit(fetchDepth)
       .lean(),

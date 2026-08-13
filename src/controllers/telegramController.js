@@ -520,6 +520,11 @@ export async function editMessage(req, res) {
     }
     return sendSuccess(res, { mode: result.mode }, "Message updated");
   } catch (err) {
+    // Logged before answering, like the WhatsApp twin. A Redis outage or a
+    // failed write during an edit is reported to the operator as a bare 400
+    // with a redacted message — the class of failure that most needs a server
+    // trace is otherwise the one that leaves none.
+    logger.error({ err }, "Edit Telegram message error");
     return sendError(res, err.message, 400);
   } finally {
     // Anything the edit did not take is deleted, which is every refusal above:
