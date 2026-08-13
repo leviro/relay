@@ -608,3 +608,137 @@ describe("retyping a queued message", () => {
     });
   });
 });
+
+/**
+ * The client half of the same review. Each of these shipped broken in the
+ * first pass and none of them raised an error — they either sent nothing, or
+ * sent something the operator did not ask for.
+ */
+describe("what the first pass got wrong", () => {
+  /** Failed: no Edit, no reason for its absence, so Delete is the only entry. */
+  const FAILED = {
+    job_id: "job-7",
+    status: "failed",
+    type: "text",
+    platform: "whatsapp",
+    recipient_name: "Nadia",
+    recipient_phone: "201000000007",
+    text: "Did not go",
+    created_at: "2026-08-12T07:00:00.000Z",
+    revision: { canEdit: false, canRevoke: false, queued: false },
+  };
+
+  /** A queued album: files in `media_paths`, nothing in `media_path`. */
+  const ALBUM = {
+    ...PENDING,
+    job_id: "job-6",
+    type: "album",
+    recipient_name: "Album Target",
+    text: null,
+    caption: "three photos",
+    media_path: null,
+    media_paths: ["/uploads/a.png", "/uploads/b.png", "/uploads/c.png"],
+  };
+
+  test("an album's caption can be edited without re-uploading it", async () => {
+    // `hasStoredMedia` read only `media_path`, which an album never sets, so
+    // Save was refused with "this message type needs a file" and no request
+    // was sent at all.
+    const user = userEvent.setup();
+    await renderQueue([ALBUM], [["/queue/job-6", () => ok({})]]);
+
+    await openRowMenu(user, "Album Target");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "four photos");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-6", "PATCH");
+      expect(JSON.parse(request.body)).toMatchObject({
+        caption: "four photos",
+      });
+    });
+  });
+
+  test("switching away from a media type drops the file that was picked", async () => {
+    // Otherwise the photo is uploaded anyway, the server attaches it to a text
+    // message, and the original is deleted to make room for it.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: /image/i }));
+    await user.upload(
+      within(dialog).getByLabelText(/attachment/i),
+      new File(["bytes"], "photo.png", { type: "image/png" }),
+    );
+
+    await user.click(within(dialog).getByRole("tab", { name: /^text$/i }));
+    const box = within(dialog).getAllByRole("textbox")[0];
+    await user.clear(box);
+    await user.type(box, "words only");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      // JSON, not multipart: no file travels with a text message.
+      expect(request.body).not.toBeInstanceOf(FormData);
+      expect(JSON.parse(request.body)).toMatchObject({ text: "words only" });
+    });
+  });
+
+  test("a multipart edit says outright that it is replacing the files", async () => {
+    // multer reports an empty file list for every multipart request, so the
+    // server cannot infer this from the parts that arrived.
+    const user = userEvent.setup();
+    await renderQueue([PENDING], [["/queue/job-1", () => ok({})]]);
+
+    await openRowMenu(user, "Sara");
+    await user.click(screen.getByRole("button", { name: /edit message/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: /image/i }));
+    await user.upload(
+      within(dialog).getByLabelText(/attachment/i),
+      new File(["bytes"], "photo.png", { type: "image/png" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /save|update/i }),
+    );
+
+    await waitFor(() => {
+      const [, request] = lastCall("/queue/job-1", "PATCH");
+      expect(request.body.get("replaceMedia")).toBe("true");
+    });
+  });
+
+  test("a menu with one entry does not open with a horizontal rule", async () => {
+    // A failed job offers no Edit and no reason for its absence, so Delete is
+    // its only entry — and the separator rendered above it with nothing over
+    // it. It is also an `<li>`, since a `<ul>` admits nothing else.
+    const user = userEvent.setup();
+    await renderQueue([FAILED]);
+
+    await openRowMenu(user, "Nadia");
+    // Reached through the entry rather than by role: `ActionMenu` portals the
+    // list, so the assertion is about the element the item actually sits in.
+    const remove = await screen.findByRole("button", { name: /^delete$/i });
+    const menu = remove.closest("ul");
+
+    expect(menu.querySelector(".divider")).toBeNull();
+    // Nothing but `<li>` inside a `<ul>`, and nothing outside `role="menuitem"`
+    // inside a `role="menu"`.
+    expect(menu.querySelector(":scope > div")).toBeNull();
+  });
+});

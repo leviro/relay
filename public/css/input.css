@@ -49,11 +49,11 @@ html {
 }
 
 body {
-  /* No `min-width` here. `html` above already sets the 320px floor, and
-     repeating it on `body` is not harmless: `html` reserves the scrollbar with
+  /* No `min-width` here either, for the same reason as `html` above: it made
+     `body` wider than the box it sits in. `html` reserves the scrollbar with
      `scrollbar-gutter: stable`, so at a 320px viewport the width available to
-     `body` is 305 — and a `min-width` of 320 then makes `body` fifteen pixels
-     wider than the box it sits in.
+     `body` is 305 — and a `min-width` of 320 then overflows it by fifteen
+     pixels.
 
      In LTR that overflow runs off the right and is clipped, which looks like
      nothing. In **RTL it runs off the left**, so the entire page — header,

@@ -1124,14 +1124,32 @@ export async function handleEditJob(req, res) {
   try {
     const { text, caption, type } = req.body || {};
     // Multipart, so everything arrives as a string — the builder's payload is
-    // sent as JSON in a field rather than as a nested object.
+    // sent as JSON in a field rather than as a nested object. A field that was
+    // sent and could not be parsed is an error rather than an absence: falling
+    // back to the stored payload would answer 200 having discarded the edit.
     const interactive = parseInteractiveField(req.body?.interactive);
-    // Replacement files, when the request carried any. An empty array and
-    // "no `media` part at all" are different requests: the first replaces the
-    // attachments with nothing, the second leaves them alone, and only the
-    // second is what "I edited the caption" means.
-    const uploaded = Array.isArray(req.files) ? req.files : null;
-    const mediaPaths = uploaded ? uploaded.map((file) => file.path) : undefined;
+    if (interactive === MALFORMED) {
+      return sendValidationError(res, [
+        "Interactive payload is not valid JSON",
+      ]);
+    }
+
+    /**
+     * Whether this request is replacing the message's files.
+     *
+     * **Not** `Array.isArray(req.files)`. multer sets `req.files = []` on every
+     * multipart request whether or not a `media` part arrived, so testing it
+     * cannot tell "here are the new files" from "I only changed the caption,
+     * and I happened to send it as a form" — and getting that wrong wipes the
+     * attachment off a queued message and deletes the file. An explicit field
+     * says which request this is; anything that does not send it keeps what the
+     * message already has.
+     */
+    const replacing =
+      isTrue(req.body?.replaceMedia) || uploadedFiles(req).length > 0;
+    const mediaPaths = replacing
+      ? uploadedFiles(req).map((file) => file.path)
+      : undefined;
 
     if (
       text === undefined &&
@@ -1156,7 +1174,7 @@ export async function handleEditJob(req, res) {
     // queued job claimed it. Every refusal below this point has already
     // written the upload to disk, and a validation error that leaves the bytes
     // behind is invisible until a disk fills.
-    const media = createMediaClaim(req.files || []);
+    const media = createMediaClaim(uploadedFiles(req));
     try {
       const result = await editJobMessage(req.params.jobId, {
         text,
@@ -1165,13 +1183,18 @@ export async function handleEditJob(req, res) {
         type,
         mediaPaths,
       });
-      media.claim();
-      // The files the job was holding before this edit, now that a new set has
-      // replaced them. Deleted after the record is written, never before: the
-      // queue reads the record, so a delete that ran first would leave a job
-      // pointing at a file that is gone if the write then failed.
-      if (mediaPaths !== undefined)
+      // Claimed only when the edit actually took them. The delivered branch
+      // rewrites text on WhatsApp and ignores `mediaPaths` entirely, so
+      // claiming there would orphan the upload on disk with no record naming
+      // it — `release()` in the `finally` is what deletes it instead.
+      if (result.mode === "queued" && mediaPaths !== undefined) {
+        media.claim();
+        // The files the job was holding before this edit, now that a new set
+        // has replaced them. Deleted after the record is written, never
+        // before: the queue reads the record, so a delete that ran first would
+        // leave a job pointing at a file that is gone if the write failed.
         cleanupFiles(replacedFiles(result.previous));
+      }
       return sendSuccess(
         res,
         { mode: result.mode },
@@ -1188,25 +1211,43 @@ export async function handleEditJob(req, res) {
   }
 }
 
+/** A payload that was sent and could not be read. Never a valid value. */
+const MALFORMED = Symbol("malformed-interactive");
+
 /**
  * The builder's payload, which arrives as a JSON string under multipart.
  *
- * A malformed one is treated as absent rather than raised: the service already
- * refuses an interactive type with no payload, with a message about the
- * message rather than about JSON.
+ * A malformed one is reported, not swallowed. Treating it as absent looks
+ * harmless and is not: the service falls back to the payload already stored,
+ * so the endpoint would answer 200 "Message updated" having thrown the
+ * operator's edit away.
  *
  * @param {unknown} value
- * @returns {object|null}
+ * @returns {object|null|typeof MALFORMED}
  */
 function parseInteractiveField(value) {
   if (!value) return null;
   if (typeof value === "object") return value;
   try {
     const parsed = JSON.parse(String(value));
-    return parsed && typeof parsed === "object" ? parsed : null;
+    return parsed && typeof parsed === "object" ? parsed : MALFORMED;
   } catch {
-    return null;
+    return MALFORMED;
   }
+}
+
+/**
+ * The files multer saved for this request, as an array either way.
+ *
+ * `req.files` is `[]` on every multipart request and `undefined` on a JSON
+ * one, so callers that need "did files arrive" must count rather than check
+ * the shape.
+ *
+ * @param {object} req
+ * @returns {object[]}
+ */
+function uploadedFiles(req) {
+  return Array.isArray(req.files) ? req.files : [];
 }
 
 /**

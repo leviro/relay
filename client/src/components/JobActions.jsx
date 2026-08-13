@@ -38,13 +38,28 @@ const INTERACTIVE_EDIT_TYPES = ["poll", "buttons", "list"];
 const MEDIA_EDIT_TYPES = ["image", "video", "audio", "document", "album"];
 
 /**
+ * How many files a job is already holding.
+ *
+ * Both fields, because an album stores its files only in `mediaPaths` while
+ * every other type uses `mediaPath` — and the DTO spells each of them twice.
+ *
+ * @param {object} job a job DTO
+ * @returns {number}
+ */
+export function storedMediaCount(job) {
+  const many = job?.media_paths ?? job?.mediaPaths;
+  if (Array.isArray(many) && many.length > 0) return many.length;
+  return job?.media_path || job?.mediaPath ? 1 : 0;
+}
+
+/**
  * The PATCH an edit becomes.
  *
- * Multipart whenever files are attached, JSON otherwise — and the difference
- * matters beyond efficiency: **no `media` part at all** is what tells the
- * server to leave the existing attachments alone, which is what editing a
- * caption means. Sending an empty file list instead would replace them with
- * nothing.
+ * Multipart whenever files are attached, JSON otherwise. Which one it is does
+ * not decide anything on its own — the `replaceMedia` field below does that,
+ * because multer cannot tell an empty multipart request from one carrying no
+ * `media` part. A request without that field leaves the message's existing
+ * attachments alone, which is what editing a caption means.
  *
  * `Content-Type` is deliberately unset on the multipart branch. `FormData`
  * needs the boundary the browser generates, and naming the type by hand
@@ -80,6 +95,12 @@ function buildEditRequest({
   for (const [key, value] of Object.entries(fields)) {
     form.append(key, typeof value === "string" ? value : JSON.stringify(value));
   }
+  // Said explicitly rather than inferred from the parts. multer reports `[]`
+  // for every multipart request whether or not files arrived, so the server
+  // cannot tell "here are the new attachments" from "I only changed the
+  // caption and sent it as a form" — and guessing wrong wipes the attachment
+  // off a queued message and deletes its file.
+  form.append("replaceMedia", "true");
   for (const file of files) form.append("media", file);
   return { method: "PATCH", body: form };
 }
@@ -109,6 +130,21 @@ export function useJobActions({ reload, onError }) {
   // Only meaningful while it is queued — see `revision.canRetype`.
   const [editType, setEditType] = useState("text");
   const [editFiles, setEditFiles] = useState([]);
+
+  /**
+   * Change the type, discarding an attachment the new type cannot carry.
+   *
+   * The correction lives beside the state it corrects, as everywhere else in
+   * this app. Without it, picking a photo and then switching to Text still
+   * uploaded the photo: the request builder decides multipart from
+   * `files.length` alone, so the file travelled, the server attached it to a
+   * text message, and the original was deleted to make room for it — a queued
+   * text message owning a picture it will never send.
+   */
+  function changeEditType(next) {
+    setEditType(next);
+    if (!MEDIA_EDIT_TYPES.includes(next)) setEditFiles([]);
+  }
 
   /**
    * One request, then a reload. `runMutations` is the same thing for the edit
@@ -230,9 +266,17 @@ export function useJobActions({ reload, onError }) {
     const editable = Boolean(job.revision?.canEdit) || retyping;
     const interactiveEdit = INTERACTIVE_EDIT_TYPES.includes(nextType);
     const needsMedia = MEDIA_EDIT_TYPES.includes(nextType);
-    // Files it already has, which a retype to another media kind can reuse —
-    // an image becoming a document is the same bytes with a different envelope.
-    const hasStoredMedia = Boolean(job.media_path || job.mediaPath);
+    // How many files the message will end up with: the ones being uploaded,
+    // or the ones it already has when nothing is being replaced.
+    //
+    // `storedMediaCount` counts `media_paths` as well as `media_path`, because
+    // **an album has only the former** — compose writes `mediaPaths` and never
+    // sets `mediaPath` for one. Reading the singular field alone made every
+    // album look like it had no attachment, so rewording an album's caption was
+    // refused with "this message type needs a file" and no request was sent at
+    // all.
+    const stored = storedMediaCount(job);
+    const willHave = editFiles.length || stored;
 
     if (editable) {
       if (interactiveEdit) {
@@ -241,12 +285,13 @@ export function useJobActions({ reload, onError }) {
           return;
         }
       } else if (needsMedia) {
-        const count = editFiles.length || (hasStoredMedia ? 1 : 0);
-        if (count === 0) {
+        if (willHave === 0) {
           notify(t("queue.editNeedsMedia"), "error");
           return;
         }
-        if (nextType === "album" && editFiles.length < 2) {
+        // Counted against what the message will hold, not against the upload:
+        // an album keeping its own files is still an album.
+        if (nextType === "album" && willHave < 2) {
           notify(t("queue.editNeedsAlbum"), "error");
           return;
         }
@@ -390,7 +435,7 @@ export function useJobActions({ reload, onError }) {
       interactive={editInteractive}
       onInteractiveChange={setEditInteractive}
       messageType={editType}
-      onMessageTypeChange={setEditType}
+      onMessageTypeChange={changeEditType}
       files={editFiles}
       onFilesChange={setEditFiles}
       schedule={editSchedule}
@@ -423,6 +468,18 @@ export function JobActionMenu({ job, handlers }) {
     canEdit,
     showStatusDelete,
   } = handlers;
+
+  // Whether anything renders on each side of the rule below. Computed rather
+  // than re-derived inline, so the two lists and the separator cannot disagree
+  // about which entries exist.
+  const hasEditEntry =
+    (!job.campaign && canEdit) ||
+    (!revision.canEdit && Boolean(revision.editBlockedReason));
+  const hasClosingEntry =
+    Boolean(revision.canRevoke) ||
+    (!job.campaign && isQueued(job)) ||
+    Boolean(showStatusDelete) ||
+    Boolean(onDelete && !job.campaign);
 
   return (
     <ActionMenu label={t("queue.rowActions", { id: job.job_id })}>
@@ -473,10 +530,18 @@ export function JobActionMenu({ job, handlers }) {
           </span>
         </li>
       )}
-      {(revision.canRevoke ||
-        (!job.campaign && isQueued(job)) ||
-        showStatusDelete ||
-        (onDelete && !job.campaign)) && <div className="divider my-1" />}
+      {/* An `<li>`, not a `<div>`: a `<ul>` admits only `<li>`, and a bare
+          element inside `role="menu"` is announced as a malformed menu. The
+          sidebar's separator has always been written this way. `aria-hidden`
+          because a rule is not a menu item.
+
+          Drawn only when there is something on **both** sides of it. A failed
+          job offers no Edit and no reason for its absence, so its only entry
+          is Delete — and the menu opened with a horizontal rule and nothing
+          above it. */}
+      {hasEditEntry && hasClosingEntry && (
+        <li aria-hidden="true" className="divider my-1 h-0.5!" />
+      )}
       {revision.canRevoke && (
         <li>
           <button

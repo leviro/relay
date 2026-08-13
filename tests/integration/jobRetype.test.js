@@ -260,3 +260,120 @@ describe("a message that has already gone", () => {
     expect(stored.type).toBe("text");
   });
 });
+
+/**
+ * The cases a review found after the first pass, each of which the endpoint
+ * answered wrongly and silently.
+ */
+describe("what the first pass got wrong", () => {
+  it("keeps an album's files when only the caption changes", async () => {
+    // An album stores its files in `mediaPaths` and never sets `mediaPath`.
+    const jobId = await queueJob({
+      type: "album",
+      caption: "old words",
+      mediaPaths: ["/tmp/a.png", "/tmp/b.png"],
+    });
+
+    const response = await send("patch", `/api/queue/${jobId}`)
+      .send({ caption: "new words" })
+      .set("Content-Type", "application/json");
+
+    expect(response.status).toBe(200);
+    const stored = await MessageQueue.findOne({ jobId }).lean();
+    expect(stored.caption).toBe("new words");
+    expect(stored.mediaPaths).toEqual(["/tmp/a.png", "/tmp/b.png"]);
+  });
+
+  it("moves an album's files to mediaPath when it becomes a single image", async () => {
+    // Without this the row is `type: image, mediaPath: null` beside a
+    // populated `mediaPaths` — a record that contradicts its own type, and
+    // whose picture every reader of `mediaPath` reports as absent.
+    const jobId = await queueJob({
+      type: "album",
+      caption: "three of them",
+      mediaPaths: ["/tmp/a.png", "/tmp/b.png", "/tmp/c.png"],
+    });
+
+    await send("patch", `/api/queue/${jobId}`)
+      .send({ type: "image" })
+      .set("Content-Type", "application/json");
+
+    const stored = await MessageQueue.findOne({ jobId }).lean();
+    expect(stored.type).toBe("image");
+    expect(stored.mediaPath).toBe("/tmp/a.png");
+    expect(stored.mediaPaths).toEqual([]);
+  });
+
+  it("does not leave a poll's question on the image it became", async () => {
+    // The dialog always sends a caption, so the guard that cleared `text` only
+    // when the caption was omitted never ran. `messageMirror` reads
+    // `caption || text`, so the poll's rendered question went out as the
+    // photo's caption.
+    const jobId = await queueJob({
+      type: "poll",
+      text: "Which day?\n- Mon\n- Tue",
+      interactive: { question: "Which day?", options: ["Mon", "Tue"] },
+    });
+
+    await patchWithFile(jobId, { type: "image", caption: "" });
+
+    const stored = await MessageQueue.findOne({ jobId }).lean();
+    expect(stored.type).toBe("image");
+    expect(stored.text).toBeNull();
+    expect(stored.interactive ?? null).toBeNull();
+  });
+
+  it("treats a caption-only multipart edit as leaving the files alone", async () => {
+    // multer reports `req.files = []` for every multipart request, so the
+    // shape of that field cannot distinguish "no attachments were sent" from
+    // "replace the attachments with nothing". Without the explicit flag this
+    // wiped the picture off the message and deleted the file.
+    const jobId = await queueJob({ type: "text" });
+    await patchWithFile(jobId, { type: "image" });
+    const media = (await MessageQueue.findOne({ jobId }).lean()).mediaPath;
+
+    const response = await send("patch", `/api/queue/${jobId}`).field(
+      "caption",
+      "reworded, as a form",
+    );
+
+    expect(response.status).toBe(200);
+    const stored = await MessageQueue.findOne({ jobId }).lean();
+    expect(stored.caption).toBe("reworded, as a form");
+    expect(stored.mediaPath).toBe(media);
+    expect(fs.existsSync(media)).toBe(true);
+  });
+
+  it("does not keep a file a delivered edit never used", async () => {
+    // The delivered branch rewrites text on WhatsApp and ignores `mediaPaths`
+    // entirely, so anything uploaded alongside has no record naming it.
+    const jobId = await queueJob({
+      status: "completed",
+      messageKey: JSON.stringify({ id: "ABC", remoteJid: "x@s.whatsapp.net" }),
+      sentAt: new Date(),
+      createdAt: new Date(),
+    });
+    const before = fs.readdirSync(config.uploadsDir).length;
+
+    await patchWithFile(jobId, { text: "corrected" });
+
+    expect(fs.readdirSync(config.uploadsDir).length).toBe(before);
+  });
+
+  it("refuses a malformed interactive payload instead of silently reverting", async () => {
+    const jobId = await queueJob({
+      type: "poll",
+      text: "Which day?",
+      interactive: { question: "Which day?", options: ["Mon", "Tue"] },
+    });
+
+    const response = await send("patch", `/api/queue/${jobId}`).field(
+      "interactive",
+      "{not json",
+    );
+
+    // Falling back to the stored payload answered 200 "Message updated"
+    // having changed nothing at all.
+    expect(response.status).toBe(400);
+  });
+});

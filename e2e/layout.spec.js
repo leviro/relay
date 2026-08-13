@@ -13,8 +13,11 @@ import { expect, test } from "@playwright/test";
  *
  * Two dimensions matter and both are checked, because they fail differently:
  *
- * - **Width.** 360px is the common Android portrait width, and `input.css`
- *   commits to 320px as the floor, so that is what is asserted.
+ * - **Width.** 360px is the common Android portrait width; 320 is the
+ *   narrowest this app is expected to survive. Neither is declared as a floor
+ *   in the stylesheet — a `min-width` there overflows the viewport rather than
+ *   protecting anything, which is the bug this file was written to catch — so
+ *   the commitment lives here, in what is asserted.
  * - **Direction.** Arabic is not English mirrored. Its strings are longer in
  *   most of this app's labels, and a row that fits "Reconnect" does not
  *   necessarily fit "إعادة الاتصال" — so a page can overflow in one locale and

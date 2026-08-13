@@ -18,7 +18,11 @@
  */
 
 import { COMMANDS } from "../events/channels.js";
-import { contentGap, typeRefusal } from "../lib/editableTypes.js";
+import {
+  contentGap,
+  INTERACTIVE_TYPES as EDITABLE_INTERACTIVE,
+  typeRefusal,
+} from "../lib/editableTypes.js";
 import {
   interactivePreviewText,
   normalizeInteractivePayload,
@@ -51,9 +55,6 @@ export {
   REVOKE_WINDOW_HOURS,
   revisionCapabilities,
 };
-
-/** The types whose payload the interactive builder owns. */
-const EDITABLE_INTERACTIVE = ["poll", "buttons", "list"];
 
 /**
  * How each destination rule is worded when it refuses a retype.
@@ -184,30 +185,53 @@ export async function editJobMessage(
       update.text = interactivePreviewText(nextType, update.interactive);
       update.caption = null;
     } else {
-      if (text !== undefined) update.text = text;
-      if (caption !== undefined) update.caption = caption;
-      // A body carried over from the shape it no longer has. A poll's
-      // `text` is a rendering of its question, and leaving it on a message
-      // that is now an image sends that rendering as the caption.
+      /**
+       * The body, in whichever field the new shape reads it from — and
+       * **null in the other one**, unconditionally when the type changed.
+       *
+       * The earlier version only cleared the unused field when the request had
+       * omitted the corresponding one, which the dialog never does: it always
+       * sends a caption for a media type. So retyping a poll to an image wrote
+       * the caption and left `text` holding the poll's rendered question,
+       * which `messageMirror` then sends as the photo's caption. Deciding the
+       * whole pair here rather than patching one half of it is what makes that
+       * unrepresentable.
+       */
+      const body = retyping
+        ? ((nextType === "text" ? text : caption) ?? bodyOf(job))
+        : undefined;
+
       if (retyping) {
         update.interactive = null;
-        if (nextType === "text") {
-          if (text === undefined) update.text = bodyOf(job);
-          update.caption = null;
-        } else if (caption === undefined) {
-          update.caption = bodyOf(job);
-          update.text = null;
-        }
+        update.text = nextType === "text" ? body : null;
+        update.caption = nextType === "text" ? null : body;
+      } else {
+        if (text !== undefined) update.text = text;
+        if (caption !== undefined) update.caption = caption;
       }
     }
 
     if (retyping) update.type = nextType;
-    if (Array.isArray(mediaPaths)) {
+    /**
+     * The files, normalized whenever the request replaced them **or** the type
+     * changed.
+     *
+     * An album keeps its files in `mediaPaths` and every other type in
+     * `mediaPath`, so retyping an album to an image without uploading anything
+     * used to leave `mediaPath` null beside a populated `mediaPaths` — a
+     * record that contradicts its own type, whose picture the DTO and the
+     * details dialog both read as absent, and which only sends at all because
+     * the processor falls back to `mediaPaths[0]`.
+     */
+    if (mediaPaths !== undefined || retyping) {
       update.mediaPath = nextMedia[0] ?? null;
       update.mediaPaths = nextType === "album" ? nextMedia : [];
+    }
+    if (mediaPaths !== undefined) {
       // The gallery ids described the files being replaced, so they no longer
       // describe anything. Keeping them would make the details dialog show a
-      // picture that is not the one queued.
+      // picture that is not the one queued. A retype that reuses the same
+      // files keeps them — they still describe what is there.
       update.galleryItemIds = [];
     }
 
