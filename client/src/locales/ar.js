@@ -122,13 +122,13 @@ export default {
     webhooks: "الويب هوك",
     logs: "السجلات",
     settings: "الإعدادات",
-    appName: "WA Scheduler",
+    appName: "Leviro Relay",
     openMenu: "فتح القائمة",
     expandSidebar: "توسيع القائمة الجانبية",
     collapseSidebar: "تصغير القائمة الجانبية",
     closeSidebar: "إغلاق القائمة الجانبية",
     logout: "تسجيل الخروج",
-    logoutTitle: "تسجيل الخروج من WA Scheduler",
+    logoutTitle: "تسجيل الخروج من Leviro Relay",
     openSession: "فتح جلسة WhatsApp",
     administrator: "مسؤول",
     syncingDirectory: "جارٍ مزامنة البيانات…",
@@ -304,7 +304,7 @@ export default {
   },
 
   login: {
-    title: "WA Scheduler",
+    title: "Leviro Relay",
     subtitle: "سجّل الدخول إلى حسابك",
     username: "اسم المستخدم",
     usernamePlaceholder: "أدخل اسم المستخدم",
@@ -1312,9 +1312,9 @@ export default {
     confirmWithPassword: "أكّد بكلمة المرور",
     usernameTooShort: "يجب أن يتكون اسم المستخدم من {count} أحرف على الأقل",
     closeUsernameForm: "إغلاق نموذج اسم المستخدم",
-    aboutTitle: "عن WhatsApp Scheduler",
+    aboutTitle: "عن Leviro Relay",
     aboutBody:
-      "‏WhatsApp Scheduler نظام مراسلة جاهز للإنتاج مبني على Baileys الإصدار 7، ويوفّر لوحة تحكم آمنة لإدارة جلسات WhatsApp وجدولة الرسائل.",
+      "‏Leviro Relay منصة أتمتة مراسلة ذاتية الاستضافة لـWhatsApp وTelegram. تُنشئ الرسائل وتجدولها وتكرّرها، وتُدير الحملات، وتُزامن المحادثات بين المنصّتين، وتُتيح العمليات نفسها عبر واجهة برمجية.",
     aboutVersion: "الإصدار",
     aboutBaileys: "Baileys",
     aboutFramework: "إطار العمل",
@@ -1914,10 +1914,10 @@ export default {
     offline:
       "أنت غير متصل بالإنترنت. الشاشات المحفوظة مؤقتًا لا تزال متاحة، أما البيانات الحية والتعديلات فتحتاج إلى اتصال.",
     updateReady: "تحديث جاهز",
-    updateBody: "يتوفر إصدار أحدث من WA Scheduler وجاهز للاستخدام.",
+    updateBody: "يتوفر إصدار أحدث من Leviro Relay وجاهز للاستخدام.",
     updateNow: "التحديث الآن",
     later: "لاحقًا",
-    installTitle: "تثبيت WA Scheduler",
+    installTitle: "تثبيت Leviro Relay",
     installBody: "أضِفه إلى هذا الجهاز للحصول على تطبيق مستقل يعمل دون اتصال.",
     install: "تثبيت",
     notNow: "ليس الآن",
@@ -1926,13 +1926,13 @@ export default {
       "في Safari، اضغط على زر المشاركة ثم اختر \u201Cإضافة إلى الشاشة الرئيسية\u201D.",
     installSteps:
       "افتح قائمة المتصفح واختر \u201Cتثبيت التطبيق\u201D أو \u201Cإضافة إلى الشاشة الرئيسية\u201D. يتطلب ذلك HTTPS أو localhost.",
-    installed: "تم تثبيت WA Scheduler بنجاح.",
-    alreadyInstalled: "‏WA Scheduler مثبَّت بالفعل على هذا الجهاز.",
+    installed: "تم تثبيت Leviro Relay بنجاح.",
+    alreadyInstalled: "‏Leviro Relay مثبَّت بالفعل على هذا الجهاز.",
   },
 
   share: {
     title:
-      "\u0645\u0634\u0627\u0631\u0643\u0629 \u0625\u0644\u0649 WA Scheduler",
+      "\u0645\u0634\u0627\u0631\u0643\u0629 \u0625\u0644\u0649 Leviro Relay",
     subtitle:
       "\u0623\u0631\u0633\u0644 \u062a\u0637\u0628\u064a\u0642 \u0622\u062e\u0631 \u0647\u0630\u0627 \u0627\u0644\u0645\u062d\u062a\u0648\u0649 \u0625\u0644\u0649 \u0647\u0646\u0627. \u0644\u0646 \u064a\u064f\u0631\u0633\u0644 \u0634\u064a\u0621 \u0625\u0644\u0649 \u0623\u062d\u062f \u0642\u0628\u0644 \u0623\u0646 \u062a\u062e\u062a\u0627\u0631 \u0648\u062c\u0647\u062a\u0647.",
     loading:
@@ -1996,7 +1996,7 @@ export default {
       unreadable:
         "\u062a\u0639\u0630\u0631\u062a \u0642\u0631\u0627\u0621\u0629 \u0647\u0630\u0647 \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629. \u062d\u0627\u0648\u0644 \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.",
       unavailable:
-        "\u0644\u0645 \u064a\u0643\u0646 \u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u062c\u0627\u0647\u0632\u064b\u0627 \u0644\u0627\u0633\u062a\u0642\u0628\u0627\u0644 \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629. \u0627\u0641\u062a\u062d WA Scheduler \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u062b\u0645 \u0623\u0639\u062f \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629.",
+        "\u0644\u0645 \u064a\u0643\u0646 \u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u062c\u0627\u0647\u0632\u064b\u0627 \u0644\u0627\u0633\u062a\u0642\u0628\u0627\u0644 \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629. \u0627\u0641\u062a\u062d Leviro Relay \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u062b\u0645 \u0623\u0639\u062f \u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629.",
       empty:
         "\u0644\u0627 \u064a\u0648\u062c\u062f \u0647\u0646\u0627 \u0645\u0627 \u064a\u0645\u0643\u0646 \u0625\u0631\u0633\u0627\u0644\u0647 \u0623\u0648 \u062d\u0641\u0638\u0647.",
       toolarge:

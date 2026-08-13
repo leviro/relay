@@ -16,7 +16,7 @@
  * the other. `tests/shareTarget.test.js` pins them together.
  */
 
-const CACHE_PREFIX = "wa-scheduler";
+const CACHE_PREFIX = "leviro-relay";
 export const SHARE_CACHE_PREFIX = `${CACHE_PREFIX}-share-`;
 export const SHARE_META_URL = "/__share/meta";
 export const SHARE_FILE_URL = "/__share/file/";

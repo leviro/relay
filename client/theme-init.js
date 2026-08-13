@@ -1,6 +1,12 @@
 (function initializeColorTheme() {
   try {
-    const saved = window.localStorage.getItem("wa-scheduler-theme");
+    // The legacy key is read as a fallback so the rename does not flash an
+    // operator into the wrong theme before `theme.js` migrates it. Written out
+    // rather than imported: this runs before the bundle, to set `data-theme`
+    // ahead of first paint.
+    const saved =
+      window.localStorage.getItem("leviro-relay-theme") ??
+      window.localStorage.getItem("wa-scheduler-theme");
     const theme =
       saved === "emerald" || saved === "night"
         ? saved
@@ -25,7 +31,9 @@
   // stored locale in an effect renders the app LTR and English first, then
   // flips — which in RTL is the entire layout jumping sides.
   try {
-    const saved = window.localStorage.getItem("wa-scheduler-locale");
+    const saved =
+      window.localStorage.getItem("leviro-relay-locale") ??
+      window.localStorage.getItem("wa-scheduler-locale");
     const supported = { en: "ltr", ar: "rtl" };
     let locale = supported[saved] ? saved : null;
 

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "WA Scheduler",
-  "short_name": "WA Scheduler",
-  "description": "Schedule and manage WhatsApp messages, contacts, templates, campaigns, and delivery queues.",
+  "name": "Leviro Relay",
+  "short_name": "Relay",
+  "description": "Self-hosted WhatsApp and Telegram messaging automation: compose, schedule, campaigns, mirroring, contacts and templates.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/",
@@ -38,7 +38,7 @@
     {
       "name": "Compose message",
       "short_name": "Compose",
-      "description": "Create or schedule a WhatsApp message",
+      "description": "Compose a WhatsApp or Telegram message",
       "url": "/compose",
       "icons": [
         {
@@ -51,7 +51,7 @@
     {
       "name": "Open calendar",
       "short_name": "Calendar",
-      "description": "Review scheduled deliveries",
+      "description": "Review scheduled and recurring deliveries",
       "url": "/calendar",
       "icons": [
         {

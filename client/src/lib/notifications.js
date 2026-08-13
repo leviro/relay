@@ -16,7 +16,7 @@ import { api, apiJson } from "./api.js";
  * bell still counts, which is the fallback the whole design leans on.
  */
 
-const APP_NAME = "WA Scheduler";
+const APP_NAME = "Leviro Relay";
 const ICON = "/images/pwa-icon-192.png";
 
 /** @returns {"default"|"granted"|"denied"|"unsupported"} */
@@ -66,7 +66,7 @@ export function showDesktopNotification(notification) {
       icon: ICON,
       badge: ICON,
       // One per type: ten failures leave one popup saying so, not ten.
-      tag: notification.type || "wa-scheduler",
+      tag: notification.type || "leviro-relay",
       renotify: true,
       silent: false,
     });

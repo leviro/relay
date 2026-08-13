@@ -27,7 +27,7 @@ import ModalBackdrop from "./ModalBackdrop.jsx";
 
 const PasswordGateContext = createContext(null);
 
-const HINT_KEY = "wa-scheduler-password-confirmed";
+const HINT_KEY = "leviro-relay-password-confirmed";
 
 function readHint() {
   try {

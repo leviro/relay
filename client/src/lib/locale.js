@@ -11,7 +11,14 @@
  * you get a half-mirrored layout.
  */
 
-export const LOCALE_STORAGE_KEY = "wa-scheduler-locale";
+export const LOCALE_STORAGE_KEY = "leviro-relay-locale";
+
+/**
+ * Where the locale lived before the rename. Migrated like the theme, and for
+ * a stronger reason: resetting it drops an Arabic operator into an English,
+ * left-to-right UI on the upgrade that renames the product.
+ */
+export const LEGACY_LOCALE_KEY = "wa-scheduler-locale";
 export const LOCALE_CHANGE_EVENT = "wa:locale-change";
 
 /**
@@ -62,7 +69,14 @@ export function isSupportedLocale(code) {
  */
 function storedLocale() {
   try {
-    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    let saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (saved === null) {
+      saved = window.localStorage.getItem(LEGACY_LOCALE_KEY);
+      if (saved !== null) {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, saved);
+        window.localStorage.removeItem(LEGACY_LOCALE_KEY);
+      }
+    }
     return isSupportedLocale(saved) ? saved : null;
   } catch {
     return null;

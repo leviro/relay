@@ -119,13 +119,13 @@ export default {
     webhooks: "Webhooks",
     logs: "Logs",
     settings: "Settings",
-    appName: "WA Scheduler",
+    appName: "Leviro Relay",
     openMenu: "Open menu",
     expandSidebar: "Expand sidebar",
     collapseSidebar: "Minimize sidebar",
     closeSidebar: "Close sidebar",
     logout: "Log out",
-    logoutTitle: "Log out of WA Scheduler",
+    logoutTitle: "Log out of Leviro Relay",
     openSession: "Open WhatsApp session",
     administrator: "Administrator",
     syncingDirectory: "Syncing directory…",
@@ -286,7 +286,7 @@ export default {
   },
 
   login: {
-    title: "WA Scheduler",
+    title: "Leviro Relay",
     subtitle: "Sign in to your account",
     username: "Username",
     usernamePlaceholder: "Enter username",
@@ -1226,9 +1226,9 @@ export default {
     confirmWithPassword: "Confirm with password",
     usernameTooShort: "Username must be at least {count} characters",
     closeUsernameForm: "Close username form",
-    aboutTitle: "About WhatsApp Scheduler",
+    aboutTitle: "About Leviro Relay",
     aboutBody:
-      "WhatsApp Scheduler is a production-ready messaging system built with Baileys v7. It provides a secure admin panel for managing WhatsApp sessions and scheduling messages.",
+      "Leviro Relay is a self-hosted messaging automation platform for WhatsApp and Telegram. It composes, schedules and repeats messages, runs campaigns, mirrors chats between the two platforms, and exposes the same operations over an API.",
     aboutVersion: "Version",
     aboutBaileys: "Baileys",
     aboutFramework: "Framework",
@@ -1777,10 +1777,10 @@ export default {
     offline:
       "You are offline. Cached screens remain available; live data and changes need a connection.",
     updateReady: "Update ready",
-    updateBody: "A newer WA Scheduler version is ready to use.",
+    updateBody: "A newer Leviro Relay version is ready to use.",
     updateNow: "Update now",
     later: "Later",
-    installTitle: "Install WA Scheduler",
+    installTitle: "Install Leviro Relay",
     installBody:
       "Add it to this device for a standalone, offline-ready app shell.",
     install: "Install",
@@ -1789,12 +1789,12 @@ export default {
     installStepsApple: "In Safari, tap Share, then choose Add to Home Screen.",
     installSteps:
       "Open your browser menu and choose Install app or Add to Home screen. HTTPS or localhost is required.",
-    installed: "WA Scheduler was installed successfully.",
-    alreadyInstalled: "WA Scheduler is already installed on this device.",
+    installed: "Leviro Relay was installed successfully.",
+    alreadyInstalled: "Leviro Relay is already installed on this device.",
   },
 
   share: {
-    title: "Shared with WA Scheduler",
+    title: "Shared with Leviro Relay",
     subtitle:
       "Another app sent this here. Nothing is sent to anyone until you choose where it should go.",
     loading: "Reading what was shared\u2026",
@@ -1830,7 +1830,7 @@ export default {
         "This share is no longer available. Shared files are kept for one hour, and are removed once they have been used.",
       unreadable: "That share could not be read. Try sharing it again.",
       unavailable:
-        "The app was not ready to receive the share. Open WA Scheduler once, then share again.",
+        "The app was not ready to receive the share. Open Leviro Relay once, then share again.",
       empty: "Nothing here can be sent or saved.",
       toolarge:
         "There is not enough room on this device to hold what was shared. Free some space, or share fewer files at once.",
