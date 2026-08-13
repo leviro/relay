@@ -25,7 +25,17 @@ const ARGON2_OPTIONS = {
   parallelism: 4,
 };
 
-const JWT_ISSUER = "wa-scheduler";
+/**
+ * The `iss` every token is minted with and verified against.
+ *
+ * Renaming it **signs every existing session out**, once, at the deploy that
+ * carries the rename: a token minted under the old issuer fails
+ * `JWT_VERIFY_OPTIONS` below and the operator lands on the login page. That is
+ * a deliberate one-time cost rather than an oversight — the alternative is
+ * accepting two issuers for ever, which weakens the check that makes `iss`
+ * worth asserting at all, to save a single sign-in.
+ */
+const JWT_ISSUER = "leviro-relay";
 const JWT_ALGORITHM = "HS256";
 const JWT_OPTIONS = {
   expiresIn: "24h",

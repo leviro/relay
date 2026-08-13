@@ -1,17 +1,17 @@
-name: wa-scheduler
+name: leviro-relay
 
 x-app: &app
   build:
     context: .
     dockerfile: Dockerfile
-  image: wa-scheduler:local
+  image: leviro-relay:local
   env_file:
     - .env
   environment: &app-environment
     NODE_ENV: production
     PORT: 3000
     WORKER_MODE: separate
-    MONGODB_URI: mongodb://mongodb:27017/wa-scheduler
+    MONGODB_URI: mongodb://mongodb:27017/leviro-relay
     REDIS_HOST: redis
     REDIS_PORT: 6379
     # One root for everything this app writes. `data/`, `uploads/`, `gallery/`

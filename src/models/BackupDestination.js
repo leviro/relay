@@ -58,7 +58,7 @@ const BackupDestinationSchema = new Schema(
     // Both are `{{token}}` templates (src/lib/pathTemplate.js) — a fixed name
     // would make every run overwrite the last one, which is the single failure
     // mode a backup must not have.
-    pathTemplate: { type: String, default: "wa-scheduler/{{YYYY}}/{{MM}}" },
+    pathTemplate: { type: String, default: "leviro-relay/{{YYYY}}/{{MM}}" },
     nameTemplate: { type: String, default: "backup-{{datetime}}.tar.gz" },
 
     contents: { type: ContentsSchema, default: () => ({}) },

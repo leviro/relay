@@ -2,7 +2,7 @@
 #
 # Prove the container image works before anything publishes it.
 #
-#   ./scripts/docker-smoke.sh [image]      # default: wa-scheduler:local
+#   ./scripts/docker-smoke.sh [image]      # default: leviro-relay:local
 #
 # `.github/workflows/release.yml` runs this against the image it has just
 # built, and publishes only if it exits 0. It is a script rather than forty
@@ -48,7 +48,7 @@
 
 set -euo pipefail
 
-IMAGE="${1:-wa-scheduler:local}"
+IMAGE="${1:-leviro-relay:local}"
 NET=wa-smoke
 APP=wa-smoke-app
 MONGO=wa-smoke-mongo
@@ -56,7 +56,7 @@ REDIS=wa-smoke-redis
 VOLUME=wa-smoke-state
 PORT="${SMOKE_PORT:-3111}"
 BASE="http://127.0.0.1:${PORT}"
-SPA_HEADER="X-Requested-With: wa-scheduler-spa"
+SPA_HEADER="X-Requested-With: leviro-relay-spa"
 
 WORK="$(mktemp -d)"
 trap cleanup EXIT
@@ -119,7 +119,7 @@ docker run -d --name "$APP" --network "$NET" \
   --env HOST=0.0.0.0 \
   --env "APP_BASE_URL=${BASE}" \
   --env DATA_ROOT=/app/state \
-  --env "MONGODB_URI=mongodb://${MONGO}:27017/wa-scheduler" \
+  --env "MONGODB_URI=mongodb://${MONGO}:27017/leviro-relay" \
   --env "REDIS_HOST=${REDIS}" \
   --env WORKER_MODE=single \
   --env "JWT_SECRET=$(openssl rand -hex 32)" \

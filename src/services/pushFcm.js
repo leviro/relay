@@ -271,7 +271,7 @@ export async function sendTestPush() {
   }
   const tokens = await PushToken.countDocuments({});
   const result = await pushToBrowsers({
-    title: "WA Scheduler",
+    title: "Leviro Relay",
     body: "Push notifications are working.",
     link: "/settings/notifications",
     type: "system.test",

@@ -164,7 +164,7 @@ export async function buildBackupArchive({ contents = {}, fileName }) {
       buffer: Buffer.from(
         `${JSON.stringify(
           {
-            application: "wa-scheduler",
+            application: "leviro-relay",
             format: "tar.gz",
             databaseFormat: "mongodb-extended-json-ndjson",
             createdAt: new Date().toISOString(),

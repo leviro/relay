@@ -31,9 +31,10 @@ RUN npm run build \
 
 FROM ${NODE_IMAGE} AS runtime
 
-LABEL org.opencontainers.image.title="WA Scheduler" \
-      org.opencontainers.image.description="WhatsApp scheduling dashboard and BullMQ worker" \
-      org.opencontainers.image.source="https://github.com/Abdodiab2005/wa-scheduler"
+LABEL org.opencontainers.image.title="Leviro Relay" \
+      org.opencontainers.image.description="Self-hosted messaging automation platform for WhatsApp and Telegram" \
+      org.opencontainers.image.vendor="Leviro" \
+      org.opencontainers.image.source="https://github.com/leviro/relay"
 
 ENV NODE_ENV=production \
     HOST=localhost \

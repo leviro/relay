@@ -34,7 +34,7 @@ async function apiPage() {
   if (cachedPage) return cachedPage;
   const markdown = await fs.readFile(API_DOC, "utf8");
   cachedPage = renderDocumentPage(
-    "WA Scheduler API Reference",
+    "Leviro Relay API Reference",
     renderMarkdown(markdown),
   );
   return cachedPage;
