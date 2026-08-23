@@ -51,7 +51,7 @@ env:
 jobs:
   quality:
     name: Lint, complexity, audit
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, scaleway-ci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -126,7 +126,7 @@ jobs:
 
   test:
     name: Tests (${{ matrix.project }})
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, scaleway-ci]
     timeout-minutes: 20
     strategy:
       # Do not cancel the other projects when one fails: knowing that only the
@@ -181,7 +181,7 @@ jobs:
 
   coverage:
     name: Coverage thresholds
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, scaleway-ci]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -228,7 +228,7 @@ jobs:
 
   build:
     name: Production build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, scaleway-ci]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -264,7 +264,7 @@ jobs:
 
   e2e:
     name: End-to-end
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, scaleway-ci]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7

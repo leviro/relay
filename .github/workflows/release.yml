@@ -56,7 +56,7 @@ permissions:
 jobs:
   image:
     name: Build, verify and publish
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, scaleway-ci]
     timeout-minutes: 40
     permissions:
       contents: read
