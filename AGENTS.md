@@ -1,0 +1,791 @@
+# AGENTS.md
+
+This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+# Development (split-process: API + worker, both with --watch)
+npm run dev
+npm run dev:api          # API server only
+npm run dev:worker       # BullMQ worker only
+
+# Production
+npm start                # split-process (API + worker)
+npm run start:single     # single-process fallback using the shared worker runtime
+# Under PM2: same split topology, PORT/NODE_ENV read from .env at (re)start
+npm run build && pm2 start ecosystem.config.cjs
+
+# Tests (Jest with ESM via --experimental-vm-modules)
+npm test
+npm test -- tests/auth.test.js                  # single file
+npm test -- -t "name of test case"              # by test name
+
+# Lint
+npm run lint
+
+# CSS rebuild (Tailwind v4 with DaisyUI)
+npm run build:css
+```
+
+Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
+
+## Architecture
+
+### Two-process split
+
+This app intentionally runs as **two Node processes** that share state only through MongoDB and Redis:
+
+- **API server** ([src/index.js](src/index.js)) — Express + React/Vite SPA hosting + Socket.io. Handles HTTP and exposes `/api/v1/*`. In split mode it does **not** load Baileys.
+- **Worker** ([src/worker.js](src/worker.js)) — owns the Baileys socket and a BullMQ `Worker` consuming the `messages` queue. Concurrency is capped at `1` with a 30-msg/minute limiter (WhatsApp rate-limit safety) — do not raise these without a reason.
+
+The split exists because Baileys keeps a long-lived WebSocket to WhatsApp; restarting the API for an HTTP change must not drop that connection. When editing, keep this boundary clean: **never import `services/whatsapp.js` directly from a controller/route**. Enqueue a BullMQ job instead (see [src/queues/messageQueue.js](src/queues/messageQueue.js)).
+
+`start:single` / `WORKER_MODE=single` is a compatibility fallback that loads the shared BullMQ/Baileys worker runtime into the API process. Both code paths use BullMQ and must keep working.
+
+`/api/media/*` is mounted **before** `internalOnly` in [src/index.js](src/index.js) on purpose: those URLs are loaded by `<img>`/`<video>` tags, which cannot send the `X-Requested-With` header that gate requires. They are still behind `requireAuth`.
+
+### Cross-process events: Redis Pub/Sub → Socket.io
+
+The worker publishes to Redis channels declared in [src/events/channels.js](src/events/channels.js) (`wa:session`, `wa:job:completed`, `wa:campaign:progress`, etc.). The API server subscribes to all of them and re-broadcasts each message verbatim on the matching Socket.io event name. **Channel names are the event names** — use the `CHANNELS` constants on both sides; never hard-code strings.
+
+When adding a new realtime event:
+1. Add a constant to `CHANNELS`.
+2. Publish from the worker with `publisher.publish(CHANNELS.X, JSON.stringify(data))`.
+3. Subscribe — already automatic via the `Object.values(CHANNELS)` loop in `index.js`.
+
+### Telegram (queue `telegram`)
+
+Telegram runs on its **own** BullMQ queue and worker ([src/queues/telegramQueue.js](src/queues/telegramQueue.js), wired up in `workers/runtime.js`). The `messages` queue is throttled for WhatsApp ban-safety and stalls whenever the Baileys socket is down; Telegram has neither constraint, so sharing that queue would make Telegram sends wait on an offline WhatsApp session.
+
+- The bot token lives in [src/models/TelegramAccount.js](src/models/TelegramAccount.js). It is never projected into a DTO and never returned by an endpoint — only a masked hint is. All API calls go through [src/services/telegramApi.js](src/services/telegramApi.js), the only place the token is interpolated into a URL.
+- **Interactive messages work on Telegram too**, through
+  [src/lib/telegramInteractive.js](src/lib/telegramInteractive.js): a poll is
+  `sendPoll`, link/copy buttons are an inline keyboard, and quick replies and
+  list rows become a **reply keyboard**. That last choice is deliberate — a
+  `callback_data` button needs the bot to answer a `callback_query`, and this
+  app has no inbound receiver, so the recipient would tap and watch a spinner
+  forever. A reply keyboard sends the text back as an ordinary message, which
+  is what a WhatsApp quick reply does. One `reply_markup` per message means
+  quick replies and call-to-action buttons cannot be combined; that is refused
+  at compose time rather than silently dropping half of them. A call button
+  becomes copy-the-number, because Telegram rejects `tel:` in an inline URL.
+  Only the bot can send these — MTProto has no equivalent.
+- **A bot cannot list its own chats** — the Bot API has no such method. Chats are discovered from `getUpdates` (which is destructive, so the sync runs as a durable worker command, never inline in the API process) or added manually by id/`@username`.
+- Mirroring rules live in [src/models/ChannelLink.js](src/models/ChannelLink.js), one document per WhatsApp/Telegram pair. Fan-out is several rules, not an array — the relationship is many-to-many, which is what [client/src/pages/Mirroring.jsx](client/src/pages/Mirroring.jsx) manages by saving the cross-product of two multi-selects in one request.
+- **Both mirror calls belong in the workers**, beside each other: `messageProcessor` for WhatsApp→Telegram and `telegramProcessor` for Telegram→WhatsApp. The Telegram one used to sit in `telegramController.sendMessage`, so a message sent from the Telegram page mirrored and the identical message sent from Compose did not — which reads as "linking is broken" and is very hard to see. Do not move either back into a controller.
+- Two invariants in [src/services/messageMirror.js](src/services/messageMirror.js): a send whose source is already `mirror` is never mirrored again (otherwise a two-way link ping-pongs forever), and a mirroring failure never fails the original send.
+
+### Rich text: one canonical form, two renderings
+
+WhatsApp and Telegram disagree on markdown syntax, and only Telegram requires escaping. Message text is therefore stored in **canonical** markdown (`**bold**`, `__italic__`, `~~strike~~`, `` `code` ``, ```` ```lang … ``` ````) and rendered per platform at send time by [src/lib/richText.js](src/lib/richText.js) — never at compose time, so the same stored draft can go to either platform. [client/src/lib/richText.js](client/src/lib/richText.js) mirrors the rules so the editor can preview without a round trip; the server stays authoritative.
+
+Italic is `__`, not a single `*`: with `**bold**` in the same syntax a one-character italic marker makes the toolbar toggle ambiguous (wrapping bold text produces `***x***`, and un-toggling strips one `*` off each bold marker). `*i*` and `_i_` still *parse* as italic so older drafts keep rendering, but the editor only ever writes `__`.
+
+### Localization (English + Arabic, RTL)
+
+The SPA ships two locales. There is no i18n library: [client/src/lib/i18n.jsx](client/src/lib/i18n.jsx)
+is a ~150-line provider giving `useTranslation()` → `t(key, values)`, and
+[client/src/locales/](client/src/locales/) holds the two catalogues. The pieces
+that matter when adding UI:
+
+- **Every user-facing string goes through `t()`.** `tests/locales.test.js`
+  fails the build if a literal key is missing, if an interpolated key's group
+  doesn't exist, or if the catalogues disagree about placeholders.
+- **Missing keys fall back English → key.** Partial coverage renders as English
+  rather than as a dotted path, which is what makes incremental translation
+  safe. It also hides typos, hence the test above.
+- **Plurals go through `Intl.PluralRules`, never a ternary.** Arabic has six
+  categories against English's two, and `count === 1 ? a : b` is wrong there for
+  2, for 3–10 and for 11–99. A catalogue entry opts in by being an object of
+  categories; the test asserts every Arabic plural entry covers all six.
+- **`defaultValue`** is for keys built from server data (`messageType.${type}`)
+  so a value the API starts returning renders as itself, not as a key path.
+- **Direction is a property of the locale**, applied to `<html dir>` by
+  [client/src/lib/locale.js](client/src/lib/locale.js) — there is no separate
+  RTL toggle to drift out of step. `client/theme-init.js` sets `lang`/`dir`
+  before first paint, alongside the theme, so the layout never flips after load.
+- **Use logical CSS properties** (`ms-*`, `ps-*`, `start-*`, `text-start`,
+  `border-e`), never physical ones. Two exceptions are deliberate: syntax and
+  identifiers (`cron`, JIDs, phone numbers, path templates, `used / max` pairs)
+  carry `dir="ltr"` because bidi reordering makes them unreadable, and only the
+  icons in the allowlist in `public/css/input.css` are mirrored — a blanket
+  `scaleX(-1)` produces backwards logos and magnifying glasses.
+- `Intl` is given an explicit tag **and numbering system** from `locale.js`,
+  never `undefined`. Latin digits are pinned on purpose: a scheduler full of
+  phone numbers and chat ids is far harder to cross-reference against WhatsApp
+  itself in Eastern Arabic numerals. [client/src/lib/date.js](client/src/lib/date.js)
+  is the only place that calls `Intl` for dates and numbers.
+- Product names (WhatsApp, Telegram, Google Drive, S3, R2, cron, Baileys) stay
+  in Latin script in both catalogues.
+
+### Message pipeline (BullMQ queue `messages`)
+
+Job names are defined in `JobNames` ([src/queues/messageQueue.js](src/queues/messageQueue.js)): `send-text`, `send-media`, `send-album`, `campaign-batch`. The processor lives in [src/workers/messageProcessor.js](src/workers/messageProcessor.js).
+
+- **Scheduling** = BullMQ's `delay` option (not a cron) in both process topologies. `services/scheduler.js` only provides dashboard schedule queries/rescheduling helpers.
+- **Campaigns** use `addBulk` with a deterministic `jobId` (`campaign-<id>-<index>`) so re-queueing is idempotent.
+- Default retry: 5 attempts, exponential backoff starting at configurable `QUEUE_RETRY_DELAY_MS` (5s by default). Campaign jobs override to 3 attempts / fixed 60s.
+- A failing job that throws `"WhatsApp is not connected"` is intentional — BullMQ will retry it once the worker reconnects.
+
+### DTO layer
+
+Every response is built by an explicit mapper in [src/dto/](src/dto/) — never by spreading a Mongoose document. This is what keeps `__v`, `passwordHash`, `keyHash`, the Baileys auth blob, the Telegram bot token and raw WhatsApp message keys out of HTTP responses. Each DTO module also exports the matching projection (`*_PROJECTION`), and the query that feeds a DTO passes it, so MongoDB only sends fields that are actually rendered. Add a field to a schema and it stays invisible until a DTO opts it in — that is the point.
+
+Every date a DTO emits goes through [src/lib/dates.js](src/lib/dates.js) and is an ISO-8601 string or `null`, never `Invalid Date` and never a raw epoch. The client formats through [client/src/lib/date.js](client/src/lib/date.js). All models use Mongoose's automatic `createdAt`/`updatedAt`; the WhatsApp directory models keep `lastUpdated` only as a read-only virtual.
+
+### Editing and recalling messages
+
+A message the operator wants to change is in one of two states, and they are
+different systems, not variants — [src/services/messageRevisions.js](src/services/messageRevisions.js)
+exists to keep them apart. **Still queued**: rewrite the MongoDB record and
+replace the BullMQ job, so the new text is what gets sent and no edit marker
+ever appears. **Already delivered**: WhatsApp addresses an edit or a recall by
+the original `messageKey`, so it needs the stored key and runs on the worker.
+
+Both of WhatsApp's windows (15 minutes to edit, 48 hours to recall) fail
+*silently* when exceeded — the server accepts the request and does not apply it
+— so they are enforced before the call. [src/lib/revisionWindows.js](src/lib/revisionWindows.js)
+holds that verdict, pure and dependency-free, so the DTO can offer a row exactly
+the actions the endpoint would accept without pulling a BullMQ queue into the
+DTO layer.
+
+A campaign edit does both halves at once: queued recipients get their job data
+rewritten, delivered ones get a WhatsApp edit. Doing only the second would leave
+the tail of the campaign still sending the wrong text. The fan-out rides the
+`messages` queue, not the durable command path — rewriting N delivered messages
+is N sends as far as WhatsApp is concerned. A **personalized** campaign refuses
+a bulk edit, because one replacement body would overwrite every recipient's own
+rendering; recalling is still allowed.
+
+### Webhooks (queue `webhooks`)
+
+Outbound only — this app has no inbound webhook receiver. Its own queue for the
+same reason Telegram and backups have theirs: an event announcing a *failed*
+send must not queue behind the outage that caused it. `emitWebhookEvent` does
+only the cheap half inline (find subscribers, enqueue) and never throws — the
+caller has already done the real work.
+
+The destination URL is operator-supplied and then requested by the server, which
+is the SSRF shape. [src/lib/ssrfGuard.js](src/lib/ssrfGuard.js) checks scheme,
+resolves the hostname and rejects **every** private/loopback/link-local answer,
+and the sender passes `redirect: "manual"` — a URL that passes every check can
+still answer `302 http://169.254.169.254`. The resolution check runs again on
+each attempt, not only when the URL was saved. DNS rebinding is not defeated by
+this and cannot be from inside `fetch`; the limit is documented at the top of
+the module rather than assumed away.
+
+The signature covers `<timestamp>.<body>`; a MAC over the body alone stays valid
+for as long as the secret does. Secrets are AES-256-GCM under their own scrypt
+purpose, `select: false`, and reach a response exactly once. Event names in
+[src/events/webhookEvents.js](src/events/webhookEvents.js) are a **public
+contract** — unlike `CHANNELS`, they cannot be renamed freely.
+
+### Public API docs
+
+[docs/API.md](docs/API.md) is served at `/docs/api` (rendered), `/docs/api.md`
+(raw) and `/docs/postman`, mounted outside `/api` entirely and unauthenticated
+so the reference can be handed to whoever is writing the integration.
+[src/lib/markdownPage.js](src/lib/markdownPage.js) renders it without a
+dependency, handling exactly the constructs the document uses; it escapes on
+output unconditionally and reintroduces markup only from its own recognized
+constructs.
+
+### Backups (queue `backups`)
+
+Backups run on their own BullMQ queue and worker, scheduled with a **job
+scheduler** (repeatable cron) rather than the `delay` the send queues use — a
+backup repeats forever on an operator-set cron and must survive restarts.
+Redis holds the timer, but MongoDB is the source of truth: `resyncAllSchedules()`
+re-arms every stored schedule on worker start-up, because a flushed Redis would
+otherwise silently stop backups forever.
+
+A run produces one `.tar.gz` containing `manifest.json`, `database/<collection>.ndjson`
+(MongoDB Extended JSON, written through the driver — **not** `mongodump`, which
+isn't installed) and the `gallery/` files. It is written to a temp file first:
+both upload paths need the exact byte length and payload hash up front. See
+[src/services/backupArchive.js](src/services/backupArchive.js) and the
+dependency-free tar writer in [src/lib/tarStream.js](src/lib/tarStream.js).
+
+Destination credentials are AES-256-GCM ciphertext via
+[src/lib/secretCrypto.js](src/lib/secretCrypto.js), keyed off `config.sessionSecret`
+with a per-caller `purpose` salt. The `credentials` field is `select: false` and
+the DTO never names it — only `credentialHints` (non-secret values in full,
+secrets as a four-and-four preview) reaches the client. S3/R2 uploads sign
+SigV4 by hand ([src/services/storage/s3Client.js](src/services/storage/s3Client.js));
+Google Drive uses the operator's own OAuth client and stores a refresh token
+([src/services/storage/googleDrive.js](src/services/storage/googleDrive.js)).
+The Drive OAuth callback is mounted **before** `internalOnly` in `src/index.js`
+for the same reason `/api/media` is — it arrives as a top-level browser
+navigation and cannot send `X-Requested-With`.
+
+Retention deletes by **recorded `remoteKey`**, never by listing the destination
+and matching names, so a shared bucket can't lose a file to a pattern match.
+
+### The compose preview's chat header
+
+The preview answers "what will they actually see?", and half of that answer is
+the header. It shows the recipient's **real** photo, name and counts, fetched
+per platform and cached in [src/models/RecipientProfile.js](src/models/RecipientProfile.js) —
+the image is `select: false` and reaches the browser through
+`/api/media/profile/:platform/:peerId/avatar`, the same arrangement channel
+avatars use and for the same reason.
+
+All three clients live in the worker, so a refresh is a durable
+`FETCH_PROFILE` command; [src/services/recipientProfile.js](src/services/recipientProfile.js)
+serves the cached row immediately and lets the refresh run behind it, because a
+preview must not block on a WhatsApp round trip while the operator is still
+typing.
+
+**Presence is only ever real on one path**, and that asymmetry is the whole
+design ([src/lib/presence.js](src/lib/presence.js) documents it):
+
+- The **Telegram Bot API has no presence at all** — no field on `ChatFullInfo`,
+  no method — because Telegram withholds it from bots deliberately.
+- The **Telegram personal account (MTProto)** has `UserStatus`, the same six
+  constructors the official apps render, so that path shows genuine
+  online/last-seen.
+- **WhatsApp** reports presence only after an explicit `presenceSubscribe`, only
+  for individual chats, and only when the other account's privacy allows it.
+  This app does not subscribe: that is an action taken against the account for a
+  cosmetic gain.
+
+So when nothing is known the header renders **no second line**, which is what
+WhatsApp itself does. Do not "fix" that by restoring a default "online" — an
+operator cannot tell a plausible guess from a fact, and an hour-old "online" is
+not a stale detail but a false statement about a person. `presenceAt` exists so
+a precise reading expires (`isPresenceFresh`) while the fuzzy buckets, which
+describe a window rather than an instant, do not.
+
+### Emoji: `emoji-picker-element`, no artwork
+
+The picker is [emoji-picker-element](https://github.com/nolanlawson/emoji-picker-element)
+wrapped by [client/src/components/EmojiPicker.jsx](client/src/components/EmojiPicker.jsx) —
+Emoji 17 data, skin tones, ZWJ sequences, search, categories and
+frequently-used, with the database kept in IndexedDB so the 430 KB of names and
+tags is parsed once rather than on every open.
+
+**No emoji artwork ships, and none should.** The project is resold, and every
+image set is licensed: Apple's is restricted to Apple platforms, Twemoji is
+CC-BY and OpenMoji CC BY-SA — both requiring visible attribution wherever the
+artwork appears, in every customer's copy. Codepoints are not owned by anyone,
+so emoji render in the font the viewer's device already has, which is what
+every other app on that machine does. The element also hides emoji it detects
+the device cannot draw, so nothing is offered that would arrive as a box.
+
+The licence surface is now two Apache-2.0 notices reproduced in the
+distribution — `THIRD_PARTY_NOTICES.txt` and `LICENSES/`, both written by
+`npm run build:emoji-data` — with nothing shown to the end user. The data is
+**self-hosted** at `public/emoji/en.json` rather than the library's default CDN,
+because there is no CDN in the CSP and the dashboard is expected to work on a
+LAN with no outbound internet.
+
+Three things about wrapping a web component in React that are easy to get
+wrong, all of which were:
+
+- **`i18n` must always be a real object.** Clearing it to fall back to the
+  built-in default throws `undefined.regionLabel` mid-render and leaves a
+  picker whose search box works and whose grid is permanently empty — which
+  reads as a data problem and is not one. English gets `i18n/en.js` explicitly.
+- **`dataSource` and `i18n` are properties, not attributes**, so they are
+  assigned to the node in a ref callback rather than passed as JSX props.
+- **Outside-click detection needs `composedPath()`.** A click inside the shadow
+  root reports the host as its `target`, so a `contains` check closes the
+  popover on every pick.
+
+The module is imported on first open, so it lands in its own ~13 KB gzipped
+chunk that an operator who never opens the picker never downloads.
+
+### Row details: one kit, one dialog per table
+
+Every table keeps its rows human — names, phone numbers, `@usernames` — and
+moves everything else (technical ids, full message text, errors, timestamps)
+into a details dialog opened by clicking the row.
+[client/src/components/DetailsModal.jsx](client/src/components/DetailsModal.jsx)
+is the whole vocabulary: `rowClickProps` (a target-side guard, so buttons,
+toggles, links and menus inside the row keep working; Enter/Space for
+keyboard), `CLICKABLE_ROW_CLASS`, `DetailsDialog`, `DetailRow` (LTR-pinned
+identifier + copy button, skips empty values), `DetailFacts` (label/value grid
+that skips empty values) and `DetailText` (full prose the table truncated).
+Labels come from the shared `details.*` locale group before a page grows its
+own. [client/src/components/JobDetails.jsx](client/src/components/JobDetails.jsx)
+is the shared dialog for anything shaped like a job DTO — Queue, Scheduled,
+the dashboard's upcoming table, and the Telegram Messages tab (through a
+field-name adapter) all open the same one. Rows whose click already *does*
+something (the personal-chats table selects the send target; the log-file list
+selects the file) keep that behaviour and get no dialog. When adding a table,
+use the kit; do not hand-roll another `<dialog>`.
+
+### Tab strips scroll; they never wrap
+
+Every filter/segment row goes through
+[client/src/components/ScrollTabs.jsx](client/src/components/ScrollTabs.jsx) —
+one `role="tablist"`, `flex-nowrap`, `overflow-x-auto`, scrollbar hidden, the
+active tab scrolled into view (including on first render, so a filter restored
+from the URL is not off-screen).
+
+A `flex-wrap` row of buttons is what it replaced, and wrapping is the bug: the
+Queue's six statuses took three lines and pushed the table they filter below
+the fold, and a wrapped `tabs-box` drew its rounded container around a
+two-line block so the selected tab stopped looking like part of the row. Do
+not hand-roll another `tabs tabs-box` — add the strip to `ScrollTabs`.
+
+`hideLabelsBelow` is for strips whose icons carry the meaning alone (the
+gallery's five kinds). The label stays in the accessible name either way, so
+no tab is ever icon-only to a screen reader. `tooltip` exists because a
+disabled button fires no pointer events, so the reason a type is unavailable
+has to hang off a wrapper rather than a `title`.
+
+The dashboard header shows **no page title**. Every page opens with its own
+heading, and on a phone that bar is too narrow to spend on a repeat; the route
+survives as an `sr-only` `<h1>`.
+
+### `{{name}}` is answered where the recipient is known
+
+[src/lib/messageVariables.js](src/lib/messageVariables.js) fills `{{name}}`,
+`{{first_name}}`, `{{phone}}` and `{{jid}}` at **queue time**, in
+`handleCompose` for a single target and in `createCampaign` for a fan-out
+(which writes `personalizedText` per recipient — the field the spreadsheet
+path already used and the worker already prefers). Before this, only the
+spreadsheet path substituted anything, so a template loaded into Compose
+delivered the literal braces.
+
+It differs from `templatesService.applyVariables` in one way that matters:
+**an unknown placeholder is left as written**. On the spreadsheet path the
+columns define the complete variable set, so an unmatched one is a typo worth
+erasing; in Compose there is no such contract, and deleting text the operator
+wrote is worse than showing them that `{{discount}}` is not something this app
+knows. The template editor marks which placeholders are auto-filled.
+
+Note the matcher is two regexes: `RegExp.test` on a `/g` pattern advances
+`lastIndex`, so one shared regex would have made `hasMessageVariables` return
+alternating answers and skip substitution on every other send.
+
+### Template categories are a list, not a side effect
+
+[src/models/TemplateCategory.js](src/models/TemplateCategory.js) plus
+[src/services/templateCategories.js](src/services/templateCategories.js).
+Templates still store the category **by name**, not by id, so a template whose
+category was deleted keeps working and keeps showing what it was filed under.
+Listing merges the curated collection with the names templates are actually
+using, so introducing the collection did not empty anybody's picker. Renaming
+rewrites the templates filed under it in the same operation — the name is the
+link, so a rename that skipped them would orphan every one; deleting files them
+back under `general`.
+
+### Contact validation state does not live in events alone
+
+A published Socket.IO event only reaches a browser connected at that moment, so
+a reload, a navigation or a silently dropped socket used to lose the run —
+which is what "I have to refresh to see the result" was. The processor now also
+records progress on the BullMQ job, `GET /api/contacts/validation-status`
+reports it, and the page asks on mount, polls while a run is active, and
+re-reads the contact list when one ends.
+
+### Autofill hints are not optional
+
+Android's autofill service offers whatever it can when a field gives it no
+hint — focusing "Group Name" raised the keyboard's password/credit-card strip.
+Every `<input>` in the SPA carries an `autoComplete`, and
+`tests/inputAutofill.test.js` fails the build if one does not. Only the login
+form and the sudo-password prompt use a real credential token; a bot token or
+an S3 secret in a masked field is not a website password, and inviting the
+browser to save it under this origin is worse than the masking is worth.
+
+### FCM: `fcm_options.link` must be absolute https
+
+The field cannot take the app's own relative links (`/queue`, `/`) — FCM
+rejects the whole message with a 400, and since push is fire-and-forget the
+rejection only ever reached a log line. That is what "push is set up, two
+devices registered, nothing arrives" was.
+[src/services/pushFcm.js](src/services/pushFcm.js) now resolves it against
+`config.appBaseUrl` and **omits the field** when the result is not https
+(a `localhost` dev server), which is safe because the click is routed from
+`data.link` by the service worker anyway.
+
+Because every other push call is deliberately silent, `POST
+/api/notifications/push/test` is the only path that reports a result — token
+count, accepted count, and Google's own `errorCode` for the rest. Without it a
+misconfiguration is indistinguishable from a working setup.
+
+### Campaigns are rows in the queue views too — one row each
+
+Campaign sends never create MessageQueue documents (they go straight into
+BullMQ as `campaign-batch` jobs), so the Queue, Scheduled and dashboard views,
+which all read MessageQueue, showed nothing at all for them — a campaign
+looked like it had been dropped. `toCampaignJobDto`
+([src/dto/job.js](src/dto/job.js)) shapes a campaign like a job row so those
+views can list it unchanged.
+
+**One row per campaign, not one per recipient**, for exactly the reason a
+recurring schedule is one row: projecting a 5,000-recipient campaign into the
+queue would bury every other message, and the per-recipient state already has
+a home on the campaign's own screen. The row links there, and offers none of
+the per-message verbs — cancelling or editing "a campaign" from a queue row
+would address the wrong thing.
+
+The status mapping runs both ways: `CAMPAIGN_STATUS` in the DTO (campaign
+state → job status) and `CAMPAIGN_STATES_BY_JOB_STATUS` in
+[src/services/queue.js](src/services/queue.js) (the filter's inverse). A
+campaign only counts as `scheduled` while its start time is still in the
+future, or a queued one would appear under two filters at once.
+
+### Toasts live in the top layer
+
+A `<dialog>` opened with `showModal()` is promoted to the browser's top layer,
+above every stacking context — so no `z-index` could put a toast over an open
+modal, and every error raised while a dialog was open was painted underneath
+it. The stack is therefore a `popover` (`.toast-stack` in
+`public/css/input.css`), the other thing the browser promotes, opened whenever
+there is something to show. It sits at the **top** of the viewport, where the
+dialog it refers to already has the operator's eye. Where popovers are
+unsupported it renders as an ordinary fixed element — below a modal, but not
+lost.
+
+### Naming a job's recipient
+
+[client/src/lib/recipientIdentity.js](client/src/lib/recipientIdentity.js) is
+the only place that decides. `recipient_phone` is the JID's **local part**
+(`services/recipientDirectory.js`), so for a group, channel or newsletter it is
+an 18-digit id, not a number — printing it under the label "Phone", as the
+details dialog did, is the app asserting something false about the recipient.
+A name shows with the number beside it; an unnamed recipient shows the number,
+or the chat id when there is no number. Never "Unknown" above an identifier the
+row already has.
+
+A job also records `galleryItemIds` — which gallery originals its media was
+copied from. The queue deletes a message's media once it is delivered, so that
+id is the only surviving handle on what was actually sent, and it is what lets
+the details dialog still show the picture.
+
+### Recurring schedules: one row, not fifty
+
+`getUpcomingScheduled()` returns **one row per schedule** and attaches
+`nextOccurrenceAt`. A recurring job has exactly one pending send; projecting
+the rest produced a year of identical rows that buried every other schedule.
+`getUpcomingScheduled(limit, {expandRecurring: true})` is for the calendar and
+the heat map, where a dot on every Friday is the point.
+
+### One contact, two identities
+
+WhatsApp now addresses accounts by **LID** (`<id>@lid`) as often as by phone
+number (`<msisdn>@s.whatsapp.net`). A message key carries one in `remoteJid`
+and the other in `remoteJidAlt`; a `contacts.upsert` carries whichever
+WhatsApp prefers in `id`, plus optional `lid`/`phoneNumber`. Storing the one
+that arrived first splits a person into two rows and makes every lookup miss,
+so all writers go through
+[src/lib/waContactIdentity.js](src/lib/waContactIdentity.js): both forms are
+kept, and the document key is the phone JID when known so the pickers and the
+send path resolve against it. A filter that tests `endsWith("@s.whatsapp.net")`
+is a bug — it drops every LID-addressed chat.
+
+**Which row to write is `contactWriteTarget`, not `{jid: identity.jid}`.**
+Several Baileys payloads name only the LID — a `picture` notification is
+`{id: <lid>, imgUrl}`, and the `contacts.update` emitted beside every inbound
+message is `{id: jidNormalizedUser(participant ?? remoteJid), notify}` — so
+filtering on the resolved key alone upserted a second nameless, numberless row
+beside the one the history sync had already built under the number, which is
+the split this module exists to prevent arriving through the back door. A
+LID-only write therefore also matches the stored `lid` (indexed, sparse) and
+leaves the found row's key alone; the mirror case, a number turning up for a
+row only ever known by LID, **re-keys that row in place** rather than forking
+it. `imgUrl` is a sentinel on that path, never a URL: `"changed"` says only
+that it changed and is ignored, `"removed"` clears the stored value.
+
+**A message envelope has no name but `pushName`.** The address-book name lives
+on the phone and never travels, so `pushName` is stored as `notify` (the same
+field a contact sync fills) and the UI renders `name || notify`. It never
+overwrites `name`, and a group message's `pushName` belongs to
+`key.participant`, not to the group.
+
+Two Baileys 7 event names to get right, because the old ones fail silently:
+`contacts.upsert` (there is no `contacts.set`) and `messaging-history.set`.
+
+**`isLatest` is not guaranteed.** It is WhatsApp's own "history sync finished"
+flag, and an account with nothing left to send simply stops sending batches —
+which left the page spinning "Syncing Data…" for the rest of the session. A
+quiet-period watchdog in `whatsapp.js` finalizes the sync as well, and it
+refuses to declare completion while `directorySyncing` is still true.
+
+### A group has two identities too, and `groups.update` is a partial
+
+[src/lib/waGroupIdentity.js](src/lib/waGroupIdentity.js) is to `WaGroup` what
+`waContactIdentity.js` is to `WaContact`, and it exists because both halves of
+`updateGroups` were wrong in ways that only showed up in the pickers.
+
+**`userIsAdmin` was false for every group.** A participant is addressed by LID
+as often as by phone number, so `participant.id` is frequently not comparable
+to `sock.user.id` at all — the PN arrives beside it as
+`participant.phoneNumber` when the server sends one, and this account's own LID
+is `sock.user.lid`. The device suffix is the other half: `sock.user.id` is
+`<msisdn>:<device>@s.whatsapp.net` and a participant id never carries a device,
+so `id.split(":")[0]` returned the whole JID on one side and a bare number on
+the other and could never match. Both sides now reduce to `<user>@<domain>`;
+the domain stays in the key because a LID and a phone number that share digits
+are two different accounts.
+
+**`groups.update` is a `Partial<GroupMetadata>`** — `{id, subject}` for a
+rename, `{id, announce}` for a permission flip, `{id, desc}` for a description
+edit. Writing every column on each event blanked the name, the owner, the
+creation time and the participant count, and reset `isAnnounce`, so renaming an
+announcement group re-advertised it as sendable. `buildGroupUpdate` writes only
+what the payload carried. Full metadata — anything with a `participants` array,
+so `groups.upsert`, `groupMetadata()` and `groupFetchAllParticipating()` — is
+still authoritative and does clear what it omits. **A partial never upserts**:
+it names a group we may not have, and `{id, inviteCode}` would otherwise put a
+nameless row in every picker.
+
+Consequently `canSend` (announcement group ⟹ admins only) is derived by an
+**aggregation-pipeline update**, not a `$set`: a partial supplies at most one
+of the two columns it depends on, so only the server can see the other one's
+stored value. `computeCanSend` is the same rule in JavaScript for the callers
+that need it, and `tests/waGroupIdentity.test.js` evaluates the pipeline to
+hold the two spellings together. The pipeline also carries `createdAt`/
+`updatedAt` via `$$NOW`, because Mongoose cannot add timestamps to one — hence
+`bulkWrite(..., { timestamps: false })`.
+
+`groups.upsert` is a separate event from `groups.update` and both are needed:
+it is the only announcement that this account was added to (or created) a
+group, so without it a new group stayed invisible until the next reconnect.
+
+**Leaving a group deletes the row.** Baileys folds leaving into
+`group-participants.update` with `action: "remove"`, and the handler's usual
+answer — refetch `groupMetadata()` — is not available once it is us who left:
+the call answers 403, so the row kept its old `canSend` and went on offering a
+group WhatsApp will refuse. No resync clears it either, because
+`groupFetchAllParticipating()` only returns groups this account is still in.
+
+Baileys 7 reports participants as **objects** (`{id, phoneNumber, lid, admin}`),
+not JID strings, so anything logging them needs `participantLabel`.
+
+### Channel avatars come from `direct_path`
+
+`newsletterMetadata()` returns the WMex result verbatim, so a channel's picture
+is at `thread_metadata.picture` and is `{id, direct_path}` — there is **no**
+top-level `picture` and no `url`. Reading `metadata.picture.url` yielded
+`undefined` for every channel, leaving `profilePictureUrl()` as the only source,
+which WhatsApp answers for a `@newsletter` target slowly if at all: the result
+was a stored `imageId` on every channel and an image on none. The URL is built
+from `direct_path` with Baileys' own `getUrlFromDirectPath`.
+
+### Telegram video needs its own measurements
+
+Sent as a bare file, a video reaches Telegram as `duration: 0, w: 1, h: 1` and
+the recipient sees a grey box with a download arrow — Telegram will not generate
+a preview for something declared one pixel wide.
+[src/lib/videoMeta.js](src/lib/videoMeta.js) reads `mvhd` and `tkhd` out of the
+MP4 container directly rather than shelling out. ffmpeg **is** in the container
+image (the Dockerfile installs it and asserts it at build time, because
+`lib/audioConverter.js` needs it for voice notes), but a send path that would
+break outside Docker — a bare `npm start` on a machine without it — is not
+worth the dependency when the header parse is twenty lines. Both send paths pass the result through, and both mark
+the clip streamable. Note the spelling trap: `sendMessage` takes
+**`supportStreaming`** and forwards it to `sendFile`'s `supportsStreaming`; the
+extra "s" is a silent no-op.
+
+### Notifications: three layers, only one guaranteed
+
+`notify()` ([src/services/notifications.js](src/services/notifications.js)) is
+the single entry point, callable from either process. It stores the row,
+publishes it on `CHANNELS.NOTIFICATION_NEW` (which the API re-broadcasts as a
+Socket.IO event of the same name), and lets FCM run behind it. It **never
+throws** — every caller has already done the real work (sent the message,
+finished the campaign), and a notification must not undo that. The layers:
+
+1. **Feed + bell counter** — always, no permission, no configuration. This is
+   the fallback the design rests on: the count in the header is correct
+   whatever the operator did or did not allow.
+2. **Desktop popups** — the Notification API once permission is granted. Loud
+   events (warning/error) pop even with the tab focused; the rest wait until it
+   is hidden, because a success popup interrupts to say what is already on
+   screen.
+3. **FCM push** — the only thing that reaches a closed tab, and the only part
+   needing an operator's own Firebase project. See [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+
+`message.sent` is **off by default** and campaign sends never notify per
+recipient — a 5,000-recipient run would otherwise raise 5,000 notifications,
+and `campaign.started`/`campaign.completed` already tell that story. Failures
+do notify per recipient, campaign or not.
+
+Two hooks catch "every error" in one place each: `sendError` for the
+dashboard's own 5xx and `res.apiError` for the whole `/api/v1` surface. Both
+import the service lazily and never await it, so reporting an error can never
+raise another.
+
+The service worker renders the push itself ([public/sw.js](public/sw.js))
+rather than importing the Firebase SDK — that keeps the feature CDN-free (the
+CSP has no CDN and the app is expected to run on a LAN) and is what puts the
+app's own icon and name on every notification. The browser SDK is imported
+only when push is configured *and* permission granted, so it stays out of the
+main bundle. Notification **titles are localized on the client** from the type
+(`notificationType.<group>.<name>` — nested, because the i18n lookup splits on
+dots); the server's English title is the fallback and is what a push carries,
+since a service worker has no translator.
+
+### The WhatsApp connection's proxy
+
+Which IP the connection opens from is one decision with **one source of
+truth: the Settings document** ([src/services/connectionProxy.js](src/services/connectionProxy.js)),
+resolved fresh on every (re)connect in the worker. A stored `waProxy.urlEncrypted`
+is used; empty means connect directly. `.env`'s `WA_PROXY_URL` is only a
+first-run seed: the first read finds `waProxy.initialized` false, copies the
+`.env` value into the document, sets the flag, and never reads `.env` for the
+proxy again — so a proxy the operator later removes is not re-seeded on reboot,
+and an operator never needs to touch `.env`. The URL is AES-256-GCM ciphertext
+(purpose `wa-proxy-url`) because proxy URLs carry credentials; the raw value
+never reaches a response or a log line, only `maskProxyUrl` output does, and
+the page treats a blank save as "keep what's stored" (Remove is an explicit
+button) so the password never round-trips. One agent serves both the Baileys
+WebSocket `agent` and `fetchAgent`, or media would leave from a second IP. An
+unusable proxy **throws and fails the connect** — never a silent direct
+connection, which would expose exactly the IP the proxy exists to hide.
+
+**`fetch` cannot be used to reach WhatsApp.** Node's global `fetch` is undici,
+and undici ignores the `agent` option outright — it only understands its own
+`dispatcher`. The proxy libraries here produce `http.Agent`s, so a `fetch` call
+handed one connects directly while looking entirely correct. Every outbound
+request in `whatsapp.js` therefore goes through
+[src/lib/agentRequest.js](src/lib/agentRequest.js), which is `node:https` with
+the redirect following, deadline and streaming byte cap `fetch` was providing;
+`whatsapp.js` keeps the live socket's agent in `activeProxyAgent` and hands it
+over via `waMediaAgent()`, which **throws** if a proxy is configured but no
+agent exists rather than quietly going direct. This covers avatar downloads,
+newsletter media uploads (an authenticated call carrying the account's media
+token) and the thumbnail probe. `connectionProxy.js` avoids `fetch` for the
+same reason, and its comment is the older half of this note.
+
+Two things answer "is it *really* using the proxy?", because a settings
+readback cannot: `testProxyConnection` reads the public IP twice — through the
+proxy and directly — so [client/src/pages/ConnectionProxy.jsx](client/src/pages/ConnectionProxy.jsx)
+can show both numbers side by side (equal addresses report as `same-ip`, not as
+success); and the worker records the proxy the live socket was *built* with on
+`connectionState.proxy`, which the Connections page prints. Note the test uses
+`node:https` with the agent, never `fetch` — undici ignores `agent`, so a
+fetch-based check would silently measure the direct connection and pass.
+
+`COMMANDS.RECONNECT` (`/session/reconnect`) drops the socket and opens a new
+one keeping the pairing — no QR. It exists because `startConnection` returns
+the existing socket when one is up, so it cannot apply a changed setting to a
+live session; `deleteSession` is the destructive one and is not it.
+
+### Sharing into the app (PWA share target)
+
+The manifest declares a `share_target`, so an installed copy appears in the
+OS share sheet. The share arrives as a **cross-origin multipart POST** at
+`/share-target`, which is the shape that dictates everything else:
+
+- **A page cannot receive it.** [public/sw.js](public/sw.js) answers the POST
+  itself — `request.method === "POST"` is checked *before* the
+  `if (request.method !== "GET") return` bail-out, or the handler never runs —
+  parks the payload in a Cache Storage bucket of its own
+  (`wa-scheduler-share-<id>`, records `/__share/meta` and `/__share/file/<i>`)
+  and answers `303` to `/share?id=<id>`. Only the id travels in the URL; a
+  query string or `data:` URL big enough for a shared video would land the file
+  in history, the referrer and every log on the way.
+- **It cannot carry a CSRF token.** `app.post("/share-target")` in
+  [src/index.js](src/index.js) is mounted ahead of the CSRF middleware, for the
+  same reason `/api/media` sits ahead of `internalOnly`. It only ever runs when
+  the worker is not yet controlling the page (first launch after install), and
+  all it does is redirect to an explanation — accepting the files there would
+  upload them to the server before the operator has chosen anything.
+- **Nothing is ever sent.** A share is "here is a photo", not "send this to
+  someone"; [client/src/pages/Share.jsx](client/src/pages/Share.jsx) offers
+  Compose or the Gallery and the recipient is always picked by hand. The
+  chooser is skipped only when there is genuinely one destination (text with no
+  files can only go to Compose).
+- **The limits are the server's own.** `GET /api/upload-limits` publishes
+  `config.upload.*`, and [client/src/lib/uploadLimits.js](client/src/lib/uploadLimits.js)
+  checks against that rather than a second allowlist that would drift the first
+  time an operator edits `ALLOWED_MIME_TYPES`. The manifest's `accept` list is
+  the same set spelled out — a wildcard like `image/*` puts the app in the share
+  sheet for files the upload endpoint then refuses.
+- **The declared type is not evidence.**
+  [client/src/lib/fileSignature.js](client/src/lib/fileSignature.js) reads the
+  leading bytes; the sniffed type wins where there is one, the declaration
+  stands where there is none (text, CSV and JSON have no signature), and a
+  container shared by several formats (ZIP for `.docx`, OLE for `.doc`) is not
+  treated as a contradiction.
+- **Buckets expire.** One hour, swept by the worker on every incoming share and
+  by the page on every visit to `/share`, and deleted outright once a
+  destination has consumed them — after the files are in Compose's state or the
+  gallery upload returned, so a failure can be retried from the same bucket.
+  The `activate` sweep, which deletes every stale `wa-scheduler-*` cache,
+  exempts share buckets: an update landing mid-share must not throw away a file
+  the OS just handed over.
+- **A login does not lose the share.** The payload is already in Cache Storage;
+  `AuthRedirectBridge` carries the destination as `?next=`, sanitised by
+  [client/src/lib/nextPath.js](client/src/lib/nextPath.js) so the login page
+  cannot become an open redirect, and the id is also kept in `sessionStorage`
+  as a second chance.
+
+Web Share Target is Chromium-only. Nothing simulates it elsewhere — Safari and
+Firefox simply do not list the app in their share sheets.
+
+### Media: transient uploads vs. the gallery
+
+`uploads/` is scratch space — the queue deletes a message's media once it is delivered. `gallery/` is media the user chose to keep, quota-bounded and outside `uploads/` precisely so no send-path cleanup can reach it. **Sending a gallery item copies the file into `uploads/` and queues the copy**, so the existing delete-after-send behaviour stays correct without a "don't delete this one" flag threaded through the queue, campaign batch and worker. Do not change that to send from the gallery path directly.
+
+### Persistence model
+
+All data is in **MongoDB** via Mongoose models in [src/models/](src/models/). There is no second store and no ORM besides Mongoose: an earlier SQLite layer was removed entirely, and nothing named `DATABASE_PATH`, `sqlite` or `src/database/` should be reintroduced or referenced. Baileys auth keys also live in MongoDB via [src/services/baileys_auth.js](src/services/baileys_auth.js) — do not switch back to the file-based `useMultiFileAuthState`.
+
+**The WhatsApp session is encrypted at rest.** The `baileysauth` rows are the
+paired device: whoever reads them can send and read as the operator with no QR
+scan, so a database dump or a backup archive would otherwise be a full account
+compromise. Values are AES-256-GCM ciphertext under
+[src/lib/waSessionCrypto.js](src/lib/waSessionCrypto.js), keyed by
+`WA_SESSION_ENCRYPTION_KEY` and falling back to `SESSION_SECRET`. Two
+consequences that are easy to get wrong:
+
+- **A failed decrypt throws.** Every other read failure in that adapter is
+  swallowed, because Baileys treats a missing pre-key as "generate another
+  one". A wrong key is different in kind: returning `null` would look exactly
+  like an unpaired install and show a QR code, hiding a perfectly good session
+  behind an unexplained re-pair. `WaSessionDecryptionError` travels to
+  `connectionState.authError` and the Connections page names the key.
+- **Rows written before encryption are plaintext JSON** and are still read;
+  `migratePlaintextRecords()` re-encrypts them on the next connect, so
+  upgrading costs no re-pair.
+
+### Configuration
+
+[src/lib/config.js](src/lib/config.js) parses `process.env` through a Zod schema and exits in production if required secrets are missing. In dev it falls back to hardcoded defaults so the app boots without an `.env`. Add new config by extending the Zod schema **and** the exported `config` object — don't read `process.env` ad-hoc elsewhere (Redis/Mongo URIs are the existing exceptions).
+
+### Security middleware order matters
+
+In [src/index.js](src/index.js): helmet → cors → body parsers → cookie-parser → `sanitizeBody()` → CSRF (skipped only for `/api/v1/*`) → audit logging → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
+
+### Guardrails skill
+
+`.Codex/skills/web-stack-guardrails/` holds the correctness/security reference
+for this stack (Node/Express, Mongoose, BullMQ, React, bots, deployment). Read
+`SKILL.md` — it is a router — then the one or two files under `references/`
+matching the layer being changed. `security.md` and `ui-a11y-rtl.md` are
+cross-cutting and worth checking even for work that looks purely backend or
+purely visual.
+
+Rules are tagged `[MUST]` / `[SHOULD]` / `[CONTEXTUAL]` / `[AVOID]`; only
+`[MUST]` is non-negotiable. Where this file and the skill disagree, this file
+wins — it describes what the repo actually does.
+
+Things the last audit against it established, so they don't get re-litigated:
+
+- **The Socket.IO handshake is authenticated** ([src/middleware/socketAuth.js](src/middleware/socketAuth.js)).
+  It has to be: `io.emit()` re-broadcasts every worker event, including
+  `wa:qr`, and anyone holding that QR can pair their own device to the
+  operator's WhatsApp account. Origin is enforced in `allowRequest`, not
+  `cors` — `cors` only covers long-polling, and browsers don't apply CORS to
+  WebSocket connections at all.
+- **`sendError` redacts internal error text in production**
+  ([src/lib/responseHelpers.js](src/lib/responseHelpers.js)) by matching on
+  content, since controllers pass `err.message` through as a string and
+  nothing else distinguishes a driver message from deliberate copy.
+- **Every outbound `fetch` carries a timeout.** Inside a queue handler an
+  unbounded await means BullMQ declares the job stalled and runs it twice.
+- **Inbound message deduplication is not implemented, and doesn't need to be**:
+  `messages.upsert` only logs, and mirroring is triggered from the send paths.
+  Adding an inbound handler would make dedup a requirement.
+
+### Tests
+
+Jest runs with ESM enabled via `node --experimental-vm-modules`. [tests/setup.js](tests/setup.js) sets `NODE_ENV=test` and dummy secrets before any module loads — do not import app code at the top of a test file in a way that triggers config validation before setup runs.

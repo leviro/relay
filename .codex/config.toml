@@ -1,0 +1,23 @@
+[mcp_servers.context7]
+command = "npx"
+args = [
+    "-y",
+    "@upstash/context7-mcp",
+]
+
+[mcp_servers.filesystem]
+command = "npx"
+args = [
+    "-y",
+    "@modelcontextprotocol/server-filesystem",
+    "/home/abdo/Documents/wa-schedular",
+]
+
+[mcp_servers.mongodb]
+command = "npx"
+args = [
+    "-y",
+    "mongodb-mcp-server",
+    "--connectionString",
+    "mongodb://localhost:27017/wa-scheduler",
+]
