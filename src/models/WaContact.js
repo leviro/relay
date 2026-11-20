@@ -31,7 +31,6 @@ const WaContactSchema = new Schema(
 withUniformTimestamps(WaContactSchema);
 
 // Contact pickers list alphabetically and resolve recipients by phone number.
-WaContactSchema.index({ name: 1 });
 WaContactSchema.index({ phoneNumber: 1 });
 // An inbound message addressed by LID has to find the same row the phone-JID
 // sync created. Sparse: most rows have no LID, and a unique-looking index over
