@@ -1,4 +1,5 @@
 import "dotenv/config";
+import "./lib/signalLogGuard.js";
 
 import { Server as SocketIO } from "socket.io";
 import { createApp, socketOrigins } from "./app.js";

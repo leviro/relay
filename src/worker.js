@@ -10,6 +10,7 @@
  */
 
 import "dotenv/config";
+import "./lib/signalLogGuard.js";
 import { connectMongoDB, getMongooseConnection } from "./config/mongoose.js";
 import { ensureRedisCompatibility, redisConnection } from "./config/redis.js";
 import { createLogger } from "./lib/logger.js";
