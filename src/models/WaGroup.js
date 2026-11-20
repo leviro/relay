@@ -27,7 +27,6 @@ const WaGroupSchema = new Schema(
 withUniformTimestamps(WaGroupSchema);
 
 // The compose/campaign group pickers list alphabetically and filter on canSend.
-WaGroupSchema.index({ name: 1 });
 WaGroupSchema.index({ canSend: 1 });
 
 export const WaGroup = model("WaGroup", WaGroupSchema);

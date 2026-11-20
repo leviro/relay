@@ -47,7 +47,7 @@ const MessageQueueSchema = new Schema(
     lastError: { type: String },
     recurrence: { type: String },
     recurrenceAnchor: { type: Date },
-    seriesId: { type: String, index: true },
+    seriesId: { type: String },
     parentJobId: { type: String },
     ptt: { type: Boolean, default: false },
     source: { type: String, default: "dashboard" },
@@ -66,7 +66,6 @@ const MessageQueueSchema = new Schema(
 
 MessageQueueSchema.index({ status: 1 });
 MessageQueueSchema.index({ scheduleAt: 1 });
-MessageQueueSchema.index({ statusDeleted: 1 });
 // Only terminal jobs receive processedAt, so this TTL index retains active and
 // scheduled jobs while automatically pruning terminal history after 30 days.
 MessageQueueSchema.index(

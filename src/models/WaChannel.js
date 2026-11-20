@@ -29,6 +29,5 @@ const WaChannelSchema = new Schema(
 withUniformTimestamps(WaChannelSchema);
 
 // The channel list is always rendered alphabetically.
-WaChannelSchema.index({ name: 1 });
 
 export const WaChannel = model("WaChannel", WaChannelSchema);
