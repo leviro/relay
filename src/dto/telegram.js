@@ -3,7 +3,10 @@
  *
  * The bot token never appears in any of these — not in the projection, not in
  * the mapper. The account DTO reports the bot's identity and a masked hint so
- * an operator can confirm *which* token is configured without the value.
+ * an operator can confirm *which* token is configured without the value. The
+ * stored token is AES-256-GCM ciphertext in any case (see
+ * src/lib/telegramBotTokenCrypto.js), and `configured` below only ever reads
+ * it as a boolean — a loaded ciphertext must never be copied into a response.
  */
 
 import {
