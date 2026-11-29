@@ -37,7 +37,12 @@ LABEL org.opencontainers.image.title="Leviro Relay" \
       org.opencontainers.image.source="https://github.com/leviro/relay"
 
 ENV NODE_ENV=production \
-    HOST=localhost \
+    # All interfaces: Docker's published port forwards to the container's own
+    # address, so a loopback bind would make the API unreachable through it.
+    # Host exposure is governed by the port mapping (pinned to 127.0.0.1 in
+    # compose.yaml), not by this bind. Bare-metal installs keep the
+    # loopback-only default from src/lib/config.js instead.
+    HOST=0.0.0.0 \
     PORT=3000 \
     WORKER_MODE=single
 
@@ -58,6 +63,11 @@ RUN ffmpeg -version > /dev/null && ffprobe -version > /dev/null
 
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json
+# Licence notices are a distribution obligation (Apache-2.0 texts for the
+# self-hosted emoji data): they must ship in the runtime image, not just in
+# the repository. See THIRD_PARTY_NOTICES.txt / LICENSES/.
+COPY --chown=node:node LICENSE THIRD_PARTY_NOTICES.txt ./
+COPY --chown=node:node LICENSES ./LICENSES
 COPY --from=build --chown=node:node /app/src ./src
 COPY --from=build --chown=node:node /app/public ./public
 # The worker container's health check. It runs as its own process, so it has
