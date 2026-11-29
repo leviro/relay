@@ -110,9 +110,11 @@ describe("API key middleware", () => {
     );
   });
 
-  it("keeps serving when the rate-limit counter is unreachable", async () => {
-    // The limit shapes usage; it does not authenticate. `validateToken` has
-    // already run, so a Redis blip must not become a total API outage.
+  it("keeps serving the first request when the rate-limit counter is unreachable", async () => {
+    // The limit degrades to an in-process counter while Redis is down, so a
+    // Redis blip must not become a total API outage — but the key is still
+    // limited, as the next test shows. `validateToken` has already run, so
+    // the request is authenticated either way.
     countHit.failing = true;
     validateToken.mockResolvedValue({ id: "token-2", rateLimit: 1 });
     const res = response();
@@ -122,6 +124,26 @@ describe("API key middleware", () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.apiError).not.toHaveBeenCalled();
+  });
+
+  it("still enforces the per-key limit while the counter is unreachable", async () => {
+    // Fail-open would let one key hammer the API for the whole outage. The
+    // in-process fallback keeps counting, so the second request in the window
+    // is rejected just as it would be against Redis.
+    countHit.failing = true;
+    validateToken.mockResolvedValue({ id: "token-fallback-1", rateLimit: 1 });
+    const firstResponse = response();
+    const secondResponse = response();
+
+    await requireApiKey(request(), firstResponse, jest.fn());
+    await requireApiKey(request(), secondResponse, jest.fn());
+
+    expect(secondResponse.apiError).toHaveBeenCalledWith(
+      ApiErrorCodes.RATE_LIMITED,
+      "Rate limit exceeded",
+      429,
+      { limit: 1, window: "1m" },
+    );
   });
 
   it("fails closed when token storage is unavailable", async () => {
