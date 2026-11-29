@@ -22,6 +22,19 @@ import { config } from "./config.js";
 
 export const SUDO_COOKIE_NAME = "wa_sudo";
 
+/**
+ * The `iss` every sudo grant is minted with and verified against, and the one
+ * algorithm accepted — the same values the dashboard token uses in
+ * `services/auth.js` (`JWT_ISSUER` / `JWT_ALGORITHM` there). Verification has
+ * to assert both, not just the signature: without `algorithms` the library
+ * decides from the token's own header — the attacker-controlled half — and an
+ * `iss` that is signed but never checked is decoration. A grant minted before
+ * this pinning carries no `iss` and fails verification, so the operator simply
+ * confirms their password once more after the deploy that carries this.
+ */
+export const SUDO_ISSUER = "leviro-relay";
+const SUDO_ALGORITHM = "HS256";
+
 /** Absolute ceiling, whatever the browser does with the cookie. */
 const SUDO_TTL_SECONDS = 8 * 60 * 60;
 
@@ -50,6 +63,8 @@ export function grantSudo(res, userId, sessionVersion = 0) {
     config.jwtSecret,
     {
       expiresIn: SUDO_TTL_SECONDS,
+      issuer: SUDO_ISSUER,
+      algorithm: SUDO_ALGORITHM,
     },
   );
   res.cookie(SUDO_COOKIE_NAME, token, SUDO_COOKIE_OPTIONS);
@@ -64,7 +79,10 @@ export function hasSudo(req) {
   const token = req.cookies?.[SUDO_COOKIE_NAME];
   if (!token) return false;
   try {
-    const payload = jwt.verify(token, config.jwtSecret);
+    const payload = jwt.verify(token, config.jwtSecret, {
+      issuer: SUDO_ISSUER,
+      algorithms: [SUDO_ALGORITHM],
+    });
     // Bound to the user *and* to the session generation: a grant does not
     // survive logging in as someone else, nor a revocation. `req.user` has
     // already been checked against the stored counter by `requireAuth`, so
@@ -79,9 +97,16 @@ export function hasSudo(req) {
   }
 }
 
-/** @param {import("express").Response} res */
+/**
+ * Clear the grant with the same cookie options it was set with. A clear
+ * without `path`/`domain`/`secure`/`httpOnly`/`sameSite` can miss the cookie
+ * it is meant to remove — the browser keys the clear to the same attributes —
+ * so revocation has to mirror the set exactly.
+ *
+ * @param {import("express").Response} res
+ */
 export function revokeSudo(res) {
-  res.clearCookie(SUDO_COOKIE_NAME, { path: "/" });
+  res.clearCookie(SUDO_COOKIE_NAME, SUDO_COOKIE_OPTIONS);
 }
 
 export default { grantSudo, hasSudo, revokeSudo, SUDO_COOKIE_NAME };
