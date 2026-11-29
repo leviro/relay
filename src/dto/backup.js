@@ -17,10 +17,31 @@ import { idOf, iso, mapList, num } from "./common.js";
  * filters incoming payloads against it — a Drive destination must not be able
  * to carry an S3 secret — and the UI renders its form from the same list, so
  * the two cannot drift.
+ *
+ * `allowPrivateEndpoint` is not a secret: it is the operator's explicit
+ * opt-in to a private/loopback S3-compatible endpoint (self-hosted MinIO on
+ * `localhost` or RFC 1918 space). It is stored with the credentials, so it is
+ * encrypted at rest like them and shown back in full by `credentialHints`,
+ * and the S3 client refuses a private endpoint without it — see
+ * src/services/storage/s3Client.js.
  */
 export const BACKUP_CREDENTIAL_FIELDS = {
-  s3: ["accessKeyId", "secretAccessKey", "bucket", "region", "endpoint"],
-  r2: ["accessKeyId", "secretAccessKey", "bucket", "region", "endpoint"],
+  s3: [
+    "accessKeyId",
+    "secretAccessKey",
+    "bucket",
+    "region",
+    "endpoint",
+    "allowPrivateEndpoint",
+  ],
+  r2: [
+    "accessKeyId",
+    "secretAccessKey",
+    "bucket",
+    "region",
+    "endpoint",
+    "allowPrivateEndpoint",
+  ],
   gdrive: ["clientId", "clientSecret", "refreshToken", "folderId"],
 };
 
