@@ -175,7 +175,12 @@ async function start() {
       logger.info("API ready — WhatsApp and BullMQ execution run in worker.js");
     }
 
-    server.listen(config.port, () => {
+    // Bind to the configured host, not to every interface: HOST is the bind
+    // address (loopback by default), and ignoring it used to expose the API
+    // on 0.0.0.0 despite HOST=localhost. In a container HOST is 0.0.0.0 (see
+    // compose.yaml and the Dockerfile) because Docker's published port can
+    // only reach a listener on the container's own interfaces.
+    server.listen(config.port, config.host, () => {
       logger.info(`API Server running on http://${config.host}:${config.port}`);
       logger.info(`Environment: ${config.nodeEnv}`);
       // Under PM2 (`wait_ready: true` in ecosystem.config.cjs) this is what
