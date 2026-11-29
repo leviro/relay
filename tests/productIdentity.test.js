@@ -34,10 +34,10 @@ describe("package metadata", () => {
     expect(pkg.private).toBe(true);
   });
 
-  test("declares no licence rather than a licence it does not have", () => {
-    // MIT is withdrawn and the commercial licence has not been supplied. Any
-    // SPDX identifier here would be a claim about terms that do not exist.
-    expect(pkg.license).toBe("UNLICENSED");
+  test("declares the MIT licence", () => {
+    // The project was released as open source under the MIT License
+    // (Copyright (c) 2026 Leviro). The licence identifier must match LICENSE.
+    expect(pkg.license).toBe("MIT");
     expect(pkg.author).toBe("Leviro");
   });
 
