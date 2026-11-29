@@ -28,7 +28,7 @@ npm run lint
 npm run build:css
 ```
 
-Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `engines` is the floor; **CI and the container image both run Node 24**, so that is the version the suite is actually green on — keep `NODE_VERSION` in `.github/workflows/ci.yml` matching the Dockerfile's base image, or the artefact that ships is the one runtime nothing tests. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
+Running **Node.js 24+**, **MongoDB**, and **Redis** are required for normal operation. `engines` is the floor; **CI and the container image both run Node 24**, so that is the version the suite is actually green on — keep `NODE_VERSION` in `.github/workflows/ci.yml` matching the Dockerfile's base image, or the artefact that ships is the one runtime nothing tests. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
 
 ## Architecture
 
