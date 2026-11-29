@@ -11,7 +11,7 @@ import { jest } from "@jest/globals";
  */
 
 jest.unstable_mockModule("../src/lib/config.js", () => ({
-  config: { appBaseUrl: "https://scheduler.example.com" },
+  config: { appBaseUrl: "https://relay.example.com" },
 }));
 jest.unstable_mockModule("../src/lib/logger.js", () => ({
   createLogger: () => ({
@@ -76,12 +76,12 @@ const { fcmLink, isPushConfigured } = await import(
 
 describe("the link FCM will accept", () => {
   test("a relative link becomes an absolute one on the app's own origin", () => {
-    expect(fcmLink("/queue")).toBe("https://scheduler.example.com/queue");
+    expect(fcmLink("/queue")).toBe("https://relay.example.com/queue");
   });
 
   test("no link at all still resolves to the dashboard", () => {
-    expect(fcmLink("")).toBe("https://scheduler.example.com/");
-    expect(fcmLink(undefined)).toBe("https://scheduler.example.com/");
+    expect(fcmLink("")).toBe("https://relay.example.com/");
+    expect(fcmLink(undefined)).toBe("https://relay.example.com/");
   });
 
   test("an absolute link is kept", () => {
