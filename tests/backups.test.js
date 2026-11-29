@@ -4,6 +4,17 @@ import os from "node:os";
 import path from "node:path";
 import { jest } from "@jest/globals";
 import { toBackupDestinationDto, toBackupRunDto } from "../src/dto/backup.js";
+
+/**
+ * The S3 client now resolves custom endpoint hostnames before connecting
+ * (see tests/s3Client.test.js for the per-answer cases). This file doubles
+ * the network, not the resolver, so DNS answers public for every name here.
+ */
+jest.unstable_mockModule("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { default: { lookup }, lookup };
+});
+
 import {
   renderFileName,
   renderFolderPath,
