@@ -12,11 +12,24 @@
  * The payload is always hashed up front (`x-amz-content-sha256` carries the
  * real digest, never `UNSIGNED-PAYLOAD`), so a truncated upload fails the
  * signature check at the edge instead of landing as a corrupt backup.
+ *
+ * Endpoint safety (see {@link endpointOf}): only `http:`/`https:` schemes,
+ * `https:` when no scheme is given, redirects never followed, and an endpoint
+ * that is — or resolves to — a private/loopback address is refused unless the
+ * operator explicitly opted that destination in with `allowPrivateEndpoint`.
+ * There is deliberately no blanket private-address block: a self-hosted MinIO
+ * on `http://localhost:9000` or `10.x`/`192.168.x` is a legitimate deployment,
+ * so the opt-in is per destination, not global. The flag travels with the
+ * backup destination's stored credentials
+ * (`allowPrivateEndpoint: "true"`; see src/dto/backup.js).
  */
 
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import fs from "node:fs";
+import { parseIp } from "../../lib/ipAllowlist.js";
 import { createLogger } from "../../lib/logger.js";
+import { isBlockedAddress } from "../../lib/ssrfGuard.js";
 
 const logger = createLogger("s3-client");
 const ALGORITHM = "AWS4-HMAC-SHA256";
@@ -33,6 +46,9 @@ const SERVICE = "s3";
  */
 const REQUEST_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 60 * 60_000;
+
+/** S3 returns at most 1,000 keys per ListObjectsV2 response. */
+export const MAX_LIST_KEYS = 1000;
 
 /**
  * @param {Buffer|string} key
@@ -74,24 +90,189 @@ function uriEncode(value, encodeSlash = true) {
 }
 
 /**
+ * The S3 bucket naming rules (https://docs.aws.amazon.com/AmazonS3/latest/
+ * userguide/bucketnamingrules.html), enforced before any request is signed:
+ * a bucket that cannot exist should fail here with a readable message, not
+ * at the provider with a signature over a malformed path.
+ *
+ * @param {unknown} bucket
+ * @throws when the bucket name is missing or cannot be a bucket name
+ */
+export function validateBucketName(bucket) {
+  const name = String(bucket ?? "");
+  if (!name) throw new Error("An S3 bucket name is required");
+  if (name.length < 3 || name.length > 63) {
+    throw new Error(
+      `Invalid S3 bucket name "${name}": must be 3–63 characters`,
+    );
+  }
+  if (!/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/.test(name) || name.includes("..")) {
+    throw new Error(
+      `Invalid S3 bucket name "${name}": use lowercase letters, numbers, hyphens and dots only`,
+    );
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(name)) {
+    throw new Error(
+      `Invalid S3 bucket name "${name}": a bucket name cannot be an IP address`,
+    );
+  }
+}
+
+/**
+ * The credentials a request cannot be made without, checked before anything
+ * is signed or sent so a half-configured destination fails fast and locally.
+ *
+ * @param {object} credentials
+ * @throws when the access key, the secret key or the bucket is missing
+ */
+export function validateS3Credentials(credentials) {
+  if (!credentials || typeof credentials !== "object") {
+    throw new Error("S3 credentials are required");
+  }
+  if (!credentials.accessKeyId || typeof credentials.accessKeyId !== "string") {
+    throw new Error("An S3 access key id is required");
+  }
+  if (
+    !credentials.secretAccessKey ||
+    typeof credentials.secretAccessKey !== "string"
+  ) {
+    throw new Error("An S3 secret access key is required");
+  }
+  validateBucketName(credentials.bucket);
+}
+
+/**
+ * Whether the operator explicitly opted this destination in to private
+ * endpoints. The flag is stored with the destination's credentials, so it
+ * arrives here as the boolean a direct caller passes or as the string the
+ * encrypted credential map round-trips it to (`"true"`/`"false"`).
+ *
+ * @param {object} credentials
+ * @returns {boolean}
+ */
+export function allowPrivateEndpointOf(credentials) {
+  const value = credentials?.allowPrivateEndpoint;
+  return (
+    value === true ||
+    value === 1 ||
+    (typeof value === "string" && value.trim().toLowerCase() === "true")
+  );
+}
+
+function stripBrackets(hostname) {
+  return hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1)
+    : hostname;
+}
+
+/**
+ * Refuse an endpoint that is — or resolves to — a private/loopback address,
+ * unless the operator opted this destination in.
+ *
+ * A literal address is checked directly. A hostname is resolved and *every*
+ * answer is checked, not just the first: a host returning one public address
+ * and one loopback address would otherwise be reachable on a retry. A name
+ * that cannot be resolved at all fails closed — the request could not be made
+ * anyway, and guessing at its safety is not an option.
+ *
+ * DNS rebinding (a name that answers public for this check and private a
+ * millisecond later, when `fetch` re-resolves it) is not closed here the way
+ * the webhook sender closes it with a pinned lookup: this client signs the
+ * request for a hostname, and pinning the socket to a checked address would
+ * break virtual-host TLS and per-provider routing. The check still stops the
+ * configured cases — a private endpoint typed in by mistake, a hostname
+ * pointed at an internal address — which is what this layer is for.
+ *
+ * @param {URL} url
+ * @param {boolean} allowPrivate
+ * @throws when the endpoint must not be reached without an explicit opt-in
+ */
+async function assertEndpointAllowed(url, allowPrivate) {
+  if (allowPrivate) return;
+  const hostname = stripBrackets(url.hostname);
+
+  if (parseIp(hostname)) {
+    if (isBlockedAddress(hostname)) {
+      throw new Error(
+        `Refusing S3 endpoint ${hostname}: it is a private/loopback address. ` +
+          `Set allowPrivateEndpoint for this backup destination to use a ` +
+          `private S3-compatible endpoint such as MinIO.`,
+      );
+    }
+    return;
+  }
+
+  let answers;
+  try {
+    answers = await dns.lookup(hostname, { all: true, verbatim: true });
+  } catch {
+    throw new Error(`Could not resolve S3 endpoint host "${hostname}"`);
+  }
+  if (answers.length === 0) {
+    throw new Error(`Could not resolve S3 endpoint host "${hostname}"`);
+  }
+  const blocked = answers.find((answer) => isBlockedAddress(answer.address));
+  if (blocked) {
+    throw new Error(
+      `Refusing S3 endpoint "${hostname}": it resolves to a private address ` +
+        `(${blocked.address}). Set allowPrivateEndpoint for this backup ` +
+        `destination to use a private S3-compatible endpoint such as MinIO.`,
+    );
+  }
+}
+
+/**
  * The endpoint and host a request goes to.
  *
  * Path-style addressing (`https://host/bucket/key`) is used throughout: R2,
  * MinIO and every other S3-compatible service support it, while virtual-host
  * style needs per-provider DNS assumptions.
  *
- * @param {object} credentials
- * @returns {{origin: string, region: string}}
+ * Hardening, in order:
+ *
+ *  - **Scheme.** Only `http:` and `https:`. A `file:` or `ftp:` endpoint is
+ *    not something `fetch` should ever be pointed at.
+ *  - **Default.** No scheme means `https:` — the old code did this too, but
+ *    only for values not starting with `http`, which also let a bare `httpx:`
+ *    through to `new URL` unexamined.
+ *  - **No credentials in the URL.** They would be logged with it and sent to
+ *    whatever the host resolves to; S3 authenticates with the signature.
+ *  - **Private addresses.** See {@link assertEndpointAllowed}: refused
+ *    unless this destination opted in with `allowPrivateEndpoint`.
+ *  - **Credentials and bucket.** Validated here so every caller — upload,
+ *    list, delete, test — fails fast on a half-configured destination.
+ *
+ * No endpoint at all means AWS itself (`s3.<region>.amazonaws.com`), a known
+ * public host that needs no resolution check.
+ *
+ * @param {object} credentials `{accessKeyId, secretAccessKey, bucket,
+ *   region?, endpoint?, allowPrivateEndpoint?}`
+ * @returns {Promise<{origin: string, region: string}>}
  */
-function endpointOf(credentials) {
+export async function endpointOf(credentials) {
+  validateS3Credentials(credentials);
   const region = credentials.region || "auto";
-  if (credentials.endpoint) {
-    const raw = credentials.endpoint.startsWith("http")
-      ? credentials.endpoint
-      : `https://${credentials.endpoint}`;
-    return { origin: new URL(raw).origin, region };
+  if (!credentials.endpoint) {
+    return { origin: `https://s3.${region}.amazonaws.com`, region };
   }
-  return { origin: `https://s3.${region}.amazonaws.com`, region };
+  const raw = String(credentials.endpoint).trim();
+  if (!raw) {
+    return { origin: `https://s3.${region}.amazonaws.com`, region };
+  }
+  let url;
+  try {
+    url = raw.includes("://") ? new URL(raw) : new URL(`https://${raw}`);
+  } catch {
+    throw new Error(`"${raw}" is not a valid S3 endpoint`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("An S3 endpoint must use http or https");
+  }
+  if (url.username || url.password) {
+    throw new Error("An S3 endpoint cannot carry credentials");
+  }
+  await assertEndpointAllowed(url, allowPrivateEndpointOf(credentials));
+  return { origin: url.origin, region };
 }
 
 /**
@@ -196,6 +377,12 @@ async function ensureOk(response, what) {
   );
 }
 
+// Every request below passes `redirect: "manual"`: a signed request to a
+// checked endpoint must never be silently re-sent somewhere else. A provider
+// that answers 3xx is a misconfiguration to surface, not a hop to follow —
+// the same rule the webhook sender applies, for the same reason (see
+// src/lib/ssrfGuard.js).
+
 /**
  * Upload a local file as an object.
  *
@@ -216,7 +403,7 @@ export async function uploadObject({
   checksum,
   contentType = "application/gzip",
 }) {
-  const { origin, region } = endpointOf(credentials);
+  const { origin, region } = await endpointOf(credentials);
   const url = new URL(
     `${origin}/${credentials.bucket}/${key.split("/").map(encodeURIComponent).join("/")}`,
   );
@@ -241,6 +428,7 @@ export async function uploadObject({
     body: fs.createReadStream(filePath),
     // Node's fetch needs to be told a stream body is not being duplexed.
     duplex: "half",
+    redirect: "manual",
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
   await ensureOk(response, "Upload to object storage");
@@ -252,15 +440,26 @@ export async function uploadObject({
 /**
  * List object keys under a prefix.
  *
+ * One page only, capped at `maxKeys` (default 1,000, the most S3 returns per
+ * response). Callers that need a full listing page with continuation tokens;
+ * nothing in this app does — retention deletes by recorded key, never by
+ * listing — so an unbounded list is not something this function offers.
+ *
  * @param {object} params
  * @param {object} params.credentials
  * @param {string} params.prefix
+ * @param {number} [params.maxKeys] 1–1000, default 1000
  * @returns {Promise<{key: string, lastModified: Date}[]>}
  */
-export async function listObjects({ credentials, prefix }) {
-  const { origin, region } = endpointOf(credentials);
+export async function listObjects({ credentials, prefix, maxKeys }) {
+  const { origin, region } = await endpointOf(credentials);
+  const limit = Math.min(
+    Math.max(Number(maxKeys) || MAX_LIST_KEYS, 1),
+    MAX_LIST_KEYS,
+  );
   const url = new URL(`${origin}/${credentials.bucket}`);
   url.searchParams.set("list-type", "2");
+  url.searchParams.set("max-keys", String(limit));
   if (prefix) url.searchParams.set("prefix", prefix);
 
   const headers = signRequest({
@@ -277,6 +476,7 @@ export async function listObjects({ credentials, prefix }) {
     await fetch(url, {
       method: "GET",
       headers,
+      redirect: "manual",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
     "List objects",
@@ -301,7 +501,7 @@ export async function listObjects({ credentials, prefix }) {
  * @returns {Promise<void>}
  */
 export async function deleteObject({ credentials, key }) {
-  const { origin, region } = endpointOf(credentials);
+  const { origin, region } = await endpointOf(credentials);
   const url = new URL(
     `${origin}/${credentials.bucket}/${key.split("/").map(encodeURIComponent).join("/")}`,
   );
@@ -320,6 +520,7 @@ export async function deleteObject({ credentials, key }) {
     await fetch(url, {
       method: "DELETE",
       headers,
+      redirect: "manual",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
     "Delete object",
@@ -335,7 +536,7 @@ export async function deleteObject({ credentials, key }) {
  * @returns {Promise<{ok: true, detail: string}>}
  */
 export async function testConnection(credentials) {
-  const { origin, region } = endpointOf(credentials);
+  const { origin, region } = await endpointOf(credentials);
   const url = new URL(`${origin}/${credentials.bucket}`);
   url.searchParams.set("list-type", "2");
   url.searchParams.set("max-keys", "1");
@@ -354,6 +555,7 @@ export async function testConnection(credentials) {
     await fetch(url, {
       method: "GET",
       headers,
+      redirect: "manual",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
     "Bucket check",
