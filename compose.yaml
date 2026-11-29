@@ -10,6 +10,12 @@ x-app: &app
   environment: &app-environment
     NODE_ENV: production
     PORT: 3000
+    # The API must listen on all interfaces *inside* the container: Docker's
+    # published port forwards to the container's own address, so a loopback
+    # bind here would make the API unreachable through the mapping below.
+    # Reachability from outside the host is still loopback-only, because the
+    # published port itself is pinned to 127.0.0.1 (see `api.ports`).
+    HOST: 0.0.0.0
     WORKER_MODE: separate
     MONGODB_URI: mongodb://mongodb:27017/leviro-relay
     REDIS_HOST: redis
@@ -52,7 +58,10 @@ services:
     <<: *app
     command: ["node", "src/index.js"]
     ports:
-      - "${APP_PORT:-3000}:3000"
+      # Pinned to the host loopback: the dashboard and API are reachable from
+      # this machine (or through the operator's own reverse proxy) and never
+      # from the network the host sits on.
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
 
   worker:
     <<: *app
@@ -71,6 +80,12 @@ services:
   mongodb:
     image: mongo:8.0
     restart: unless-stopped
+    # No `ports:` on this service — or on `redis` below — by design. Both run
+    # with no authentication in this Compose file, which is only safe because
+    # they are reachable solely over the private Compose network: nothing on
+    # the host, and nothing on the LAN, can open a connection to them. Do not
+    # publish their ports (even on 127.0.0.1) without adding authentication
+    # first.
     command: ["mongod", "--bind_ip_all"]
     healthcheck:
       test:
