@@ -1,12 +1,22 @@
 import { redactSignalArg } from "../src/lib/signalLogGuard.js";
 
 const session = () => ({
-  _chains: { abc: { chainKey: { key: Buffer.from("chain-secret") }, chainType: 1 } },
+  _chains: {
+    abc: { chainKey: { key: Buffer.from("chain-secret") }, chainType: 1 },
+  },
   currentRatchet: {
-    ephemeralKeyPair: { pubKey: Buffer.from("pub"), privKey: Buffer.from("PRIVATE-SECRET") },
+    ephemeralKeyPair: {
+      pubKey: Buffer.from("pub"),
+      privKey: Buffer.from("PRIVATE-SECRET"),
+    },
     rootKey: Buffer.from("ROOT-SECRET"),
   },
-  indexInfo: { created: 1000, used: 2000, closed: -1, baseKey: Buffer.from("base") },
+  indexInfo: {
+    created: 1000,
+    used: 2000,
+    closed: -1,
+    baseKey: Buffer.from("base"),
+  },
 });
 
 describe("signalLogGuard", () => {
