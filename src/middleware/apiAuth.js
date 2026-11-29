@@ -21,9 +21,15 @@ const RATE_LIMIT_WINDOW_MS = 60 * 1000;
  * every key's effective limit. A key's quota is a billing-adjacent promise —
  * it has to mean the same thing regardless of how many processes are serving.
  *
- * A Redis outage lets the request through: this limit exists to shape usage,
- * not to authenticate, and `validateToken` has already run. Failing closed
- * here would turn a Redis blip into a total API outage.
+ * A Redis outage does **not** let the request through. The limit shapes usage,
+ * not authentication — but waving everything through removes the only
+ * per-key throttle at exactly the moment the system is already unhealthy.
+ * Instead the counter degrades to an in-process fixed window for the duration
+ * of the outage, the same policy `rateLimitStore.js` documents for the
+ * login/API/strict limiters: weaker than Redis (per-process, and it resets on
+ * restart) but still a limit, and it heals by itself when Redis comes back —
+ * a successful `countHit` simply stops consulting the fallback, and its
+ * entries expire after one window.
  *
  * @param {object} token
  * @returns {Promise<boolean>} whether the request is within the limit
@@ -36,10 +42,43 @@ async function checkRateLimit(token) {
   } catch (error) {
     logger.error(
       { err: error, tokenId: token.id },
-      "API key rate limit counter unavailable — allowing the request",
+      "API key rate limit counter unavailable in Redis — falling back to an in-process counter",
     );
-    return true;
+    return countFallbackHit(token.id) <= limit;
   }
+}
+
+/**
+ * Fixed-window counter used only while the Redis counter is unreachable.
+ *
+ * Keyed by API-key id; one entry per key, so the map stays bounded by the
+ * number of keys, and entries older than a window are dropped on sight.
+ * Insertion order is the eviction order: if the map ever grew past its cap
+ * (it should not — keys are few), the oldest entry goes first.
+ *
+ * @param {string} tokenId
+ * @returns {number} hits so far in the current window, including this one
+ */
+const FALLBACK_WINDOW_MS = RATE_LIMIT_WINDOW_MS;
+const FALLBACK_MAX_KEYS = 10_000;
+/** @type {Map<string, { hits: number, windowStart: number }>} */
+const fallbackHits = new Map();
+
+function countFallbackHit(tokenId) {
+  const now = Date.now();
+  for (const [key, entry] of fallbackHits) {
+    if (now - entry.windowStart >= FALLBACK_WINDOW_MS) fallbackHits.delete(key);
+  }
+  const entry = fallbackHits.get(tokenId);
+  if (!entry || now - entry.windowStart >= FALLBACK_WINDOW_MS) {
+    if (!entry && fallbackHits.size >= FALLBACK_MAX_KEYS) {
+      fallbackHits.delete(fallbackHits.keys().next().value);
+    }
+    fallbackHits.set(tokenId, { hits: 1, windowStart: now });
+    return 1;
+  }
+  entry.hits += 1;
+  return entry.hits;
 }
 
 /**
