@@ -1,30 +1,47 @@
 # Leviro Relay
 
-A self-hosted WhatsApp scheduling dashboard for composing messages, managing
-contacts and campaigns, and exposing a controlled REST API. The application
-uses Baileys for WhatsApp connectivity, BullMQ for durable jobs, MongoDB for
-application and session data, and Redis for queues and real-time events.
+> **Project Status: Deprecated**
+>
+> Leviro Relay is no longer under active development or commercial maintenance. The project is available under the MIT License for self-hosting, educational use, modification, and community-driven development.
+>
+> Compatibility with future WhatsApp or Telegram changes is not guaranteed. Use this software at your own risk.
+
+Leviro Relay is a self-hosted messaging automation platform for WhatsApp and Telegram. It provides a React dashboard for composing messages, managing contacts and campaigns, and exposing a controlled REST API. WhatsApp connectivity uses Baileys, jobs are durable through BullMQ, and application and session data live in MongoDB with Redis for queues and real-time events.
 
 > [!IMPORTANT]
-> This is an unofficial project and is not affiliated with WhatsApp or Meta.
-> Use it only with recipients who have consented to receive messages, and follow
-> all applicable laws and platform terms.
+> This is an unofficial project and is not affiliated with Meta, WhatsApp, or Telegram. WhatsApp connectivity relies on an unofficial library (Baileys) and may stop working following upstream protocol changes. Use it only with recipients who have consented to receive messages, and follow all applicable laws and platform terms.
 
 ## Highlights
 
 - React single-page dashboard with no-reload mutations and persistent dark mode
-- Installable PWA shell with explicit updates, offline status, and mobile app shortcuts
+- Installable PWA shell with explicit updates, offline status, and mobile app shortcuts (including a Chromium-only Share Target for sharing into Relay)
 - QR-based WhatsApp pairing with MongoDB-backed credentials
+- Telegram bot integration and Telegram personal-account (MTProto) integration
 - Text, image, video, audio, document, album, channel, and status delivery
 - Immediate, scheduled, and recurring jobs with queue-aware cancellation
-- Contacts, local groups, WhatsApp groups, labels, channels, and campaigns
+- Contacts, local groups, WhatsApp groups, labels, channels, and campaigns (up to 5,000 recipients per campaign)
+- Message mirroring between WhatsApp and Telegram
 - CSV/XLSX contact imports and personalized template batches
 - Message templates with categories you manage, and `{{name}}` /
   `{{first_name}}` / `{{phone}}` filled in from the recipient when sending
+- Interactive messages (polls, quick replies, buttons, lists)
+- Calendar and queue management with live session, sync, queue, and validation updates through Socket.IO
+- Media gallery with quota-bounded storage
 - API keys with expiry, usage limits, origin restrictions, and rate limits
+- REST API and outbound-only webhooks
+- Notifications, including push notifications via FCM using the operator's own Firebase project
+- Backups to Google Drive, S3, and S3-compatible storage (including Cloudflare R2)
 - BullMQ retry/backoff, worker reconciliation, and graceful shutdown
-- Live session, sync, queue, and validation updates through Socket.IO
+- Arabic and English localization (RTL supported)
 - Docker Compose deployment with MongoDB and Redis included
+
+## Technology stack
+
+- **Backend:** Node.js 24 LTS, Express 5, MongoDB (Mongoose), Redis / BullMQ
+- **Frontend:** React 19, Vite, Tailwind CSS 4
+- **Messaging:** Baileys (WhatsApp Web), Telegram Bot API + MTProto
+- **Auth/security:** Argon2id password hashing, JWT, CSRF protection, AES-256-GCM credential encryption
+- **Deployment:** Docker, Docker Compose, GitHub Actions, GHCR
 
 ## Architecture
 
@@ -41,9 +58,7 @@ flowchart LR
     Redis -->|Pub/Sub| API
 ```
 
-The recommended production topology runs the API and worker as separate
-processes. `start:single` embeds the same worker runtime for smaller deployments
-and local troubleshooting.
+The recommended production topology runs the API and worker as separate processes. `start:single` embeds the same worker runtime for smaller deployments and local troubleshooting. Telegram runs on its own BullMQ queue and worker, so Telegram sends never wait on an offline WhatsApp session.
 
 ## Quick start with Docker
 
@@ -55,26 +70,46 @@ Requirements: Docker Engine with Docker Compose v2.
    cp .env.example .env
    ```
 
-2. Generate two independent secrets and place them in `JWT_SECRET` and
-   `SESSION_SECRET`:
+2. Generate independent secrets for `JWT_SECRET`, `SESSION_SECRET`, and
+   `WA_SESSION_ENCRYPTION_KEY`, and set a strong `ADMIN_PASSWORD`:
 
    ```bash
    openssl rand -hex 32
    openssl rand -hex 32
+   openssl rand -base64 32
+   openssl rand -base64 32
    ```
 
-3. Set a strong `ADMIN_PASSWORD` in `.env`, then start the stack:
+   Production startup **refuses** to start with the placeholder values from
+   `.env.example`, with `JWT_SECRET` equal to `SESSION_SECRET`, or with
+   `WA_SESSION_ENCRYPTION_KEY` equal to either of them. The values must be
+   different, random, and kept private.
+
+   > **Back up your encryption secrets separately from the database.**
+   > Losing or rotating `WA_SESSION_ENCRYPTION_KEY` — or `SESSION_SECRET`
+   > when no dedicated key is set — makes every stored WhatsApp credential
+   > undecryptable. The only recovery is logging out and pairing again.
+   > The same applies to encrypted backup and webhook credentials.
+
+3. Set `APP_BASE_URL` in `.env` to the exact public origin of your
+   installation (for example `https://relay.example.com`, or
+   `http://localhost:3000` for a local-only install). It is required in
+   production.
+
+4. Start the stack:
 
    ```bash
    docker compose up -d --build
    docker compose ps
    ```
 
-4. Open [http://localhost:3000](http://localhost:3000), sign in using the admin
+5. Open [http://localhost:3000](http://localhost:3000), sign in using the admin
    credentials from `.env`, open **Session**, and scan the QR code from
    WhatsApp's **Linked devices** screen.
 
-Follow startup logs with:
+The Compose stack binds the application port to localhost only
+(`127.0.0.1:${APP_PORT:-3000}`) and does not publish the MongoDB or Redis
+ports. Follow startup logs with:
 
 ```bash
 docker compose logs -f api worker
@@ -91,7 +126,7 @@ configuration, and production hardening.
 
 ### Requirements
 
-- Node.js 24 LTS recommended; Node.js 20 or newer is required
+- Node.js 24 LTS
 - MongoDB
 - Redis
 - FFmpeg and FFprobe for audio/video processing
@@ -106,7 +141,9 @@ npm start
 
 `npm start` builds the frontend and launches the API and worker together as
 separate processes. Ensure `MONGODB_URI`, `REDIS_HOST`, and `REDIS_PORT` in
-`.env` point to reachable services.
+`.env` point to reachable services. Production startup validates the
+configuration and refuses to start with placeholder secrets, equal
+`JWT_SECRET`/`SESSION_SECRET` values, or a missing `APP_BASE_URL`.
 
 For a single-process installation:
 
@@ -161,10 +198,12 @@ important values:
 | --- | --- | --- |
 | `PORT` | Container/application HTTP port | `3000` |
 | `APP_PORT` | Host port used by Docker Compose | `3000` |
-| `HOST` | Public dashboard origin allowed by production CORS | `https://scheduler.example.com` |
+| `HOST` | Address the server binds to (not a URL) | `127.0.0.1` |
+| `APP_BASE_URL` | Exact public origin of the installation; required in production | `https://relay.example.com` |
 | `TRUST_PROXY` | Trusted reverse-proxy hops or CIDRs | `loopback, linklocal, uniquelocal` |
 | `JWT_SECRET` | Signs login tokens; minimum 32 characters | Random secret |
 | `SESSION_SECRET` | Signs cookies and worker commands; minimum 32 characters | Different random secret |
+| `WA_SESSION_ENCRYPTION_KEY` | Encrypts stored WhatsApp credentials; falls back to `SESSION_SECRET` if unset | Random secret |
 | `ADMIN_USERNAME` | Initial administrator username | `admin` |
 | `ADMIN_PASSWORD` | Initial administrator password; minimum 8 characters | Strong unique password |
 | `MONGODB_URI` | MongoDB connection URI | `mongodb://localhost:27017/leviro-relay` |
@@ -226,11 +265,13 @@ E2E layers (`mongod` is downloaded and cached by `mongodb-memory-server`), and
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every pull request as four jobs — quality,
-tests (a matrix over the three Jest projects), coverage, and build — plus an
-end-to-end job. It has `permissions: contents: read` at the top level, uses
-`pull_request` rather than `pull_request_target`, and references no secrets at
-all.
+`.github/workflows/ci.yml` runs on GitHub-hosted runners (`ubuntu-latest`) on
+every pull request as four jobs — quality, tests (a matrix over the three Jest
+projects), coverage, and build — plus an end-to-end job. It has
+`permissions: contents: read` at the top level, uses `pull_request` rather
+than `pull_request_target`, and references no secrets at all. That migration
+from the `[self-hosted, scaleway-ci]` runners is as implemented in this branch
+and pending merge: `main` still runs on `[self-hosted, scaleway-ci]`.
 
 ### Releases
 
@@ -239,6 +280,9 @@ verifies the image it built (`scripts/docker-smoke.sh`, runnable by hand), and
 publishes **that same image** to `ghcr.io` — one build, tagged and pushed, never
 rebuilt at publish time. A `workflow_dispatch` run is the dry run: it builds and
 verifies and publishes nothing.
+
+No release has been published yet: no `v*` tag, no image on GHCR, no GitHub
+Release object; cutting `v1.0.0` is pending owner approval.
 
 [docs/RELEASING.md](docs/RELEASING.md) covers choosing a version, the dry run,
 which tags appear, and how to identify the exact image a container is running.
@@ -298,8 +342,9 @@ just cannot send anything.
   examples
 - [Releasing](docs/RELEASING.md) — versioning, the dry run, cutting a tag, and
   identifying a published image
-- [Changelog](CHANGELOG.md) — unreleased changes; there is no tagged release yet
-- [Validated Audit](audit-report.md) — security and reliability review status
+- [Changelog](CHANGELOG.md) — changes planned for the 1.0.0 open-source release
+- [Security Policy](SECURITY.md) — how to report vulnerabilities privately
+- [Contributing](CONTRIBUTING.md) — community contributions, best effort
 
 ## Data and security
 
@@ -316,11 +361,41 @@ just cannot send anything.
 - Uploads are checked against their own leading bytes, not the type the client
   declared, and anything that is not an image, video or audio file is served
   with `Content-Disposition: attachment`.
-- The Compose stack does not publish MongoDB or Redis ports to the host.
+- The Compose stack does not publish MongoDB or Redis ports to the host, and
+  binds the application port to localhost only.
 - Place production deployments behind HTTPS and never commit `.env` or API
   keys.
 - Run exactly one WhatsApp worker per account/session. Multiple workers can
   compete for the same session and disconnect each other.
+- **Backup archives are sensitive.** The application's backup feature writes
+  one unencrypted `.tar.gz` per run containing credential ciphertext, password
+  and API-key hashes, and the audit log. Store archives encrypted at rest and
+  access-controlled; never in a shared or public bucket. See
+  [Deployment Guide](docs/DEPLOYMENT.md#backups).
+
+## Known limitations
+
+- WhatsApp connectivity relies on the unofficial Baileys library and may stop
+  working after upstream WhatsApp protocol changes. Compatibility with future
+  WhatsApp or Telegram changes is not guaranteed.
+- The project is deprecated: there is no active maintenance, and security
+  patches and response times are not guaranteed. See [SECURITY.md](SECURITY.md).
+- Telegram personal-account (MTProto) features depend on the operator's own
+  Telegram API credentials.
+- Push notifications require the operator's own Firebase project.
+- Backup destinations are Google Drive, S3, and S3-compatible storage (R2,
+  MinIO). There is no local-filesystem backup destination.
+- Campaigns support up to 5,000 recipients.
+
+## Responsible use
+
+- Only message recipients who have consented to receive messages from you.
+- Follow all applicable laws and the terms of the platforms you use.
+- Do not use this software for spam, unsolicited bulk messaging, or any
+  unlawful purpose. WhatsApp may restrict or ban accounts that send
+  unsolicited messages.
+- Keep your deployment, secrets, and backups secured, and keep MongoDB,
+  Redis, Node.js, and the host system updated.
 
 ## Project layout
 
@@ -338,6 +413,12 @@ Dockerfile              Multi-stage production image
 compose.yaml            API, worker, MongoDB, and Redis stack
 ```
 
-## License
+## License and maintenance
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE) — Copyright (c) 2026 Leviro.
+
+Leviro Relay is deprecated and no longer under active development or
+commercial maintenance. It is available for self-hosting, educational use,
+modification, and community-driven development. Contributions are welcome on
+a best-effort basis; see [CONTRIBUTING.md](CONTRIBUTING.md). Forks are
+permitted under the MIT License.

@@ -28,7 +28,7 @@ npm run lint
 npm run build:css
 ```
 
-Running **Node.js 20+**, **MongoDB**, and **Redis** are required for normal operation. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
+Running **Node.js 24+**, **MongoDB**, and **Redis** are required for normal operation. `MONGODB_URI` and `REDIS_HOST`/`REDIS_PORT` are read from `.env` (see `.env.example`). `WORKER_MODE=separate` selects the split-process topology; `single` embeds the same worker runtime in the API process.
 
 ## Architecture
 

@@ -45,7 +45,7 @@ const FOLDER_MIME = "application/vnd.google-apps.folder";
  * redirect URI on their OAuth client, so it has to be derivable identically
  * on both the "start" and "finish" halves of the flow.
  *
- * @param {string} baseUrl e.g. "https://scheduler.example.com"
+ * @param {string} baseUrl e.g. "https://relay.example.com"
  * @returns {string}
  */
 export function redirectUri(baseUrl) {

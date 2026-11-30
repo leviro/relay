@@ -18,6 +18,12 @@
 .agents
 .claude
 .codex
+.mcp.json
+docs/
+CHANGELOG.md
+README.md
+AGENTS.md
+CLAUDE.md
 .env
 .env.*
 !.env.example

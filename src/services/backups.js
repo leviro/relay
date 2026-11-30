@@ -22,6 +22,7 @@ import {
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { renderFileName, renderFolderPath } from "../lib/pathTemplate.js";
+import { validateRegion } from "../lib/s3Region.js";
 import {
   decryptSecretMap,
   encryptSecretMap,
@@ -38,6 +39,21 @@ import {
 import { buildBackupArchive } from "./backupArchive.js";
 import * as googleDrive from "./storage/googleDrive.js";
 import * as s3Client from "./storage/s3Client.js";
+
+/**
+ * A region that cannot be one must not be saved: it would only fail later,
+ * at 3am, when the run signs a request for a hostname the region bent out of
+ * shape. `endpointOf` checks again at use time; this is the fail-fast half,
+ * at the point the operator can still fix the value.
+ *
+ * @param {string} provider
+ * @param {Record<string, string>} credentials
+ */
+function validateRegionFor(provider, credentials) {
+  if (provider === "s3" || provider === "r2") {
+    validateRegion(credentials.region);
+  }
+}
 
 const logger = createLogger("backups");
 
@@ -189,6 +205,7 @@ export async function createDestination(input, actor = "admin") {
     throw new Error("Unknown backup provider");
   }
   const credentials = pickCredentials(provider, input.credentials);
+  validateRegionFor(provider, credentials);
 
   const doc = await BackupDestination.create({
     name: input.name,
@@ -233,6 +250,7 @@ export async function updateDestination(id, input, actor = "admin") {
   const provider = input.provider || existing.provider;
   const incoming = pickCredentials(provider, input.credentials);
   const merged = { ...credentialsOf(existing.toObject()), ...incoming };
+  validateRegionFor(provider, merged);
 
   existing.set({
     name: input.name ?? existing.name,

@@ -5,20 +5,19 @@ Notable changes, newest first. The format follows
 [SemVer](https://semver.org) — see [docs/RELEASING.md](docs/RELEASING.md) for
 how a version is chosen and what a release publishes.
 
-> **There has been no tagged release of this project.** No `v*` tag exists, so
-> nothing below has shipped under a version number and there is no history to
-> record above `Unreleased`. Inventing one would make this file worse than not
-> having it: a changelog whose entries cannot be checked against a release is
-> not a record, it is a story.
->
-> The whole repository is therefore unreleased. The section below starts from
-> the day this file was added rather than attempting to reconstruct what came
-> before it; the git history is the authority for anything earlier. The first
-> `v*` tag will be the first release, and this section becomes its heading.
+> **1.0.0 is the planned first tagged release of this project.** No `v*`
+> tag has been cut, no artefact has been published, and no GitHub Release
+> object exists; cutting the release is pending owner approval. No `v*` tag
+> existed before it, so there is no earlier release history to record above
+> it. The section below starts from the day this file was added rather than
+> attempting to reconstruct what came before it; the git history is the
+> authority for anything earlier. This is the open-source sunset release:
+> commercial development is discontinued and the project is released under
+> the MIT licence with no active maintenance.
 
 Add an entry in the same pull request as the change.
 
-## Unreleased
+## [1.0.0] - 2026-11-29
 
 ### Added
 
@@ -68,4 +67,32 @@ Add an entry in the same pull request as the change.
   the container that runs the backups.
 - The release workflow builds **once** and publishes the image it verified.
   It previously rebuilt at publish time, so the artefact that shipped was not
-  the artefact that passed the smoke test.
+  the artefact that passed the smoke test. No image has been published yet:
+  the workflow is implemented in this branch and pending merge, and cutting
+  `v1.0.0` needs owner approval.
+- Licensed under the MIT License (Copyright (c) 2026 Leviro). The previous
+  `LICENSE` placeholder granted no rights of any kind and `package.json`
+  declared `license: UNLICENSED`.
+- Node.js engines floor raised from `>=20.19.0` to `>=24`, matching the Node
+  24 runtime CI and the container image already used.
+- CI and release workflows now run on `ubuntu-latest` GitHub-hosted runners
+  instead of the `[self-hosted, scaleway-ci]` runners, which a public
+  repository cannot use. The migration is implemented in this branch and
+  pending merge; `main` still runs on `[self-hosted, scaleway-ci]`. The
+  release workflow now sets up Node 24 explicitly
+  with `actions/setup-node` before running any `node` command.
+- `LICENSE`, `THIRD_PARTY_NOTICES.txt` and `LICENSES/` are now copied into
+  the final runtime image, so the distribution ships the licence texts it is
+  required to reproduce.
+
+### Removed
+
+- `docs:dev` and `docs:build` npm scripts: they referenced a Docusaurus site
+  (`docs/package.json`) that does not exist.
+- `.codex/config.toml`: developer-specific MCP configuration containing an
+  absolute local path and the old `wa-scheduler` database name.
+- `.claude/settings.json`: machine-specific permissions settings.
+- Four manual live-WhatsApp probe scripts (`scripts/test-channel-send.js`,
+  `scripts/test-newsletter-upload.js`, `scripts/test-service-album.js`,
+  `scripts/test-service-channel.js`): they sent against a real WhatsApp
+  account and were referenced by no npm script.

@@ -32,6 +32,7 @@ import { renderPreview } from "../lib/richText.js";
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import {
+  decryptStoredBotToken,
   getTelegramAccount,
   TelegramAccount,
   updateTelegramAccount,
@@ -240,7 +241,8 @@ export async function addChat(req, res) {
     if (!account?.isActive) {
       return sendError(res, "Telegram is not connected", 400);
     }
-    const chat = await addChatManually(account.botToken, req.body.identifier);
+    const token = decryptStoredBotToken(account);
+    const chat = await addChatManually(token, req.body.identifier);
     return sendSuccess(res, { chat }, `Added ${chat.label}`);
   } catch (err) {
     return sendError(res, err.message, 400);

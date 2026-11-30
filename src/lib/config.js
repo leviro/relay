@@ -6,6 +6,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -15,19 +16,138 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, "../..");
 
-// Environment schema validation
+/**
+ * Normalise a configured bind address: surrounding whitespace is trimmed,
+ * and a bracketed IPv6 address (`[::1]`) is stored bare (`::1`) — Node's
+ * `server.listen` does a DNS lookup on the bracketed form and fails, while
+ * the bare form binds. Blank or unset returns `undefined`, which is how
+ * "not configured" is spelled for `APP_BIND_ADDRESS`.
+ *
+ * @param {string | undefined} value
+ * @returns {string | undefined}
+ */
+function normalizeBindAddress(value) {
+  if (!value?.trim()) return undefined;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+/**
+ * Whether a value is a usable bind address: an IP address or a hostname —
+ * never a port, a URL, or a CIDR. A dotted quad that is not a valid IPv4
+ * address (`256.0.0.1`, `1.2.3.4.5`) is not a hostname either: every label
+ * is numeric, so it can only be an IP address, and a bad one at that.
+ * Blank or unset is valid: it means "not configured".
+ *
+ * @param {string | undefined} value
+ * @returns {boolean}
+ */
+function isBindAddress(value) {
+  if (!value?.trim()) return true;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("[") || trimmed.endsWith("]")) {
+    return (
+      trimmed.startsWith("[") &&
+      trimmed.endsWith("]") &&
+      net.isIP(trimmed.slice(1, -1)) === 6
+    );
+  }
+  if (net.isIP(trimmed) !== 0) return true;
+  const labels = trimmed.split(".");
+  if (labels.every((label) => /^\d+$/.test(label))) return false;
+  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/.test(
+    trimmed,
+  );
+}
+
+/**
+ * Whether a value is a bare origin: an `http(s)` URL with a host (and
+ * optional port) and nothing else — no path, query, fragment, or userinfo.
+ * A lone trailing slash is tolerated (and stripped where the value is
+ * exposed); anything after the host is refused, because an origin with a
+ * path in it never matches the origin a browser actually sends. Blank or
+ * unset is valid: it means "not configured".
+ *
+ * @param {string | undefined} value
+ * @returns {boolean}
+ */
+function isBareOrigin(value) {
+  if (!value?.trim()) return true;
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === "" &&
+    (url.pathname === "" || url.pathname === "/") &&
+    url.search === "" &&
+    url.hash === ""
+  );
+}
+
+// Environment schema validation.
+//
+// Numeric values are range-checked here, not with a bare `Number()`: `Number`
+// happily returns `NaN` for `PORT=abc`, and `NaN` sailed through the old
+// schema into `server.listen(NaN)`. Every numeric field below ends in an
+// `.int()` pipe (which rejects `NaN`) with the range the value is meaningful
+// in, so a typo fails at boot with the variable named instead of at runtime.
 const envSchema = z.object({
   // Server
-  PORT: z.string().default("3000").transform(Number),
+  PORT: z
+    .string()
+    .default("3000")
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(65535)),
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),
   HOST: z.string().default("localhost"),
+  // The address the API listens on. An explicit value wins; when it is
+  // blank or unset, HOST is the bind address instead, so an install that
+  // only ever set HOST keeps binding exactly where it did. Splitting the
+  // two matters because HOST also feeds the public-origin fallback below:
+  // in a container HOST is 0.0.0.0, which is a fine bind address and a
+  // useless origin. The loopback default is the documented one — see
+  // .env.example and compose.yaml, which both pin it explicitly.
+  APP_BIND_ADDRESS: z
+    .string()
+    .optional()
+    .refine((value) => isBindAddress(value), {
+      message:
+        "APP_BIND_ADDRESS must be a hostname or IP address (no port or URL); an IPv6 address may be written [::1]",
+    }),
   // The externally reachable origin of this installation. Only used where a
   // third party has to be told where to send the browser back to — today, the
   // Google Drive OAuth redirect, which must match a URI registered on the
-  // operator's own OAuth client.
-  APP_BASE_URL: z.string().default(""),
+  // operator's own OAuth client. Required in production (see
+  // validateStartupSecrets): without it the Socket.IO origin guard falls back
+  // to `http://HOST:PORT`, which is not the origin browsers actually use.
+  APP_BASE_URL: z
+    .string()
+    .default("")
+    .refine((value) => isBareOrigin(value), {
+      message:
+        "APP_BASE_URL must be a bare http(s) origin, without a path, query, fragment, or userinfo — e.g. https://relay.example.com",
+    }),
+  // One extra browser origin allowed past CORS and the Socket.IO origin guard,
+  // in addition to APP_BASE_URL — for an install reached under a second
+  // hostname. Optional, and validated as an origin when set; read from here,
+  // not from `process.env`, by `src/app.js`.
+  EXTRA_ALLOWED_ORIGIN: z
+    .string()
+    .optional()
+    .refine((value) => isBareOrigin(value), {
+      message:
+        "EXTRA_ALLOWED_ORIGIN must be a bare http(s) origin, without a path, query, fragment, or userinfo — e.g. https://app.example.com",
+    }),
   TRUST_PROXY: z
     .string()
     .default("loopback, linklocal, uniquelocal")
@@ -47,6 +167,13 @@ const envSchema = z.object({
   // Optional, and it falls back to SESSION_SECRET so an existing install keeps
   // reading what it already wrote. Whichever value is in force, changing it
   // makes every stored WhatsApp key undecryptable and forces a re-pair.
+  //
+  // Losing it is the same as rotating it: nothing stored alongside the data
+  // can recover the old key, so a database backup restored without this key
+  // still cannot decrypt the session. Back it up separately from the database
+  // — with the other production secrets, not inside the backup archive — and
+  // treat SESSION_SECRET the same way while no dedicated key is set, because
+  // then it *is* the WhatsApp key.
   WA_SESSION_ENCRYPTION_KEY: z
     .string()
     .min(32, "WA_SESSION_ENCRYPTION_KEY must be at least 32 characters")
@@ -59,6 +186,30 @@ const envSchema = z.object({
     .string()
     .min(8, "ADMIN_PASSWORD must be at least 8 characters"),
 
+  // Data stores. These used to be read ad-hoc where they were used, with an
+  // unauthenticated `localhost` fallback each time — so a production install
+  // that forgot them silently talked to a localhost database that might not
+  // even be the intended one. They are validated here, and production refuses
+  // to start unless MONGODB_URI and REDIS_HOST were explicitly set (see
+  // validateStartupSecrets). Development and test keep the localhost defaults.
+  MONGODB_URI: z
+    .string()
+    .optional()
+    .refine(
+      (value) => {
+        if (!value?.trim()) return true;
+        return /^mongodb(\+srv)?:\/\//.test(value.trim());
+      },
+      { message: "MONGODB_URI must start with mongodb:// or mongodb+srv://" },
+    ),
+  REDIS_HOST: z.string().default("localhost"),
+  REDIS_PORT: z
+    .string()
+    .default("6379")
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(65535)),
+  REDIS_PASSWORD: z.string().optional(),
+
   // Telegram (optional)
   TELEGRAM_ENABLED: z
     .string()
@@ -69,16 +220,37 @@ const envSchema = z.object({
   // Personal-account (MTProto) login, separate from the bot above. From
   // https://my.telegram.org/apps — required only if a Telegram user session
   // is actually connected, so left optional here rather than gating startup.
-  TELEGRAM_API_ID: z.string().optional(),
+  TELEGRAM_API_ID: z
+    .string()
+    .optional()
+    .refine((value) => !value || /^\d+$/.test(value.trim()), {
+      message: "TELEGRAM_API_ID must be numeric",
+    }),
   TELEGRAM_API_HASH: z.string().optional(),
 
   // Rate limiting
-  RATE_LIMIT_WINDOW_MS: z.string().default("900000").transform(Number),
-  RATE_LIMIT_MAX_REQUESTS: z.string().default("100").transform(Number),
+  RATE_LIMIT_WINDOW_MS: z
+    .string()
+    .default("900000")
+    .transform(Number)
+    .pipe(z.number().int().min(1000).max(86_400_000)),
+  RATE_LIMIT_MAX_REQUESTS: z
+    .string()
+    .default("100")
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(100_000)),
 
   // Queue
-  QUEUE_MAX_RETRIES: z.string().default("5").transform(Number),
-  QUEUE_RETRY_DELAY_MS: z.string().default("5000").transform(Number),
+  QUEUE_MAX_RETRIES: z
+    .string()
+    .default("5")
+    .transform(Number)
+    .pipe(z.number().int().min(0).max(100)),
+  QUEUE_RETRY_DELAY_MS: z
+    .string()
+    .default("5000")
+    .transform(Number)
+    .pipe(z.number().int().min(0).max(3_600_000)),
   MESSAGE_RATE_LIMIT_MAX: z
     .string()
     .default("20")
@@ -170,7 +342,11 @@ const envSchema = z.object({
   DATA_ROOT: z.string().optional(),
 
   // File upload
-  MAX_FILE_SIZE_MB: z.string().default("50").transform(Number),
+  MAX_FILE_SIZE_MB: z
+    .string()
+    .default("50")
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(10_240)),
   // Default ceiling for the media gallery. The effective limit is stored in
   // Settings and editable from the UI; this is the value a fresh install
   // starts with and the hard maximum an administrator can raise it to.
@@ -192,8 +368,16 @@ const envSchema = z.object({
 
   // Connection retry. Reconnection is unbounded (see services/retry.js); this
   // is how many attempts pass before the operator is told it is still down.
-  MAX_RECONNECT_ATTEMPTS: z.string().default("5").transform(Number),
-  RECONNECT_BASE_DELAY_MS: z.string().default("5000").transform(Number),
+  MAX_RECONNECT_ATTEMPTS: z
+    .string()
+    .default("5")
+    .transform(Number)
+    .pipe(z.number().int().min(0).max(10_000)),
+  RECONNECT_BASE_DELAY_MS: z
+    .string()
+    .default("5000")
+    .transform(Number)
+    .pipe(z.number().int().min(0).max(3_600_000)),
 
   // Logging
   LOG_LEVEL: z
@@ -236,6 +420,114 @@ function reportIssues(error) {
     error.issues.forEach((err) => {
       console.error(`  - ${err.path.join(".")}: ${err.message}`);
     });
+  }
+}
+
+/**
+ * Values that are publicly known because they ship in `.env.example`.
+ *
+ * A length minimum cannot tell a real secret from the example: the example
+ * `JWT_SECRET` is over 32 characters and `ADMIN_PASSWORD`'s example clears 8,
+ * so copying `.env.example` to `.env` used to boot production with secrets
+ * anyone who has read the repository knows. Any value matching here refuses
+ * to start, in every environment — in development the fix is to delete the
+ * line and let the app generate a secret, not to keep the example.
+ */
+const PLACEHOLDER_PREFIXES = ["replace-with-", "change-this-", "change-me"];
+const PLACEHOLDER_EXACT = new Set([
+  "admin123",
+  "password",
+  "change-this-password",
+]);
+
+/** @param {unknown} value @returns {boolean} */
+function isPlaceholderSecret(value) {
+  if (typeof value !== "string") return false;
+  const lowered = value.toLowerCase();
+  if (PLACEHOLDER_EXACT.has(lowered)) return true;
+  return PLACEHOLDER_PREFIXES.some((prefix) => lowered.startsWith(prefix));
+}
+
+/**
+ * Checks the schema cannot express: a secret is only as strong as the other
+ * secrets it is equal to, and a production install is only as configured as
+ * the variables its operator actually set.
+ *
+ * Runs after either parse path, so it also covers secrets the development
+ * fallback substituted — a generated secret never matches the denylist and
+ * never equals another generated secret, so the fallback cannot trip it.
+ *
+ * @param {z.infer<typeof envSchema>} parsed
+ */
+function validateStartupSecrets(parsed) {
+  for (const [name, value] of [
+    ["JWT_SECRET", parsed.JWT_SECRET],
+    ["SESSION_SECRET", parsed.SESSION_SECRET],
+    ["WA_SESSION_ENCRYPTION_KEY", parsed.WA_SESSION_ENCRYPTION_KEY],
+    ["ADMIN_PASSWORD", parsed.ADMIN_PASSWORD],
+  ]) {
+    if (value !== undefined && isPlaceholderSecret(value)) {
+      refuseToStart(
+        `\nRefusing to start: ${name} is set to a known example/placeholder value.\n` +
+          "Generate a real secret — see .env.example for the commands — and set it in .env.\n" +
+          "In development or test only, deleting the line lets the app generate one instead.\n",
+      );
+    }
+  }
+
+  // One secret doing two jobs is one compromise doing two jobs: whoever
+  // learns the session secret would also hold the JWT signing key.
+  if (parsed.JWT_SECRET === parsed.SESSION_SECRET) {
+    refuseToStart(
+      "\nRefusing to start: JWT_SECRET and SESSION_SECRET must be different values.\n" +
+        "Generate two independent secrets — see .env.example.\n",
+    );
+  }
+  // Only the *dedicated* WhatsApp key is checked: when it is unset the
+  // fallback to SESSION_SECRET is deliberate, and flagging that would flag
+  // every install that never set one. A dedicated key equal to either of the
+  // other secrets is not a fallback, it is a copy.
+  const waKey = parsed.WA_SESSION_ENCRYPTION_KEY;
+  if (
+    waKey &&
+    (waKey === parsed.JWT_SECRET || waKey === parsed.SESSION_SECRET)
+  ) {
+    refuseToStart(
+      "\nRefusing to start: WA_SESSION_ENCRYPTION_KEY must differ from JWT_SECRET and SESSION_SECRET.\n" +
+        "Generate an independent secret — see .env.example.\n",
+    );
+  }
+
+  if (parsed.NODE_ENV === "production") {
+    // Presence is read from `process.env`, not from the parsed value: the
+    // schema supplies a localhost default for development, and a default
+    // cannot tell "the operator chose this" from "the operator forgot it".
+    // An explicit localhost is the operator's own choice and still passes;
+    // an unset variable does not.
+    const missingInProduction = [];
+    if (!process.env.MONGODB_URI?.trim()) {
+      missingInProduction.push(
+        "MONGODB_URI — set it explicitly; production has no localhost default",
+      );
+    }
+    if (!process.env.REDIS_HOST?.trim()) {
+      missingInProduction.push(
+        "REDIS_HOST — set it explicitly; production has no localhost default",
+      );
+    }
+    if (!process.env.APP_BASE_URL?.trim()) {
+      missingInProduction.push(
+        "APP_BASE_URL — the exact public origin, e.g. https://relay.example.com; " +
+          "without it the Socket.IO origin guard falls back to http://HOST:PORT",
+      );
+    }
+    if (missingInProduction.length > 0) {
+      refuseToStart(
+        "\nRefusing to start in production with unset variables:\n" +
+          missingInProduction.map((line) => `  - ${line}`).join("\n") +
+          "\nSet them in .env — see .env.example.\n",
+      );
+    }
   }
 }
 
@@ -339,6 +631,11 @@ try {
   }
 }
 
+// Placeholder/equality/production-required checks: the schema validates shape
+// and ranges, these validate the values against each other and against what
+// the operator actually set. See validateStartupSecrets.
+validateStartupSecrets(parsedEnv);
+
 /**
  * The root of everything this app writes.
  *
@@ -355,12 +652,40 @@ export const config = {
   port: parsedEnv.PORT,
   nodeEnv: parsedEnv.NODE_ENV,
   host: parsedEnv.HOST,
+  // The address the server actually listens on: an explicit
+  // APP_BIND_ADDRESS wins, otherwise HOST — so a bare-metal install that
+  // only ever set HOST keeps binding exactly where it did. The public-origin
+  // fallback below still uses HOST, not this: 0.0.0.0 is a bind address,
+  // never an origin a browser can use.
+  bindAddress:
+    normalizeBindAddress(parsedEnv.APP_BIND_ADDRESS) ?? parsedEnv.HOST,
+  // The configured bind address, or `null` when none was set (in which case
+  // `bindAddress` above is HOST). Exposed so the listen address can be
+  // reported without re-deriving it.
+  appBindAddress: normalizeBindAddress(parsedEnv.APP_BIND_ADDRESS) ?? null,
   appBaseUrl:
     parsedEnv.APP_BASE_URL?.replace(/\/+$/, "") ||
     `http://${parsedEnv.HOST}:${parsedEnv.PORT}`,
+  // An additional allowed browser origin, if the operator set one; `null`
+  // when unset. Read by `src/app.js` for CORS and the Socket.IO origin guard.
+  // A lone trailing slash is stripped, so `https://app.example.com/` matches
+  // the origin a browser actually sends.
+  extraAllowedOrigin:
+    parsedEnv.EXTRA_ALLOWED_ORIGIN?.trim().replace(/\/+$/, "") || null,
   trustProxy: parsedEnv.TRUST_PROXY,
   isDev: parsedEnv.NODE_ENV === "development",
   isProd: parsedEnv.NODE_ENV === "production",
+
+  // Data stores. In development/test these are the localhost defaults from
+  // the schema; in production the values must have been set explicitly —
+  // startup refuses otherwise (see validateStartupSecrets).
+  mongodbUri:
+    parsedEnv.MONGODB_URI?.trim() || "mongodb://localhost:27017/leviro-relay",
+  redis: {
+    host: parsedEnv.REDIS_HOST?.trim() || "localhost",
+    port: parsedEnv.REDIS_PORT,
+    password: parsedEnv.REDIS_PASSWORD?.trim() || undefined,
+  },
 
   // Security
   jwtSecret: parsedEnv.JWT_SECRET,
@@ -368,7 +693,10 @@ export const config = {
   // The key the WhatsApp credentials are encrypted under, and whether it came
   // from its own variable. The fallback is deliberate: an install that never
   // sets the dedicated key keeps decrypting what it already wrote, and setting
-  // it later is the same breaking change as rotating it.
+  // it later is the same breaking change as rotating it. Losing or rotating
+  // whichever key is in force makes the stored credentials undecryptable and
+  // forces a re-pair — back it up separately from the database (see the
+  // WA_SESSION_ENCRYPTION_KEY comment in the schema above).
   waSessionEncryptionKey:
     parsedEnv.WA_SESSION_ENCRYPTION_KEY || parsedEnv.SESSION_SECRET,
   waSessionKeyIsDedicated: Boolean(parsedEnv.WA_SESSION_ENCRYPTION_KEY),

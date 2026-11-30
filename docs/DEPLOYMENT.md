@@ -5,7 +5,7 @@ MongoDB, and Redis. The included Compose stack implements that topology.
 
 ## Prerequisites
 
-- Docker Engine and Docker Compose v2, or Node.js 20+ with independently
+- Docker Engine and Docker Compose v2, or Node.js 24+ with independently
   managed MongoDB/Redis
 - At least 2 GB RAM for a small installation; media processing may require more
 - Persistent storage for MongoDB, Redis, uploads, and logs
@@ -31,14 +31,60 @@ different and at least 32 characters. Also set:
 ```dotenv
 NODE_ENV=production
 APP_PORT=3000
-HOST=http://localhost:3000
+HOST=127.0.0.1
+APP_BIND_ADDRESS=127.0.0.1
+APP_BASE_URL=https://relay.example.com
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=replace-with-a-long-unique-password
 ```
 
-For a public installation, set `HOST` to the exact external origin, including
-scheme and port when non-standard, such as
-`https://scheduler.example.com`.
+`HOST` is the address the server binds to when no bind address is configured
+— a hostname or IP, not a URL. `APP_BIND_ADDRESS` is the bind address that
+actually takes effect: when set it wins over `HOST`, and when it is blank or
+unset `HOST` is used instead, so an install that only ever set `HOST` needs
+no change. In Docker Compose both are `0.0.0.0` inside the container (see
+`compose.yaml`), and the published port is pinned to `APP_BIND_ADDRESS` on
+the host, `127.0.0.1` by default — set `APP_BIND_ADDRESS` in `.env` to change
+which host address the API is published on.
+`APP_BASE_URL` is the exact public origin of the installation, including
+scheme and port when non-standard. It must be a bare origin — no path, query,
+fragment, or userinfo — so `https://relay.example.com/app` and
+`https://relay.example.com/?x=1` are refused at startup; a lone trailing
+slash is tolerated and stripped. The same bare-origin rule applies to
+`EXTRA_ALLOWED_ORIGIN`. For a local-only installation, set
+`APP_BASE_URL=http://localhost:3000`.
+
+### Upgrading to this release
+
+Upgrading an existing installation to this release needs no configuration
+change beyond what follows — and no key rotation, no re-pairing, and no
+re-registration:
+
+- **`APP_BIND_ADDRESS` needs no change.** It is new, and its default is
+  loopback-only (`127.0.0.1`): an install that never sets it keeps binding
+  exactly where `HOST` already put it, because an unset `APP_BIND_ADDRESS`
+  falls back to `HOST`. Set it only if you want the bind address and the
+  hostname used for the public-origin fallback to differ — for example, to
+  publish the Compose API on a LAN address while `HOST` stays `127.0.0.1`.
+- **`HOST` semantics are unchanged.** It is still the bind address when
+  `APP_BIND_ADDRESS` is unset, and it is still what the `APP_BASE_URL`
+  fallback (`http://HOST:PORT`) is built from when `APP_BASE_URL` is not set.
+- **`APP_BASE_URL` and `EXTRA_ALLOWED_ORIGIN` must now be bare origins.**
+  Values that used to be accepted are refused at startup: a path
+  (`https://relay.example.com/app`), a query
+  (`https://relay.example.com/?x=1`), a fragment
+  (`https://relay.example.com#top`), or userinfo
+  (`https://user@relay.example.com`). Remove the extra part; a lone trailing
+  slash (`https://relay.example.com/`) is still fine. If startup refuses with
+  one of these names, that is the whole fix — the value, not the install, is
+  wrong.
+- **No key rotation.** No secret, key format, or encryption key changes in
+  this release: `JWT_SECRET`, `SESSION_SECRET`, and
+  `WA_SESSION_ENCRYPTION_KEY` keep their values, and the WhatsApp session
+  keeps decrypting under whichever key is already in force. Do not rotate a
+  key as part of this upgrade — rotating `SESSION_SECRET` while no dedicated
+  WhatsApp key is set, or rotating the dedicated key, still forces a
+  re-pair, exactly as before.
 
 Compose overrides the service-discovery variables internally:
 
@@ -51,19 +97,22 @@ WORKER_MODE=separate
 
 There is normally no need to change those values in `compose.yaml`.
 
-### Upgrading from a WA Scheduler installation
+### Upgrading from a WA Scheduler installation (historical)
+
+> This section is historical. It applies only to installations that ran
+> the product under its earlier name, WA Scheduler. Fresh installs can
+> skip it.
 
 The database was renamed from `wa-scheduler` to `leviro-relay` with the
 product. **Nothing migrates it automatically, and nothing deletes the old
 one** — after the upgrade the application simply looks at a database that
 does not exist yet and starts empty, while the previous data sits untouched
-under its old name.
+under its old name. That is deliberate: a rename that silently moved or
+dropped a database would be the one operation in this upgrade you could
+not undo.
 
-That is deliberate: a rename that silently moved or dropped a database would
-be the one operation in this upgrade you could not undo.
-
-If the old database holds anything worth keeping, copy it across once before
-starting the new version:
+If the old database holds anything worth keeping, copy it across once
+before starting the new version:
 
 ```bash
 # Inside the running MongoDB container, or against your own server.
@@ -72,19 +121,15 @@ mongorestore --archive=/tmp/relay.archive \
              --nsFrom 'wa-scheduler.*' --nsTo 'leviro-relay.*'
 ```
 
-Verify the copy before removing anything:
+Verify the copy before removing anything, then drop the old database by
+hand when you are satisfied:
 
 ```bash
 mongosh --quiet --eval 'db.getSiblingDB("leviro-relay").getCollectionNames()'
-```
-
-Then drop the old database by hand, when you are satisfied:
-
-```bash
 mongosh --quiet --eval 'db.getSiblingDB("wa-scheduler").dropDatabase()'
 ```
 
-Two things are **not** carried over by this, and neither needs to be:
+Two things are **not** carried over, and neither needs to be:
 
 - **Every session is signed out once.** The JWT issuer changed with the
   product name and is verified, not merely signed, so tokens minted by the
@@ -114,7 +159,7 @@ uses a one-minute shutdown grace period so an active BullMQ job can finish.
 
 | Service | Published port | Persistent data |
 | --- | --- | --- |
-| `api` | `${APP_PORT:-3000}` | `state` named volume at `/app/state` |
+| `api` | `${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}` (loopback by default) | `state` named volume at `/app/state` |
 | `worker` | None | the same `state` volume, same path |
 | `mongodb` | None | `mongodb` named volume |
 | `redis` | None | `redis` named volume with AOF enabled |
@@ -236,6 +281,48 @@ two consumers and two WhatsApp connections.
 Back up MongoDB and uploads together so database media paths match the files.
 Redis should also be retained when scheduled/pending jobs matter.
 
+### What a backup archive contains
+
+The application's own backup feature (**Settings → Backups**) writes one
+unencrypted `.tar.gz` per run: `manifest.json`, every MongoDB collection as
+newline-delimited Extended JSON, and the `gallery/` files. Treat that archive
+as a bearer bundle and protect it accordingly. It contains credential
+ciphertext (the WhatsApp session, backup/webhook credentials and the Telegram
+bot token are AES-256-GCM ciphertext, so they are unreadable without the
+encryption secret — but they are decryptable by anyone who also holds that
+secret), AdminUser Argon2id password hashes, ApiKey SHA-256 hashes, and the
+audit log. Anyone holding the archive and the server's secrets holds the
+accounts. Store archives encrypted at rest, behind access control that only
+the operator has, and never in a shared bucket or a public location. Backup
+archives are not encrypted by the application itself; archive-level
+encryption (for example an opt-in passphrase) is a follow-up, not part of
+this release. Restoring an archive also restores the ciphertext as-is, so a
+restored install still needs the same encryption secret to use its stored
+credentials.
+
+### S3-compatible destinations and private endpoints
+
+Backup destinations of type `s3` or `r2` are reached through the S3 client in
+`src/services/storage/s3Client.js`, which works unchanged against AWS S3,
+Cloudflare R2 and any S3-compatible service. The `endpoint` credential is
+optional: without it the client uses `https://s3.<region>.amazonaws.com`.
+An endpoint with no scheme defaults to `https:`; only `http:` and `https:`
+are accepted, and redirects are never followed.
+
+An endpoint that is — or resolves to — a private or loopback address is
+refused by default. That is deliberate: a backup destination is
+operator-configured, but a typo or a hostile DNS answer must not turn a
+backup upload into a request against the operator's own network. A
+self-hosted MinIO on `http://localhost:9000`, `10.x` or `192.168.x` is
+nevertheless a legitimate deployment, so the refusal is per destination, not
+global: set the destination credential `allowPrivateEndpoint` to `"true"` to
+opt that one destination in. With the flag set, the private endpoint is used
+as configured; without it, a private endpoint fails the connection test and
+every backup run to that destination. The flag is stored with the
+destination's credentials (encrypted at rest) and is visible in full in the
+destination's credential hints, so it is auditable — never set it on a
+destination whose endpoint you do not control.
+
 ### MongoDB
 
 ```bash
@@ -348,6 +435,12 @@ If the application starts but cannot send:
 
 
 ## Continuous delivery
+
+> **Status: pending merge — nothing described in this section has been
+> published yet.** The workflows and the release process below are implemented
+> in this branch and awaiting merge; no `v*` tag has been cut, no image has
+> been published to GHCR, and no GitHub Release object exists. Cutting the
+> `v1.0.0` tag needs owner approval.
 
 `.github/workflows/release.yml` builds the container image on a `v*` tag,
 verifies it against a real MongoDB and a real Redis, and publishes it to this

@@ -7,14 +7,29 @@
  * visible in the logs. Auth state in MongoDB is untouched.
  */
 const SECRET_KEYS = new Set([
-  "privKey", "rootKey", "chainKey", "ephemeralKeyPair", "currentRatchet",
-  "_chains", "privateKey", "identityKeyPair", "noiseKey", "signedIdentityKey",
-  "signedPreKey", "advSecretKey",
+  "privKey",
+  "rootKey",
+  "chainKey",
+  "ephemeralKeyPair",
+  "currentRatchet",
+  "_chains",
+  "privateKey",
+  "identityKeyPair",
+  "noiseKey",
+  "signedIdentityKey",
+  "signedPreKey",
+  "advSecretKey",
 ]);
 const MAX_DEPTH = 4;
 
 function hasSecretKeys(value, depth = 0, seen = new Set()) {
-  if (!value || typeof value !== "object" || depth > MAX_DEPTH || seen.has(value)) return false;
+  if (
+    !value ||
+    typeof value !== "object" ||
+    depth > MAX_DEPTH ||
+    seen.has(value)
+  )
+    return false;
   seen.add(value);
   if (Buffer.isBuffer(value) || ArrayBuffer.isView(value)) return false;
   for (const key of Object.keys(value)) {
@@ -27,7 +42,10 @@ function hasSecretKeys(value, depth = 0, seen = new Set()) {
 export function redactSignalArg(arg) {
   if (!hasSecretKeys(arg)) return arg;
   const info = arg.indexInfo || {};
-  const chains = arg._chains && typeof arg._chains === "object" ? Object.keys(arg._chains).length : 0;
+  const chains =
+    arg._chains && typeof arg._chains === "object"
+      ? Object.keys(arg._chains).length
+      : 0;
   const parts = [`chains=${chains}`];
   for (const field of ["created", "used", "closed"]) {
     if (Number.isFinite(info[field])) parts.push(`${field}=${info[field]}`);

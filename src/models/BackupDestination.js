@@ -70,7 +70,9 @@ const BackupDestinationSchema = new Schema(
     retentionDays: { type: Number, default: 30, min: 0 },
 
     // Provider secrets, encrypted per value. Shapes differ by provider:
-    //   s3/r2   → accessKeyId, secretAccessKey, region, bucket, endpoint
+    //   s3/r2   → accessKeyId, secretAccessKey, region, bucket, endpoint,
+    //             allowPrivateEndpoint ("true" opts a private/loopback
+    //             endpoint such as self-hosted MinIO in; see s3Client.js)
     //   gdrive  → clientId, clientSecret, refreshToken, folderId
     credentials: {
       type: Map,

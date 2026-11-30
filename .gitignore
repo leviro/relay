@@ -31,6 +31,11 @@ public/css/output.css
 
 # Local MCP server config (developer-specific, contains absolute paths)
 .mcp.json
+
+# Agent / assistant configuration (developer-specific, machine-local)
+.codex/
+.claude/
+.agents/
 *.txt
 !public/robots.txt
 # Licence notices are a distribution obligation, not a stray text file: the

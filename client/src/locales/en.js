@@ -548,6 +548,9 @@ export default {
     region: "Region",
     endpoint: "Endpoint",
     endpointOptional: "Endpoint (optional)",
+    allowPrivateEndpoint: "Allow a private endpoint",
+    allowPrivateEndpointHint:
+      "Only for a self-hosted S3-compatible endpoint you run yourself, such as MinIO on localhost or your local network. A private or loopback address is refused without this.",
     oauthClientId: "OAuth client ID",
     oauthClientSecret: "OAuth client secret",
     parentFolderId: "Parent folder ID (optional)",

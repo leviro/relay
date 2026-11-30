@@ -70,7 +70,7 @@ const __dirname = path.dirname(__filename);
  * Exported because Socket.IO enforces the same list, from `index.js`.
  */
 export const socketOrigins = config.isProd
-  ? [config.appBaseUrl, process.env.EXTRA_ALLOWED_ORIGIN].filter(Boolean)
+  ? [config.appBaseUrl, config.extraAllowedOrigin].filter(Boolean)
   : [];
 
 /**

@@ -203,6 +203,69 @@ describe("credentials go in and never come back", () => {
   });
 });
 
+describe("the private-endpoint opt-in", () => {
+  it("stores the opt-in with the credentials and shows it back in the hints", async () => {
+    const res = await createDestination({
+      ...S3_BODY,
+      credentials: { ...S3_BODY.credentials, allowPrivateEndpoint: true },
+    });
+
+    expect(res.status).toBe(200);
+    const { destination } = res.body.data;
+    // Not a secret, so it comes back in full — the UI reads this to set the
+    // checkbox when the destination is edited.
+    expect(destination.credentialHints.allowPrivateEndpoint).toBe("true");
+    expect(destination).not.toHaveProperty("credentials");
+
+    // At rest it round-trips through the encrypted credential map, like the
+    // bucket and the region — a flag that did not survive the round trip
+    // would silently re-lock a MinIO destination on every restart.
+    const { decryptSecretMap } = await import("../../src/lib/secretCrypto.js");
+    const { CREDENTIAL_PURPOSE } = await import(
+      "../../src/services/backups.js"
+    );
+    const stored = await BackupDestination.findById(destination.id)
+      .select("+credentials")
+      .lean();
+    expect(
+      decryptSecretMap(stored.credentials, CREDENTIAL_PURPOSE)
+        .allowPrivateEndpoint,
+    ).toBe("true");
+  });
+
+  it("turns the opt-in off again on update", async () => {
+    const created = await createDestination({
+      ...S3_BODY,
+      credentials: { ...S3_BODY.credentials, allowPrivateEndpoint: true },
+    });
+    const id = created.body.data.destination.id;
+
+    const updated = await send("put", `/api/backups/${id}`).send({
+      provider: "s3",
+      credentials: { allowPrivateEndpoint: false },
+    });
+
+    expect(updated.status).toBe(200);
+    expect(
+      updated.body.data.destination.credentialHints.allowPrivateEndpoint,
+    ).toBe("false");
+  });
+
+  it("refuses a region that bends the endpoint hostname", async () => {
+    const res = await createDestination({
+      ...S3_BODY,
+      credentials: {
+        ...S3_BODY.credentials,
+        region: "eu-central-1/../../x",
+      },
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/Invalid S3 region/);
+    expect(await BackupDestination.countDocuments()).toBe(0);
+  });
+});
+
 describe("the Google OAuth round trip", () => {
   async function driveDestination() {
     const created = await createDestination(DRIVE_BODY);

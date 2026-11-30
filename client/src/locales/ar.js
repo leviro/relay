@@ -569,6 +569,9 @@ export default {
     region: "المنطقة",
     endpoint: "نقطة النهاية",
     endpointOptional: "نقطة النهاية (اختياري)",
+    allowPrivateEndpoint: "السماح بنقطة نهاية خاصة",
+    allowPrivateEndpointHint:
+      "مخصّص فقط لنقطة نهاية متوافقة مع S3 تستضيفها بنفسك، مثل MinIO على localhost أو شبكتك المحلية. يُرفض أي عنوان خاص أو محلي بدون هذا الخيار.",
     oauthClientId: "معرّف عميل OAuth",
     oauthClientSecret: "سر عميل OAuth",
     parentFolderId: "معرّف المجلد الأب (اختياري)",

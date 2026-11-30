@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createLogger } from "../lib/logger.js";
+import { decryptBotToken } from "../lib/telegramBotTokenCrypto.js";
 import { getTelegramAccount } from "../models/TelegramAccount.js";
 
 const logger = createLogger("telegram-api");
@@ -164,11 +165,26 @@ export async function callApiWithFile(
 /**
  * The configured bot token, or `null` when Telegram is not set up.
  *
+ * The stored value is AES-256-GCM ciphertext (see
+ * src/lib/telegramBotTokenCrypto.js); it is decrypted here, the one place a
+ * plaintext token is produced for a send. A ciphertext that cannot be
+ * decrypted — the encryption secret changed since the token was stored —
+ * throws rather than looking like "not configured".
+ *
  * @returns {Promise<string|null>}
  */
 export async function getActiveToken() {
   const account = await getTelegramAccount();
-  return account?.isActive && account?.botToken ? account.botToken : null;
+  if (!account?.isActive || !account?.botToken) return null;
+  try {
+    return decryptBotToken(account.botToken);
+  } catch {
+    throw new TelegramApiError(
+      "The stored Telegram bot token could not be decrypted. " +
+        "The encryption secret may have changed since the bot was connected; " +
+        "reconnect the bot to store a new token.",
+    );
+  }
 }
 
 /**

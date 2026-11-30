@@ -128,7 +128,7 @@ describe("the consent screen", () => {
     const url = new URL(
       drive.authorizationUrl({
         clientId: CREDENTIALS.clientId,
-        baseUrl: "https://scheduler.example.com",
+        baseUrl: "https://relay.example.com",
         state: "dest-123",
       }),
     );
@@ -146,11 +146,11 @@ describe("the consent screen", () => {
     // Google matches it exactly against the console entry, and the callback is
     // mounted ahead of `internalOnly` because it arrives as a top-level
     // browser navigation. A trailing slash on the base URL must not change it.
-    expect(drive.redirectUri("https://scheduler.example.com")).toBe(
-      "https://scheduler.example.com/api/backups/oauth/google/callback",
+    expect(drive.redirectUri("https://relay.example.com")).toBe(
+      "https://relay.example.com/api/backups/oauth/google/callback",
     );
-    expect(drive.redirectUri("https://scheduler.example.com///")).toBe(
-      "https://scheduler.example.com/api/backups/oauth/google/callback",
+    expect(drive.redirectUri("https://relay.example.com///")).toBe(
+      "https://relay.example.com/api/backups/oauth/google/callback",
     );
   });
 
@@ -180,7 +180,7 @@ describe("exchanging the code", () => {
         clientId: CREDENTIALS.clientId,
         clientSecret: CREDENTIALS.clientSecret,
         code: "4/one-time-code",
-        baseUrl: "https://scheduler.example.com",
+        baseUrl: "https://relay.example.com",
       }),
     ).resolves.toEqual({ refreshToken: "1//refresh", accessToken: "ya29" });
 
@@ -188,7 +188,7 @@ describe("exchanging the code", () => {
     expect(body.get("grant_type")).toBe("authorization_code");
     expect(body.get("code")).toBe("4/one-time-code");
     expect(body.get("redirect_uri")).toBe(
-      "https://scheduler.example.com/api/backups/oauth/google/callback",
+      "https://relay.example.com/api/backups/oauth/google/callback",
     );
   });
 
