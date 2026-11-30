@@ -22,14 +22,33 @@
  * so the opt-in is per destination, not global. The flag travels with the
  * backup destination's stored credentials
  * (`allowPrivateEndpoint: "true"`; see src/dto/backup.js).
+ *
+ * DNS rebinding is closed, not just checked: {@link endpointOf} resolves the
+ * endpoint hostname, checks every answer, and hands the approved addresses to
+ * the request, which dials one of *those* through a pinned `lookup` (see
+ * `pinnedLookup` in src/lib/agentRequest.js). The hostname still travels in
+ * `Host` and in the TLS SNI, so virtual hosts and certificates keep working —
+ * pinning the socket does not break TLS, it only fixes which address the
+ * socket dials. TLS verification is never disabled: requests use Node's
+ * default agent with no `rejectUnauthorized` override.
+ *
+ * The region is validated too (see {@link validateRegion}): it is
+ * interpolated into the AWS endpoint hostname and the SigV4 scope, so a value
+ * carrying a slash, a dot, whitespace or a scheme must never reach either.
  */
 
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import { pinnedLookup } from "../../lib/agentRequest.js";
 import { parseIp } from "../../lib/ipAllowlist.js";
 import { createLogger } from "../../lib/logger.js";
+import { validateRegion } from "../../lib/s3Region.js";
 import { isBlockedAddress } from "../../lib/ssrfGuard.js";
+
+export { validateRegion };
 
 const logger = createLogger("s3-client");
 const ALGORITHM = "AWS4-HMAC-SHA256";
@@ -49,6 +68,14 @@ const UPLOAD_TIMEOUT_MS = 60 * 60_000;
 
 /** S3 returns at most 1,000 keys per ListObjectsV2 response. */
 export const MAX_LIST_KEYS = 1000;
+
+/**
+ * A response body larger than this is not read. Listings and error bodies
+ * are small XML; a provider answering megabytes to a HEAD-like call is
+ * either broken or hostile, and buffering it unboundedly is how a worker
+ * runs out of memory mid-backup.
+ */
+const MAX_S3_RESPONSE_BYTES = 1024 * 1024;
 
 /**
  * @param {Buffer|string} key
@@ -167,7 +194,8 @@ function stripBrackets(hostname) {
 
 /**
  * Refuse an endpoint that is — or resolves to — a private/loopback address,
- * unless the operator opted this destination in.
+ * unless the operator opted this destination in, and return the addresses
+ * the request may dial.
  *
  * A literal address is checked directly. A hostname is resolved and *every*
  * answer is checked, not just the first: a host returning one public address
@@ -175,31 +203,31 @@ function stripBrackets(hostname) {
  * that cannot be resolved at all fails closed — the request could not be made
  * anyway, and guessing at its safety is not an option.
  *
- * DNS rebinding (a name that answers public for this check and private a
- * millisecond later, when `fetch` re-resolves it) is not closed here the way
- * the webhook sender closes it with a pinned lookup: this client signs the
- * request for a hostname, and pinning the socket to a checked address would
- * break virtual-host TLS and per-provider routing. The check still stops the
- * configured cases — a private endpoint typed in by mistake, a hostname
- * pointed at an internal address — which is what this layer is for.
+ * The returned addresses are what closes DNS rebinding: the caller connects
+ * to one of these through a pinned `lookup` instead of resolving the name a
+ * second time, so a name that answered public for this check cannot answer
+ * private a millisecond later for the connection. The check runs even when
+ * the destination opted in — the opt-in allows a private answer, it does not
+ * waive knowing which address the socket will dial.
  *
  * @param {URL} url
  * @param {boolean} allowPrivate
+ * @returns {Promise<Array<{address: string, family: number}>>} the approved
+ *   addresses, and the only ones the request may connect to
  * @throws when the endpoint must not be reached without an explicit opt-in
  */
 async function assertEndpointAllowed(url, allowPrivate) {
-  if (allowPrivate) return;
   const hostname = stripBrackets(url.hostname);
 
   if (parseIp(hostname)) {
-    if (isBlockedAddress(hostname)) {
+    if (!allowPrivate && isBlockedAddress(hostname)) {
       throw new Error(
         `Refusing S3 endpoint ${hostname}: it is a private/loopback address. ` +
           `Set allowPrivateEndpoint for this backup destination to use a ` +
           `private S3-compatible endpoint such as MinIO.`,
       );
     }
-    return;
+    return [{ address: hostname, family: hostname.includes(":") ? 6 : 4 }];
   }
 
   let answers;
@@ -211,14 +239,20 @@ async function assertEndpointAllowed(url, allowPrivate) {
   if (answers.length === 0) {
     throw new Error(`Could not resolve S3 endpoint host "${hostname}"`);
   }
-  const blocked = answers.find((answer) => isBlockedAddress(answer.address));
-  if (blocked) {
-    throw new Error(
-      `Refusing S3 endpoint "${hostname}": it resolves to a private address ` +
-        `(${blocked.address}). Set allowPrivateEndpoint for this backup ` +
-        `destination to use a private S3-compatible endpoint such as MinIO.`,
-    );
+  if (!allowPrivate) {
+    const blocked = answers.find((answer) => isBlockedAddress(answer.address));
+    if (blocked) {
+      throw new Error(
+        `Refusing S3 endpoint "${hostname}": it resolves to a private address ` +
+          `(${blocked.address}). Set allowPrivateEndpoint for this backup ` +
+          `destination to use a private S3-compatible endpoint such as MinIO.`,
+      );
+    }
   }
+  return answers.map((answer) => ({
+    address: answer.address,
+    family: answer.family,
+  }));
 }
 
 /**
@@ -238,26 +272,42 @@ async function assertEndpointAllowed(url, allowPrivate) {
  *  - **No credentials in the URL.** They would be logged with it and sent to
  *    whatever the host resolves to; S3 authenticates with the signature.
  *  - **Private addresses.** See {@link assertEndpointAllowed}: refused
- *    unless this destination opted in with `allowPrivateEndpoint`.
+ *    unless this destination opted in with `allowPrivateEndpoint`, and the
+ *    addresses the check approved are the only ones the request may dial —
+ *    the socket is pinned to them, so DNS rebinding cannot swap in a
+ *    different address between the check and the connection.
+ *  - **Region.** Validated before it is interpolated into a hostname or a
+ *    signature scope (see {@link validateRegion}).
  *  - **Credentials and bucket.** Validated here so every caller — upload,
  *    list, delete, test — fails fast on a half-configured destination.
  *
  * No endpoint at all means AWS itself (`s3.<region>.amazonaws.com`), a known
- * public host that needs no resolution check.
+ * public host that needs no resolution check — and no pin, since there is
+ * nothing operator-supplied to pin.
  *
  * @param {object} credentials `{accessKeyId, secretAccessKey, bucket,
  *   region?, endpoint?, allowPrivateEndpoint?}`
- * @returns {Promise<{origin: string, region: string}>}
+ * @returns {Promise<{origin: string, region: string, addresses:
+ *   Array<{address: string, family: number}>|null}>} `addresses` is null for
+ *   the AWS default host, and the checked addresses for a custom endpoint
  */
 export async function endpointOf(credentials) {
   validateS3Credentials(credentials);
-  const region = credentials.region || "auto";
+  const region = validateRegion(credentials.region);
   if (!credentials.endpoint) {
-    return { origin: `https://s3.${region}.amazonaws.com`, region };
+    return {
+      origin: `https://s3.${region}.amazonaws.com`,
+      region,
+      addresses: null,
+    };
   }
   const raw = String(credentials.endpoint).trim();
   if (!raw) {
-    return { origin: `https://s3.${region}.amazonaws.com`, region };
+    return {
+      origin: `https://s3.${region}.amazonaws.com`,
+      region,
+      addresses: null,
+    };
   }
   let url;
   try {
@@ -271,8 +321,11 @@ export async function endpointOf(credentials) {
   if (url.username || url.password) {
     throw new Error("An S3 endpoint cannot carry credentials");
   }
-  await assertEndpointAllowed(url, allowPrivateEndpointOf(credentials));
-  return { origin: url.origin, region };
+  const addresses = await assertEndpointAllowed(
+    url,
+    allowPrivateEndpointOf(credentials),
+  );
+  return { origin: url.origin, region, addresses };
 }
 
 /**
@@ -361,15 +414,15 @@ function signRequest({
 }
 
 /**
- * @param {Response} response
+ * @param {{status: number, body: string}} response
  * @param {string} what
- * @returns {Promise<string>} the response body, for callers that parse it
+ * @returns {string} the response body, for callers that parse it
  * @throws with the provider's own error text, which is far more useful than
  *   a bare status code when a bucket name or region is wrong
  */
-async function ensureOk(response, what) {
-  if (response.ok) return response.text();
-  const body = await response.text().catch(() => "");
+function ensureOk(response, what) {
+  if (response.status >= 200 && response.status < 300) return response.body;
+  const body = response.body || "";
   const detail =
     /<Message>([^<]+)<\/Message>/.exec(body)?.[1] || body.slice(0, 300);
   throw new Error(
@@ -377,11 +430,91 @@ async function ensureOk(response, what) {
   );
 }
 
-// Every request below passes `redirect: "manual"`: a signed request to a
-// checked endpoint must never be silently re-sent somewhere else. A provider
-// that answers 3xx is a misconfiguration to surface, not a hop to follow —
-// the same rule the webhook sender applies, for the same reason (see
-// src/lib/ssrfGuard.js).
+// Every request below goes through `requestS3`, and none of them follows a
+// redirect: `node:http`/`node:https` never follow one on their own, and a
+// signed request to a checked endpoint must never be silently re-sent
+// somewhere else — a provider that answers 3xx is a misconfiguration to
+// surface, not a hop to follow. `ensureOk` turns any 3xx into an error, so a
+// `302 http://169.254.169.254` is refused rather than chased, the same rule
+// the webhook sender applies for the same reason (see src/lib/ssrfGuard.js).
+
+/**
+ * One S3 request, over `node:http`/`node:https` rather than `fetch`.
+ *
+ * `fetch` re-resolves the hostname itself when it connects, with no hook in
+ * between — so a check that the endpoint was safe and the connection that
+ * followed it could be about two different addresses. A request made here
+ * takes a `lookup` pinned to the addresses the check approved (see
+ * `pinnedLookup` in src/lib/agentRequest.js): the socket dials one of
+ * *those*, while the hostname still travels in `Host` and in the TLS SNI, so
+ * virtual hosts and certificates keep working and TLS verification is never
+ * touched — there is deliberately no agent here that could switch it off,
+ * and a pinned request opts out of socket pooling, because a reused
+ * keep-alive socket never calls `lookup` at all.
+ *
+ * @param {object} params
+ * @param {URL} params.url
+ * @param {string} params.method
+ * @param {Record<string, string>} params.headers must include `host`
+ * @param {import("node:fs").ReadStream} [params.bodyStream]
+ * @param {number} params.timeoutMs
+ * @param {Array<{address: string, family: number}>|null} params.addresses
+ *   the checked addresses to pin the socket to, or null for the AWS default
+ *   host, which resolves normally
+ * @returns {Promise<{status: number, body: string}>}
+ */
+function requestS3({ url, method, headers, bodyStream, timeoutMs, addresses }) {
+  return new Promise((resolve, reject) => {
+    const transport = url.protocol === "https:" ? https : http;
+    const options = {
+      method,
+      headers,
+      // A deadline, or a provider that stops answering holds a worker slot
+      // open indefinitely — see REQUEST_TIMEOUT_MS above.
+      signal: AbortSignal.timeout(timeoutMs),
+    };
+    if (addresses) {
+      // A fresh agent per pinned request: the shared agent pools sockets by
+      // host:port, and a pooled socket never calls `lookup`.
+      options.agent = new transport.Agent({ keepAlive: false });
+      options.lookup = pinnedLookup(addresses);
+    }
+    const req = transport.request(url, options, (res) => {
+      const chunks = [];
+      let size = 0;
+      let failed = false;
+      res.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > MAX_S3_RESPONSE_BYTES && !failed) {
+          failed = true;
+          const error = new Error(
+            `S3 response exceeded ${MAX_S3_RESPONSE_BYTES} bytes`,
+          );
+          req.destroy(error);
+          reject(error);
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on("end", () => {
+        if (!failed) {
+          resolve({
+            status: res.statusCode,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        }
+      });
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    if (bodyStream) {
+      bodyStream.on("error", (error) => req.destroy(error));
+      bodyStream.pipe(req);
+    } else {
+      req.end();
+    }
+  });
+}
 
 /**
  * Upload a local file as an object.
@@ -403,7 +536,7 @@ export async function uploadObject({
   checksum,
   contentType = "application/gzip",
 }) {
-  const { origin, region } = await endpointOf(credentials);
+  const { origin, region, addresses } = await endpointOf(credentials);
   const url = new URL(
     `${origin}/${credentials.bucket}/${key.split("/").map(encodeURIComponent).join("/")}`,
   );
@@ -422,16 +555,15 @@ export async function uploadObject({
     now: new Date(),
   });
 
-  const response = await fetch(url, {
+  const response = await requestS3({
+    url,
     method: "PUT",
     headers,
-    body: fs.createReadStream(filePath),
-    // Node's fetch needs to be told a stream body is not being duplexed.
-    duplex: "half",
-    redirect: "manual",
-    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    bodyStream: fs.createReadStream(filePath),
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+    addresses,
   });
-  await ensureOk(response, "Upload to object storage");
+  ensureOk(response, "Upload to object storage");
 
   logger.info({ key, sizeBytes }, "Backup uploaded to object storage");
   return { key, location: `${url.origin}${url.pathname}` };
@@ -452,7 +584,7 @@ export async function uploadObject({
  * @returns {Promise<{key: string, lastModified: Date}[]>}
  */
 export async function listObjects({ credentials, prefix, maxKeys }) {
-  const { origin, region } = await endpointOf(credentials);
+  const { origin, region, addresses } = await endpointOf(credentials);
   const limit = Math.min(
     Math.max(Number(maxKeys) || MAX_LIST_KEYS, 1),
     MAX_LIST_KEYS,
@@ -472,12 +604,13 @@ export async function listObjects({ credentials, prefix, maxKeys }) {
     now: new Date(),
   });
 
-  const body = await ensureOk(
-    await fetch(url, {
+  const body = ensureOk(
+    await requestS3({
+      url,
       method: "GET",
       headers,
-      redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      addresses,
     }),
     "List objects",
   );
@@ -501,7 +634,7 @@ export async function listObjects({ credentials, prefix, maxKeys }) {
  * @returns {Promise<void>}
  */
 export async function deleteObject({ credentials, key }) {
-  const { origin, region } = await endpointOf(credentials);
+  const { origin, region, addresses } = await endpointOf(credentials);
   const url = new URL(
     `${origin}/${credentials.bucket}/${key.split("/").map(encodeURIComponent).join("/")}`,
   );
@@ -516,12 +649,13 @@ export async function deleteObject({ credentials, key }) {
     now: new Date(),
   });
 
-  await ensureOk(
-    await fetch(url, {
+  ensureOk(
+    await requestS3({
+      url,
       method: "DELETE",
       headers,
-      redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      addresses,
     }),
     "Delete object",
   );
@@ -536,7 +670,7 @@ export async function deleteObject({ credentials, key }) {
  * @returns {Promise<{ok: true, detail: string}>}
  */
 export async function testConnection(credentials) {
-  const { origin, region } = await endpointOf(credentials);
+  const { origin, region, addresses } = await endpointOf(credentials);
   const url = new URL(`${origin}/${credentials.bucket}`);
   url.searchParams.set("list-type", "2");
   url.searchParams.set("max-keys", "1");
@@ -551,12 +685,13 @@ export async function testConnection(credentials) {
     now: new Date(),
   });
 
-  await ensureOk(
-    await fetch(url, {
+  ensureOk(
+    await requestS3({
+      url,
       method: "GET",
       headers,
-      redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      addresses,
     }),
     "Bucket check",
   );
