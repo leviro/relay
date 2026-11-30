@@ -1,1 +1,29 @@
-LyoqCiAqIFRoZSByZWdpb24gYSByZXF1ZXN0IGlzIHNpZ25lZCBmb3Ig4oCUIGFuZCwgd2hlbiBubyBjdXN0b20gZW5kcG9pbnQgaXMgc2V0LAogKiB0aGUgaG9zdG5hbWUgaXQgaXMgc2VudCB0byAoYHMzLjxyZWdpb24+LmFtYXpvbmF3cy5jb21gKS4KICoKICogQSByZWdpb24gaXMgdHdvIGxvd2VyY2FzZSBsZXR0ZXJzLCBhIGh5cGhlbmF0ZWQgbmFtZSwgYW5kIGEgbnVtYmVyCiAqIChgZXUtY2VudHJhbC0xYCwgYHVzLWdvdi13ZXN0LTFgKTogYW55dGhpbmcgZWxzZSBjYW5ub3QgYmUgYSByZWdpb24sIGFuZAogKiB0aGUgY2hhcmFjdGVycyBpdCB3b3VsZCBuZWVkIHRvIHNtdWdnbGUgaW4g4oCUIGEgc2xhc2gsIGEgZG90LCB3aGl0ZXNwYWNlLAogKiBhIHNjaGVtZSwgYW4gYEBgIOKAlCBhcmUgZXhhY3RseSB0aGUgb25lcyB0aGF0IHdvdWxkIGJlbmQgdGhlIGhvc3RuYW1lIG9yCiAqIHRoZSBTaWdWNCBzY29wZSBpbnRvIHNvbWV0aGluZyBlbHNlLiBgYXV0b2AgaXMgUjIncyBmaXhlZCByZWdpb24gYW5kIGlzCiAqIGFjY2VwdGVkIGFzLWlzOyBhbiBhYnNlbnQgcmVnaW9uIG1lYW5zIGBhdXRvYCB0b28uCiAqCiAqIFRoaXMgbGl2ZXMgb24gaXRzIG93biByYXRoZXIgdGhhbiBpbiB0aGUgUzMgY2xpZW50IGJlY2F1c2UgdHdvIGNhbGxlcnMKICogbmVlZCBpdDogdGhlIGNsaWVudCwgYXQgdXNlIHRpbWUsIGFuZCB0aGUgYmFja3VwIHNlcnZpY2UsIGF0IHNhdmUgdGltZSDigJQKICogYW5kIHRoZSBzZXJ2aWNlJ3MgdGVzdHMgZG91YmxlIHRoZSBjbGllbnQgbW9kdWxlLCBzbyBhIHZhbGlkYXRvciByZWFjaGVkCiAqIHRocm91Z2ggdGhlIGNsaWVudCB3b3VsZCBiZSBhIHN0dWIgdGhlcmUgaW5zdGVhZCBvZiB0aGUgcmVhbCBydWxlLgogKgogKiBAcGFyYW0ge3Vua25vd259IHJlZ2lvbgogKiBAcmV0dXJucyB7c3RyaW5nfSB0aGUgcmVnaW9uIHRvIHVzZQogKiBAdGhyb3dzIHdoZW4gdGhlIHJlZ2lvbiBjYW5ub3QgYmUgb25lCiAqLwpleHBvcnQgZnVuY3Rpb24gdmFsaWRhdGVSZWdpb24ocmVnaW9uKSB7CiAgY29uc3QgdmFsdWUgPSBTdHJpbmcocmVnaW9uID8/ICIiKS50cmltKCk7CiAgaWYgKCF2YWx1ZSB8fCB2YWx1ZSA9PT0gImF1dG8iKSByZXR1cm4gImF1dG8iOwogIGlmICgvXlthLXpdezJ9LVthLXpdKyg/Oi1bYS16XSspKi1bMC05XSskLy50ZXN0KHZhbHVlKSkgcmV0dXJuIHZhbHVlOwogIHRocm93IG5ldyBFcnJvcigKICAgIGBJbnZhbGlkIFMzIHJlZ2lvbiAiJHt2YWx1ZX0iOiB1c2UgYSByZWdpb24gc3VjaCBhcyBldS1jZW50cmFsLTEsIGAgKwogICAgICBgdXMtZWFzdC0xIG9yIGF1dG9gLAogICk7Cn0K
+/**
+ * The region a request is signed for — and, when no custom endpoint is set,
+ * the hostname it is sent to (`s3.<region>.amazonaws.com`).
+ *
+ * A region is two lowercase letters, a hyphenated name, and a number
+ * (`eu-central-1`, `us-gov-west-1`): anything else cannot be a region, and
+ * the characters it would need to smuggle in — a slash, a dot, whitespace,
+ * a scheme, an `@` — are exactly the ones that would bend the hostname or
+ * the SigV4 scope into something else. `auto` is R2's fixed region and is
+ * accepted as-is; an absent region means `auto` too.
+ *
+ * This lives on its own rather than in the S3 client because two callers
+ * need it: the client, at use time, and the backup service, at save time —
+ * and the service's tests double the client module, so a validator reached
+ * through the client would be a stub there instead of the real rule.
+ *
+ * @param {unknown} region
+ * @returns {string} the region to use
+ * @throws when the region cannot be one
+ */
+export function validateRegion(region) {
+  const value = String(region ?? "").trim();
+  if (!value || value === "auto") return "auto";
+  if (/^[a-z]{2}-[a-z]+(?:-[a-z]+)*-[0-9]+$/.test(value)) return value;
+  throw new Error(
+    `Invalid S3 region "${value}": use a region such as eu-central-1, ` +
+      `us-east-1 or auto`,
+  );
+}
