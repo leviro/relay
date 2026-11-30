@@ -32,15 +32,59 @@ different and at least 32 characters. Also set:
 NODE_ENV=production
 APP_PORT=3000
 HOST=127.0.0.1
+APP_BIND_ADDRESS=127.0.0.1
 APP_BASE_URL=https://relay.example.com
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=replace-with-a-long-unique-password
 ```
 
-`HOST` is the address the server binds to — a hostname or IP, not a URL.
+`HOST` is the address the server binds to when no bind address is configured
+— a hostname or IP, not a URL. `APP_BIND_ADDRESS` is the bind address that
+actually takes effect: when set it wins over `HOST`, and when it is blank or
+unset `HOST` is used instead, so an install that only ever set `HOST` needs
+no change. In Docker Compose both are `0.0.0.0` inside the container (see
+`compose.yaml`), and the published port is pinned to `APP_BIND_ADDRESS` on
+the host, `127.0.0.1` by default — set `APP_BIND_ADDRESS` in `.env` to change
+which host address the API is published on.
 `APP_BASE_URL` is the exact public origin of the installation, including
-scheme and port when non-standard. For a local-only installation, set
+scheme and port when non-standard. It must be a bare origin — no path, query,
+fragment, or userinfo — so `https://relay.example.com/app` and
+`https://relay.example.com/?x=1` are refused at startup; a lone trailing
+slash is tolerated and stripped. The same bare-origin rule applies to
+`EXTRA_ALLOWED_ORIGIN`. For a local-only installation, set
 `APP_BASE_URL=http://localhost:3000`.
+
+### Upgrading to this release
+
+Upgrading an existing installation to this release needs no configuration
+change beyond what follows — and no key rotation, no re-pairing, and no
+re-registration:
+
+- **`APP_BIND_ADDRESS` needs no change.** It is new, and its default is
+  loopback-only (`127.0.0.1`): an install that never sets it keeps binding
+  exactly where `HOST` already put it, because an unset `APP_BIND_ADDRESS`
+  falls back to `HOST`. Set it only if you want the bind address and the
+  hostname used for the public-origin fallback to differ — for example, to
+  publish the Compose API on a LAN address while `HOST` stays `127.0.0.1`.
+- **`HOST` semantics are unchanged.** It is still the bind address when
+  `APP_BIND_ADDRESS` is unset, and it is still what the `APP_BASE_URL`
+  fallback (`http://HOST:PORT`) is built from when `APP_BASE_URL` is not set.
+- **`APP_BASE_URL` and `EXTRA_ALLOWED_ORIGIN` must now be bare origins.**
+  Values that used to be accepted are refused at startup: a path
+  (`https://relay.example.com/app`), a query
+  (`https://relay.example.com/?x=1`), a fragment
+  (`https://relay.example.com#top`), or userinfo
+  (`https://user@relay.example.com`). Remove the extra part; a lone trailing
+  slash (`https://relay.example.com/`) is still fine. If startup refuses with
+  one of these names, that is the whole fix — the value, not the install, is
+  wrong.
+- **No key rotation.** No secret, key format, or encryption key changes in
+  this release: `JWT_SECRET`, `SESSION_SECRET`, and
+  `WA_SESSION_ENCRYPTION_KEY` keep their values, and the WhatsApp session
+  keeps decrypting under whichever key is already in force. Do not rotate a
+  key as part of this upgrade — rotating `SESSION_SECRET` while no dedicated
+  WhatsApp key is set, or rotating the dedicated key, still forces a
+  re-pair, exactly as before.
 
 Compose overrides the service-discovery variables internally:
 
@@ -115,7 +159,7 @@ uses a one-minute shutdown grace period so an active BullMQ job can finish.
 
 | Service | Published port | Persistent data |
 | --- | --- | --- |
-| `api` | `127.0.0.1:${APP_PORT:-3000}` (localhost only) | `state` named volume at `/app/state` |
+| `api` | `${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}` (loopback by default) | `state` named volume at `/app/state` |
 | `worker` | None | the same `state` volume, same path |
 | `mongodb` | None | `mongodb` named volume |
 | `redis` | None | `redis` named volume with AOF enabled |
@@ -391,6 +435,12 @@ If the application starts but cannot send:
 
 
 ## Continuous delivery
+
+> **Status: pending merge — nothing described in this section has been
+> published yet.** The workflows and the release process below are implemented
+> in this branch and awaiting merge; no `v*` tag has been cut, no image has
+> been published to GHCR, and no GitHub Release object exists. Cutting the
+> `v1.0.0` tag needs owner approval.
 
 `.github/workflows/release.yml` builds the container image on a `v*` tag,
 verifies it against a real MongoDB and a real Redis, and publishes it to this
