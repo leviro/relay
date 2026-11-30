@@ -6,6 +6,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -14,6 +15,82 @@ import { proxyUrlError } from "./proxyUrl.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, "../..");
+
+/**
+ * Normalise a configured bind address: surrounding whitespace is trimmed,
+ * and a bracketed IPv6 address (`[::1]`) is stored bare (`::1`) — Node's
+ * `server.listen` does a DNS lookup on the bracketed form and fails, while
+ * the bare form binds. Blank or unset returns `undefined`, which is how
+ * "not configured" is spelled for `APP_BIND_ADDRESS`.
+ *
+ * @param {string | undefined} value
+ * @returns {string | undefined}
+ */
+function normalizeBindAddress(value) {
+  if (!value?.trim()) return undefined;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+/**
+ * Whether a value is a usable bind address: an IP address or a hostname —
+ * never a port, a URL, or a CIDR. A dotted quad that is not a valid IPv4
+ * address (`256.0.0.1`, `1.2.3.4.5`) is not a hostname either: every label
+ * is numeric, so it can only be an IP address, and a bad one at that.
+ * Blank or unset is valid: it means "not configured".
+ *
+ * @param {string | undefined} value
+ * @returns {boolean}
+ */
+function isBindAddress(value) {
+  if (!value?.trim()) return true;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("[") || trimmed.endsWith("]")) {
+    return (
+      trimmed.startsWith("[") &&
+      trimmed.endsWith("]") &&
+      net.isIP(trimmed.slice(1, -1)) === 6
+    );
+  }
+  if (net.isIP(trimmed) !== 0) return true;
+  const labels = trimmed.split(".");
+  if (labels.every((label) => /^\d+$/.test(label))) return false;
+  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/.test(
+    trimmed,
+  );
+}
+
+/**
+ * Whether a value is a bare origin: an `http(s)` URL with a host (and
+ * optional port) and nothing else — no path, query, fragment, or userinfo.
+ * A lone trailing slash is tolerated (and stripped where the value is
+ * exposed); anything after the host is refused, because an origin with a
+ * path in it never matches the origin a browser actually sends. Blank or
+ * unset is valid: it means "not configured".
+ *
+ * @param {string | undefined} value
+ * @returns {boolean}
+ */
+function isBareOrigin(value) {
+  if (!value?.trim()) return true;
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === "" &&
+    (url.pathname === "" || url.pathname === "/") &&
+    url.search === "" &&
+    url.hash === ""
+  );
+}
 
 // Environment schema validation.
 //
@@ -33,6 +110,20 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
   HOST: z.string().default("localhost"),
+  // The address the API listens on. An explicit value wins; when it is
+  // blank or unset, HOST is the bind address instead, so an install that
+  // only ever set HOST keeps binding exactly where it did. Splitting the
+  // two matters because HOST also feeds the public-origin fallback below:
+  // in a container HOST is 0.0.0.0, which is a fine bind address and a
+  // useless origin. The loopback default is the documented one — see
+  // .env.example and compose.yaml, which both pin it explicitly.
+  APP_BIND_ADDRESS: z
+    .string()
+    .optional()
+    .refine((value) => isBindAddress(value), {
+      message:
+        "APP_BIND_ADDRESS must be a hostname or IP address (no port or URL); an IPv6 address may be written [::1]",
+    }),
   // The externally reachable origin of this installation. Only used where a
   // third party has to be told where to send the browser back to — today, the
   // Google Drive OAuth redirect, which must match a URI registered on the
@@ -42,18 +133,10 @@ const envSchema = z.object({
   APP_BASE_URL: z
     .string()
     .default("")
-    .refine(
-      (value) => {
-        if (!value) return true;
-        try {
-          const url = new URL(value);
-          return url.protocol === "http:" || url.protocol === "https:";
-        } catch {
-          return false;
-        }
-      },
-      { message: "APP_BASE_URL must be an http(s) URL" },
-    ),
+    .refine((value) => isBareOrigin(value), {
+      message:
+        "APP_BASE_URL must be a bare http(s) origin, without a path, query, fragment, or userinfo — e.g. https://relay.example.com",
+    }),
   // One extra browser origin allowed past CORS and the Socket.IO origin guard,
   // in addition to APP_BASE_URL — for an install reached under a second
   // hostname. Optional, and validated as an origin when set; read from here,
@@ -61,18 +144,10 @@ const envSchema = z.object({
   EXTRA_ALLOWED_ORIGIN: z
     .string()
     .optional()
-    .refine(
-      (value) => {
-        if (!value?.trim()) return true;
-        try {
-          const url = new URL(value.trim());
-          return url.protocol === "http:" || url.protocol === "https:";
-        } catch {
-          return false;
-        }
-      },
-      { message: "EXTRA_ALLOWED_ORIGIN must be an http(s) URL" },
-    ),
+    .refine((value) => isBareOrigin(value), {
+      message:
+        "EXTRA_ALLOWED_ORIGIN must be a bare http(s) origin, without a path, query, fragment, or userinfo — e.g. https://app.example.com",
+    }),
   TRUST_PROXY: z
     .string()
     .default("loopback, linklocal, uniquelocal")
@@ -577,12 +652,26 @@ export const config = {
   port: parsedEnv.PORT,
   nodeEnv: parsedEnv.NODE_ENV,
   host: parsedEnv.HOST,
+  // The address the server actually listens on: an explicit
+  // APP_BIND_ADDRESS wins, otherwise HOST — so a bare-metal install that
+  // only ever set HOST keeps binding exactly where it did. The public-origin
+  // fallback below still uses HOST, not this: 0.0.0.0 is a bind address,
+  // never an origin a browser can use.
+  bindAddress:
+    normalizeBindAddress(parsedEnv.APP_BIND_ADDRESS) ?? parsedEnv.HOST,
+  // The configured bind address, or `null` when none was set (in which case
+  // `bindAddress` above is HOST). Exposed so the listen address can be
+  // reported without re-deriving it.
+  appBindAddress: normalizeBindAddress(parsedEnv.APP_BIND_ADDRESS) ?? null,
   appBaseUrl:
     parsedEnv.APP_BASE_URL?.replace(/\/+$/, "") ||
     `http://${parsedEnv.HOST}:${parsedEnv.PORT}`,
   // An additional allowed browser origin, if the operator set one; `null`
   // when unset. Read by `src/app.js` for CORS and the Socket.IO origin guard.
-  extraAllowedOrigin: parsedEnv.EXTRA_ALLOWED_ORIGIN?.trim() || null,
+  // A lone trailing slash is stripped, so `https://app.example.com/` matches
+  // the origin a browser actually sends.
+  extraAllowedOrigin:
+    parsedEnv.EXTRA_ALLOWED_ORIGIN?.trim().replace(/\/+$/, "") || null,
   trustProxy: parsedEnv.TRUST_PROXY,
   isDev: parsedEnv.NODE_ENV === "development",
   isProd: parsedEnv.NODE_ENV === "production",
