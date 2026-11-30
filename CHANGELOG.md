@@ -5,13 +5,15 @@ Notable changes, newest first. The format follows
 [SemVer](https://semver.org) — see [docs/RELEASING.md](docs/RELEASING.md) for
 how a version is chosen and what a release publishes.
 
-> **1.0.0 is the first tagged release of this project.** No `v*` tag existed
-> before it, so there is no earlier release history to record above it. The
-> section below starts from the day this file was added rather than attempting
-> to reconstruct what came before it; the git history is the authority for
-> anything earlier. This is the open-source sunset release: commercial
-> development is discontinued and the project is released under the MIT
-> licence with no active maintenance.
+> **1.0.0 is the planned first tagged release of this project.** No `v*`
+> tag has been cut, no artefact has been published, and no GitHub Release
+> object exists; cutting the release is pending owner approval. No `v*` tag
+> existed before it, so there is no earlier release history to record above
+> it. The section below starts from the day this file was added rather than
+> attempting to reconstruct what came before it; the git history is the
+> authority for anything earlier. This is the open-source sunset release:
+> commercial development is discontinued and the project is released under
+> the MIT licence with no active maintenance.
 
 Add an entry in the same pull request as the change.
 
@@ -65,7 +67,9 @@ Add an entry in the same pull request as the change.
   the container that runs the backups.
 - The release workflow builds **once** and publishes the image it verified.
   It previously rebuilt at publish time, so the artefact that shipped was not
-  the artefact that passed the smoke test.
+  the artefact that passed the smoke test. No image has been published yet:
+  the workflow is implemented in this branch and pending merge, and cutting
+  `v1.0.0` needs owner approval.
 - Licensed under the MIT License (Copyright (c) 2026 Leviro). The previous
   `LICENSE` placeholder granted no rights of any kind and `package.json`
   declared `license: UNLICENSED`.
@@ -73,7 +77,9 @@ Add an entry in the same pull request as the change.
   24 runtime CI and the container image already used.
 - CI and release workflows now run on `ubuntu-latest` GitHub-hosted runners
   instead of the `[self-hosted, scaleway-ci]` runners, which a public
-  repository cannot use. The release workflow now sets up Node 24 explicitly
+  repository cannot use. The migration is implemented in this branch and
+  pending merge; `main` still runs on `[self-hosted, scaleway-ci]`. The
+  release workflow now sets up Node 24 explicitly
   with `actions/setup-node` before running any `node` command.
 - `LICENSE`, `THIRD_PARTY_NOTICES.txt` and `LICENSES/` are now copied into
   the final runtime image, so the distribution ships the licence texts it is
