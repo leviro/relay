@@ -13,9 +13,13 @@ x-app: &app
     # The API must listen on all interfaces *inside* the container: Docker's
     # published port forwards to the container's own address, so a loopback
     # bind here would make the API unreachable through the mapping below.
-    # Reachability from outside the host is still loopback-only, because the
-    # published port itself is pinned to 127.0.0.1 (see `api.ports`).
+    # Reachability from outside the host is still loopback-only by default,
+    # because the published port itself is pinned to APP_BIND_ADDRESS (see
+    # `api.ports`), which defaults to 127.0.0.1.
     HOST: 0.0.0.0
+    # The effective bind address: APP_BIND_ADDRESS wins over HOST when set,
+    # so it is set to 0.0.0.0 here for the same reason as HOST above.
+    APP_BIND_ADDRESS: 0.0.0.0
     WORKER_MODE: separate
     MONGODB_URI: mongodb://mongodb:27017/leviro-relay
     REDIS_HOST: redis
@@ -58,10 +62,12 @@ services:
     <<: *app
     command: ["node", "src/index.js"]
     ports:
-      # Pinned to the host loopback: the dashboard and API are reachable from
-      # this machine (or through the operator's own reverse proxy) and never
-      # from the network the host sits on.
-      - "127.0.0.1:${APP_PORT:-3000}:3000"
+      # Pinned to APP_BIND_ADDRESS on the host (127.0.0.1 by default): the
+      # dashboard and API are reachable from this machine (or through the
+      # operator's own reverse proxy) and never from the network the host
+      # sits on, unless the operator deliberately sets APP_BIND_ADDRESS to
+      # another address in .env.
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
 
   worker:
     <<: *app
