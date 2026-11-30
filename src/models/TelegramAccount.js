@@ -75,6 +75,13 @@ export const TelegramAccount = model("TelegramAccount", TelegramAccountSchema);
  * example. `getTelegramAccount()` only calls this when the document it just
  * loaded actually holds plaintext, so the common path costs nothing extra.
  *
+ * The write is a compare-and-set on the exact value just read: if another
+ * writer replaced the token between the read and the update (a reconnect,
+ * or a second process running this same migration), the filter matches
+ * nothing and the newer value is left intact instead of being overwritten
+ * with a re-encryption of the stale plaintext. A lost race returns 0, the
+ * same as "nothing to migrate".
+ *
  * @returns {Promise<number>} 1 when a row was upgraded, 0 otherwise
  */
 export async function migratePlaintextBotToken() {
@@ -85,10 +92,17 @@ export async function migratePlaintextBotToken() {
     if (!doc?.botToken || looksEncryptedBotToken(doc.botToken)) {
       return 0;
     }
-    await TelegramAccount.updateOne(
-      { key: "default" },
-      { $set: { botToken: encryptBotToken(doc.botToken) } },
+    const ciphertext = encryptBotToken(doc.botToken);
+    const result = await TelegramAccount.updateOne(
+      { key: "default", botToken: doc.botToken },
+      { $set: { botToken: ciphertext } },
     );
+    if (result.modifiedCount !== 1) {
+      logger.warn(
+        "Telegram bot token changed while migrating it — leaving the newer value intact",
+      );
+      return 0;
+    }
     logger.info("Encrypted legacy plaintext Telegram bot token");
     return 1;
   } catch (error) {
@@ -160,10 +174,21 @@ export async function getTelegramAccount() {
 }
 
 /**
+ * Store new account fields, encrypting a plaintext token on write.
+ *
+ * `options.expectedStoredBotToken` makes a token replacement a
+ * compare-and-set: the update only applies when the stored token is still
+ * exactly the value the caller last read, so a racing replacement is never
+ * clobbered — the loser gets `null` back and the winner's token stands.
+ * Without it (an operator reconnect or disconnect, which is an explicit
+ * replace) the update applies unconditionally, as before.
+ *
  * @param {object} fields
- * @returns {Promise<object>}
+ * @param {{expectedStoredBotToken?: string|null}} [options]
+ * @returns {Promise<object|null>} the updated document, or `null` when a
+ *   compare-and-set found the stored token had changed
  */
-export async function updateTelegramAccount(fields) {
+export async function updateTelegramAccount(fields, options = {}) {
   const update = { ...fields };
   // A plaintext token is encrypted on write, so no caller can store one by
   // accident. A value that is already ciphertext (e.g. a re-save of a loaded
@@ -175,6 +200,22 @@ export async function updateTelegramAccount(fields) {
     !looksEncryptedBotToken(update.botToken)
   ) {
     update.botToken = encryptBotToken(update.botToken);
+  }
+  if (options.expectedStoredBotToken !== undefined) {
+    // No upsert here: creating the document would defeat the comparison —
+    // there is no stored value to compare against on a fresh install.
+    const replaced = await TelegramAccount.findOneAndUpdate(
+      { key: "default", botToken: options.expectedStoredBotToken },
+      { $set: update },
+      { upsert: false, returnDocument: "after", lean: true },
+    );
+    if (!replaced) {
+      logger.warn(
+        "Telegram bot token changed since it was read — not overwriting the newer value",
+      );
+      return null;
+    }
+    return replaced;
   }
   return TelegramAccount.findOneAndUpdate(
     { key: "default" },
