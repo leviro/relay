@@ -208,6 +208,23 @@ export default function Backups() {
   }
 
   function openEdit(destination) {
+    // Secrets are never sent to the browser, so the form starts blank and
+    // the server treats a blank field as "keep what is stored".
+    const credentials = Object.fromEntries(
+      CREDENTIAL_FORM[destination.provider]
+        .filter((field) => !field.secret)
+        .map((field) => [
+          field.key,
+          destination.credentialHints?.[field.key] ?? "",
+        ]),
+    );
+    // The private-endpoint opt-in is not a secret, so it comes back in full
+    // in the hints — as the string the credential map stores it as. A
+    // destination saved before this toggle existed has no hint and stays off.
+    if (destination.provider === "s3" || destination.provider === "r2") {
+      credentials.allowPrivateEndpoint =
+        destination.credentialHints?.allowPrivateEndpoint === "true";
+    }
     setForm({
       name: destination.name,
       provider: destination.provider,
@@ -217,16 +234,7 @@ export default function Backups() {
       contents: { ...destination.contents },
       schedule: { ...destination.schedule },
       retentionDays: destination.retentionDays,
-      // Secrets are never sent to the browser, so the form starts blank and
-      // the server treats a blank field as "keep what is stored".
-      credentials: Object.fromEntries(
-        CREDENTIAL_FORM[destination.provider]
-          .filter((field) => !field.secret)
-          .map((field) => [
-            field.key,
-            destination.credentialHints?.[field.key] ?? "",
-          ]),
-      ),
+      credentials,
     });
     setEditingId(destination.id);
     setError(null);
@@ -748,6 +756,38 @@ export default function Backups() {
                     </div>
                   ))}
                 </div>
+
+                {/* A private endpoint is an explicit opt-in, per
+                    destination — not a text field the operator could
+                    mistype, and not something a Drive destination needs. */}
+                {(form.provider === "s3" || form.provider === "r2") && (
+                  <label className="mt-3 flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="checkbox checkbox-sm checkbox-primary mt-0.5"
+                      checked={form.credentials.allowPrivateEndpoint === true}
+                      onChange={(event) => {
+                        // The connection test's verdict depends on this:
+                        // a private endpoint passes with it and fails
+                        // without it.
+                        setTestState(null);
+                        setForm({
+                          ...form,
+                          credentials: {
+                            ...form.credentials,
+                            allowPrivateEndpoint: event.target.checked,
+                          },
+                        });
+                      }}
+                    />
+                    <span className="text-sm">
+                      {t("backups.allowPrivateEndpoint")}
+                      <span className="block text-xs text-base-content/50">
+                        {t("backups.allowPrivateEndpointHint")}
+                      </span>
+                    </span>
+                  </label>
+                )}
 
                 {form.provider === "gdrive" && (
                   <div className="mt-3 space-y-2">
