@@ -28,9 +28,14 @@ function serviceBlock(name) {
 }
 
 describe("compose.yaml network boundary", () => {
-  test("the API port is published on the host loopback only", () => {
-    expect(compose).toContain(`"127.0.0.1:\${APP_PORT:-3000}:3000"`);
+  test("the API port is published on APP_BIND_ADDRESS (loopback by default)", () => {
+    expect(compose).toContain(
+      `"\${APP_BIND_ADDRESS:-127.0.0.1}:\${APP_PORT:-3000}:3000"`,
+    );
+    // Unpinned, and the old loopback-literal form: either would silently
+    // change which host address the API is reachable on.
     expect(compose).not.toMatch(/- "\$\{APP_PORT:-3000\}:3000"/);
+    expect(compose).not.toContain(`"127.0.0.1:\${APP_PORT:-3000}:3000"`);
   });
 
   test("the API is the only service that publishes a port", () => {
@@ -48,8 +53,12 @@ describe("compose.yaml network boundary", () => {
   test("the container binds all interfaces so the published port can reach it", () => {
     // Docker forwards a published port to the container's own address, so a
     // loopback bind inside the container would make the API unreachable
-    // through the mapping above. Host exposure stays loopback-only because
-    // the mapping itself is pinned to 127.0.0.1.
+    // through the mapping above. Host exposure stays loopback-only by
+    // default because the mapping itself is pinned to APP_BIND_ADDRESS.
     expect(compose).toMatch(/HOST: 0\.0\.0\.0/);
+    // APP_BIND_ADDRESS is the bind address that actually takes effect, so
+    // it must be set alongside HOST — setting HOST alone would no longer
+    // be enough to reach the container.
+    expect(compose).toMatch(/APP_BIND_ADDRESS: 0\.0\.0\.0/);
   });
 });
