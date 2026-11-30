@@ -27,8 +27,59 @@ import mongoose from "mongoose";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { writeTarGz } from "../lib/tarStream.js";
+import { looksEncryptedBotToken } from "../lib/telegramBotTokenCrypto.js";
 
 const logger = createLogger("backup-archive");
+
+/**
+ * Migrate a legacy plaintext Telegram bot token to ciphertext before the
+ * archive is built, and fail closed if one is still stored afterwards.
+ *
+ * The dump below reads collections through the driver, bypassing Mongoose
+ * `select: false` — so a legacy plaintext token would land in the archive in
+ * the clear. Running the migration here — rather than only on an account
+ * read — means an archive built before any account access, e.g. the first
+ * scheduled backup after an upgrade, still contains ciphertext only. The
+ * migration is idempotent and compare-and-set, so a token replaced
+ * concurrently is never overwritten, and running it on every backup is
+ * safe.
+ *
+ * The model is imported lazily: unit tests double the Mongoose module
+ * itself, under which the model cannot even be defined, and there is no
+ * `telegramaccounts` collection in that doubled database to leak. A failed
+ * import therefore only skips the migration — the verification read below,
+ * through the same driver handle the dump is about to use, still refuses to
+ * build the archive if a plaintext token is actually stored.
+ *
+ * @param {import("mongodb").Db} db the handle the dump is about to use
+ */
+async function migrateTelegramBotTokenBeforeBackup(db) {
+  try {
+    const { migratePlaintextBotToken } = await import(
+      "../models/TelegramAccount.js"
+    );
+    await migratePlaintextBotToken();
+  } catch (error) {
+    logger.warn(
+      { err: error },
+      "Telegram bot token migration did not run before building a backup archive",
+    );
+  }
+  // Fail closed on what the dump would actually see: if a plaintext token
+  // is still stored — the migration failed, or a plaintext row arrived
+  // after it — refuse to write an archive carrying a live token. A
+  // doubled driver with no `collection` method has no such row to leak.
+  const collection =
+    typeof db.collection === "function"
+      ? db.collection("telegramaccounts")
+      : null;
+  const account = await collection?.findOne({ key: "default" });
+  if (account?.botToken && !looksEncryptedBotToken(account.botToken)) {
+    throw new Error(
+      "Refusing to build a backup archive: a plaintext Telegram bot token is still stored",
+    );
+  }
+}
 
 /** Collections that are pure cache or transport state, never worth restoring. */
 const SKIPPED_COLLECTIONS = new Set([
@@ -135,6 +186,11 @@ export async function buildBackupArchive({ contents = {}, fileName }) {
     if (contents.database !== false) {
       const db = mongoose.connection?.db;
       if (!db) throw new Error("MongoDB is not connected");
+      // The dump reads collections through the driver, bypassing Mongoose
+      // `select: false` — a legacy plaintext token would land in the
+      // archive in the clear. Migrate it first (and refuse to build the
+      // archive if one is still stored afterwards).
+      await migrateTelegramBotTokenBeforeBackup(db);
       const collections = await db.collections();
       for (const collection of collections) {
         if (SKIPPED_COLLECTIONS.has(collection.collectionName)) continue;
