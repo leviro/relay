@@ -1,5 +1,6 @@
 import { createWriteStream } from "node:fs";
 import fsp from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { jest } from "@jest/globals";
@@ -8,7 +9,10 @@ import { toBackupDestinationDto, toBackupRunDto } from "../src/dto/backup.js";
 /**
  * The S3 client now resolves custom endpoint hostnames before connecting
  * (see tests/s3Client.test.js for the per-answer cases). This file doubles
- * the network, not the resolver, so DNS answers public for every name here.
+ * DNS, so it answers public for every name here — and the signing tests
+ * below point the client at a real HTTP server on 127.0.0.1 instead of the
+ * AWS host, so the signature is read off a request that actually arrived
+ * rather than one a stand-in recorded.
  */
 jest.unstable_mockModule("node:dns/promises", () => {
   const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
@@ -307,32 +311,61 @@ describe("archive contents", () => {
 });
 
 describe("S3 request signing", () => {
-  const credentials = {
-    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
-    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-    bucket: "my-backups",
-    region: "eu-central-1",
-  };
-
+  // Pointed at the local server below, as a private MinIO would be: the
+  // signature is the same shape whatever host it is computed for, and this
+  // way the signed request is one that actually arrived.
+  let credentials;
   let calls;
-  let originalFetch;
+  let nextResponse;
+  let server;
+  let port;
   let workDir;
   let filePath;
 
+  beforeAll(async () => {
+    calls = [];
+    nextResponse = { status: 200, body: "" };
+    server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => {
+        calls.push({
+          method: req.method,
+          url: req.url,
+          headers: req.headers,
+          body: Buffer.concat(chunks).toString("utf8"),
+        });
+        res.writeHead(nextResponse.status, {
+          "Content-Type": "application/xml",
+        });
+        res.end(nextResponse.body);
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    port = server.address().port;
+    credentials = {
+      accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+      secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      bucket: "my-backups",
+      region: "eu-central-1",
+      endpoint: `http://127.0.0.1:${port}`,
+      allowPrivateEndpoint: true,
+    };
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
   beforeEach(async () => {
     calls = [];
-    originalFetch = globalThis.fetch;
-    globalThis.fetch = async (url, options) => {
-      calls.push({ url: new URL(url), options });
-      return new Response("", { status: 200 });
-    };
+    nextResponse = { status: 200, body: "" };
     workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "s3-test-"));
     filePath = path.join(workDir, "archive.tar.gz");
     await fsp.writeFile(filePath, "payload");
   });
 
   afterEach(async () => {
-    globalThis.fetch = originalFetch;
     await fsp.rm(workDir, { recursive: true, force: true });
   });
 
@@ -351,16 +384,16 @@ describe("S3 request signing", () => {
     });
 
     expect(calls).toHaveLength(1);
-    const { url, options } = calls[0];
+    const call = calls[0];
     // Path-style addressing: every S3-compatible service supports it, while
     // virtual-host style needs per-provider DNS assumptions.
-    expect(url.origin).toBe("https://s3.eu-central-1.amazonaws.com");
-    expect(url.pathname).toBe("/my-backups/leviro-relay/2026/08/backup.tar.gz");
-    expect(options.method).toBe("PUT");
+    expect(call.url).toBe("/my-backups/leviro-relay/2026/08/backup.tar.gz");
+    expect(call.method).toBe("PUT");
+    expect(call.body).toBe("payload");
     // Never UNSIGNED-PAYLOAD: a truncated upload has to fail the signature
     // check rather than land as a corrupt backup.
-    expect(options.headers["x-amz-content-sha256"]).toBe(checksum);
-    expect(options.headers.Authorization).toMatch(
+    expect(call.headers["x-amz-content-sha256"]).toBe(checksum);
+    expect(call.headers.authorization).toMatch(
       /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/\d{8}\/eu-central-1\/s3\/aws4_request, SignedHeaders=[a-z0-9;-]+, Signature=[0-9a-f]{64}$/,
     );
     expect(result.key).toBe("leviro-relay/2026/08/backup.tar.gz");
@@ -379,7 +412,7 @@ describe("S3 request signing", () => {
     });
 
     const signed = /SignedHeaders=([^,]+)/
-      .exec(calls[0].options.headers.Authorization)[1]
+      .exec(calls[0].headers.authorization)[1]
       .split(";");
     expect(signed).toEqual([...signed].sort());
     expect(signed).toEqual([
@@ -404,9 +437,7 @@ describe("S3 request signing", () => {
         sizeBytes: 7,
         checksum,
       });
-      return /Signature=([0-9a-f]+)/.exec(
-        calls[0].options.headers.Authorization,
-      )[1];
+      return /Signature=([0-9a-f]+)/.exec(calls[0].headers.authorization)[1];
     };
 
     expect(await signatureFor("c".repeat(64))).not.toBe(
@@ -418,21 +449,16 @@ describe("S3 request signing", () => {
     const { testConnection } = await import(
       "../src/services/storage/s3Client.js"
     );
-    await testConnection({
-      ...credentials,
-      region: "auto",
-      endpoint: "https://acct.r2.cloudflarestorage.com",
-    });
-    expect(calls[0].url.origin).toBe("https://acct.r2.cloudflarestorage.com");
-    expect(calls[0].options.headers.Authorization).toContain("/auto/s3/");
+    await testConnection({ ...credentials, region: "auto" });
+    expect(calls[0].headers.host).toBe(`127.0.0.1:${port}`);
+    expect(calls[0].headers.authorization).toContain("/auto/s3/");
   });
 
   test("an error response surfaces the provider's own message", async () => {
-    globalThis.fetch = async () =>
-      new Response(
-        "<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>",
-        { status: 404 },
-      );
+    nextResponse = {
+      status: 404,
+      body: "<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>",
+    };
     const { testConnection } = await import(
       "../src/services/storage/s3Client.js"
     );
