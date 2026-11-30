@@ -269,7 +269,9 @@ E2E layers (`mongod` is downloaded and cached by `mongodb-memory-server`), and
 every pull request as four jobs — quality, tests (a matrix over the three Jest
 projects), coverage, and build — plus an end-to-end job. It has
 `permissions: contents: read` at the top level, uses `pull_request` rather
-than `pull_request_target`, and references no secrets at all.
+than `pull_request_target`, and references no secrets at all. That migration
+from the `[self-hosted, scaleway-ci]` runners is as implemented in this branch
+and pending merge: `main` still runs on `[self-hosted, scaleway-ci]`.
 
 ### Releases
 
@@ -278,6 +280,9 @@ verifies the image it built (`scripts/docker-smoke.sh`, runnable by hand), and
 publishes **that same image** to `ghcr.io` — one build, tagged and pushed, never
 rebuilt at publish time. A `workflow_dispatch` run is the dry run: it builds and
 verifies and publishes nothing.
+
+No release has been published yet: no `v*` tag, no image on GHCR, no GitHub
+Release object; cutting `v1.0.0` is pending owner approval.
 
 [docs/RELEASING.md](docs/RELEASING.md) covers choosing a version, the dry run,
 which tags appear, and how to identify the exact image a container is running.
@@ -337,7 +342,7 @@ just cannot send anything.
   examples
 - [Releasing](docs/RELEASING.md) — versioning, the dry run, cutting a tag, and
   identifying a published image
-- [Changelog](CHANGELOG.md) — changes in the 1.0.0 open-source release
+- [Changelog](CHANGELOG.md) — changes planned for the 1.0.0 open-source release
 - [Security Policy](SECURITY.md) — how to report vulnerabilities privately
 - [Contributing](CONTRIBUTING.md) — community contributions, best effort
 
