@@ -39,10 +39,12 @@ LABEL org.opencontainers.image.title="Leviro Relay" \
 ENV NODE_ENV=production \
     # All interfaces: Docker's published port forwards to the container's own
     # address, so a loopback bind would make the API unreachable through it.
-    # Host exposure is governed by the port mapping (pinned to 127.0.0.1 in
-    # compose.yaml), not by this bind. Bare-metal installs keep the
-    # loopback-only default from src/lib/config.js instead.
+    # Host exposure is governed by the port mapping (pinned to
+    # APP_BIND_ADDRESS, 127.0.0.1 by default, in compose.yaml), not by this
+    # bind. Bare-metal installs keep the loopback-only default from
+    # src/lib/config.js instead.
     HOST=0.0.0.0 \
+    APP_BIND_ADDRESS=0.0.0.0 \
     PORT=3000 \
     WORKER_MODE=single
 
