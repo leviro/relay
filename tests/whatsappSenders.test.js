@@ -106,10 +106,6 @@ jest.unstable_mockModule("baileys", () => ({
   DisconnectReason: { loggedOut: 401, restartRequired: 515 },
   delay: jest.fn(async () => {}),
   encodeNewsletterMessage: jest.fn(() => Buffer.from("encoded")),
-  fetchLatestBaileysVersion: jest.fn(async () => ({
-    version: [2, 3000, 1],
-    isLatest: true,
-  })),
   generateMessageIDV2: jest.fn(() => "MSGID"),
   generateWAMessage: jest.fn(async () => ({
     key: { id: "GENERATED" },
@@ -131,6 +127,11 @@ jest.unstable_mockModule("baileys", () => ({
 
 jest.unstable_mockModule("baileys/lib/Socket/mex.js", () => ({
   executeWMexQuery: jest.fn(async () => []),
+}));
+
+// The version fetch is a request to web.whatsapp.com; no test makes one.
+jest.unstable_mockModule("../src/services/whatsapp/waVersion.js", () => ({
+  resolveWaVersion: jest.fn(async () => [2, 3000, 1]),
 }));
 
 jest.unstable_mockModule("../src/services/baileys_auth.js", () => ({

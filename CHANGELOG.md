@@ -17,6 +17,25 @@ how a version is chosen and what a release publishes.
 
 Add an entry in the same pull request as the change.
 
+## [Unreleased]
+
+### Fixed
+
+- WhatsApp closed every connection with 405. The socket announced the version
+  `fetchLatestBaileysVersion` reads from Baileys' GitHub repository, which is
+  the bundled `2.3000.1043857760` that WhatsApp has retired. The version is now
+  read from `web.whatsapp.com/sw.js` through the connection's proxy agent,
+  reused for one hour, and falls back to the last fetched one. `postinstall`
+  also runs `scripts/patch-baileys-version.mjs`, which writes the current
+  version into Baileys' bundled default.
+
+### Security
+
+- `npm audit fix`: cross-spawn 7.1.2 (critical) and eslint 10.16.0. Production
+  dependencies report no advisories. 18 moderate ones remain in jest 30.5.2's
+  glob/minimatch chain (development only); npm's only offer is a downgrade to
+  jest 30.4.2.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added
