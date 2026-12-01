@@ -65,7 +65,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "emoji-picker-element": "^1.29.1",
+    "emoji-picker-element": "^1.30.0",
     "emoji-picker-element-data": "^1.8.0",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
