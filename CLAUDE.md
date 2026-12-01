@@ -949,7 +949,11 @@ token), the thumbnail probe, and the WhatsApp Web version read from
 ([src/services/whatsapp/waVersion.js](src/services/whatsapp/waVersion.js)).
 That last one replaced `fetchLatestBaileysVersion`, which reads the number
 committed to Baileys' GitHub repository: it equals the bundled one, WhatsApp
-had retired it, and every connect closed with 405. `connectionProxy.js` avoids `fetch` for the
+had retired it, and every connect closed with 405. `postinstall` also runs
+`scripts/patch-baileys-version.mjs` after `apply-baileys-patch.mjs`: it
+rewrites the bundled version literals in `lib/Defaults/index.js` and
+`lib/Utils/generics.js`, never fails the install, and the Dockerfile copies it
+before `npm ci`. `connectionProxy.js` avoids `fetch` for the
 same reason, and its comment is the older half of this note.
 
 Two things answer "is it *really* using the proxy?", because a settings

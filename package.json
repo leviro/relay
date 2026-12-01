@@ -10,7 +10,7 @@
   "main": "src/index.js",
   "scripts": {
     "build": "npm run build:css && npm run build:client",
-    "postinstall": "node scripts/apply-baileys-patch.mjs",
+    "postinstall": "node scripts/apply-baileys-patch.mjs && node scripts/patch-baileys-version.mjs",
     "prestart": "npm run build",
     "start": "concurrently \"WORKER_MODE=separate node src/index.js\" \"WORKER_MODE=separate node src/worker.js\" --names \"api,worker\" --prefix-colors \"blue,green\"",
     "prestart:api": "npm run build",

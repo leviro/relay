@@ -17,6 +17,7 @@ RUN apt-get update \
 
 COPY package.json package-lock.json ./
 COPY scripts/apply-baileys-patch.mjs ./scripts/apply-baileys-patch.mjs
+COPY scripts/patch-baileys-version.mjs ./scripts/patch-baileys-version.mjs
 
 RUN --mount=type=cache,target=/root/.npm npm ci
 
