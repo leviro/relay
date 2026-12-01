@@ -17,6 +17,16 @@ how a version is chosen and what a release publishes.
 
 Add an entry in the same pull request as the change.
 
+## [Unreleased]
+
+### Fixed
+
+- WhatsApp closed every connection with 405. The socket announced the version
+  `fetchLatestBaileysVersion` reads from Baileys' GitHub repository, which is
+  the bundled `2.3000.1043857760` that WhatsApp has retired. The version is now
+  read from `web.whatsapp.com/sw.js` through the connection's proxy agent,
+  reused for one hour, and falls back to the last fetched one.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

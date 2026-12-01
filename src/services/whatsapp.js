@@ -1,7 +1,6 @@
 import makeWASocket, {
   DisconnectReason,
   delay,
-  fetchLatestBaileysVersion,
   getUrlFromDirectPath,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
@@ -64,6 +63,7 @@ import {
   sendViaSocket,
   setReadinessCheck,
 } from "./whatsapp/socketGateway.js";
+import { resolveWaVersion } from "./whatsapp/waVersion.js";
 
 export { getConnectionState } from "./sessionState.js";
 
@@ -984,12 +984,6 @@ async function createConnection(manual = true) {
   // Get auth state
   const { state, saveCreds } = await useMongoDBAuthState();
 
-  // Get latest Baileys version
-  const { version, isLatest } = await fetchLatestBaileysVersion();
-  logger.info(
-    `Using Baileys version: ${version.join(".")}, isLatest: ${isLatest}`,
-  );
-
   // Resolved fresh on every connect, so a proxy saved in Settings applies on
   // the next reconnect with no process restart. An unusable proxy throws out
   // of createConnection and surfaces on the Connections page — never a silent
@@ -1024,6 +1018,11 @@ async function createConnection(manual = true) {
   if (proxyAgent) {
     logger.info(`Connecting through proxy ${connectionState.proxy.urlMasked}`);
   }
+
+  // After the proxy, because sw.js is a WhatsApp host too and must leave
+  // through the same agent. See whatsapp/waVersion.js for why it is not
+  // Baileys' bundled version.
+  const version = await resolveWaVersion({ agent: proxyAgent, logger });
 
   // Create socket with v7 configuration
   sock = makeWASocket({

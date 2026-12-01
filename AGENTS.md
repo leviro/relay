@@ -651,7 +651,12 @@ the redirect following, deadline and streaming byte cap `fetch` was providing;
 over via `waMediaAgent()`, which **throws** if a proxy is configured but no
 agent exists rather than quietly going direct. This covers avatar downloads,
 newsletter media uploads (an authenticated call carrying the account's media
-token) and the thumbnail probe. `connectionProxy.js` avoids `fetch` for the
+token), the thumbnail probe, and the WhatsApp Web version read from
+`web.whatsapp.com/sw.js` before every connect
+([src/services/whatsapp/waVersion.js](src/services/whatsapp/waVersion.js)).
+That last one replaced `fetchLatestBaileysVersion`, which reads the number
+committed to Baileys' GitHub repository: it equals the bundled one, WhatsApp
+had retired it, and every connect closed with 405. `connectionProxy.js` avoids `fetch` for the
 same reason, and its comment is the older half of this note.
 
 Two things answer "is it *really* using the proxy?", because a settings
