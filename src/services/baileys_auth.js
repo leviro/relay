@@ -64,12 +64,75 @@ const readData = async (key) => {
   }
 };
 
+/**
+ * Closed session slots kept per contact, besides the open one. libsignal keeps
+ * up to 40 and tries every one of them on decrypt, newest-used first; in
+ * practice a late message only ever lands on the last few, and the rest were
+ * 90% of every busy `session-*` row.
+ */
+const MAX_CLOSED_SESSIONS = 3;
+
+/**
+ * Drop closed session slots beyond the {@link MAX_CLOSED_SESSIONS} most
+ * recently used. The open slot (`indexInfo.closed === -1`) is never touched,
+ * and a slot whose shape we don't recognise is kept.
+ *
+ * @param {Record<string, any>} sessions `value._sessions`
+ */
+function trimClosedSessions(sessions) {
+  const closed = [];
+  for (const [id, sess] of Object.entries(sessions)) {
+    const info = sess?.indexInfo;
+    if (!info || typeof info.closed !== "number" || info.closed === -1) continue;
+    closed.push([id, Math.max(info.used || 0, info.closed || 0)]);
+  }
+  if (closed.length <= MAX_CLOSED_SESSIONS) return;
+  closed.sort((a, b) => b[1] - a[1]);
+  for (const [id] of closed.slice(MAX_CLOSED_SESSIONS)) delete sessions[id];
+}
+
+/**
+ * libsignal leaves spent receive-chains on a session record after their chain
+ * key is consumed. They carry no key material, but they stay in the record, so
+ * a busy contact's `session-*` row grew to hundreds of KB and was rewritten —
+ * encrypted, whole — on every message. A chain with no `chainKey.key` can never
+ * ratchet again: its leftover `messageKeys` are dropped, and once it holds
+ * nothing it is removed. Chains that still hold a key are left untouched.
+ * Old closed session slots are trimmed first (see {@link trimClosedSessions}).
+ *
+ * Mutates and returns `value`. Anything that is not a session record passes
+ * through unchanged.
+ *
+ * @param {any} value the object Baileys asked us to persist for a `session-*`
+ * @returns {any}
+ */
+export function pruneSessionValue(value) {
+  if (!value || typeof value !== "object" || !value._sessions) return value;
+  trimClosedSessions(value._sessions);
+  for (const sess of Object.values(value._sessions)) {
+    if (!sess || typeof sess !== "object" || !sess._chains) continue;
+    for (const id of Object.keys(sess._chains)) {
+      const chain = sess._chains[id];
+      const hasKey = chain?.chainKey?.key != null;
+      if (!hasKey && chain?.messageKeys && typeof chain.messageKeys === "object") {
+        chain.messageKeys = {};
+      }
+      const spent = chain?.messageKeys
+        ? Object.keys(chain.messageKeys).length === 0
+        : true;
+      if (!hasKey && spent) delete sess._chains[id];
+    }
+  }
+  return value;
+}
+
 const writeData = async (key, data) => {
   try {
+    const prepared = key.startsWith("session-") ? pruneSessionValue(data) : data;
     await BaileysAuth.findOneAndUpdate(
       { key },
       {
-        value: encryptSessionValue(JSON.stringify(data, BufferJSON.replacer)),
+        value: encryptSessionValue(JSON.stringify(prepared, BufferJSON.replacer)),
         encrypted: true,
       },
       { upsert: true },
