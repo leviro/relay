@@ -237,11 +237,31 @@ export async function recordRecipientOutcome(
     }
   }
 
-  const result = await CampaignRecipient.updateOne(
-    { campaignId, index, status: { $nin: ["sent", "failed"] } },
-    { $set: set, $unset: { claimAttemptId: "", claimLeaseUntil: "" } },
-  );
+  const filter = { campaignId, index, status: { $nin: ["sent", "failed"] } };
+  if (fields.claimAttemptId) {
+    filter.claimAttemptId = fields.claimAttemptId;
+  }
+
+  const result = await CampaignRecipient.updateOne(filter, {
+    $set: set,
+    $unset: { claimAttemptId: "", claimLeaseUntil: "" },
+  });
   return (result.modifiedCount ?? 0) > 0;
+}
+
+/**
+ * Exact counts of terminal recipient outcomes for a campaign, backed by the
+ * `{ campaignId: 1, status: 1 }` compound index.
+ *
+ * @param {string|import("mongoose").Types.ObjectId} campaignId
+ * @returns {Promise<{sentCount: number, failedCount: number}>}
+ */
+export async function countRecipientOutcomes(campaignId) {
+  const [sentCount, failedCount] = await Promise.all([
+    CampaignRecipient.countDocuments({ campaignId, status: "sent" }),
+    CampaignRecipient.countDocuments({ campaignId, status: "failed" }),
+  ]);
+  return { sentCount, failedCount };
 }
 
 /**
@@ -354,6 +374,7 @@ export default {
   eachActionableRecipient,
   setAllRecipientStatuses,
   recordRecipientOutcome,
+  countRecipientOutcomes,
   stampRecipient,
   setPersonalizedBodies,
   deleteRecipients,

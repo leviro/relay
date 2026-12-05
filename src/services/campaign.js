@@ -33,7 +33,14 @@ import {
   setAllRecipientStatuses,
   UNSENT_STATUSES,
 } from "./campaignRecipients.js";
+import {
+  reconcileActiveCampaigns,
+  syncCampaignProgress,
+} from "./campaignSync.js";
 import { notify } from "./notifications.js";
+
+export { reconcileActiveCampaigns, syncCampaignProgress };
+
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 import { emitWebhookEvent } from "./webhooks.js";
 import { buildCampaignDelays } from "./workingHours.js";
@@ -404,73 +411,23 @@ export async function updateRecipientStatus(
   campaignId,
   recipientIndex,
   status,
-  { error, sentAt, bullmqJobId, messageKey } = {},
+  { error, sentAt, bullmqJobId, messageKey, claimAttemptId } = {},
 ) {
   const recorded = await recordRecipientOutcome(
     campaignId,
     recipientIndex,
     status,
-    { error, sentAt, bullmqJobId, messageKey },
+    { error, sentAt, bullmqJobId, messageKey, claimAttemptId },
   );
 
-  if (!recorded) {
-    // Already terminal — a retry, or a second worker. Report the current
-    // progress without touching the counters.
-    return Campaign.findById(campaignId).lean();
-  }
-
-  const campaign = await Campaign.findOneAndUpdate(
-    { _id: campaignId },
-    {
-      $inc: {
-        sentCount: status === "sent" ? 1 : 0,
-        failedCount: status === "failed" ? 1 : 0,
-      },
-    },
-    { returnDocument: "after", lean: true },
-  );
-  if (!campaign) return null;
-
-  // Check if all done
-  const allDone =
-    campaign.sentCount + campaign.failedCount >= campaign.totalRecipients;
-  if (allDone) {
-    await Campaign.findByIdAndUpdate(campaignId, { $set: { status: "done" } });
-    if (campaign.source !== "template") cleanupFiles(campaign.mediaPaths);
-    await emitWebhookEvent(WEBHOOK_EVENTS.CAMPAIGN_COMPLETED, {
-      campaignId: String(campaignId),
-      name: campaign.name,
-      platform: campaign.platform ?? "whatsapp",
-      totalRecipients: campaign.totalRecipients,
-      sentCount: campaign.sentCount,
-      failedCount: campaign.failedCount,
-    });
-    void notify({
-      type: NOTIFICATION_TYPES.CAMPAIGN_COMPLETED,
-      title: `Campaign finished: ${campaign.name}`,
-      body:
-        campaign.failedCount > 0
-          ? `${campaign.name} — ${campaign.sentCount} sent, ${campaign.failedCount} failed.`
-          : `${campaign.name} — all ${campaign.sentCount} message(s) sent.`,
-      link: "/campaign",
-      data: { campaignId: String(campaignId) },
-    });
-  } else {
-    // Progress fires per recipient, which is the same cadence the dashboard
-    // gets. A subscriber that only wants the outcome subscribes to
-    // `campaign.completed` instead — that is what the per-event subscription
-    // list is for.
-    await emitWebhookEvent(WEBHOOK_EVENTS.CAMPAIGN_PROGRESS, {
-      campaignId: String(campaignId),
-      platform: campaign.platform ?? "whatsapp",
-      totalRecipients: campaign.totalRecipients,
-      sentCount: campaign.sentCount,
-      failedCount: campaign.failedCount,
-      lastStatus: status,
-    });
-  }
-
-  return campaign;
+  // Always reconcile counters from authoritative CampaignRecipient rows — even
+  // when `recorded` is false (e.g. crash recovery after recipient persistence
+  // before the campaign document updated) — so a crash window can never leave
+  // `sentCount`/`failedCount` under-counted or stall the `done` transition.
+  return syncCampaignProgress(campaignId, {
+    lastStatus: recorded ? status : null,
+    emitProgress: recorded,
+  });
 }
 
 /**

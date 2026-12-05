@@ -372,3 +372,72 @@ describe("permanent failures throw UnrecoverableError", () => {
     expect(findByIdAndUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe("lease guards, heartbeat renewal, and BullMQ DelayedError deferral", () => {
+  test("startLeaseHeartbeat renews periodically and stops automatically when ownership is lost", async () => {
+    const { startLeaseHeartbeat } = await import("../src/lib/leaseGuards.js");
+    const calls = [];
+    const heartbeat = startLeaseHeartbeat(
+      async () => {
+        calls.push(Date.now());
+        return calls.length < 2;
+      },
+      { intervalMs: 25 },
+    );
+    await new Promise((r) => setTimeout(r, 110));
+    heartbeat.stop();
+    expect(calls.length).toBe(2);
+  });
+
+  test("deferOnLeaseHeld moves the job to delayed and throws BullMQ DelayedError", async () => {
+    jest.resetModules();
+    const { DelayedError } = await import("bullmq");
+    const { DeliveryLeaseHeldError } = await import(
+      "../src/lib/leaseGuards.js"
+    );
+    const { deferOnLeaseHeld } = await import(
+      "../src/workers/workerHelpers.js"
+    );
+
+    const moveToDelayed = jest.fn(async () => {});
+    const err = new DeliveryLeaseHeldError(
+      "job-99",
+      new Date(Date.now() + 2_000),
+    );
+    await expect(
+      deferOnLeaseHeld({ moveToDelayed }, "lock-token", err),
+    ).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenCalledTimes(1);
+    expect(moveToDelayed.mock.calls[0][1]).toBe("lock-token");
+  });
+
+  test("completedJobFilter and failedJobTransition guard active leases held by another attempt", async () => {
+    const { completedJobFilter, failedJobTransition } = await import(
+      "../src/lib/leaseGuards.js"
+    );
+    const now = new Date("2026-01-01T00:00:00.000Z");
+
+    const cFilter = completedJobFilter("j1", { attemptId: "att-1", now });
+    expect(cFilter.$or).toEqual([
+      { status: "completed" },
+      { claimAttemptId: "att-1" },
+      { claimAttemptId: null },
+      { claimLeaseUntil: null },
+      { claimLeaseUntil: { $lte: now } },
+    ]);
+
+    const { filter: fFilter } = failedJobTransition(
+      "j1",
+      { status: "failed" },
+      false,
+      { attemptId: "att-1", now },
+    );
+    expect(fFilter.status.$nin).toEqual(["completed", "cancelled"]);
+    expect(fFilter.$or).toEqual([
+      { claimAttemptId: "att-1" },
+      { claimAttemptId: null },
+      { claimLeaseUntil: null },
+      { claimLeaseUntil: { $lte: now } },
+    ]);
+  });
+});

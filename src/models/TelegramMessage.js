@@ -71,6 +71,8 @@ const TelegramMessageSchema = new Schema(
     claimAttemptId: { type: String },
     claimLeaseUntil: { type: Date },
     deliveredAt: { type: Date },
+    mirroredAt: { type: Date },
+    finalizedAt: { type: Date },
 
     // Telegram's id for the delivered message, for later edits or deletes.
     telegramMessageId: { type: Number },

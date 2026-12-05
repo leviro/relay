@@ -9,13 +9,17 @@
  * - Accurate `willRetry` calculation accounting for `UnrecoverableError`
  */
 
+import { DelayedError } from "bullmq";
 import { COMMANDS } from "../events/channels.js";
 import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { runWithRequestContext } from "../lib/requestContext.js";
 import { retryDelayFor } from "../lib/telegramErrors.js";
-import { isUnrecoverableError } from "../services/deliveryLease.js";
+import {
+  isDeliveryLeaseHeldError,
+  isUnrecoverableError,
+} from "../services/deliveryLease.js";
 
 const logger = createLogger("worker-runtime");
 
@@ -100,21 +104,54 @@ export function telegramBackoffStrategy(attemptsMade, _type, err, job) {
 }
 
 /**
+ * When a competing worker encounters `DeliveryLeaseHeldError`, re-delay the
+ * BullMQ job using `DelayedError` so retries are NOT consumed, the `failed`
+ * handler does NOT run, and the active lease owner is undisturbed.
+ *
+ * @param {import("bullmq").Job} job
+ * @param {string|undefined} token
+ * @param {unknown} error
+ */
+export async function deferOnLeaseHeld(job, token, error) {
+  if (!isDeliveryLeaseHeldError(error)) throw error;
+  if (typeof job?.moveToDelayed === "function" && token) {
+    const remaining = error.leaseUntil
+      ? error.leaseUntil.getTime() - Date.now()
+      : 5_000;
+    const delayMs = Math.min(Math.max(1_000, remaining + 500), 30_000);
+    logger.info(
+      { jobId: job.id, delayMs },
+      "Deferring job while another worker holds active delivery lease",
+    );
+    await job.moveToDelayed(Date.now() + delayMs, token);
+    throw new DelayedError();
+  }
+  throw error;
+}
+
+/**
  * Wrap a BullMQ job processor so every log line and outbound HTTP call inside
- * it carries the originating `requestId` and `jobId`.
+ * it carries the originating `requestId` and `jobId`, and lease contention
+ * defers cleanly via `DelayedError` without burning attempts.
  *
  * @template T
- * @param {(job: import("bullmq").Job) => Promise<T>} processor
- * @returns {(job: import("bullmq").Job) => Promise<T>}
+ * @param {(job: import("bullmq").Job, token?: string) => Promise<T>} processor
+ * @returns {(job: import("bullmq").Job, token?: string) => Promise<T>}
  */
 export function withJobContext(processor) {
-  return (job) =>
+  return (job, token) =>
     runWithRequestContext(
       {
         requestId: job?.data?.requestId ?? null,
         jobId: job?.id ? String(job.id) : null,
       },
-      () => processor(job),
+      async () => {
+        try {
+          return await processor(job, token);
+        } catch (error) {
+          return deferOnLeaseHeld(job, token, error);
+        }
+      },
     );
 }
 

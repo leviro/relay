@@ -24,7 +24,7 @@ import { getNextOccurrence, normalizeRecurrence } from "../lib/recurrence.js";
 import { Campaign } from "../models/Campaign.js";
 import { MessageQueue } from "../models/MessageQueue.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
-import { CLEAR_LEASE, failedJobTransition } from "./deliveryLease.js";
+import { completeJobRecord, failJobRecord } from "./deliveryLease.js";
 import { getRecipientNameMap, recipientPhone } from "./recipientDirectory.js";
 
 const logger = createLogger("queue");
@@ -559,45 +559,33 @@ export async function markBullJobActive(jobId, attempts) {
   );
 }
 
-export async function markBullJobCompleted(jobId, result = null) {
-  const update = {
-    status: JobStatus.COMPLETED,
-    lastError: null,
-    processedAt: new Date(),
-  };
-  if (result?.key) update.messageKey = JSON.stringify(result.key);
+async function finalizeJobAssets(job) {
+  if (!job) return;
+  if (job.recurrence) return void (await createNextRecurringJob(job));
+  cleanupJobMedia(job);
+}
 
-  const job = await MessageQueue.findOneAndUpdate(
-    { jobId: String(jobId), status: { $ne: JobStatus.CANCELLED } },
-    { $set: update, $unset: CLEAR_LEASE },
-    { returnDocument: "after" },
-  ).lean();
-  if (job?.recurrence) {
-    await createNextRecurringJob(job);
-  } else if (job) {
-    cleanupJobMedia(job);
-  }
+export async function markBullJobCompleted(jobId, result = null, opts = {}) {
+  const extra = result?.key ? { messageKey: JSON.stringify(result.key) } : {};
+  const job = await completeJobRecord(MessageQueue, jobId, extra, opts);
+  await finalizeJobAssets(job);
   return job;
 }
 
-export async function markBullJobFailed(jobId, error, attempts, willRetry) {
-  const status = willRetry ? JobStatus.PENDING : JobStatus.FAILED;
-  const update = {
-    status,
-    attempts: Math.max(1, Number(attempts) || 1),
-    lastError: error?.message || String(error || "Message failed"),
-  };
-  const { filter, mutation } = failedJobTransition(jobId, update, willRetry);
-  const job = await MessageQueue.findOneAndUpdate(filter, mutation, {
-    returnDocument: "after",
-  }).lean();
-  if (!willRetry && job?.recurrence) {
-    // A failed delivery is one failed occurrence, not an implicit cancellation
-    // of the whole recurring series.
-    await createNextRecurringJob(job);
-  } else if (!willRetry && job) {
-    cleanupJobMedia(job);
-  }
+export async function markBullJobFailed(
+  jobId,
+  error,
+  attempts,
+  willRetry,
+  opts,
+) {
+  const job = await failJobRecord(MessageQueue, jobId, {
+    error,
+    attempts,
+    willRetry,
+    ...opts,
+  });
+  if (!willRetry) await finalizeJobAssets(job);
   return job;
 }
 

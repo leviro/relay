@@ -65,6 +65,8 @@ const MessageQueueSchema = new Schema(
     claimAttemptId: { type: String },
     claimLeaseUntil: { type: Date },
     deliveredAt: { type: Date },
+    mirroredAt: { type: Date },
+    finalizedAt: { type: Date },
   },
   { timestamps: true },
 );

@@ -16,6 +16,7 @@ import {
   sendUnauthorized,
 } from "../lib/responseHelpers.js";
 import { grantSudo, hasSudo, revokeSudo } from "../lib/sudoGrant.js";
+import { recordKnownLoginIp } from "../middleware/auth.js";
 import { AdminUser } from "../models/AdminUser.js";
 import {
   authenticateAdmin,
@@ -56,6 +57,7 @@ export async function processLogin(req, res) {
       maxAge: 24 * 60 * 60 * 1000, // 24 hours
     });
 
+    await recordKnownLoginIp(username, req);
     logger.info(`User ${username} logged in from ${req.ip}`);
 
     return sendSuccess(res, { user: result.user }, "Login successful");
@@ -73,6 +75,8 @@ export function logoutAndRedirect(_req, res) {
   // attributes it was set with. Clearing without them leaves the session
   // cookie in place on HTTPS, so "log out" logs nobody out.
   res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+  // Evict cached authenticated gallery/avatar responses from the browser cache.
+  res.set("Clear-Site-Data", '"cache"');
   // The password confirmation dies with the session that earned it.
   revokeSudo(res);
   return sendSuccess(res, null, "Logged out successfully");
@@ -91,6 +95,7 @@ export async function logoutEverywhere(req, res) {
   try {
     await revokeSessions(req.user.userId);
     res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+    res.set("Clear-Site-Data", '"cache"');
     revokeSudo(res);
     logger.info(
       { userId: req.user.userId },

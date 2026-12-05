@@ -20,7 +20,11 @@ import { JobNames } from "../queues/telegramQueue.js";
 import {
   claimTelegramJob,
   commitTelegramDelivery,
+  DEFAULT_LEASE_MS,
+  markTelegramMirrored,
   releaseTelegramClaim,
+  renewTelegramClaim,
+  startLeaseHeartbeat,
 } from "../services/deliveryLease.js";
 import { mirrorToWhatsApp } from "../services/messageMirror.js";
 import {
@@ -38,7 +42,6 @@ export { classifyTelegramError, retryDelayFor };
 
 const logger = createLogger("telegram-processor");
 
-// Which Bot API method and multipart field each media type needs.
 const MEDIA_METHODS = {
   image: { method: "sendPhoto", field: "photo" },
   video: { method: "sendVideo", field: "video" },
@@ -153,11 +156,15 @@ async function _sendCampaignMessage({
  *
  * @param {import('bullmq').Job} job
  * @param {import('ioredis').Redis} [publisher]
+ * @param {{leaseMs?: number}} [options]
  * @returns {Promise<{messageId: number, chatId: string}>}
  */
-export async function processTelegramJob(job, publisher) {
+export async function processTelegramJob(job, publisher, options = {}) {
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   if (job.name === JobNames.CAMPAIGN_BATCH) {
-    return processTelegramCampaignBatch(job, _sendCampaignMessage, publisher);
+    return processTelegramCampaignBatch(job, _sendCampaignMessage, publisher, {
+      leaseMs,
+    });
   }
 
   const {
@@ -176,19 +183,47 @@ export async function processTelegramJob(job, publisher) {
 
   const claim = await claimTelegramJob(jobRecordId, attemptId, {
     attempts: (job.attemptsMade || 0) + 1,
+    leaseMs,
   });
   if (claim.action === "skip") {
+    if (claim.status === "cancelled") {
+      logger.info(
+        { jobId: jobRecordId, chatId },
+        "Skipping cancelled Telegram job",
+      );
+      return { skipped: true, status: "cancelled", chatId };
+    }
     logger.info(
       { jobId: jobRecordId, chatId, status: claim.status },
-      "Skipping already-terminal Telegram job",
+      "Replaying post-delivery finalization for already-delivered Telegram job",
     );
+    if (!claim.record?.mirroredAt) {
+      await mirrorToWhatsApp({
+        chatId,
+        type,
+        text,
+        caption,
+        mediaPath,
+        source: job.data?.source,
+      });
+      await markTelegramMirrored(jobRecordId).catch(() => {});
+    }
     return {
       skipped: true,
+      alreadyDelivered: true,
       status: claim.status,
+      finalized: Boolean(claim.record?.finalizedAt),
       messageId: claim.record?.telegramMessageId,
       chatId,
     };
   }
+
+  const heartbeat = claim.record
+    ? startLeaseHeartbeat(
+        () => renewTelegramClaim(jobRecordId, attemptId, { leaseMs }),
+        { leaseMs },
+      )
+    : null;
 
   let result;
   try {
@@ -210,8 +245,19 @@ export async function processTelegramJob(job, publisher) {
             interactive,
           });
   } catch (error) {
+    heartbeat?.stop();
     await releaseTelegramClaim(jobRecordId, attemptId).catch(() => {});
-    throw classifyTelegramError(error);
+    const classified = classifyTelegramError(error);
+    try {
+      if (classified && typeof classified === "object") {
+        classified.claimAttemptId = attemptId;
+      }
+    } catch {
+      /* frozen error object */
+    }
+    throw classified;
+  } finally {
+    heartbeat?.stop();
   }
 
   await commitTelegramDelivery(jobRecordId, attemptId, result).catch(
@@ -251,6 +297,7 @@ export async function processTelegramJob(job, publisher) {
     mediaPath,
     source: job.data?.source,
   });
+  await markTelegramMirrored(jobRecordId).catch(() => {});
 
   return { messageId: result?.message_id, chatId };
 }

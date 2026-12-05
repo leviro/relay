@@ -5,6 +5,7 @@
  */
 
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { redisConnection } from "../config/redis.js";
 import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
 import { setRequestUser } from "../lib/requestContext.js";
@@ -150,14 +151,73 @@ export const loginIpRateLimiter = rateLimit({
   },
 });
 
+const KNOWN_LOGIN_IP_TTL_SECONDS = 30 * 24 * 60 * 60;
+const KNOWN_LOGIN_IP_FALLBACK_MAX = 1_000;
+/** @type {Map<string, number>} */
+const knownLoginIpFallback = new Map();
+
+function knownLoginIpKey(username, req) {
+  const safeUser =
+    typeof username === "string"
+      ? username.trim().toLowerCase().slice(0, 50)
+      : "";
+  if (!safeUser || safeUser === "unknown") return null;
+  return `ratelimit:known-login-ip:${safeUser}:${normalizedLoginIp(req)}`;
+}
+
 /**
- * Per-account login rate limiter - 10 attempts per 15 minutes across all IPs.
- * Stops distributed botnets rotating IPs against a single username.
+ * Remember an IP/subnet that has successfully authenticated as `username` so a
+ * distributed botnet spraying that account from other IPs cannot lock out the
+ * legitimate operator via `loginAccountRateLimiter`. The known IP remains
+ * protected by `loginRateLimiter` (5/15m per IP+username) and
+ * `loginIpRateLimiter` (20/15m per IP).
+ */
+export async function recordKnownLoginIp(username, req) {
+  const key = knownLoginIpKey(username, req);
+  if (!key) return;
+  const expiresAt = Date.now() + KNOWN_LOGIN_IP_TTL_SECONDS * 1000;
+  if (knownLoginIpFallback.size >= KNOWN_LOGIN_IP_FALLBACK_MAX) {
+    knownLoginIpFallback.delete(knownLoginIpFallback.keys().next().value);
+  }
+  knownLoginIpFallback.set(key, expiresAt);
+  try {
+    await redisConnection.set(key, "1", "EX", KNOWN_LOGIN_IP_TTL_SECONDS);
+  } catch {
+    /* in-process fallback already recorded */
+  }
+}
+
+export async function isKnownLoginIp(username, req) {
+  const key = knownLoginIpKey(username, req);
+  if (!key) return false;
+  try {
+    const found = await redisConnection.get(key);
+    if (found) return true;
+  } catch {
+    /* fall through to in-process fallback */
+  }
+  const expiresAt = knownLoginIpFallback.get(key);
+  if (!expiresAt) return false;
+  if (expiresAt <= Date.now()) {
+    knownLoginIpFallback.delete(key);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Per-account distributed login rate limiter - 15 failed attempts per 15
+ * minutes across unknown IPs.
+ *
+ * Mounted *after* `loginRateLimiter` (5/15m per IP+username) so a single
+ * attacker IP cannot burn the account-wide bucket, and skipped for IPs that
+ * have previously authenticated as that account to prevent remote
+ * account-lockout DoS against a single-admin self-hosted install.
  */
 export const loginAccountRateLimiter = rateLimit({
   store: createRateLimitStore("login-account"),
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 15,
   skipSuccessfulRequests: true,
   message: {
     success: false,
@@ -165,7 +225,11 @@ export const loginAccountRateLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => normalizedLoginUsername(req) === "unknown",
+  skip: async (req) => {
+    const username = normalizedLoginUsername(req);
+    if (username === "unknown") return true;
+    return isKnownLoginIp(username, req);
+  },
   keyGenerator: loginAccountRateLimitKey,
   handler: (req, res, _next, options) => {
     logger.warn(

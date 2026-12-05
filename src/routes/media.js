@@ -25,9 +25,10 @@ import { getChannelAvatar } from "../services/waDirectory.js";
 const router = Router();
 const logger = createLogger("media-routes");
 
-// Avatars change only when WhatsApp rotates the picture, and the client busts
-// the cache with the `?v=<imageId>` query the DTO builds.
-const CACHE_CONTROL = "private, max-age=86400, stale-while-revalidate=604800";
+// Require revalidation on every load so logged-out or revoked sessions receive
+// 401 instead of cached private media, while still returning 304 via ETag for
+// fast active-session previews.
+const CACHE_CONTROL = "private, no-cache, must-revalidate";
 
 const DATA_URI = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s;
 
@@ -200,11 +201,25 @@ router.get("/gallery/:id/file", requireAuth, async (req, res) => {
     // The path is derived from the stored UUID, never from the request, and
     // galleryFilePath() rejects anything resolving outside the gallery root.
     const filePath = galleryFilePath(item.storedName);
+    const etag = `"${item.storedName}"`;
+    // Honor conditional revalidation for full-file requests so active sessions
+    // get fast 304s while logged-out browsers must re-authenticate (401) and
+    // Range requests for video scrubbing still stream via `res.sendFile`.
+    if (!req.headers.range && req.headers["if-none-match"] === etag) {
+      res.set({
+        "Cache-Control": CACHE_CONTROL,
+        ETag: etag,
+        Vary: "Cookie",
+      });
+      return res.status(304).end();
+    }
     return res.sendFile(filePath, {
+      etag: false,
       headers: {
         "Content-Type": item.mimeType,
-        // Gallery files are immutable: editing produces a new item.
-        "Cache-Control": "private, max-age=604800, immutable",
+        "Cache-Control": CACHE_CONTROL,
+        ETag: etag,
+        Vary: "Cookie",
         "Content-Disposition": contentDisposition(
           item.mimeType,
           item.originalName,

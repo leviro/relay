@@ -48,10 +48,18 @@ class MockUnrecoverableError extends Error {
   }
 }
 
+class MockDelayedError extends Error {
+  constructor(message = "delayed") {
+    super(message);
+    this.name = "DelayedError";
+  }
+}
+
 jest.unstable_mockModule("bullmq", () => ({
   Worker: MockWorker,
   Queue: MockQueue,
   UnrecoverableError: MockUnrecoverableError,
+  DelayedError: MockDelayedError,
 }));
 jest.unstable_mockModule("../src/config/redis.js", () => ({
   bullMqConnectionOptions: () => ({
@@ -109,6 +117,12 @@ jest.unstable_mockModule("../src/workers/backupProcessor.js", () => ({
 }));
 jest.unstable_mockModule("../src/services/backups.js", () => ({
   resyncAllSchedules: jest.fn().mockResolvedValue(0),
+}));
+jest.unstable_mockModule("../src/services/campaignSync.js", () => ({
+  reconcileActiveCampaigns: jest
+    .fn()
+    .mockResolvedValue({ checked: 0, finalized: 0 }),
+  syncCampaignProgress: jest.fn().mockResolvedValue(null),
 }));
 jest.unstable_mockModule("../src/lib/commandAuth.js", () => ({
   verifySignedCommand: jest.fn(),

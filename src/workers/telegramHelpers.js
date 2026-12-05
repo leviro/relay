@@ -12,8 +12,11 @@ import { classifyTelegramError, retryDelayFor } from "../lib/telegramErrors.js";
 import { updateRecipientStatus } from "../services/campaign.js";
 import {
   claimCampaignRecipient,
+  DEFAULT_LEASE_MS,
   isUnrecoverableError,
   releaseCampaignRecipientClaim,
+  renewCampaignRecipientClaim,
+  startLeaseHeartbeat,
 } from "../services/deliveryLease.js";
 
 export { classifyTelegramError, retryDelayFor };
@@ -31,6 +34,7 @@ export async function processTelegramCampaignBatch(
   job,
   sendCampaignMessage,
   publisher,
+  options = {},
 ) {
   const {
     campaignId,
@@ -41,20 +45,35 @@ export async function processTelegramCampaignBatch(
   } = job.data;
   const bullmqJobId = job.id;
   const attemptId = crypto.randomUUID();
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
 
   const claim = await claimCampaignRecipient(
     campaignId,
     recipientIndex,
     attemptId,
-    { bullmqJobId },
+    { bullmqJobId, leaseMs },
   );
   if (claim.action === "skip") {
     logger.info(
       { campaignId, recipientIndex, bullmqJobId, status: claim.status },
       "Skipping already-terminal Telegram campaign recipient",
     );
+    const { syncCampaignProgress } = await import(
+      "../services/campaignSync.js"
+    );
+    await syncCampaignProgress(campaignId).catch(() => {});
     return { skipped: true, status: claim.status };
   }
+
+  const heartbeat = claim.record
+    ? startLeaseHeartbeat(
+        () =>
+          renewCampaignRecipientClaim(campaignId, recipientIndex, attemptId, {
+            leaseMs,
+          }),
+        { leaseMs },
+      )
+    : null;
 
   try {
     const result = await sendCampaignMessage({
@@ -63,11 +82,12 @@ export async function processTelegramCampaignBatch(
       chatId,
     });
 
+    heartbeat?.stop();
     const campaign = await updateRecipientStatus(
       campaignId,
       recipientIndex,
       "sent",
-      { sentAt: new Date(), bullmqJobId },
+      { sentAt: new Date(), bullmqJobId, claimAttemptId: attemptId },
     );
 
     if (publisher && campaign) {
@@ -94,22 +114,35 @@ export async function processTelegramCampaignBatch(
 
     return result;
   } catch (err) {
-    await releaseCampaignRecipientClaim(
-      campaignId,
-      recipientIndex,
-      attemptId,
-    ).catch(() => {});
-
+    heartbeat?.stop();
     const classified = classifyTelegramError(err);
     const maxAttempts = job.opts.attempts || 1;
     const willRetry =
       !isUnrecoverableError(classified) && job.attemptsMade + 1 < maxAttempts;
-    const campaign = willRetry
-      ? null
-      : await updateRecipientStatus(campaignId, recipientIndex, "failed", {
+    let campaign = null;
+    if (willRetry) {
+      await releaseCampaignRecipientClaim(
+        campaignId,
+        recipientIndex,
+        attemptId,
+      ).catch(() => {});
+    } else {
+      campaign = await updateRecipientStatus(
+        campaignId,
+        recipientIndex,
+        "failed",
+        {
           error: classified.message,
           bullmqJobId,
-        });
+          claimAttemptId: attemptId,
+        },
+      );
+      await releaseCampaignRecipientClaim(
+        campaignId,
+        recipientIndex,
+        attemptId,
+      ).catch(() => {});
+    }
 
     if (publisher && campaign) {
       const progress = Math.round(
@@ -133,5 +166,7 @@ export async function processTelegramCampaignBatch(
     }
 
     throw classified;
+  } finally {
+    heartbeat?.stop();
   }
 }

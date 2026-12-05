@@ -13,6 +13,24 @@ jest.unstable_mockModule("../src/models/AuditLog.js", () => ({
   AuditLog: {},
 }));
 
+const mockGalleryRecord = jest.fn();
+jest.unstable_mockModule("../src/services/gallery.js", () => ({
+  mediaTypeOf: jest.fn(() => "image"),
+  galleryFilePath: (storedName) => path.join(config.galleryDir, storedName),
+  getGalleryQuotaBytes: jest.fn(async () => 0),
+  getGalleryTotals: jest.fn(async () => ({ count: 0, bytes: 0 })),
+  getGalleryUsage: jest.fn(async () => ({ count: 0, bytes: 0, quotaBytes: 0 })),
+  addToGallery: jest.fn(async () => null),
+  listGalleryItems: jest.fn(async () => ({ items: [], total: 0 })),
+  getGalleryItem: jest.fn(async () => null),
+  getGalleryRecord: mockGalleryRecord,
+  updateGalleryItem: jest.fn(async () => null),
+  deleteGalleryItem: jest.fn(async () => true),
+  materializeForSend: jest.fn(async () => []),
+  materializeForSendDetailed: jest.fn(async () => []),
+  default: {},
+}));
+
 const { config } = await import("../src/lib/config.js");
 const { INTERNAL_HEADER_VALUE } = await import(
   "../src/middleware/internalOnly.js"
@@ -116,6 +134,61 @@ describe("security headers, caching, upload serving, and query sanitization", ()
       expect(auth.headers["content-disposition"]).toBe("attachment");
       expect(auth.headers["cache-control"]).toBe("private, no-store");
       expect(auth.headers["x-content-type-options"]).toBe("nosniff");
+    } finally {
+      fs.rmSync(filePath, { force: true });
+    }
+  });
+
+  test("gallery media requires revalidation (no immutable) and logout clears browser cache", async () => {
+    fs.mkdirSync(config.galleryDir, { recursive: true });
+    const storedName = "revalidated-gallery-sample.png";
+    const filePath = path.join(config.galleryDir, storedName);
+    fs.writeFileSync(filePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    mockGalleryRecord.mockResolvedValue({
+      storedName,
+      mimeType: "image/png",
+      originalName: "sample.png",
+    });
+
+    try {
+      const authed = await request(app)
+        .get("/api/media/gallery/gal-1/file")
+        .set("Authorization", `Bearer ${validToken}`);
+      expect(authed.status).toBe(200);
+      expect(authed.headers["cache-control"]).toBe(
+        "private, no-cache, must-revalidate",
+      );
+      expect(authed.headers["cache-control"]).not.toContain("immutable");
+      expect(authed.headers.vary).toContain("Cookie");
+      expect(authed.headers.etag).toBe(`"${storedName}"`);
+
+      // Active session gets fast 304 revalidation
+      const revalidated = await request(app)
+        .get("/api/media/gallery/gal-1/file")
+        .set("Authorization", `Bearer ${validToken}`)
+        .set("If-None-Match", `"${storedName}"`);
+      expect(revalidated.status).toBe(304);
+
+      // Logged-out browser must not get 304/200
+      const unauthed = await request(app)
+        .get("/api/media/gallery/gal-1/file")
+        .set("If-None-Match", `"${storedName}"`);
+      expect(unauthed.status).toBe(401);
+
+      // Logout emits Clear-Site-Data: "cache"
+      const agent = request.agent(app);
+      const csrfRes = await agent
+        .get("/api/auth/csrf")
+        .set("X-Requested-With", INTERNAL_HEADER_VALUE);
+      const xsrf = (csrfRes.headers["set-cookie"] ?? [])
+        .map((c) => /(?:^|;\s*)XSRF-TOKEN=([^;]+)/.exec(c)?.[1])
+        .find(Boolean);
+      const logoutRes = await agent
+        .post("/api/auth/logout")
+        .set("X-Requested-With", INTERNAL_HEADER_VALUE)
+        .set("X-CSRF-Token", decodeURIComponent(xsrf));
+      expect(logoutRes.status).toBe(200);
+      expect(logoutRes.headers["clear-site-data"]).toBe('"cache"');
     } finally {
       fs.rmSync(filePath, { force: true });
     }

@@ -13,16 +13,22 @@ jest.unstable_mockModule("../src/services/queue.js", () => ({
 }));
 
 jest.unstable_mockModule("../src/services/deliveryLease.js", () => ({
+  DEFAULT_LEASE_MS: 60_000,
   claimMessageJob: jest
     .fn()
     .mockResolvedValue({ action: "send", record: null }),
-  commitMessageDelivery: jest.fn().mockResolvedValue(undefined),
-  releaseMessageClaim: jest.fn().mockResolvedValue(undefined),
+  renewMessageClaim: jest.fn().mockResolvedValue(true),
+  commitMessageDelivery: jest.fn().mockResolvedValue({ committed: true }),
+  releaseMessageClaim: jest.fn().mockResolvedValue(true),
+  markMessageMirrored: jest.fn().mockResolvedValue(undefined),
   claimCampaignRecipient: jest
     .fn()
     .mockResolvedValue({ action: "send", record: null }),
-  releaseCampaignRecipientClaim: jest.fn().mockResolvedValue(undefined),
+  renewCampaignRecipientClaim: jest.fn().mockResolvedValue(true),
+  releaseCampaignRecipientClaim: jest.fn().mockResolvedValue(true),
+  startLeaseHeartbeat: jest.fn(() => ({ stop: jest.fn() })),
   isUnrecoverableError: (err) => err?.name === "UnrecoverableError",
+  isDeliveryLeaseHeldError: (err) => err?.code === "delivery_lease_held",
 }));
 
 jest.unstable_mockModule("../src/services/whatsapp.js", () => ({
