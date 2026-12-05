@@ -1,7 +1,30 @@
+import { jest } from "@jest/globals";
 import express from "express";
 import requestHttp from "supertest";
-import { redisConnection } from "../src/config/redis.js";
-import {
+
+// Isolate unit tests from any local Redis instance running during full
+// coverage runs so every request uses the same deterministic in-memory store
+// (preventing lazyConnect's first-request fallback split and cross-suite keys).
+jest.unstable_mockModule("../src/config/redis.js", () => ({
+  redisConnection: {
+    status: "end",
+    eval: jest.fn(async () => {
+      throw new Error("Redis disabled in authRateLimit unit test");
+    }),
+    decr: jest.fn(async () => {
+      throw new Error("Redis disabled in authRateLimit unit test");
+    }),
+    del: jest.fn(async () => {
+      throw new Error("Redis disabled in authRateLimit unit test");
+    }),
+    multi: jest.fn(() => {
+      throw new Error("Redis disabled in authRateLimit unit test");
+    }),
+    quit: jest.fn(async () => {}),
+  },
+}));
+
+const {
   apiRateLimiter,
   loginAccountRateLimiter,
   loginAccountRateLimitKey,
@@ -10,7 +33,7 @@ import {
   loginRateLimiter,
   loginRateLimitKey,
   strictRateLimiter,
-} from "../src/middleware/auth.js";
+} = await import("../src/middleware/auth.js");
 
 afterAll(async () => {
   for (const limiter of [
@@ -21,9 +44,6 @@ afterAll(async () => {
     strictRateLimiter,
   ]) {
     limiter?.store?.shutdown?.();
-  }
-  if (redisConnection.status !== "end") {
-    await redisConnection.quit().catch(() => {});
   }
 });
 
