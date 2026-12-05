@@ -812,9 +812,6 @@ Things the last audit against it established, so they don't get re-litigated:
     would immediately invalidate existing operator sessions.
   - `@dr.pogodin/csurf` is retained as a maintained fork paired with
     `httpOnly`/`sameSite: "strict"` cookies and the `internalOnly` header gate.
-  - `exceljs@4.4.0` transitively pulls `glob@7.2.3` (moderate advisory only, no
-    user-controlled glob patterns); upgrading `glob` breaks `archiver` and
-    `npm audit --omit=dev --audit-level=high` remains clean.
   - `Dockerfile` `HEALTHCHECK` targets `/health/ready` for Docker Compose;
     Kubernetes deployments should split `livenessProbe: /health/live` and
     `readinessProbe: /health/ready`.

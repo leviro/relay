@@ -1,24 +1,54 @@
+import { createReadStream } from "node:fs";
 import path from "node:path";
-import ExcelJS from "exceljs";
+import { pipeline } from "node:stream/promises";
+import { parse } from "csv-parse";
+import { readSheet, SheetNotFoundError } from "read-excel-file/node";
 
 const MAX_ROWS = 10_000;
 const MAX_COLUMNS = 200;
 
-function plainCellValue(value) {
-  if (value == null) return "";
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value !== "object") return value;
-  if ("result" in value) return plainCellValue(value.result);
-  if ("text" in value) return value.text;
-  if (Array.isArray(value.richText)) {
-    return value.richText.map((part) => part.text || "").join("");
+function enforceRowLimit(rowCount, maxRows) {
+  if (rowCount > maxRows + 1) {
+    throw new Error(`Spreadsheet exceeds the ${maxRows}-row limit`);
   }
-  return String(value);
+}
+
+async function readCsvRows(filePath, maxRows) {
+  const rows = [];
+  // Keep phone numbers as text and accept rows with missing or extra fields.
+  const parser = parse({
+    bom: true,
+    relax_column_count: true,
+    relax_quotes: true,
+  });
+  await pipeline(createReadStream(filePath), parser, async (records) => {
+    for await (const record of records) {
+      enforceRowLimit(rows.length + 1, maxRows);
+      rows.push(record);
+    }
+  });
+  return rows;
+}
+
+async function readXlsxRows(filePath) {
+  try {
+    return await readSheet(filePath, 1, { trim: false });
+  } catch (error) {
+    if (error instanceof SheetNotFoundError) {
+      throw new Error("No sheets found in file", { cause: error });
+    }
+    throw error;
+  }
+}
+
+function plainCellValue(value) {
+  if (value instanceof Date) return value.toISOString();
+  return value ?? "";
 }
 
 /**
- * Read untrusted CSV/XLSX uploads without SheetJS. Limits keep unexpectedly
- * large workbooks from monopolizing the API process.
+ * Read CSV/XLSX uploads using row one as the header. The XLSX reader returns
+ * cached formula results and pads all rows to the width of the sheet.
  */
 export async function readSpreadsheetRows(
   filePath,
@@ -29,45 +59,33 @@ export async function readSpreadsheetRows(
     throw new Error("Only CSV and XLSX files are supported");
   }
 
-  const workbook = new ExcelJS.Workbook();
-  let worksheet;
-  if (extension === ".csv") {
-    worksheet = await workbook.csv.readFile(filePath, {
-      // ExcelJS otherwise coerces phone-like values to numbers and can drop
-      // leading zeroes or a meaningful international "+" prefix.
-      map: (value) => value,
-    });
-  } else {
-    await workbook.xlsx.readFile(filePath);
-    worksheet = workbook.worksheets[0];
-  }
-  if (!worksheet) throw new Error("No sheets found in file");
-  if (worksheet.rowCount > maxRows + 1) {
-    throw new Error(`Spreadsheet exceeds the ${maxRows}-row limit`);
-  }
+  const records =
+    extension === ".csv"
+      ? await readCsvRows(filePath, maxRows)
+      : await readXlsxRows(filePath);
+  enforceRowLimit(records.length, maxRows);
 
-  const headerRow = worksheet.getRow(1);
-  const columnCount = Math.min(headerRow.cellCount, worksheet.columnCount);
-  if (columnCount === 0) return [];
+  const [headerRow = [], ...dataRows] = records;
+  const columnCount =
+    extension === ".csv"
+      ? headerRow.length
+      : headerRow.findLastIndex((value) => value !== null) + 1;
   if (columnCount > maxColumns) {
     throw new Error(`Spreadsheet exceeds the ${maxColumns}-column limit`);
   }
+  if (columnCount === 0) return [];
 
-  const headers = Array.from({ length: columnCount }, (_unused, index) => {
-    const value = plainCellValue(headerRow.getCell(index + 1).value);
-    return String(value).trim() || `column_${index + 1}`;
+  const headers = headerRow.slice(0, columnCount).map((value, index) => {
+    return String(plainCellValue(value)).trim() || `column_${index + 1}`;
   });
   const rows = [];
-
-  for (let rowNumber = 2; rowNumber <= worksheet.rowCount; rowNumber++) {
-    const row = worksheet.getRow(rowNumber);
+  for (const row of dataRows) {
     const entries = headers.map((header, index) => [
       header,
-      plainCellValue(row.getCell(index + 1).value),
+      plainCellValue(row[index]),
     ]);
     if (entries.every(([, value]) => value === "")) continue;
     rows.push(Object.fromEntries(entries));
   }
-
   return rows;
 }
