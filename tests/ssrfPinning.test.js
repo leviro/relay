@@ -23,39 +23,49 @@ describe("pinnedLookup", () => {
     { address: "2606:2800:220:1:248:1893:25c8:1946", family: 6 },
   ];
 
-  test("answers with an approved address instead of resolving", () => {
-    const cb = jest.fn();
-    pinnedLookup(approved)("example.com", {}, cb);
-    expect(cb).toHaveBeenCalledWith(null, "93.184.216.34", 4);
+  /** Run a lookup asynchronously and capture its callback arguments. */
+  const runLookup = (entries, hostname, options) =>
+    new Promise((resolve) => {
+      let synchronous = true;
+      pinnedLookup(entries)(hostname, options, (...args) => {
+        resolve({ args, synchronous });
+      });
+      synchronous = false;
+    });
+
+  test("answers asynchronously with an approved address instead of resolving", async () => {
+    const { args, synchronous } = await runLookup(approved, "example.com", {});
+    expect(synchronous).toBe(false);
+    expect(args).toEqual([null, "93.184.216.34", 4]);
   });
 
-  test("honours the family the socket has already committed to", () => {
-    const cb = jest.fn();
-    pinnedLookup(approved)("example.com", { family: 6 }, cb);
-    expect(cb).toHaveBeenCalledWith(
-      null,
-      "2606:2800:220:1:248:1893:25c8:1946",
-      6,
-    );
+  test("honours the family the socket has already committed to", async () => {
+    const { args, synchronous } = await runLookup(approved, "example.com", {
+      family: 6,
+    });
+    expect(synchronous).toBe(false);
+    expect(args).toEqual([null, "2606:2800:220:1:248:1893:25c8:1946", 6]);
   });
 
-  test("answers the list form when Node asks for all of them", () => {
-    const cb = jest.fn();
-    pinnedLookup(approved)("example.com", { all: true }, cb);
-    expect(cb).toHaveBeenCalledWith(null, approved);
+  test("answers the list form when Node asks for all of them", async () => {
+    const { args, synchronous } = await runLookup(approved, "example.com", {
+      all: true,
+    });
+    expect(synchronous).toBe(false);
+    expect(args).toEqual([null, approved]);
   });
 
-  test("fails rather than falling back to a real resolution", () => {
+  test("fails asynchronously rather than falling back to a real resolution", async () => {
     // Falling through to DNS here is the whole bug: it would connect to
     // whatever the name says *now*, which nobody checked.
-    const cb = jest.fn();
-    pinnedLookup([{ address: "93.184.216.34", family: 4 }])(
+    const { args, synchronous } = await runLookup(
+      [{ address: "93.184.216.34", family: 4 }],
       "example.com",
       { family: 6 },
-      cb,
     );
-    expect(cb.mock.calls[0][0]).toBeInstanceOf(Error);
-    expect(cb.mock.calls[0][1]).toBeUndefined();
+    expect(synchronous).toBe(false);
+    expect(args[0]).toBeInstanceOf(Error);
+    expect(args[1]).toBeUndefined();
   });
 });
 

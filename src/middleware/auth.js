@@ -13,15 +13,28 @@ import { createRateLimitStore } from "./rateLimitStore.js";
 
 const logger = createLogger("auth-middleware");
 
-export function loginRateLimitKey(req) {
+function normalizedLoginIp(req) {
   const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
-  const rawUsername = req.body?.username;
-  const username =
-    typeof rawUsername === "string"
-      ? rawUsername.trim().toLowerCase().slice(0, 50) || "unknown"
-      : "unknown";
+  return ipKeyGenerator(clientIp);
+}
 
-  return JSON.stringify([ipKeyGenerator(clientIp), username]);
+function normalizedLoginUsername(req) {
+  const rawUsername = req.body?.username;
+  return typeof rawUsername === "string"
+    ? rawUsername.trim().toLowerCase().slice(0, 50) || "unknown"
+    : "unknown";
+}
+
+export function loginIpRateLimitKey(req) {
+  return normalizedLoginIp(req);
+}
+
+export function loginAccountRateLimitKey(req) {
+  return normalizedLoginUsername(req);
+}
+
+export function loginRateLimitKey(req) {
+  return JSON.stringify([normalizedLoginIp(req), normalizedLoginUsername(req)]);
 }
 
 /**
@@ -111,7 +124,53 @@ export async function optionalAuth(req, _res, next) {
 }
 
 /**
- * Login rate limiter - 5 attempts per 15 minutes.
+ * Per-IP login rate limiter - 20 attempts per 15 minutes across all usernames.
+ * Stops credential stuffing / username rotation from a single IP or IPv6 /56.
+ */
+export const loginIpRateLimiter = rateLimit({
+  store: createRateLimitStore("login-ip"),
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: {
+    success: false,
+    error: "Too many login attempts. Please try again later.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: loginIpRateLimitKey,
+  handler: (req, res, _next, options) => {
+    logger.warn({ ip: req.ip }, "Per-IP login rate limit exceeded");
+    res.status(429).json(options.message);
+  },
+});
+
+/**
+ * Per-account login rate limiter - 10 attempts per 15 minutes across all IPs.
+ * Stops distributed botnets rotating IPs against a single username.
+ */
+export const loginAccountRateLimiter = rateLimit({
+  store: createRateLimitStore("login-account"),
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    success: false,
+    error: "Too many login attempts. Please try again later.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => normalizedLoginUsername(req) === "unknown",
+  keyGenerator: loginAccountRateLimitKey,
+  handler: (req, res, _next, options) => {
+    logger.warn(
+      { username: normalizedLoginUsername(req) },
+      "Per-account login rate limit exceeded",
+    );
+    res.status(429).json(options.message);
+  },
+});
+
+/**
+ * Combined (IP, username) login rate limiter - 5 attempts per 15 minutes.
  *
  * Counted in Redis: an in-process counter hands every attacker a fresh budget
  * on each deploy, which is the one window where a brute-force run must not be
@@ -173,6 +232,8 @@ export const strictRateLimiter = rateLimit({
 export default {
   requireAuth,
   optionalAuth,
+  loginIpRateLimiter,
+  loginAccountRateLimiter,
   loginRateLimiter,
   apiRateLimiter,
   strictRateLimiter,

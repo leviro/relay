@@ -30,7 +30,7 @@ import { auditMiddleware } from "./middleware/audit.js";
 import { requireAuth } from "./middleware/auth.js";
 import { internalOnly } from "./middleware/internalOnly.js";
 import { responseEnvelope } from "./middleware/responseEnvelope.js";
-import { sanitizeBody } from "./middleware/sanitize.js";
+import { sanitizeBody, sanitizeQuery } from "./middleware/sanitize.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 import authRoutes from "./routes/auth.js";
 import backupsRoutes, {
@@ -97,6 +97,9 @@ export function createApp() {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          frameAncestors: ["'none'"],
           styleSrc: [
             "'self'",
             "'unsafe-inline'", // DaisyUI/Tailwind inline styles + React style props
@@ -122,6 +125,13 @@ export function createApp() {
       },
     }),
   );
+  app.use((_req, res, next) => {
+    res.setHeader(
+      "Permissions-Policy",
+      "camera=(), microphone=(), geolocation=()",
+    );
+    next();
+  });
   app.use(compression());
 
   app.use(
@@ -170,8 +180,9 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true, limit: "256kb" }));
   app.use(cookieParser(config.sessionSecret));
 
-  // Input sanitization (XSS protection)
+  // Input sanitization (NoSQL operator & prototype-pollution stripping)
   app.use(sanitizeBody());
+  app.use(sanitizeQuery());
 
   /**
    * Web Share Target — the fallback leg.
@@ -242,7 +253,19 @@ export function createApp() {
    * have to name the same directory, and `config.uploadsDir` is the one that
    * moves with `DATA_ROOT`.
    */
-  app.use("/uploads", requireAuth, express.static(config.uploadsDir));
+  app.use(
+    "/uploads",
+    requireAuth,
+    express.static(config.uploadsDir, {
+      dotfiles: "deny",
+      index: false,
+      setHeaders(res) {
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("Content-Disposition", "attachment");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+      },
+    }),
+  );
 
   // Cached binary media (channel avatars). Mounted ahead of the audit log and
   // the `internalOnly` gate because these URLs are loaded by <img> tags, which
@@ -267,6 +290,14 @@ export function createApp() {
 
   // Audit logging — logs every API/mutation request to MongoDB
   app.use(auditMiddleware);
+  // Prevent shared proxies and browser history caches from retaining
+  // authenticated JSON responses; `/api/media` sits above this mount so
+  // immutable gallery items and avatars keep their own explicit caching.
+  app.use("/api", (_req, res, next) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Pragma", "no-cache");
+    next();
+  });
   app.use("/api", responseEnvelope);
   app.use("/api", internalOnly);
 

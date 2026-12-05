@@ -53,6 +53,8 @@ async function startWorker() {
   }
 }
 
+const SHUTDOWN_TIMEOUT_MS = 50_000;
+
 // Graceful shutdown
 async function shutdown(signal) {
   if (shuttingDown) {
@@ -60,6 +62,14 @@ async function shutdown(signal) {
     process.exit(1);
   }
   shuttingDown = true;
+  const forceExit = setTimeout(() => {
+    workerLogger.fatal(
+      { signal, timeoutMs: SHUTDOWN_TIMEOUT_MS },
+      "Worker graceful shutdown timed out — forcing exit",
+    );
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExit.unref?.();
   workerLogger.info(
     { signal },
     "Worker shutting down; waiting for the active job to finish...",
@@ -94,7 +104,11 @@ process.on("uncaughtException", (error) => {
 });
 
 process.on("unhandledRejection", (reason) => {
-  workerLogger.error({ err: reason }, "Unhandled rejection in worker");
+  workerLogger.fatal(
+    { err: reason },
+    "Unhandled rejection in worker — exiting",
+  );
+  setTimeout(() => process.exit(1), 500).unref?.();
 });
 
 startWorker();

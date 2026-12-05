@@ -208,12 +208,22 @@ function closeSocketIo() {
   return io.close();
 }
 
+const SHUTDOWN_TIMEOUT_MS = 12_000;
+
 async function shutdown(signal) {
   if (shuttingDown) {
     logger.warn({ signal }, "Forced API shutdown requested");
     process.exit(1);
   }
   shuttingDown = true;
+  const forceExit = setTimeout(() => {
+    logger.fatal(
+      { signal, timeoutMs: SHUTDOWN_TIMEOUT_MS },
+      "API graceful shutdown timed out — forcing exit",
+    );
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExit.unref?.();
   // Readiness starts failing before the socket closes, so a load balancer
   // stops sending new requests here while the in-flight ones finish.
   markShuttingDown();
@@ -265,13 +275,15 @@ process.on("uncaughtException", (error) => {
 });
 
 process.on("unhandledRejection", (reason, promise) => {
-  logger.error(
+  logger.fatal(
     {
       err: reason,
       promise: typeof promise === "object" ? "Promise" : promise,
     },
-    "Unhandled rejection detected",
+    "Unhandled rejection — API process exiting",
   );
+  // Give logger time to flush before exiting so the supervisor can restart cleanly
+  setTimeout(() => process.exit(1), 500).unref?.();
 });
 
 // Start the application
