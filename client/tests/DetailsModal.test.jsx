@@ -23,23 +23,23 @@ import { renderWithProviders } from "./renderWithProviders.jsx";
  * fills every dialog with blank rows.
  */
 
-describe("rowClickProps: a clickable row that does not eat its own controls", () => {
-  /** A row shaped like the ones the tables build. */
-  function Row({ onOpen }) {
-    return (
-      <tr className={CLICKABLE_ROW_CLASS} {...rowClickProps(onOpen)}>
-        <td>Sara</td>
-        <td>
-          <button type="button" onClick={() => {}}>
-            Delete
-          </button>
-          <input type="checkbox" aria-label="Select" />
-          <a href="/somewhere">Open</a>
-        </td>
-      </tr>
-    );
-  }
+/** A row shaped like the ones the tables build. */
+function Row({ onOpen }) {
+  return (
+    <tr className={CLICKABLE_ROW_CLASS} {...rowClickProps(onOpen)}>
+      <td>Sara</td>
+      <td>
+        <button type="button" onClick={() => {}}>
+          Delete
+        </button>
+        <input type="checkbox" aria-label="Select" />
+        <a href="/somewhere">Open</a>
+      </td>
+    </tr>
+  );
+}
 
+describe("rowClickProps: a clickable row that does not eat its own controls", () => {
   /** @param {import("react").ReactNode} row */
   const renderRow = (row) =>
     renderWithProviders(

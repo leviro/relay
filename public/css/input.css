@@ -1021,6 +1021,15 @@ button {
     transform 0.12s ease-out;
 }
 
+.tabs-box {
+  padding: 0.25rem;
+  gap: 0.25rem;
+}
+
+.tabs-box .tab {
+  padding-inline: 0.9rem;
+}
+
 .btn:not(:disabled):active,
 .tab:not(:disabled):active,
 .platform-account:active {
@@ -1319,15 +1328,15 @@ button {
    in an Arabic form; leaving them RTL puts the caret and the +20 on the wrong
    side while typing. */
 [dir="rtl"]
-:where(
-  input[type="tel"],
-  input[type="url"],
-  input[type="email"],
-  input[type="number"],
-  input[type="datetime-local"],
-  input[type="time"],
-  input[type="date"]
-) {
+  :where(
+    input[type="tel"],
+    input[type="url"],
+    input[type="email"],
+    input[type="number"],
+    input[type="datetime-local"],
+    input[type="time"],
+    input[type="date"]
+  ) {
   direction: ltr;
   text-align: start;
 }
@@ -1337,30 +1346,30 @@ button {
    blanket transform on every icon is the classic RTL mistake, and it produces
    a mirrored magnifying glass and upside-down logos. */
 [dir="rtl"]
-:where(
-  .fa-arrow-right,
-  .fa-arrow-left,
-  .fa-arrow-right-long,
-  .fa-arrow-left-long,
-  .fa-chevron-right,
-  .fa-chevron-left,
-  .fa-angle-right,
-  .fa-angle-left,
-  .fa-angles-right,
-  .fa-angles-left,
-  .fa-caret-right,
-  .fa-caret-left,
-  .fa-paper-plane,
-  .fa-right-from-bracket,
-  .fa-arrow-right-from-bracket,
-  .fa-right-to-bracket,
-  .fa-arrow-right-to-bracket,
-  .fa-share,
-  .fa-reply,
-  .fa-rotate-left,
-  .fa-rotate-right,
-  .fa-clock-rotate-left
-) {
+  :where(
+    .fa-arrow-right,
+    .fa-arrow-left,
+    .fa-arrow-right-long,
+    .fa-arrow-left-long,
+    .fa-chevron-right,
+    .fa-chevron-left,
+    .fa-angle-right,
+    .fa-angle-left,
+    .fa-angles-right,
+    .fa-angles-left,
+    .fa-caret-right,
+    .fa-caret-left,
+    .fa-paper-plane,
+    .fa-right-from-bracket,
+    .fa-arrow-right-from-bracket,
+    .fa-right-to-bracket,
+    .fa-arrow-right-to-bracket,
+    .fa-share,
+    .fa-reply,
+    .fa-rotate-left,
+    .fa-rotate-right,
+    .fa-clock-rotate-left
+  ) {
   transform: scaleX(-1);
 }
 
@@ -1433,15 +1442,6 @@ button {
   .table :where(th, td) {
     padding-inline: 0.65rem;
   }
-}
-
-.tabs-box {
-  padding: 0.25rem;
-  gap: 0.25rem;
-}
-
-.tabs-box .tab {
-  padding-inline: 0.9rem;
 }
 
 /* Dropdown/action menus: rows sat flush against the menu's own rounded edge. */
