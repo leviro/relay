@@ -83,7 +83,8 @@ function trimClosedSessions(sessions) {
   const closed = [];
   for (const [id, sess] of Object.entries(sessions)) {
     const info = sess?.indexInfo;
-    if (!info || typeof info.closed !== "number" || info.closed === -1) continue;
+    if (!info || typeof info.closed !== "number" || info.closed === -1)
+      continue;
     closed.push([id, Math.max(info.used || 0, info.closed || 0)]);
   }
   if (closed.length <= MAX_CLOSED_SESSIONS) return;
@@ -114,7 +115,11 @@ export function pruneSessionValue(value) {
     for (const id of Object.keys(sess._chains)) {
       const chain = sess._chains[id];
       const hasKey = chain?.chainKey?.key != null;
-      if (!hasKey && chain?.messageKeys && typeof chain.messageKeys === "object") {
+      if (
+        !hasKey &&
+        chain?.messageKeys &&
+        typeof chain.messageKeys === "object"
+      ) {
         chain.messageKeys = {};
       }
       const spent = chain?.messageKeys
@@ -128,11 +133,15 @@ export function pruneSessionValue(value) {
 
 const writeData = async (key, data) => {
   try {
-    const prepared = key.startsWith("session-") ? pruneSessionValue(data) : data;
+    const prepared = key.startsWith("session-")
+      ? pruneSessionValue(data)
+      : data;
     await BaileysAuth.findOneAndUpdate(
       { key },
       {
-        value: encryptSessionValue(JSON.stringify(prepared, BufferJSON.replacer)),
+        value: encryptSessionValue(
+          JSON.stringify(prepared, BufferJSON.replacer),
+        ),
         encrypted: true,
       },
       { upsert: true },

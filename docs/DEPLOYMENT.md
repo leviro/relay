@@ -207,7 +207,7 @@ The multi-stage build installs development dependencies only in the build stage,
 builds Tailwind and the Vite SPA, prunes development packages, and copies only
 runtime files into the final image.
 
-Baileys is pinned to `7.0.0-rc14` from npm. A small, guarded post-install script
+Baileys is pinned to `7.0.2` from npm. A small, guarded post-install script
 reapplies this project's plaintext newsletter-media download support and fails
 the install if the upstream target changes unexpectedly.
 
