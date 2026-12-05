@@ -21,16 +21,17 @@ const targetPath = path.join(
 
 const replacements = [
   {
-    before: "import { Readable, Transform } from 'stream';",
-    after: "import { PassThrough, Readable, Transform } from 'stream';",
+    before: "import { pipeline, Readable, Transform } from 'stream';",
+    after:
+      "import { PassThrough, pipeline, Readable, Transform } from 'stream';",
   },
   {
     before: `    if (!downloadUrl) {
-        throw new Boom('No valid media URL or directPath present in message', { statusCode: 400 });
+        throw invalidMediaUrl('No valid media URL or directPath present in message');
     }
     const keys = await getMediaKeys(mediaKey, type);`,
     after: `    if (!downloadUrl) {
-        throw new Boom('No valid media URL or directPath present in message', { statusCode: 400 });
+        throw invalidMediaUrl('No valid media URL or directPath present in message');
     }
     // Newsletter media is uploaded in the clear and therefore has no media key.
     if (!mediaKey) {
@@ -42,8 +43,7 @@ const replacements = [
     before: `    const keys = await getMediaKeys(mediaKey, type);
     return downloadEncryptedContent(downloadUrl, keys, opts);
 };
-/**
- * Decrypts and downloads an AES256-CBC encrypted file given the keys.`,
+/** WhatsApp media ends with the first 10 bytes of HMAC-SHA256(macKey, iv || ciphertext) */`,
     after: `    const keys = await getMediaKeys(mediaKey, type);
     return downloadEncryptedContent(downloadUrl, keys, opts);
 };
@@ -63,14 +63,18 @@ export const downloadPlaintextContent = async (downloadUrl, { startByte, endByte
     if (typeof startByte === 'number' || typeof endByte === 'number') {
         headers.Range = \`bytes=\${startByte || 0}-\${typeof endByte === 'number' ? endByte : ''}\`;
     }
+    const initialHost = new URL(downloadUrl).host;
     const fetched = await getHttpStream(downloadUrl, {
         ...(options || {}),
-        headers
+        headers,
+        isAllowedRedirect: next => next.protocol === 'https:' &&
+            !next.username &&
+            !next.password &&
+            (next.host === initialHost || (!next.port && isWhatsAppMediaHost(next.hostname)))
     });
     return fetched.pipe(new PassThrough(), { end: true });
 };
-/**
- * Decrypts and downloads an AES256-CBC encrypted file given the keys.`,
+/** WhatsApp media ends with the first 10 bytes of HMAC-SHA256(macKey, iv || ciphertext) */`,
   },
   {
     before: `    const headersInit = options?.headers ? options.headers : undefined;

@@ -57,7 +57,7 @@
     "@fortawesome/fontawesome-free": "^7.3.1",
     "@tailwindcss/cli": "^4.3.5",
     "argon2": "^0.45.2",
-    "baileys": "7.0.0-rc14",
+    "baileys": "7.0.2",
     "big-integer": "^1.6.52",
     "bullmq": "^6.0.9",
     "compression": "^1.8.2",
@@ -65,11 +65,11 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "emoji-picker-element": "^1.29.1",
+    "emoji-picker-element": "^1.30.0",
     "emoji-picker-element-data": "^1.8.0",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
-    "express-rate-limit": "^8.6.2",
+    "express-rate-limit": "^8.7.5",
     "express-validator": "^7.3.2",
     "file-type": "^22.0.1",
     "firebase": "^12.17.1",
@@ -78,7 +78,7 @@
     "helmet": "^8.3.0",
     "https-proxy-agent": "^9.1.0",
     "intl-tel-input": "^29.2.2",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.0",
     "jsonwebtoken": "^9.0.3",
     "long": "^5.3.2",
     "mongoose": "^9.9.1",
@@ -129,12 +129,14 @@
     "postcss": {
       "nanoid": "^3.3.17"
     },
-    "@grpc/grpc-js": "1.13.7"
+    "@grpc/grpc-js": "1.13.7",
+    "ws": "^8.23.1",
+    "websocket-driver": "^0.8.3"
   },
   "allowScripts": {
     "@parcel/watcher@2.5.1": true,
     "argon2@0.45.1": true,
-    "baileys@7.0.0-rc14": true,
+    "baileys@7.0.2": true,
     "msgpackr-extract@3.0.4": true,
     "protobufjs@7.6.5": true,
     "unrs-resolver@1.12.2": true
