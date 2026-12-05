@@ -32,19 +32,20 @@ import { I18nProvider } from "../src/lib/i18n.jsx";
  * @param {import("react").ReactElement} ui
  * @param {{route?: string} & import("@testing-library/react").RenderOptions} [options]
  */
+function TestProviders({ route = "/", children }) {
+  return (
+    <I18nProvider>
+      <ToastProvider>
+        <AppDialogProvider>
+          <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+        </AppDialogProvider>
+      </ToastProvider>
+    </I18nProvider>
+  );
+}
+
 export function renderWithProviders(ui, { route = "/", ...options } = {}) {
-  function Providers({ children }) {
-    return (
-      <I18nProvider>
-        <ToastProvider>
-          <AppDialogProvider>
-            <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
-          </AppDialogProvider>
-        </ToastProvider>
-      </I18nProvider>
-    );
-  }
-  return render(ui, { wrapper: Providers, ...options });
+  return render(<TestProviders route={route}>{ui}</TestProviders>, options);
 }
 
 /**

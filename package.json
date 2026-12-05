@@ -134,7 +134,7 @@
     "websocket-driver": "^0.8.3"
   },
   "allowScripts": {
-    "@parcel/watcher@2.5.1": true,
+    "@parcel/watcher@2.6.0": true,
     "argon2@0.45.1": true,
     "baileys@7.0.2": true,
     "msgpackr-extract@3.0.4": true,
