@@ -1,4 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fail, mockPageBoundaries, ok, routeApi } from "./pageHarness.jsx";
 import { renderWithProviders } from "./renderWithProviders.jsx";
@@ -501,16 +507,18 @@ describe("validating numbers against WhatsApp", () => {
   test("progress arriving over the socket is rendered", async () => {
     await renderContacts();
 
-    socket.__emit("wa:contact:validation", {
-      event: "validation_started",
-      data: { total: 25 },
-    });
-    socket.__emit("wa:contact:validation", {
-      event: "validation_progress",
-      data: { current: 7 },
+    act(() => {
+      socket.__emit("wa:contact:validation", {
+        event: "validation_started",
+        data: { total: 25 },
+      });
+      socket.__emit("wa:contact:validation", {
+        event: "validation_progress",
+        data: { current: 7 },
+      });
     });
 
-    expect(await screen.findByText(/7/)).toBeInTheDocument();
+    expect(await screen.findByText(/7\s*\/\s*25/)).toBeInTheDocument();
   });
 
   test("a validated contact updates in place, without a reload", async () => {
@@ -519,10 +527,12 @@ describe("validating numbers against WhatsApp", () => {
     // Omar starts unvalidated.
     expect(within(table).getAllByText(/not validated/i).length).toBe(1);
 
-    socket.__emit("wa:contact:validation", {
-      event: "contact_validated",
-      // 1 = on WhatsApp. The worker sends 1/2/3, never a boolean.
-      data: { id: "c2", validated: 1 },
+    act(() => {
+      socket.__emit("wa:contact:validation", {
+        event: "contact_validated",
+        // 1 = on WhatsApp. The worker sends 1/2/3, never a boolean.
+        data: { id: "c2", validated: 1 },
+      });
     });
 
     // The row changes in place, without the list being refetched: the event

@@ -96,7 +96,6 @@ export default function MediaLightbox({ media, onClose }) {
 
       <div className="pointer-events-none relative flex max-h-full max-w-full items-center justify-center p-6">
         {media.type === "video" ? (
-          // eslint-disable-next-line jsx-a11y/media-has-caption
           <video
             src={media.src}
             controls

@@ -102,6 +102,18 @@ export default defineConfig({
         storageState: STORAGE_STATE,
       },
     },
+    {
+      // Touch-capable mobile Chromium project exercising core dashboard flows
+      // alongside the 320px/360px LTR+RTL overflow sweep in `e2e/layout.spec.js`.
+      name: "mobile-chromium",
+      testMatch: /dashboard\.spec\.js/,
+      dependencies: ["setup"],
+      use: {
+        ...devices["Pixel 5"],
+        ...chromium,
+        storageState: STORAGE_STATE,
+      },
+    },
   ],
 
   webServer: {

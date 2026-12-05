@@ -22,12 +22,12 @@ const typeIcon = {
   audio: "fa-music",
 };
 
-function statusTone(status) {
+function statusBadgeClass(status) {
   return status === "connected"
-    ? "success"
+    ? "badge-success"
     : status === "connecting" || status === "qr"
-      ? "warning"
-      : "error";
+      ? "badge-warning"
+      : "badge-error";
 }
 
 function statusIcon(status) {
@@ -74,7 +74,7 @@ export default function Dashboard() {
 
   const status = session.status || connectionState.status;
   const connected = status === "connected";
-  const tone = statusTone(status);
+  const badgeClass = statusBadgeClass(status);
   const phoneNumber = session.phoneNumber || connectionState.phoneNumber || "";
   const displayName =
     session.name ||
@@ -131,7 +131,7 @@ export default function Dashboard() {
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-semibold">{displayName}</span>
                 <span
-                  className={`badge badge-sm shrink-0 gap-1 badge-${tone}`}
+                  className={`badge badge-sm shrink-0 gap-1 ${badgeClass}`}
                   title={t(statusKey(status))}
                 >
                   <i

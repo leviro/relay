@@ -1313,7 +1313,7 @@ export async function showLogs(req, res) {
     const parsedLimit = Math.min(parseInt(limit, 10) || 100, 500);
 
     // Get list of log files
-    const logFiles = logsService.getLogFiles();
+    const logFiles = await logsService.getLogFiles();
 
     // Get logs from selected file
     const result = await logsService.getLogsFromFile(file, {

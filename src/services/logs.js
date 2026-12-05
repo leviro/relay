@@ -101,16 +101,16 @@ export function getLevelNumber(label) {
 /**
  * Get all log files with metadata
  */
-export function getLogFiles() {
+export async function getLogFiles() {
   try {
     const logsDir = getLogsDir();
-    const files = fs.readdirSync(logsDir);
+    const files = await fs.promises.readdir(logsDir);
+    const logFiles = files.filter((file) => file.endsWith(".log"));
 
-    return files
-      .filter((file) => file.endsWith(".log"))
-      .map((file) => {
+    const entries = await Promise.all(
+      logFiles.map(async (file) => {
         const filePath = path.join(logsDir, file);
-        const stats = fs.statSync(filePath);
+        const stats = await fs.promises.stat(filePath);
         return {
           name: file,
           path: filePath,
@@ -119,8 +119,9 @@ export function getLogFiles() {
           modifiedAt: stats.mtime,
           modifiedAtFormatted: stats.mtime.toLocaleString(),
         };
-      })
-      .sort((a, b) => b.modifiedAt - a.modifiedAt);
+      }),
+    );
+    return entries.sort((a, b) => b.modifiedAt - a.modifiedAt);
   } catch (error) {
     logger.error({ err: error }, "Error getting log files");
     return [];
@@ -149,7 +150,9 @@ export async function getLogsFromFile(
   try {
     const filePath = resolveLogFilePath(filename);
 
-    if (!fs.existsSync(filePath)) {
+    try {
+      await fs.promises.access(filePath);
+    } catch {
       return { logs: [], total: 0, hasMore: false };
     }
 
@@ -177,22 +180,23 @@ export async function getLogsFromFile(
 }
 
 /**
- * Get log file path for download
+ * Get log file path for download.
+ *
+ * Validation runs synchronously so invalid filenames fail immediately; the
+ * existence check uses non-blocking `fs.promises.access`.
  */
 export function getLogFilePath(filename) {
   const filePath = resolveLogFilePath(filename);
-
-  if (!fs.existsSync(filePath)) {
-    return null;
-  }
-
-  return filePath;
+  return fs.promises.access(filePath).then(
+    () => filePath,
+    () => null,
+  );
 }
 
 /**
  * Delete a log file
  */
-export function deleteLogFile(filename) {
+export async function deleteLogFile(filename) {
   try {
     const filePath = resolveLogFilePath(filename);
 
@@ -201,11 +205,12 @@ export function deleteLogFile(filename) {
       throw new Error("Cannot delete .gitkeep");
     }
 
-    if (!fs.existsSync(filePath)) {
-      return false;
+    try {
+      await fs.promises.unlink(filePath);
+    } catch (err) {
+      if (err?.code === "ENOENT") return false;
+      throw err;
     }
-
-    fs.unlinkSync(filePath);
     logger.info(`Deleted log file: ${filename}`);
     return true;
   } catch (error) {
@@ -220,7 +225,11 @@ export function deleteLogFile(filename) {
 export async function getLogCount(filename, level = null) {
   try {
     const filePath = resolveLogFilePath(filename);
-    if (!fs.existsSync(filePath)) return 0;
+    try {
+      await fs.promises.access(filePath);
+    } catch {
+      return 0;
+    }
     const levelNumber = level ? getLevelNumber(level) : null;
     const result = await scanLogFile(filePath, levelNumber);
     return result.total;

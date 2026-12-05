@@ -51,6 +51,7 @@ function writeHint(value) {
 export function PasswordGateProvider({ children }) {
   const { t } = useTranslation();
   const modal = useRef(null);
+  const inputRef = useRef(null);
   const resolver = useRef(null);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -79,7 +80,14 @@ export function PasswordGateProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (open && !modal.current?.open) modal.current?.showModal();
+    if (open && !modal.current?.open) {
+      modal.current?.showModal();
+      // Only auto-focus on fine-pointer (desktop) devices so mobile touch
+      // keyboards do not jump open unexpectedly on dialog mount.
+      if (window.matchMedia?.("(pointer: fine)")?.matches) {
+        inputRef.current?.focus();
+      }
+    }
   }, [open]);
 
   // A resolver left hanging on unmount would leave its caller awaiting for
@@ -193,11 +201,11 @@ export function PasswordGateProvider({ children }) {
                 blank" for the one control standing between an unlocked
                 dashboard and a credential that outlives the session. */}
             <input
+              ref={inputRef}
               type="password"
               aria-label={t("password.title")}
               className="input mt-4 w-full"
               value={password}
-              autoFocus
               autoComplete="current-password"
               placeholder={t("password.placeholder")}
               onChange={(event) => setPassword(event.target.value)}

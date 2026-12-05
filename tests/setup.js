@@ -7,6 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { jest } from "@jest/globals";
 
+// Pin timezone for deterministic date formatting/scheduling assertions.
+process.env.TZ = "UTC";
+
 // Set test environment variables
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "test-jwt-secret-for-testing-purposes-32chars";

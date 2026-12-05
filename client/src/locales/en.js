@@ -131,6 +131,7 @@ export default {
     syncingDirectory: "Syncing directory…",
     loadingPage: "Loading page",
     toggleDrawer: "Toggle navigation drawer",
+    skipToContent: "Skip to main content",
   },
 
   theme: {

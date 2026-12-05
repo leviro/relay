@@ -267,7 +267,6 @@ export async function importContactsFromFile(filePath) {
       // `ordered: false` lets a single bad row fail without aborting the rest.
       const inserted = await Contact.insertMany(toInsert, {
         ordered: false,
-        rawResult: false,
       }).catch((error) => {
         for (const writeError of error?.writeErrors || []) {
           result.errors.push({
