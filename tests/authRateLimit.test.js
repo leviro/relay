@@ -1,13 +1,31 @@
 import express from "express";
 import requestHttp from "supertest";
+import { redisConnection } from "../src/config/redis.js";
 import {
+  apiRateLimiter,
   loginAccountRateLimiter,
   loginAccountRateLimitKey,
   loginIpRateLimiter,
   loginIpRateLimitKey,
   loginRateLimiter,
   loginRateLimitKey,
+  strictRateLimiter,
 } from "../src/middleware/auth.js";
+
+afterAll(async () => {
+  for (const limiter of [
+    loginIpRateLimiter,
+    loginAccountRateLimiter,
+    loginRateLimiter,
+    apiRateLimiter,
+    strictRateLimiter,
+  ]) {
+    limiter?.store?.shutdown?.();
+  }
+  if (redisConnection.status !== "end") {
+    await redisConnection.quit().catch(() => {});
+  }
+});
 
 function request(ip, username) {
   return { ip, body: { username }, socket: {} };

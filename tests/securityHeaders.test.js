@@ -35,7 +35,7 @@ describe("security headers, caching, upload serving, and query sanitization", ()
     sv: 0,
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     for (const limiter of [
       loginIpRateLimiter,
       loginAccountRateLimiter,
@@ -44,6 +44,24 @@ describe("security headers, caching, upload serving, and query sanitization", ()
       strictRateLimiter,
     ]) {
       limiter?.store?.shutdown?.();
+    }
+    const queues = await Promise.all([
+      import("../src/queues/messageQueue.js"),
+      import("../src/queues/commandQueue.js"),
+      import("../src/queues/telegramQueue.js"),
+      import("../src/queues/backupQueue.js"),
+      import("../src/queues/webhookQueue.js"),
+    ]);
+    await Promise.all([
+      queues[0].closeMessageQueue().catch(() => {}),
+      queues[1].closeCommandQueue().catch(() => {}),
+      queues[2].closeTelegramQueue().catch(() => {}),
+      queues[3].closeBackupQueue().catch(() => {}),
+      queues[4].closeWebhookQueue().catch(() => {}),
+    ]);
+    const { redisConnection } = await import("../src/config/redis.js");
+    if (redisConnection.status !== "end") {
+      await redisConnection.quit().catch(() => {});
     }
   });
 
