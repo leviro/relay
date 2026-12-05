@@ -21,6 +21,12 @@ updates:
       dev-tooling:
         dependency-type: development
         update-types: [minor, patch]
+      # Keep React and React DOM moving together so peer ranges never split.
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+        update-types: [minor, patch]
       # And one for routine runtime patches.
       runtime-patches:
         dependency-type: production
