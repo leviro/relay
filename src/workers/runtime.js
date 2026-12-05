@@ -25,6 +25,7 @@ import {
 } from "../services/telegramMessages.js";
 import { emitWebhookEvent } from "../services/webhooks.js";
 import { processBackupJob } from "./backupProcessor.js";
+import { commandHandlers } from "./commandHandlers.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
 import { processWebhookJob } from "./webhookProcessor.js";
@@ -140,7 +141,7 @@ export async function startWorkerRuntime() {
   });
   await initTelegramUserClient();
 
-  const processCommand = createCommandProcessor(publisher);
+  const processCommand = createCommandProcessor(publisher, commandHandlers);
 
   commandWorker = new Worker(
     COMMAND_QUEUE_NAME,

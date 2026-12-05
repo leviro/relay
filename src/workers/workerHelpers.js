@@ -14,9 +14,8 @@ import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { runWithRequestContext } from "../lib/requestContext.js";
+import { retryDelayFor } from "../lib/telegramErrors.js";
 import { isUnrecoverableError } from "../services/deliveryLease.js";
-import { commandHandlers } from "./commandHandlers.js";
-import { retryDelayFor } from "./telegramHelpers.js";
 
 const logger = createLogger("worker-runtime");
 
@@ -125,7 +124,7 @@ export function withJobContext(processor) {
  *
  * @param {import("ioredis").Redis} publisher
  */
-export function createCommandProcessor(publisher) {
+export function createCommandProcessor(publisher, commandHandlers) {
   const acceptedCommandNonces = new Map();
 
   return async function processCommand(job) {

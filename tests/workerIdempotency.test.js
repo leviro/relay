@@ -1,23 +1,14 @@
 import { jest } from "@jest/globals";
 import { UnrecoverableError } from "bullmq";
-import { TelegramApiError } from "../src/services/telegramApi.js";
 import {
   classifyTelegramError,
   retryDelayFor,
-} from "../src/workers/telegramHelpers.js";
+} from "../src/lib/telegramErrors.js";
+import { TelegramApiError } from "../src/services/telegramApi.js";
 import {
   telegramBackoffStrategy,
   willJobRetry,
 } from "../src/workers/workerHelpers.js";
-
-afterAll(async () => {
-  const { closeBackupQueue } = await import("../src/queues/backupQueue.js");
-  await closeBackupQueue().catch(() => {});
-  const { redisConnection } = await import("../src/config/redis.js");
-  if (redisConnection.status !== "end") {
-    await redisConnection.quit().catch(() => {});
-  }
-});
 
 describe("workerHelpers backoff and retry classification", () => {
   test("telegramBackoffStrategy honors Telegram retry_after with a safety pad", () => {
@@ -270,6 +261,10 @@ describe("deliveryLease atomic claim and crash-after-delivery semantics", () => 
 
 describe("permanent failures throw UnrecoverableError", () => {
   test("backupProcessor throws UnrecoverableError when destinationId is missing", async () => {
+    jest.resetModules();
+    jest.unstable_mockModule("../src/services/backups.js", () => ({
+      runBackup: jest.fn(),
+    }));
     const { processBackupJob } = await import(
       "../src/workers/backupProcessor.js"
     );
