@@ -60,6 +60,11 @@ const MessageQueueSchema = new Schema(
     statusDeleted: { type: Boolean, default: false },
     statusDeletedAt: { type: Date },
     processedAt: { type: Date },
+    // Atomic delivery lease fields prevent concurrent-worker races and
+    // crash-after-delivery replays (see src/services/deliveryLease.js).
+    claimAttemptId: { type: String },
+    claimLeaseUntil: { type: Date },
+    deliveredAt: { type: Date },
   },
   { timestamps: true },
 );

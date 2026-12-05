@@ -41,9 +41,17 @@ class MockQueue {
   close = jest.fn().mockResolvedValue(undefined);
 }
 
+class MockUnrecoverableError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "UnrecoverableError";
+  }
+}
+
 jest.unstable_mockModule("bullmq", () => ({
   Worker: MockWorker,
   Queue: MockQueue,
+  UnrecoverableError: MockUnrecoverableError,
 }));
 jest.unstable_mockModule("../src/config/redis.js", () => ({
   bullMqConnectionOptions: () => ({
@@ -85,6 +93,7 @@ jest.unstable_mockModule("../src/services/telegramMessages.js", () => ({
 }));
 jest.unstable_mockModule("../src/workers/telegramProcessor.js", () => ({
   processTelegramJob: jest.fn().mockResolvedValue({ messageId: 1 }),
+  retryDelayFor: jest.fn(() => null),
 }));
 jest.unstable_mockModule("../src/queues/backupQueue.js", () => ({
   BACKUP_QUEUE_NAME: "backups",

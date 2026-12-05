@@ -8,7 +8,6 @@ import {
 } from "../events/channels.js";
 import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
 import { WEBHOOK_EVENTS, WEBHOOK_QUEUE_NAME } from "../events/webhookEvents.js";
-import { verifySignedCommand } from "../lib/commandAuth.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
@@ -26,30 +25,19 @@ import {
 } from "../services/telegramMessages.js";
 import { emitWebhookEvent } from "../services/webhooks.js";
 import { processBackupJob } from "./backupProcessor.js";
-import { commandHandlers } from "./commandHandlers.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
 import { processWebhookJob } from "./webhookProcessor.js";
+import {
+  attachWorkerListeners,
+  createCommandProcessor,
+  telegramBackoffStrategy,
+  WORKER_LOCK_OPTIONS,
+  willJobRetry,
+  withJobContext,
+} from "./workerHelpers.js";
 
 const logger = createLogger("worker-runtime");
-const DURABLE_COMMAND_MAX_AGE_MS = 30 * 60 * 1000;
-const VALIDATION_COMMAND_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-
-/**
- * A BullMQ worker's `error` event carries connection-level problems — Redis
- * dropped, auth rejected, a Lua script failing — as opposed to `failed`, which
- * is one job throwing. A worker with no `error` listener emits an unhandled
- * `error` event, which on an EventEmitter is a process-level throw: the worker
- * dies and the queue silently stops draining.
- *
- * @param {import("bullmq").Worker} worker
- * @param {string} queue
- */
-function attachErrorLogger(worker, queue) {
-  worker.on("error", (err) => {
-    logger.error({ err, queue }, "Worker connection error");
-  });
-}
 
 /**
  * Not every job on the `messages` queue is backed by a MessageQueue row.
@@ -91,7 +79,6 @@ function track(backgroundTasks, task) {
 
 export async function startWorkerRuntime() {
   const backgroundTasks = new Set();
-  const acceptedCommandNonces = new Map();
   let commandWorker = null;
   let validationWorker = null;
   let messageWorker = null;
@@ -141,84 +128,43 @@ export async function startWorkerRuntime() {
   const { setTelegramUserBroadcaster, initTelegramUserClient } = await import(
     "../services/telegramUserClient.js"
   );
-  setTelegramUserBroadcaster((data) =>
-    publisher.publish(CHANNELS.TELEGRAM_USER_SESSION, JSON.stringify(data)),
-  );
+  setTelegramUserBroadcaster((data) => {
+    publisher
+      .publish(CHANNELS.TELEGRAM_USER_SESSION, JSON.stringify(data))
+      .catch((error) => {
+        logger.error(
+          { err: error, channel: CHANNELS.TELEGRAM_USER_SESSION },
+          "Telegram user session publish failed",
+        );
+      });
+  });
   await initTelegramUserClient();
 
-  /**
-   * Verify a durable command, then hand it to its handler.
-   *
-   * What stays here is what is true of *every* command — the signature, the
-   * staleness window, the replay check — and nothing about what any of them
-   * does. That was a 175-line switch at a cyclomatic complexity of 53; the
-   * bodies live in `workers/commandHandlers.js` now, next to their own
-   * argument checking.
-   */
-  const processCommand = async (job) => {
-    const { command, payload } = job.data || {};
-    const commandMaxAge =
-      command === COMMANDS.VALIDATE_CONTACTS
-        ? VALIDATION_COMMAND_MAX_AGE_MS
-        : DURABLE_COMMAND_MAX_AGE_MS;
-    const verified = verifySignedCommand(
-      payload,
-      command,
-      Date.now(),
-      commandMaxAge,
-    );
-    if (!verified || !commandHandlers[command]) {
-      logger.warn(
-        { command, jobId: job.id },
-        "Rejected invalid or stale worker command",
-      );
-      return { rejected: true };
-    }
+  const processCommand = createCommandProcessor(publisher);
 
-    const now = Date.now();
-    for (const [nonce, entry] of acceptedCommandNonces) {
-      if (entry.expiresAt <= now) acceptedCommandNonces.delete(nonce);
-    }
-    const accepted = acceptedCommandNonces.get(verified.nonce);
-    if (accepted && accepted.jobId !== job.id) {
-      logger.warn(
-        { command, jobId: job.id },
-        "Rejected replayed worker command",
-      );
-      return { rejected: true };
-    }
-    acceptedCommandNonces.set(verified.nonce, {
-      jobId: job.id,
-      expiresAt: verified.timestamp + commandMaxAge,
-    });
-
-    logger.info({ command, jobId: job.id }, "Processing durable command");
-    const result = await commandHandlers[command]({
-      data: verified.data,
-      job,
-      publisher,
-      log: (message) => logger.info({ command }, message),
-    });
-    // A handler with nothing to report still answers something the API can
-    // recognize as "it ran".
-    return result ?? { command, completedAt: new Date().toISOString() };
-  };
-
-  commandWorker = new Worker(COMMAND_QUEUE_NAME, processCommand, {
-    ...bullMqConnectionOptions(),
-    autorun: false,
-    concurrency: 1,
-  });
-  validationWorker = new Worker(CONTACT_VALIDATION_QUEUE_NAME, processCommand, {
-    ...bullMqConnectionOptions(),
-    autorun: false,
-    concurrency: 1,
-  });
+  commandWorker = new Worker(
+    COMMAND_QUEUE_NAME,
+    withJobContext(processCommand),
+    {
+      ...bullMqConnectionOptions(),
+      ...WORKER_LOCK_OPTIONS.standard,
+      autorun: false,
+      concurrency: 1,
+    },
+  );
+  validationWorker = new Worker(
+    CONTACT_VALIDATION_QUEUE_NAME,
+    withJobContext(processCommand),
+    {
+      ...bullMqConnectionOptions(),
+      ...WORKER_LOCK_OPTIONS.longRunning,
+      autorun: false,
+      concurrency: 1,
+    },
+  );
 
   const onCommandFailed = (job, error) => {
-    const attempts = job?.attemptsMade || 1;
-    const maxAttempts = job?.opts?.attempts || 1;
-    const willRetry = attempts < maxAttempts;
+    const willRetry = willJobRetry(job, error);
     logger.error(
       { err: error, jobId: job?.id, command: job?.name, willRetry },
       "Durable worker command failed",
@@ -239,14 +185,14 @@ export async function startWorkerRuntime() {
   };
   commandWorker.on("failed", onCommandFailed);
   validationWorker.on("failed", onCommandFailed);
-  attachErrorLogger(commandWorker, "commands");
-  attachErrorLogger(validationWorker, "contact-validation");
+  attachWorkerListeners(commandWorker, "commands");
+  attachWorkerListeners(validationWorker, "contact-validation");
   track(backgroundTasks, commandWorker.run());
   track(backgroundTasks, validationWorker.run());
 
   messageWorker = new Worker(
     "messages",
-    async (job) => {
+    withJobContext(async (job) => {
       const { getSocket, isReadyForMessages } = await import(
         "../services/whatsapp.js"
       );
@@ -273,9 +219,10 @@ export async function startWorkerRuntime() {
       }
       lastMessageStartedAt = Date.now();
       return processMessageJob(job, getSocket(), publisher);
-    },
+    }),
     {
       ...bullMqConnectionOptions(),
+      ...WORKER_LOCK_OPTIONS.standard,
       autorun: false,
       concurrency: 1,
       limiter: {
@@ -289,6 +236,13 @@ export async function startWorkerRuntime() {
     track(
       backgroundTasks,
       (async () => {
+        if (result?.skipped) {
+          logger.info(
+            { jobId: job.id, name: job.name, status: result.status },
+            "Skipped already-terminal job",
+          );
+          return;
+        }
         if (mirrorsToMessageQueue(job.name)) {
           try {
             await markBullJobCompleted(job.id, result);
@@ -341,8 +295,7 @@ export async function startWorkerRuntime() {
       backgroundTasks,
       (async () => {
         const attempts = job?.attemptsMade || 1;
-        const maxAttempts = job?.opts?.attempts || 1;
-        const willRetry = attempts < maxAttempts;
+        const willRetry = willJobRetry(job, error);
         if (job && mirrorsToMessageQueue(job.name)) {
           await markBullJobFailed(job.id, error, attempts, willRetry);
         }
@@ -390,7 +343,7 @@ export async function startWorkerRuntime() {
       }),
     );
   });
-  attachErrorLogger(messageWorker, "messages");
+  attachWorkerListeners(messageWorker, "messages");
   track(backgroundTasks, messageWorker.run());
 
   // Telegram runs on its own worker and its own queue. The message worker is
@@ -398,11 +351,13 @@ export async function startWorkerRuntime() {
   // down; Telegram has neither constraint and must not wait behind it.
   telegramWorker = new Worker(
     TELEGRAM_QUEUE_NAME,
-    (job) => processTelegramJob(job, publisher),
+    withJobContext((job) => processTelegramJob(job, publisher)),
     {
       ...bullMqConnectionOptions(),
+      ...WORKER_LOCK_OPTIONS.standard,
       autorun: false,
       concurrency: config.telegramQueue.concurrency,
+      settings: { backoffStrategy: telegramBackoffStrategy },
       limiter: {
         max: config.telegramQueue.rateLimitMax,
         duration: config.telegramQueue.rateLimitDurationMs,
@@ -414,6 +369,13 @@ export async function startWorkerRuntime() {
     track(
       backgroundTasks,
       (async () => {
+        if (result?.skipped) {
+          logger.info(
+            { jobId: job.id, name: job.name, status: result.status },
+            "Skipped already-terminal Telegram job",
+          );
+          return;
+        }
         // Campaign jobs have no TelegramMessage doc backing them — they wrote
         // their own status to the Campaign doc inside the processor already.
         if (job.name !== "campaign-batch") {
@@ -435,8 +397,7 @@ export async function startWorkerRuntime() {
       backgroundTasks,
       (async () => {
         const attempts = job?.attemptsMade || 1;
-        const maxAttempts = job?.opts?.attempts || 1;
-        const willRetry = attempts < maxAttempts;
+        const willRetry = willJobRetry(job, error);
         if (job && job.name !== "campaign-batch") {
           await markTelegramJobFailed(
             job?.data?.mongoJobId || job?.id,
@@ -468,7 +429,7 @@ export async function startWorkerRuntime() {
       }),
     );
   });
-  attachErrorLogger(telegramWorker, "telegram");
+  attachWorkerListeners(telegramWorker, "telegram");
   track(backgroundTasks, telegramWorker.run());
 
   // Backups get their own worker for the same reason Telegram does: the
@@ -476,9 +437,10 @@ export async function startWorkerRuntime() {
   // Baileys socket is down, and a nightly archive must do neither.
   backupWorker = new Worker(
     BACKUP_QUEUE_NAME,
-    (job) => processBackupJob(job, publisher),
+    withJobContext((job) => processBackupJob(job, publisher)),
     {
       ...bullMqConnectionOptions(),
+      ...WORKER_LOCK_OPTIONS.longRunning,
       autorun: false,
       concurrency: config.backups.concurrency,
     },
@@ -489,7 +451,7 @@ export async function startWorkerRuntime() {
       "Backup job failed",
     );
   });
-  attachErrorLogger(backupWorker, "backups");
+  attachWorkerListeners(backupWorker, "backups");
   track(backgroundTasks, backupWorker.run());
 
   // Webhooks get their own worker too. A delivery is a request to a stranger's
@@ -497,14 +459,18 @@ export async function startWorkerRuntime() {
   // worker would mean one slow receiver throttling WhatsApp sends. Concurrency
   // is higher than the send queues' 1 because there is nothing to rate-limit —
   // the receivers are unrelated to each other.
-  webhookWorker = new Worker(WEBHOOK_QUEUE_NAME, processWebhookJob, {
-    ...bullMqConnectionOptions(),
-    autorun: false,
-    concurrency: 5,
-  });
+  webhookWorker = new Worker(
+    WEBHOOK_QUEUE_NAME,
+    withJobContext(processWebhookJob),
+    {
+      ...bullMqConnectionOptions(),
+      ...WORKER_LOCK_OPTIONS.standard,
+      autorun: false,
+      concurrency: 5,
+    },
+  );
   webhookWorker.on("failed", (job, error) => {
-    const attempts = job?.attemptsMade || 1;
-    const willRetry = attempts < (job?.opts?.attempts || 1);
+    const willRetry = willJobRetry(job, error);
     logger.warn(
       {
         err: error,
@@ -515,7 +481,7 @@ export async function startWorkerRuntime() {
       "Webhook delivery failed",
     );
   });
-  attachErrorLogger(webhookWorker, "webhooks");
+  attachWorkerListeners(webhookWorker, "webhooks");
   track(backgroundTasks, webhookWorker.run());
 
   // Job schedulers live in Redis. A Redis that was flushed or replaced loses

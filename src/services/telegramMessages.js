@@ -29,6 +29,7 @@ import { EDITABLE_QUEUED } from "../lib/revisionWindows.js";
 import { checkTelegramInteractive } from "../lib/telegramInteractive.js";
 import { TelegramMessage } from "../models/TelegramMessage.js";
 import { addTelegramJob, removeTelegramJob } from "../queues/telegramQueue.js";
+import { CLEAR_LEASE, failedJobTransition } from "./deliveryLease.js";
 import { labelForChat } from "./telegramDirectory.js";
 
 const logger = createLogger("telegram-messages");
@@ -463,7 +464,7 @@ export async function markTelegramJobActive(jobId, attempts) {
  */
 export async function markTelegramJobCompleted(jobId, result = {}) {
   const record = await TelegramMessage.findOneAndUpdate(
-    { jobId: String(jobId) },
+    { jobId: String(jobId), status: { $ne: TelegramJobStatus.CANCELLED } },
     {
       $set: {
         status: TelegramJobStatus.COMPLETED,
@@ -471,6 +472,7 @@ export async function markTelegramJobCompleted(jobId, result = {}) {
         processedAt: new Date(),
         ...(result?.messageId ? { telegramMessageId: result.messageId } : {}),
       },
+      $unset: CLEAR_LEASE,
     },
     { returnDocument: "after", lean: true },
   );
@@ -491,13 +493,11 @@ export async function markTelegramJobFailed(jobId, error, attempts, willRetry) {
     attempts: Math.max(1, Number(attempts) || 1),
     lastError: error?.message || String(error || "Telegram send failed"),
   };
-  const record = await TelegramMessage.findOneAndUpdate(
-    { jobId: String(jobId) },
-    willRetry
-      ? { $set: update, $unset: { processedAt: "" } }
-      : { $set: { ...update, processedAt: new Date() } },
-    { returnDocument: "after", lean: true },
-  );
+  const { filter, mutation } = failedJobTransition(jobId, update, willRetry);
+  const record = await TelegramMessage.findOneAndUpdate(filter, mutation, {
+    returnDocument: "after",
+    lean: true,
+  });
   // Media is only released once no further attempt will use it.
   if (!willRetry && record?.mediaPath) cleanupFiles([record.mediaPath]);
   return record;

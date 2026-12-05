@@ -131,6 +131,18 @@ describe("send identity routing", () => {
     jest.unstable_mockModule("../src/services/telegramMessages.js", () => ({
       markTelegramJobActive: jest.fn(),
     }));
+    jest.unstable_mockModule("../src/services/deliveryLease.js", () => ({
+      claimTelegramJob: jest
+        .fn()
+        .mockResolvedValue({ action: "send", record: null }),
+      commitTelegramDelivery: jest.fn().mockResolvedValue(undefined),
+      releaseTelegramClaim: jest.fn().mockResolvedValue(undefined),
+      claimCampaignRecipient: jest
+        .fn()
+        .mockResolvedValue({ action: "send", record: null }),
+      releaseCampaignRecipientClaim: jest.fn().mockResolvedValue(undefined),
+      isUnrecoverableError: (err) => err?.name === "UnrecoverableError",
+    }));
     jest.unstable_mockModule("../src/services/campaign.js", () => ({
       updateRecipientStatus: jest.fn(),
     }));

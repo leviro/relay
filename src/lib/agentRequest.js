@@ -28,6 +28,7 @@
 
 import http from "node:http";
 import https from "node:https";
+import { getCorrelationId } from "./requestContext.js";
 
 /** Redirect statuses. 303 and POST→GET rewriting do not arise here: only
  *  GET/HEAD are followed at all. */
@@ -127,6 +128,15 @@ export async function requestThroughAgent(url, options = {}) {
     lookup,
   } = options;
 
+  const correlationId = getCorrelationId();
+  const hasRequestId = Object.keys(headers).some(
+    (key) => key.toLowerCase() === "x-request-id",
+  );
+  const outboundHeaders =
+    correlationId && !hasRequestId
+      ? { ...headers, "X-Request-Id": correlationId }
+      : headers;
+
   const deadline = Date.now() + timeoutMs;
   let target = url;
 
@@ -136,7 +146,7 @@ export async function requestThroughAgent(url, options = {}) {
 
     const response = await singleRequest(target, {
       method,
-      headers,
+      headers: outboundHeaders,
       body,
       agent,
       timeoutMs: remaining,

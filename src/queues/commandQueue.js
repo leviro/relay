@@ -8,6 +8,7 @@ import {
 } from "../events/channels.js";
 import { createSignedCommand } from "../lib/commandAuth.js";
 import { createLogger } from "../lib/logger.js";
+import { getCorrelationId } from "../lib/requestContext.js";
 
 const logger = createLogger("command-queue");
 
@@ -72,9 +73,14 @@ async function eventsFor(queue) {
  * with Redis access still cannot forge application commands directly.
  */
 export async function addWorkerCommand(command, data = null) {
+  const requestId = getCorrelationId();
   return queueFor(command).add(
     command,
-    { command, payload: createSignedCommand(command, Date.now(), data) },
+    {
+      command,
+      payload: createSignedCommand(command, Date.now(), data),
+      ...(requestId ? { requestId } : {}),
+    },
     { jobId: `command-${uuidv4()}` },
   );
 }

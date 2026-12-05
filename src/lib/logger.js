@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import pino from "pino";
 import { config } from "./config.js";
+import { getRequestContext } from "./requestContext.js";
 
 // `config.logsDir` rather than a second path computed from `import.meta.url`:
 // `DATA_ROOT` moves everything this app writes onto one volume, and a logs
@@ -50,10 +51,16 @@ function hashForLog(str) {
   return crypto.createHash("sha256").update(str).digest("hex").substring(0, 12);
 }
 
+const SENSITIVE_KEY_PATTERN =
+  /password|secret|token|key|auth|credential|cookie/i;
+
 /**
- * Redact sensitive data from strings
+ * Redact sensitive data from strings, arrays, and objects (safe on cycles).
+ *
+ * @param {unknown} obj
+ * @param {WeakSet<object>} [seen]
  */
-function redactSensitiveData(obj) {
+export function redactSensitiveData(obj, seen = new WeakSet()) {
   if (typeof obj === "string") {
     let redacted = obj;
 
@@ -95,20 +102,28 @@ function redactSensitiveData(obj) {
     return redacted;
   }
 
-  if (Array.isArray(obj)) {
-    return obj.map(redactSensitiveData);
-  }
-
   if (obj && typeof obj === "object") {
+    if (obj instanceof Date || obj instanceof RegExp) {
+      return obj;
+    }
+    if (seen.has(obj)) {
+      return "[Circular]";
+    }
+    seen.add(obj);
+
+    if (Array.isArray(obj)) {
+      return obj.map((item) => redactSensitiveData(item, seen));
+    }
+
     const redacted = {};
     for (const [key, value] of Object.entries(obj)) {
       // Redact known sensitive keys
-      if (/password|secret|token|key|auth|credential/i.test(key)) {
+      if (SENSITIVE_KEY_PATTERN.test(key)) {
         redacted[key] = value
           ? `[REDACTED:${hashForLog(String(value))}]`
           : value;
       } else {
-        redacted[key] = redactSensitiveData(value);
+        redacted[key] = redactSensitiveData(value, seen);
       }
     }
     return redacted;
@@ -283,6 +298,9 @@ export const logger = pino(
     base: {
       pid: false,
       env: config.nodeEnv,
+    },
+    mixin() {
+      return getRequestContext() ?? {};
     },
     timestamp: () => `,"time":"${new Date().toISOString()}"`,
     // Redact sensitive data from all log messages

@@ -66,6 +66,11 @@ const TelegramMessageSchema = new Schema(
     maxAttempts: { type: Number, default: 5 },
     lastError: { type: String },
     processedAt: { type: Date },
+    // Atomic delivery lease fields prevent concurrent-worker races and
+    // crash-after-delivery replays (see src/services/deliveryLease.js).
+    claimAttemptId: { type: String },
+    claimLeaseUntil: { type: Date },
+    deliveredAt: { type: Date },
 
     // Telegram's id for the delivered message, for later edits or deletes.
     telegramMessageId: { type: Number },

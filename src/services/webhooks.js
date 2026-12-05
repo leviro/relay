@@ -14,7 +14,7 @@
  */
 
 import crypto from "node:crypto";
-import { v4 as uuidv4 } from "uuid";
+import { UnrecoverableError } from "bullmq";
 import { WEBHOOK_HEADERS } from "../events/webhookEvents.js";
 import { pinnedLookup, requestThroughAgent } from "../lib/agentRequest.js";
 import { createLogger } from "../lib/logger.js";
@@ -113,7 +113,7 @@ export async function emitWebhookEvent(event, payload) {
         addWebhookDelivery({
           webhookId: String(subscriber._id),
           event,
-          deliveryId: uuidv4(),
+          deliveryId: crypto.randomUUID(),
           payload,
           occurredAt,
         }),
@@ -188,22 +188,31 @@ export async function deliverWebhook(delivery, context = {}) {
     });
 
     // A 4xx or 5xx is an answer, not a transport failure, so the status has to
-    // be checked explicitly or every delivery "succeeds".
+    // be checked explicitly or every delivery "succeeds". Permanent 4xx client
+    // errors (everything except 408 timeout and 429 rate-limit) will not heal
+    // on retry and abort immediately via UnrecoverableError.
     if (response.statusCode < 200 || response.statusCode >= 300) {
       const detail = describeBody(response.body);
-      throw new Error(
-        `Endpoint returned ${response.statusCode}${detail ? `: ${detail}` : ""}`,
-      );
+      const message = `Endpoint returned ${response.statusCode}${detail ? `: ${detail}` : ""}`;
+      const isPermanent =
+        response.statusCode >= 400 &&
+        response.statusCode < 500 &&
+        response.statusCode !== 408 &&
+        response.statusCode !== 429;
+      throw isPermanent ? new UnrecoverableError(message) : new Error(message);
     }
 
     await recordSuccess(webhook._id, response.statusCode);
     return { status: response.statusCode };
   } catch (error) {
     const message = error.message;
-    // Only the final attempt counts against the circuit breaker; otherwise one
-    // flaky delivery burns six of the twenty failures allowed.
-    if (context.lastAttempt) await recordFailure(webhook._id, message);
-    throw new Error(message);
+    const isPermanent = error instanceof UnrecoverableError;
+    // Only the final attempt (or an unrecoverable permanent 4xx) counts
+    // against the circuit breaker; manual test deliveries never trip it.
+    if (context.lastAttempt || (isPermanent && !context.isTest)) {
+      await recordFailure(webhook._id, message);
+    }
+    throw isPermanent ? error : new Error(message);
   }
 }
 
@@ -287,10 +296,10 @@ export async function sendTestDelivery(webhookId) {
     {
       webhookId: String(webhookId),
       event: webhook.events[0] || "session.connected",
-      deliveryId: uuidv4(),
+      deliveryId: crypto.randomUUID(),
       occurredAt: new Date().toISOString(),
       payload: { test: true },
     },
-    { lastAttempt: false },
+    { lastAttempt: false, isTest: true },
   );
 }

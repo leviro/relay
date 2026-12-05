@@ -14,6 +14,7 @@ import { Queue } from "bullmq";
 import { redisConnection } from "../config/redis.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
+import { getCorrelationId } from "../lib/requestContext.js";
 
 const logger = createLogger("telegram-queue");
 
@@ -33,7 +34,7 @@ export const telegramQueue = new Queue(TELEGRAM_QUEUE_NAME, {
   connection: redisConnection,
   defaultJobOptions: {
     attempts: config.queue.maxRetries,
-    backoff: { type: "exponential", delay: config.queue.retryDelayMs },
+    backoff: { type: "telegram", delay: config.queue.retryDelayMs },
     removeOnComplete: { count: 500, age: 60 * 60 * 24 * 7 },
     removeOnFail: { count: 200, age: 60 * 60 * 24 * 30 },
   },
@@ -67,6 +68,7 @@ export async function addTelegramJob(record) {
       ? JobNames.SEND_TEXT
       : JobNames.SEND_MEDIA;
 
+  const requestId = getCorrelationId();
   return telegramQueue.add(
     name,
     {
@@ -79,6 +81,7 @@ export async function addTelegramJob(record) {
       mediaPath: record.mediaPath || null,
       interactive: record.interactive || null,
       source: record.source || "dashboard",
+      ...(requestId ? { requestId } : {}),
     },
     {
       delay,
@@ -141,6 +144,7 @@ export async function addTelegramCampaignBatch(
   if (!Array.isArray(delays) || delays.length !== recipients.length) {
     throw new Error("Campaign recipients and delays must have equal lengths");
   }
+  const requestId = getCorrelationId();
   const jobs = recipients.map((r, i) => ({
     name: JobNames.CAMPAIGN_BATCH,
     data: {
@@ -151,12 +155,13 @@ export async function addTelegramCampaignBatch(
       identity,
       ...messageData,
       ...(r.messageData || {}),
+      ...(requestId ? { requestId } : {}),
     },
     opts: {
       delay: Math.max(0, Number(delays[i]) || 0),
       jobId: `tg-campaign-${campaignId}-${r.index}`,
       attempts: 3,
-      backoff: { type: "fixed", delay: 60_000 },
+      backoff: { type: "telegram", delay: 60_000 },
     },
   }));
 

@@ -12,6 +12,19 @@ jest.unstable_mockModule("../src/services/queue.js", () => ({
   markBullJobActive,
 }));
 
+jest.unstable_mockModule("../src/services/deliveryLease.js", () => ({
+  claimMessageJob: jest
+    .fn()
+    .mockResolvedValue({ action: "send", record: null }),
+  commitMessageDelivery: jest.fn().mockResolvedValue(undefined),
+  releaseMessageClaim: jest.fn().mockResolvedValue(undefined),
+  claimCampaignRecipient: jest
+    .fn()
+    .mockResolvedValue({ action: "send", record: null }),
+  releaseCampaignRecipientClaim: jest.fn().mockResolvedValue(undefined),
+  isUnrecoverableError: (err) => err?.name === "UnrecoverableError",
+}));
+
 jest.unstable_mockModule("../src/services/whatsapp.js", () => ({
   isConnected: () => true,
   sendTextMessage,
