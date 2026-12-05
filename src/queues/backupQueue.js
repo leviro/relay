@@ -17,6 +17,7 @@
 import { Queue } from "bullmq";
 import { redisConnection } from "../config/redis.js";
 import { createLogger } from "../lib/logger.js";
+import { getCorrelationId } from "../lib/requestContext.js";
 
 const logger = createLogger("backup-queue");
 
@@ -113,9 +114,14 @@ export async function removeBackupSchedule(destinationId) {
  * @returns {Promise<import("bullmq").Job>}
  */
 export async function enqueueBackupNow(destinationId) {
+  const requestId = getCorrelationId();
   return backupQueue.add(
     JobNames.RUN_BACKUP,
-    { destinationId: String(destinationId), trigger: "manual" },
+    {
+      destinationId: String(destinationId),
+      trigger: "manual",
+      ...(requestId ? { requestId } : {}),
+    },
     { jobId: `backup-manual-${destinationId}-${Date.now()}` },
   );
 }

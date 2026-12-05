@@ -239,7 +239,7 @@ export async function recordRecipientOutcome(
 
   const result = await CampaignRecipient.updateOne(
     { campaignId, index, status: { $nin: ["sent", "failed"] } },
-    { $set: set },
+    { $set: set, $unset: { claimAttemptId: "", claimLeaseUntil: "" } },
   );
   return (result.modifiedCount ?? 0) > 0;
 }

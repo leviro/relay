@@ -22,12 +22,12 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import morgan from "morgan";
 
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
 import { auditMiddleware } from "./middleware/audit.js";
 import { requireAuth } from "./middleware/auth.js";
+import { httpLoggerMiddleware } from "./middleware/httpLogger.js";
 import { internalOnly } from "./middleware/internalOnly.js";
 import { responseEnvelope } from "./middleware/responseEnvelope.js";
 import { sanitizeBody, sanitizeQuery } from "./middleware/sanitize.js";
@@ -89,6 +89,10 @@ export function createApp() {
   // Respect the real client IP only from explicitly trusted proxy hops. This is
   // required for per-client login throttling when deployed behind nginx/CDNs.
   app.set("trust proxy", config.trustProxy);
+
+  // Assign/echo X-Request-Id, bind AsyncLocalStorage context, and emit one
+  // structured Pino log per HTTP request (replacing morgan).
+  app.use(httpLoggerMiddleware);
 
   // Security middleware
   app.use(
@@ -235,11 +239,6 @@ export function createApp() {
     }
     next();
   });
-
-  // Morgan writes straight to stdout and does not go through pino, so
-  // `LOG_LEVEL` cannot quiet it. Under test that is one line per request on top
-  // of the assertions, which is how a real failure scrolls out of a CI log.
-  app.use(morgan("dev", { skip: () => config.nodeEnv === "test" }));
 
   // Static files. `../public` is the *code* — the built SPA and its assets —
   // and is correctly derived from this file's location.

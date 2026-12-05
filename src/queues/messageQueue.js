@@ -9,6 +9,7 @@ import { Queue } from "bullmq";
 import { bullMqConnectionOptions } from "../config/redis.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
+import { getCorrelationId } from "../lib/requestContext.js";
 
 const logger = createLogger("message-queue");
 
@@ -80,6 +81,7 @@ export async function addStoredMessageJob(record) {
         ? JobNames.SEND_ALBUM
         : JobNames.SEND_MEDIA);
 
+  const requestId = getCorrelationId();
   return messageQueue.add(
     name,
     {
@@ -99,6 +101,7 @@ export async function addStoredMessageJob(record) {
       seriesId: record.seriesId || null,
       scheduleAt: scheduleAt ? new Date(scheduleAt).toISOString() : null,
       source: record.source || "dashboard",
+      ...(requestId ? { requestId } : {}),
     },
     { delay, jobId, attempts: maxAttempts },
   );
@@ -244,6 +247,7 @@ export async function addCampaignBatch(
   if (!Array.isArray(delays) || delays.length !== recipients.length) {
     throw new Error("Campaign recipients and delays must have equal lengths");
   }
+  const requestId = getCorrelationId();
   const jobs = recipients.map((r, i) => ({
     name: JobNames.CAMPAIGN_BATCH,
     data: {
@@ -253,6 +257,7 @@ export async function addCampaignBatch(
       name: r.name,
       ...messageData,
       ...(r.messageData || {}),
+      ...(requestId ? { requestId } : {}),
     },
     opts: {
       delay: Math.max(0, Number(delays[i]) || 0),
@@ -342,6 +347,7 @@ export async function addCampaignRevisionBatch(
     throw new Error("Campaign revisions and delays must have equal lengths");
   }
 
+  const requestId = getCorrelationId();
   const jobs = entries.map((entry, i) => ({
     name: action,
     data: {
@@ -350,6 +356,7 @@ export async function addCampaignRevisionBatch(
       jid: entry.jid,
       messageKey: entry.messageKey,
       text: entry.text || null,
+      ...(requestId ? { requestId } : {}),
     },
     opts: {
       delay: Math.max(0, Number(delays[i]) || 0),

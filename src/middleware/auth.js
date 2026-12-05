@@ -7,6 +7,7 @@
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
 import { createLogger } from "../lib/logger.js";
+import { setRequestUser } from "../lib/requestContext.js";
 import { verifyToken } from "../services/auth.js";
 import { isSessionCurrent } from "../services/sessionVersion.js";
 import { createRateLimitStore } from "./rateLimitStore.js";
@@ -102,6 +103,7 @@ export async function requireAuth(req, res, next) {
   }
 
   req.user = decoded;
+  setRequestUser({ userId: decoded.id ?? decoded.username });
   next();
 }
 
@@ -117,6 +119,7 @@ export async function optionalAuth(req, _res, next) {
     // this middleware's contract is that the request continues either way.
     if (decoded && (await isSessionCurrent(decoded).catch(() => false))) {
       req.user = decoded;
+      setRequestUser({ userId: decoded.id ?? decoded.username });
     }
   }
 

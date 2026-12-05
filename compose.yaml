@@ -112,7 +112,18 @@ services:
   redis:
     image: redis:8.2-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    # BullMQ requires `noeviction`: evicting job keys under memory pressure
+    # silently drops queued sends and locks. Bound memory explicitly instead.
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "${REDIS_MAXMEMORY:-256mb}",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s

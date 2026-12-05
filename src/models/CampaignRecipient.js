@@ -58,6 +58,8 @@ const CampaignRecipientSchema = new Schema(
     messageKey: String,
     editedAt: Date,
     revokedAt: Date,
+    claimAttemptId: String,
+    claimLeaseUntil: Date,
   },
   { timestamps: true },
 );

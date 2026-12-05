@@ -7,11 +7,13 @@
  * quietly diverge from the other.
  */
 
+import { UnrecoverableError } from "bullmq";
 import { CHANNELS } from "../events/channels.js";
 import { createLogger } from "../lib/logger.js";
 import { runBackup } from "../services/backups.js";
 
 const logger = createLogger("backup-processor");
+const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /**
  * @param {import('bullmq').Job} job
@@ -20,7 +22,9 @@ const logger = createLogger("backup-processor");
  */
 export async function processBackupJob(job, publisher) {
   const { destinationId, trigger = "schedule" } = job.data || {};
-  if (!destinationId) throw new Error("A backup destination is required");
+  if (!destinationId) {
+    throw new UnrecoverableError("A backup destination is required");
+  }
 
   const announce = (payload) =>
     publisher
@@ -30,6 +34,13 @@ export async function processBackupJob(job, publisher) {
       });
 
   await announce({ destinationId, status: "running", trigger });
+
+  const heartbeat = setInterval(() => {
+    job
+      .updateProgress?.({ status: "running", at: Date.now() })
+      ?.catch?.(() => {});
+  }, HEARTBEAT_INTERVAL_MS);
+  heartbeat.unref?.();
 
   try {
     const run = await runBackup(destinationId, { trigger });
@@ -46,6 +57,8 @@ export async function processBackupJob(job, publisher) {
     });
     logger.error({ err: error, destinationId }, "Backup job failed");
     throw error;
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

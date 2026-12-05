@@ -17,6 +17,7 @@ import { Queue } from "bullmq";
 import { bullMqConnectionOptions } from "../config/redis.js";
 import { WEBHOOK_QUEUE_NAME } from "../events/webhookEvents.js";
 import { createLogger } from "../lib/logger.js";
+import { getCorrelationId } from "../lib/requestContext.js";
 
 const logger = createLogger("webhook-queue");
 
@@ -37,12 +38,17 @@ webhookQueue.on("error", (err) => logger.error({ err }, "Webhook queue error"));
  *   payload: object, occurredAt: string}} delivery
  */
 export async function addWebhookDelivery(delivery) {
+  const requestId = delivery.requestId ?? getCorrelationId();
   // The delivery id is generated once per (webhook, event) pair at dispatch
   // time and reused as the job id, so a retried enqueue cannot produce two
   // POSTs of the same event to the same endpoint while the first is in flight.
-  return webhookQueue.add(delivery.event, delivery, {
-    jobId: `delivery-${delivery.deliveryId}`,
-  });
+  return webhookQueue.add(
+    delivery.event,
+    requestId ? { ...delivery, requestId } : delivery,
+    {
+      jobId: `delivery-${delivery.deliveryId}`,
+    },
+  );
 }
 
 export async function closeWebhookQueue() {

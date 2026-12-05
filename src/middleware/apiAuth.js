@@ -5,6 +5,7 @@
  */
 
 import { createLogger } from "../lib/logger.js";
+import { setRequestUser } from "../lib/requestContext.js";
 import { validateToken } from "../services/apiTokens.js";
 import { ApiErrorCodes } from "./apiResponse.js";
 import { countHit } from "./rateLimitStore.js";
@@ -125,6 +126,7 @@ export async function requireApiKey(req, res, next) {
     }
 
     req.apiToken = token;
+    setRequestUser({ apiKeyId: token.id });
     return next();
   } catch (error) {
     return res.apiError(

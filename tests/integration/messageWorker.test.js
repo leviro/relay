@@ -279,5 +279,29 @@ describe("the MongoDB record follows the job", () => {
     expect(JSON.parse(row.messageKey)).toMatchObject({
       id: expect.any(String),
     });
+    expect(row.deliveredAt).toBeTruthy();
+  });
+
+  test("a crash-after-delivery replay skips re-sending when MongoDB already recorded delivery", async () => {
+    await MessageQueueModel.create({
+      jobId: "e2e-already-sent",
+      jid: "201000000000@s.whatsapp.net",
+      type: "text",
+      text: "do not duplicate",
+      status: "completed",
+      deliveredAt: new Date(),
+      processedAt: new Date(),
+      messageKey: JSON.stringify({ id: "WAMSG-PREV" }),
+    });
+
+    await queues.addTextJob({
+      jobId: "e2e-already-sent",
+      jid: "201000000000@s.whatsapp.net",
+      text: "do not duplicate",
+    });
+
+    await expect(settle("e2e-already-sent")).resolves.toBe("completed");
+    await drainWriteBacks();
+    expect(sent).toHaveLength(0);
   });
 });
