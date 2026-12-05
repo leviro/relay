@@ -61,7 +61,7 @@
     "big-integer": "^1.6.52",
     "bullmq": "^6.0.9",
     "compression": "^1.8.2",
-    "concurrently": "^10.0.7",
+    "concurrently": "^10.1.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",
