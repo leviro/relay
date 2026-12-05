@@ -94,6 +94,7 @@ jest.unstable_mockModule("../src/services/campaignRecipients.js", () => ({
   listRecipients: jest.fn(async () => ({ recipients: [], total: 0 })),
   recipientRevisionCounts: jest.fn(async () => ({})),
   recordRecipientOutcome: jest.fn(async () => true),
+  countRecipientOutcomes: jest.fn(async () => ({ sent: 0, failed: 0 })),
   deleteRecipients: jest.fn(async () => {}),
   async *eachRecipientChunk() {
     for (let start = 0; start < TOTAL; start += RECIPIENT_CHUNK) {

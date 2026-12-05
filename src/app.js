@@ -291,7 +291,7 @@ export function createApp() {
   app.use(auditMiddleware);
   // Prevent shared proxies and browser history caches from retaining
   // authenticated JSON responses; `/api/media` sits above this mount so
-  // immutable gallery items and avatars keep their own explicit caching.
+  // gallery items and avatars use private ETag-revalidated caching instead.
   app.use("/api", (_req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Pragma", "no-cache");

@@ -14,11 +14,14 @@ const router = Router();
 router.get("/login", authController.showLoginPage);
 
 // POST /auth/login - Process login
+// Order is load-bearing: per-IP and per-(IP, username) limiters run *before*
+// the distributed per-account limiter so a single attacker IP cannot burn the
+// global per-account budget and lock out legitimate operators on other IPs.
 router.post(
   "/login",
   loginIpRateLimiter,
-  loginAccountRateLimiter,
   loginRateLimiter,
+  loginAccountRateLimiter,
   validateBody(schemas.login),
   authController.processLogin,
 );

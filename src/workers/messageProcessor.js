@@ -10,7 +10,11 @@ import { toWhatsApp } from "../lib/richText.js";
 import {
   claimMessageJob,
   commitMessageDelivery,
+  DEFAULT_LEASE_MS,
+  markMessageMirrored,
   releaseMessageClaim,
+  renewMessageClaim,
+  startLeaseHeartbeat,
 } from "../services/deliveryLease.js";
 import {
   parseStoredKey,
@@ -21,14 +25,36 @@ import {
 
 const logger = createLogger("message-processor");
 
+async function mirrorDeliveredWhatsApp(name, data, bullmqJobId) {
+  const { mirrorToTelegram } = await import("../services/messageMirror.js");
+  const { interactivePreviewText } = await import(
+    "../lib/interactiveMessage.js"
+  );
+  const mirroredText = data.interactive
+    ? interactivePreviewText(data.type, data.interactive)
+    : data.text;
+  await mirrorToTelegram({
+    jid: data.jid,
+    type: name === "send-text" ? "text" : data.type || "document",
+    text: mirroredText,
+    caption: data.caption,
+    mediaPath: data.mediaPath || data.mediaPaths?.[0] || null,
+    source: data.source,
+    jobId: data.mongoJobId || bullmqJobId,
+  });
+  await markMessageMirrored(bullmqJobId).catch(() => {});
+}
+
 /**
  * Main job processor — called by BullMQ worker for each job
  * @param {import('bullmq').Job} job
  * @param {Object} _sock - Baileys socket instance
  * @param {import('ioredis').Redis} publisher - Redis for pub/sub
+ * @param {{leaseMs?: number}} [options]
  */
-export async function processMessageJob(job, _sock, publisher) {
+export async function processMessageJob(job, _sock, publisher, options = {}) {
   const { name, data, id: bullmqJobId } = job;
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
 
   // Lazy import to avoid circular deps
   const {
@@ -70,24 +96,45 @@ export async function processMessageJob(job, _sock, publisher) {
         sendMediaFromUrl,
       },
       publisher,
+      { leaseMs },
     );
   }
 
   const attemptId = crypto.randomUUID();
   const claim = await claimMessageJob(bullmqJobId, attemptId, {
     attempts: (job.attemptsMade || 0) + 1,
+    leaseMs,
   });
   if (claim.action === "skip") {
+    if (claim.status === "cancelled") {
+      logger.info(
+        { jobName: name, bullmqJobId },
+        "Skipping cancelled WhatsApp job",
+      );
+      return { skipped: true, status: "cancelled" };
+    }
     logger.info(
       { jobName: name, bullmqJobId, status: claim.status },
-      "Skipping already-terminal WhatsApp job",
+      "Replaying post-delivery finalization for already-delivered WhatsApp job",
     );
+    if (!claim.record?.mirroredAt) {
+      await mirrorDeliveredWhatsApp(name, data, bullmqJobId);
+    }
     return {
       skipped: true,
+      alreadyDelivered: true,
       status: claim.status,
+      finalized: Boolean(claim.record?.finalizedAt),
       key: parseStoredKey(claim.record?.messageKey),
     };
   }
+
+  const heartbeat = claim.record
+    ? startLeaseHeartbeat(
+        () => renewMessageClaim(bullmqJobId, attemptId, { leaseMs }),
+        { leaseMs },
+      )
+    : null;
 
   let result = null;
   try {
@@ -140,13 +187,20 @@ export async function processMessageJob(job, _sock, publisher) {
         throw new UnrecoverableError(`Unknown job name: ${name}`);
     }
   } catch (error) {
+    heartbeat?.stop();
     await releaseMessageClaim(bullmqJobId, attemptId).catch(() => {});
+    try {
+      if (error && typeof error === "object") error.claimAttemptId = attemptId;
+    } catch {
+      /* frozen error object */
+    }
     throw error;
+  } finally {
+    heartbeat?.stop();
   }
 
-  // Persist delivery immediately after WhatsApp accepts the message, before
-  // non-fatal follow-ups or BullMQ's Redis ACK, so a crash-after-delivery
-  // replay sees `completed` and skips instead of re-sending.
+  // Persist delivery immediately after WhatsApp accepts the message, strictly
+  // under `attemptId` ownership, before non-fatal follow-ups or BullMQ ACK.
   await commitMessageDelivery(bullmqJobId, attemptId, result).catch((error) => {
     logger.error(
       { err: error, bullmqJobId },
@@ -154,25 +208,9 @@ export async function processMessageJob(job, _sock, publisher) {
     );
   });
 
-  // Mirror to any linked Telegram chats. Deliberately after the WhatsApp send
-  // succeeded and deliberately non-fatal: a Telegram outage must not mark a
-  // delivered WhatsApp message as failed.
-  const { mirrorToTelegram } = await import("../services/messageMirror.js");
-  const { interactivePreviewText } = await import(
-    "../lib/interactiveMessage.js"
-  );
-  const mirroredText = data.interactive
-    ? interactivePreviewText(data.type, data.interactive)
-    : data.text;
-  await mirrorToTelegram({
-    jid: data.jid,
-    type: name === "send-text" ? "text" : data.type || "document",
-    text: mirroredText,
-    caption: data.caption,
-    mediaPath: data.mediaPath || data.mediaPaths?.[0] || null,
-    source: data.source,
-    jobId: data.mongoJobId || bullmqJobId,
-  });
+  // Mirror to any linked Telegram chats (non-fatal, stamped on completion so
+  // a crash-after-delivery replay can complete it if missed without duplicating).
+  await mirrorDeliveredWhatsApp(name, data, bullmqJobId);
 
   return result;
 }

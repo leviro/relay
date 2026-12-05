@@ -99,6 +99,7 @@ const CampaignSchema = new Schema(
       enum: ["draft", "queued", "running", "paused", "done", "failed"],
       default: "draft",
     },
+    completedAt: Date,
 
     // Read only by the migration. See LegacyRecipientSchema above.
     recipients: { type: [LegacyRecipientSchema], select: false },

@@ -132,16 +132,22 @@ describe("send identity routing", () => {
       markTelegramJobActive: jest.fn(),
     }));
     jest.unstable_mockModule("../src/services/deliveryLease.js", () => ({
+      DEFAULT_LEASE_MS: 60_000,
       claimTelegramJob: jest
         .fn()
         .mockResolvedValue({ action: "send", record: null }),
-      commitTelegramDelivery: jest.fn().mockResolvedValue(undefined),
-      releaseTelegramClaim: jest.fn().mockResolvedValue(undefined),
+      renewTelegramClaim: jest.fn().mockResolvedValue(true),
+      commitTelegramDelivery: jest.fn().mockResolvedValue({ committed: true }),
+      releaseTelegramClaim: jest.fn().mockResolvedValue(true),
+      markTelegramMirrored: jest.fn().mockResolvedValue(undefined),
       claimCampaignRecipient: jest
         .fn()
         .mockResolvedValue({ action: "send", record: null }),
-      releaseCampaignRecipientClaim: jest.fn().mockResolvedValue(undefined),
+      renewCampaignRecipientClaim: jest.fn().mockResolvedValue(true),
+      releaseCampaignRecipientClaim: jest.fn().mockResolvedValue(true),
+      startLeaseHeartbeat: jest.fn(() => ({ stop: jest.fn() })),
       isUnrecoverableError: (err) => err?.name === "UnrecoverableError",
+      isDeliveryLeaseHeldError: (err) => err?.code === "delivery_lease_held",
     }));
     jest.unstable_mockModule("../src/services/campaign.js", () => ({
       updateRecipientStatus: jest.fn(),

@@ -6,26 +6,22 @@ import {
   COMMANDS,
   CONTACT_VALIDATION_QUEUE_NAME,
 } from "../events/channels.js";
-import { NOTIFICATION_TYPES } from "../events/notificationEvents.js";
-import { WEBHOOK_EVENTS, WEBHOOK_QUEUE_NAME } from "../events/webhookEvents.js";
+import { WEBHOOK_QUEUE_NAME } from "../events/webhookEvents.js";
 import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { BACKUP_QUEUE_NAME } from "../queues/backupQueue.js";
 import { TELEGRAM_QUEUE_NAME } from "../queues/telegramQueue.js";
 import { startWorkerHeartbeat } from "../services/health.js";
-import { notify, setNotificationPublisher } from "../services/notifications.js";
-import {
-  markBullJobCompleted,
-  markBullJobFailed,
-  reconcileBullMessageJobs,
-} from "../services/queue.js";
-import {
-  markTelegramJobCompleted,
-  markTelegramJobFailed,
-} from "../services/telegramMessages.js";
-import { emitWebhookEvent } from "../services/webhooks.js";
+import { setNotificationPublisher } from "../services/notifications.js";
+import { reconcileBullMessageJobs } from "../services/queue.js";
 import { processBackupJob } from "./backupProcessor.js";
 import { commandHandlers } from "./commandHandlers.js";
+import {
+  handleMessageCompleted,
+  handleMessageFailed,
+  handleTelegramCompleted,
+  handleTelegramFailed,
+} from "./finalizationHelpers.js";
 import { processMessageJob } from "./messageProcessor.js";
 import { processTelegramJob } from "./telegramProcessor.js";
 import { processWebhookJob } from "./webhookProcessor.js";
@@ -39,33 +35,6 @@ import {
 } from "./workerHelpers.js";
 
 const logger = createLogger("worker-runtime");
-
-/**
- * Not every job on the `messages` queue is backed by a MessageQueue row.
- * `campaign-batch` writes its own progress into the Campaign document, and the
- * edit/revoke fan-out writes per-recipient timestamps — for those, mirroring
- * completion into MessageQueue would look up a jobId that does not exist and
- * publish a queue event for a row the Queue page never showed.
- *
- * @param {string|undefined} jobName
- */
-function mirrorsToMessageQueue(jobName) {
-  return !["campaign-batch", "edit-message", "revoke-message"].includes(
-    jobName,
-  );
-}
-
-/**
- * A recipient a person can read. A JID is the wrong thing to put in a popup:
- * the phone number is the part an operator recognises.
- *
- * @param {string|undefined} jid
- */
-function recipientLabel(jid) {
-  if (!jid) return "the recipient";
-  const local = String(jid).split("@")[0];
-  return jid.endsWith("@s.whatsapp.net") ? `+${local}` : local;
-}
 
 function track(backgroundTasks, task) {
   const promise = Promise.resolve(task)
@@ -101,11 +70,17 @@ export async function startWorkerRuntime() {
     );
   });
 
+  // Recover any queued/running campaigns whose counters or `done` transition
+  // were interrupted by a prior worker crash between recipient & campaign writes.
+  const { reconcileActiveCampaigns } = await import(
+    "../services/campaignSync.js"
+  );
+  await reconcileActiveCampaigns().catch((error) => {
+    logger.error({ err: error }, "Could not reconcile active campaigns");
+  });
+
   await reconcileBullMessageJobs();
   const publisher = createRedisPubSub();
-  // Most notifications originate here — a send finishing, a campaign ending,
-  // the socket dropping — so the worker's own client is what carries them to
-  // the API's Socket.IO bridge.
   setNotificationPublisher(publisher);
 
   const { initWhatsApp } = await import("../services/whatsapp.js");
@@ -234,109 +209,12 @@ export async function startWorkerRuntime() {
   );
 
   messageWorker.on("completed", (job, result) => {
-    track(
-      backgroundTasks,
-      (async () => {
-        if (result?.skipped) {
-          logger.info(
-            { jobId: job.id, name: job.name, status: result.status },
-            "Skipped already-terminal job",
-          );
-          return;
-        }
-        if (mirrorsToMessageQueue(job.name)) {
-          try {
-            await markBullJobCompleted(job.id, result);
-          } catch (error) {
-            logger.error(
-              { err: error, jobId: job.id },
-              "Failed to finalize completed job state",
-            );
-          }
-        }
-
-        logger.info({ jobId: job.id, name: job.name }, "Job completed");
-        if (mirrorsToMessageQueue(job.name)) {
-          await publisher.publish(
-            CHANNELS.JOB_COMPLETED,
-            JSON.stringify({
-              bullmqJobId: job.id,
-              jobName: job.name,
-              jid: job.data?.jid,
-              source: job.data?.source || "dashboard",
-            }),
-          );
-          await emitWebhookEvent(WEBHOOK_EVENTS.MESSAGE_SENT, {
-            jobId: job.data?.mongoJobId || job.id,
-            jid: job.data?.jid || null,
-            type: job.data?.type || "text",
-            // The key is what a caller needs to correlate this with the
-            // `message.delivered` and `message.read` events that follow.
-            messageId: result?.key?.id || null,
-            source: job.data?.source || "dashboard",
-          });
-          // Campaign sends are deliberately silent here: a 5,000-recipient
-          // run would raise 5,000 notifications, and campaign.started /
-          // campaign.completed already tell that story.
-          if (!job.data?.campaignId) {
-            void notify({
-              type: NOTIFICATION_TYPES.MESSAGE_SENT,
-              title: "Message sent",
-              body: `Delivered to ${recipientLabel(job.data?.jid)}.`,
-              link: "/queue",
-            });
-          }
-        }
-      })(),
-    );
+    track(backgroundTasks, handleMessageCompleted(job, result, publisher));
   });
-
   messageWorker.on("failed", (job, error) => {
     track(
       backgroundTasks,
-      (async () => {
-        const attempts = job?.attemptsMade || 1;
-        const willRetry = willJobRetry(job, error);
-        if (job && mirrorsToMessageQueue(job.name)) {
-          await markBullJobFailed(job.id, error, attempts, willRetry);
-        }
-        logger.error(
-          { jobId: job?.id, name: job?.name, err: error, willRetry },
-          "Job failed",
-        );
-        await publisher.publish(
-          CHANNELS.JOB_FAILED,
-          JSON.stringify({
-            bullmqJobId: job?.id,
-            jobName: job?.name,
-            error: error.message,
-            jid: job?.data?.jid,
-            campaignId: job?.data?.campaignId,
-            willRetry,
-          }),
-        );
-        // Only the final failure is reported. A subscriber woken by every
-        // intermediate retry would page someone for a message that then
-        // delivered on attempt three.
-        if (!willRetry) {
-          await emitWebhookEvent(WEBHOOK_EVENTS.MESSAGE_FAILED, {
-            jobId: job?.data?.mongoJobId || job?.id,
-            jid: job?.data?.jid || null,
-            type: job?.data?.type || "text",
-            campaignId: job?.data?.campaignId || null,
-            error: error.message,
-            attempts,
-          });
-          // Failures do notify per recipient even inside a campaign: unlike a
-          // success, each one is something the operator may have to act on.
-          void notify({
-            type: NOTIFICATION_TYPES.MESSAGE_FAILED,
-            title: "Message failed",
-            body: `${recipientLabel(job?.data?.jid)}: ${error.message}`,
-            link: "/queue?status=failed",
-          });
-        }
-      })().catch((stateError) => {
+      handleMessageFailed(job, error, publisher).catch((stateError) => {
         logger.error(
           { err: stateError, jobId: job?.id },
           "Failed to mirror failed job state",
@@ -347,9 +225,6 @@ export async function startWorkerRuntime() {
   attachWorkerListeners(messageWorker, "messages");
   track(backgroundTasks, messageWorker.run());
 
-  // Telegram runs on its own worker and its own queue. The message worker is
-  // throttled for WhatsApp ban-safety and stalls whenever the Baileys socket is
-  // down; Telegram has neither constraint and must not wait behind it.
   telegramWorker = new Worker(
     TELEGRAM_QUEUE_NAME,
     withJobContext((job) => processTelegramJob(job, publisher)),
@@ -367,62 +242,12 @@ export async function startWorkerRuntime() {
   );
 
   telegramWorker.on("completed", (job, result) => {
-    track(
-      backgroundTasks,
-      (async () => {
-        if (result?.skipped) {
-          logger.info(
-            { jobId: job.id, name: job.name, status: result.status },
-            "Skipped already-terminal Telegram job",
-          );
-          return;
-        }
-        // Campaign jobs have no TelegramMessage doc backing them — they wrote
-        // their own status to the Campaign doc inside the processor already.
-        if (job.name !== "campaign-batch") {
-          await markTelegramJobCompleted(
-            job.data?.mongoJobId || job.id,
-            result,
-          );
-        }
-        logger.info(
-          { jobId: job.id, name: job.name },
-          "Telegram job completed",
-        );
-      })(),
-    );
+    track(backgroundTasks, handleTelegramCompleted(job, result, publisher));
   });
-
   telegramWorker.on("failed", (job, error) => {
     track(
       backgroundTasks,
-      (async () => {
-        const attempts = job?.attemptsMade || 1;
-        const willRetry = willJobRetry(job, error);
-        if (job && job.name !== "campaign-batch") {
-          await markTelegramJobFailed(
-            job?.data?.mongoJobId || job?.id,
-            error,
-            attempts,
-            willRetry,
-          );
-        }
-        logger.error(
-          { jobId: job?.id, name: job?.name, err: error, willRetry },
-          "Telegram job failed",
-        );
-        if (job?.name !== "campaign-batch") {
-          await publisher.publish(
-            CHANNELS.TELEGRAM_JOB_FAILED,
-            JSON.stringify({
-              jobId: job?.data?.mongoJobId || job?.id,
-              chatId: job?.data?.chatId,
-              error: error.message,
-              willRetry,
-            }),
-          );
-        }
-      })().catch((stateError) => {
+      handleTelegramFailed(job, error, publisher).catch((stateError) => {
         logger.error(
           { err: stateError, jobId: job?.id },
           "Failed to mirror failed Telegram job state",
@@ -433,9 +258,6 @@ export async function startWorkerRuntime() {
   attachWorkerListeners(telegramWorker, "telegram");
   track(backgroundTasks, telegramWorker.run());
 
-  // Backups get their own worker for the same reason Telegram does: the
-  // message worker is throttled for WhatsApp ban-safety and stalls whenever the
-  // Baileys socket is down, and a nightly archive must do neither.
   backupWorker = new Worker(
     BACKUP_QUEUE_NAME,
     withJobContext((job) => processBackupJob(job, publisher)),
@@ -455,11 +277,6 @@ export async function startWorkerRuntime() {
   attachWorkerListeners(backupWorker, "backups");
   track(backgroundTasks, backupWorker.run());
 
-  // Webhooks get their own worker too. A delivery is a request to a stranger's
-  // server that may take ten seconds to answer; running those on the message
-  // worker would mean one slow receiver throttling WhatsApp sends. Concurrency
-  // is higher than the send queues' 1 because there is nothing to rate-limit —
-  // the receivers are unrelated to each other.
   webhookWorker = new Worker(
     WEBHOOK_QUEUE_NAME,
     withJobContext(processWebhookJob),
@@ -485,14 +302,9 @@ export async function startWorkerRuntime() {
   attachWorkerListeners(webhookWorker, "webhooks");
   track(backgroundTasks, webhookWorker.run());
 
-  // Job schedulers live in Redis. A Redis that was flushed or replaced loses
-  // them silently, and a backup that stops firing is the failure nobody
-  // notices — so MongoDB is re-read as the source of truth on every start.
   const { resyncAllSchedules } = await import("../services/backups.js");
   track(backgroundTasks, resyncAllSchedules());
 
-  // Announced from here, after every worker is running, so the heartbeat means
-  // "the queues are being drained" rather than "a process started".
   const heartbeat = startWorkerHeartbeat();
 
   logger.info("Worker runtime started");

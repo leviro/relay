@@ -13,8 +13,11 @@ import { toWhatsApp } from "../lib/richText.js";
 import { updateRecipientStatus } from "../services/campaign.js";
 import {
   claimCampaignRecipient,
+  DEFAULT_LEASE_MS,
   isUnrecoverableError,
   releaseCampaignRecipientClaim,
+  renewCampaignRecipientClaim,
+  startLeaseHeartbeat,
 } from "../services/deliveryLease.js";
 
 const logger = createLogger("message-processor");
@@ -116,28 +119,51 @@ export async function sendMedia(
 /**
  * Process one WhatsApp campaign-batch job entry with atomic recipient lease.
  */
-export async function processCampaignBatch(job, data, senders, publisher) {
+export async function processCampaignBatch(
+  job,
+  data,
+  senders,
+  publisher,
+  options = {},
+) {
   const { campaignId, recipientIndex, jid, name: recipientName } = data;
   const bullmqJobId = job.id;
   const attemptId = crypto.randomUUID();
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
 
   const claim = await claimCampaignRecipient(
     campaignId,
     recipientIndex,
     attemptId,
-    { bullmqJobId },
+    { bullmqJobId, leaseMs },
   );
   if (claim.action === "skip") {
     logger.info(
       { campaignId, recipientIndex, bullmqJobId, status: claim.status },
       "Skipping already-terminal campaign recipient",
     );
+    // Heal campaign counters / done transition if a previous worker crashed
+    // between persisting the recipient outcome and updating Campaign.
+    const { syncCampaignProgress } = await import(
+      "../services/campaignSync.js"
+    );
+    await syncCampaignProgress(campaignId).catch(() => {});
     return {
       skipped: true,
       status: claim.status,
       key: parseStoredKey(claim.record?.messageKey),
     };
   }
+
+  const heartbeat = claim.record
+    ? startLeaseHeartbeat(
+        () =>
+          renewCampaignRecipientClaim(campaignId, recipientIndex, attemptId, {
+            leaseMs,
+          }),
+        { leaseMs },
+      )
+    : null;
 
   try {
     let result;
@@ -156,6 +182,7 @@ export async function processCampaignBatch(job, data, senders, publisher) {
         result = await sendMedia(data, senders);
     }
 
+    heartbeat?.stop();
     const campaign = await updateRecipientStatus(
       campaignId,
       recipientIndex,
@@ -163,6 +190,7 @@ export async function processCampaignBatch(job, data, senders, publisher) {
       {
         sentAt: new Date(),
         bullmqJobId,
+        claimAttemptId: attemptId,
         messageKey: result?.key ? JSON.stringify(result.key) : null,
       },
     );
@@ -191,21 +219,34 @@ export async function processCampaignBatch(job, data, senders, publisher) {
 
     return result;
   } catch (err) {
-    await releaseCampaignRecipientClaim(
-      campaignId,
-      recipientIndex,
-      attemptId,
-    ).catch(() => {});
-
+    heartbeat?.stop();
     const maxAttempts = job.opts.attempts || 1;
     const willRetry =
       !isUnrecoverableError(err) && job.attemptsMade + 1 < maxAttempts;
-    const campaign = willRetry
-      ? null
-      : await updateRecipientStatus(campaignId, recipientIndex, "failed", {
+    let campaign = null;
+    if (willRetry) {
+      await releaseCampaignRecipientClaim(
+        campaignId,
+        recipientIndex,
+        attemptId,
+      ).catch(() => {});
+    } else {
+      campaign = await updateRecipientStatus(
+        campaignId,
+        recipientIndex,
+        "failed",
+        {
           error: err.message,
           bullmqJobId,
-        });
+          claimAttemptId: attemptId,
+        },
+      );
+      await releaseCampaignRecipientClaim(
+        campaignId,
+        recipientIndex,
+        attemptId,
+      ).catch(() => {});
+    }
 
     if (publisher && campaign) {
       const progress = Math.round(
@@ -229,5 +270,7 @@ export async function processCampaignBatch(job, data, senders, publisher) {
     }
 
     throw err;
+  } finally {
+    heartbeat?.stop();
   }
 }

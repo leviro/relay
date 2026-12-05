@@ -8,6 +8,12 @@ import requestHttp from "supertest";
 jest.unstable_mockModule("../src/config/redis.js", () => ({
   redisConnection: {
     status: "end",
+    get: jest.fn(async () => {
+      throw new Error("Redis disabled in authRateLimit unit test");
+    }),
+    set: jest.fn(async () => {
+      throw new Error("Redis disabled in authRateLimit unit test");
+    }),
     eval: jest.fn(async () => {
       throw new Error("Redis disabled in authRateLimit unit test");
     }),
@@ -32,6 +38,7 @@ const {
   loginIpRateLimitKey,
   loginRateLimiter,
   loginRateLimitKey,
+  recordKnownLoginIp,
   strictRateLimiter,
 } = await import("../src/middleware/auth.js");
 
@@ -104,8 +111,8 @@ describe("independent per-IP, per-account, and combined login rate limiters", ()
     app.post(
       "/login",
       loginIpRateLimiter,
-      loginAccountRateLimiter,
       loginRateLimiter,
+      loginAccountRateLimiter,
       (_req, res) => res.status(401).json({ success: false }),
     );
     return app;
@@ -134,7 +141,7 @@ describe("independent per-IP, per-account, and combined login rate limiters", ()
     const app = buildLoginApp();
     const targetUser = "distributed-target";
 
-    for (let i = 1; i <= 10; i += 1) {
+    for (let i = 1; i <= 15; i += 1) {
       const res = await requestHttp(app)
         .post("/login")
         .set("X-Forwarded-For", `198.51.101.${i}`)
@@ -147,6 +154,85 @@ describe("independent per-IP, per-account, and combined login rate limiters", ()
       .set("X-Forwarded-For", "198.51.101.99")
       .send({ username: targetUser });
     expect(blocked.status).toBe(429);
+  });
+
+  test("single attacker IP cannot burn the distributed per-account budget to DoS another IP", async () => {
+    const app = buildLoginApp();
+    const targetUser = "single-attacker-target";
+
+    // Attacker sends 16 requests from one IP; loginRateLimiter stops them at #6
+    // before loginAccountRateLimiter runs, so only 5 attempts count globally.
+    for (let i = 0; i < 16; i += 1) {
+      await requestHttp(app)
+        .post("/login")
+        .set("X-Forwarded-For", "198.51.104.5")
+        .send({ username: targetUser });
+    }
+
+    // Legitimate operator on a different IP is NOT locked out.
+    const adminRes = await requestHttp(app)
+      .post("/login")
+      .set("X-Forwarded-For", "198.51.104.99")
+      .send({ username: targetUser });
+    expect(adminRes.status).toBe(401);
+  });
+
+  test("known admin IP is not locked out by a remote distributed attack, yet remains IP+account limited", async () => {
+    const app = express();
+    app.set("trust proxy", true);
+    app.use(express.json());
+    app.post(
+      "/login",
+      loginIpRateLimiter,
+      loginRateLimiter,
+      loginAccountRateLimiter,
+      (req, res) => {
+        if (req.body.password === "valid") {
+          return res.status(200).json({ success: true });
+        }
+        return res.status(401).json({ success: false });
+      },
+    );
+
+    const adminIp = "198.51.105.10";
+    const targetUser = "known-ip-admin";
+    await recordKnownLoginIp(targetUser, { ip: adminIp, socket: {} });
+
+    // 16 distinct unknown botnet IPs saturate loginAccountRateLimiter.
+    for (let i = 1; i <= 15; i += 1) {
+      const res = await requestHttp(app)
+        .post("/login")
+        .set("X-Forwarded-For", `198.51.106.${i}`)
+        .send({ username: targetUser, password: "wrong" });
+      expect(res.status).toBe(401);
+    }
+    const botnetBlocked = await requestHttp(app)
+      .post("/login")
+      .set("X-Forwarded-For", "198.51.106.99")
+      .send({ username: targetUser, password: "wrong" });
+    expect(botnetBlocked.status).toBe(429);
+
+    // Known admin IP can still authenticate cleanly (no lockout DoS).
+    const adminLogin = await requestHttp(app)
+      .post("/login")
+      .set("X-Forwarded-For", adminIp)
+      .send({ username: targetUser, password: "valid" });
+    expect(adminLogin.status).toBe(200);
+
+    // Known admin IP is STILL capped at 5 total tries by loginRateLimiter
+    // (1 valid login above + 4 failed tries = 5; 6th try is 429).
+    for (let i = 0; i < 4; i += 1) {
+      const res = await requestHttp(app)
+        .post("/login")
+        .set("X-Forwarded-For", adminIp)
+        .send({ username: targetUser, password: "wrong" });
+      expect(res.status).toBe(401);
+    }
+    const adminWrongBlocked = await requestHttp(app)
+      .post("/login")
+      .set("X-Forwarded-For", adminIp)
+      .send({ username: targetUser, password: "wrong" });
+    expect(adminWrongBlocked.status).toBe(429);
   });
 
   test("blocks repeated attempts for the same (IP, username) pair after 5 tries", async () => {
