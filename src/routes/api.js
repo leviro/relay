@@ -4,6 +4,7 @@
  * /api/v1 endpoints
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
@@ -38,11 +39,13 @@ const storage = multer.diskStorage({
     cb(null, config.uploadsDir);
   },
   filename: (_req, file, cb) => {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(
-      null,
-      `${file.fieldname}-${uniqueSuffix}${path.extname(file.originalname)}`,
-    );
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const safeExt = /^\.[a-z0-9]{1,15}$/.test(ext) ? ext : "";
+    const safeField =
+      String(file.fieldname || "file")
+        .replace(/[^a-zA-Z0-9_-]/g, "")
+        .slice(0, 32) || "file";
+    cb(null, `${safeField}-${crypto.randomUUID()}${safeExt}`);
   },
 });
 

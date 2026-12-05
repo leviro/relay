@@ -4,9 +4,8 @@ jest.unstable_mockModule("../src/lib/logger.js", () => ({
   createLogger: () => ({ warn: jest.fn(), info: jest.fn(), error: jest.fn() }),
 }));
 
-const { escapeHtml, sanitizeBody, stripOperatorKeys } = await import(
-  "../src/middleware/sanitize.js"
-);
+const { escapeHtml, sanitizeBody, sanitizeQuery, stripOperatorKeys } =
+  await import("../src/middleware/sanitize.js");
 
 /** Run the middleware over a body and hand back what the route would see. */
 function run(body) {
@@ -110,5 +109,17 @@ describe("request body hardening", () => {
       "&lt;script&gt;alert(1)&lt;&#x2F;script&gt;",
     );
     expect(escapeHtml(42)).toBe(42);
+  });
+
+  test("sanitizeQuery strips operator and dotted keys on Express 5 read-only getter", () => {
+    const rawQuery = { $ne: "1", "a.b": "2", search: "hello" };
+    const req = {};
+    Object.defineProperty(req, "query", {
+      configurable: true,
+      enumerable: true,
+      get: () => rawQuery,
+    });
+    sanitizeQuery()(req, {}, () => {});
+    expect(req.query).toEqual({ search: "hello" });
   });
 });

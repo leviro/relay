@@ -1,6 +1,11 @@
 import { Router } from "express";
 import * as authController from "../controllers/authController.js";
-import { loginRateLimiter, requireAuth } from "../middleware/auth.js";
+import {
+  loginAccountRateLimiter,
+  loginIpRateLimiter,
+  loginRateLimiter,
+  requireAuth,
+} from "../middleware/auth.js";
 import { schemas, validateBody } from "../middleware/validation.js";
 
 const router = Router();
@@ -11,6 +16,8 @@ router.get("/login", authController.showLoginPage);
 // POST /auth/login - Process login
 router.post(
   "/login",
+  loginIpRateLimiter,
+  loginAccountRateLimiter,
   loginRateLimiter,
   validateBody(schemas.login),
   authController.processLogin,

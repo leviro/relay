@@ -4,6 +4,7 @@
  * Routes for contact management
  */
 
+import crypto from "node:crypto";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
@@ -21,11 +22,9 @@ const storage = multer.diskStorage({
     cb(null, config.uploadsDir);
   },
   filename: (_req, file, cb) => {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(
-      null,
-      `contacts-import-${uniqueSuffix}${path.extname(file.originalname)}`,
-    );
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const safeExt = /^\.[a-z0-9]{1,15}$/.test(ext) ? ext : "";
+    cb(null, `contacts-import-${crypto.randomUUID()}${safeExt}`);
   },
 });
 

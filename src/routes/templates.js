@@ -4,6 +4,7 @@
  * Manage message templates
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Router } from "express";
@@ -27,8 +28,9 @@ const storage = multer.diskStorage({
     cb(null, templatesUploadDir);
   },
   filename: (_req, file, cb) => {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `template-${uniqueSuffix}${path.extname(file.originalname)}`);
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const safeExt = /^\.[a-z0-9]{1,15}$/.test(ext) ? ext : "";
+    cb(null, `template-${crypto.randomUUID()}${safeExt}`);
   },
 });
 

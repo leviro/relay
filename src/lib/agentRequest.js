@@ -59,8 +59,13 @@ export function pinnedLookup(addresses) {
         ? addresses.filter((entry) => entry.family === wanted)
         : addresses;
 
+    // Defer via nextTick to match Node's async `dns.lookup` contract: calling
+    // back synchronously makes `http.request()` dial before the caller can
+    // attach `request.on("error")`, turning an immediate `ENETUNREACH` into an
+    // uncaught exception.
     if (matching.length === 0) {
-      callback(
+      process.nextTick(
+        callback,
         new Error(`No verified address for ${hostname}`),
         undefined,
         undefined,
@@ -68,10 +73,10 @@ export function pinnedLookup(addresses) {
       return;
     }
     if (options?.all) {
-      callback(null, matching);
+      process.nextTick(callback, null, matching);
       return;
     }
-    callback(null, matching[0].address, matching[0].family);
+    process.nextTick(callback, null, matching[0].address, matching[0].family);
   };
 }
 
