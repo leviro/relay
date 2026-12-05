@@ -131,6 +131,9 @@ export const loginIpRateLimiter = rateLimit({
   store: createRateLimitStore("login-ip"),
   windowMs: 15 * 60 * 1000,
   max: 20,
+  // Only failed password attempts indicate credential stuffing; legitimate
+  // operators signing in from a shared office NAT must not lock each other out.
+  skipSuccessfulRequests: true,
   message: {
     success: false,
     error: "Too many login attempts. Please try again later.",
@@ -152,6 +155,7 @@ export const loginAccountRateLimiter = rateLimit({
   store: createRateLimitStore("login-account"),
   windowMs: 15 * 60 * 1000,
   max: 10,
+  skipSuccessfulRequests: true,
   message: {
     success: false,
     error: "Too many login attempts. Please try again later.",

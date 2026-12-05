@@ -128,4 +128,26 @@ describe("independent per-IP, per-account, and combined login rate limiters", ()
       .send({ username: "combined-target" });
     expect(blocked.status).toBe(429);
   });
+
+  test("does not count successful logins against the per-IP stuffing budget", async () => {
+    const app = express();
+    app.set("trust proxy", true);
+    app.use(express.json());
+    app.post(
+      "/login",
+      loginIpRateLimiter,
+      loginAccountRateLimiter,
+      loginRateLimiter,
+      (_req, res) => res.status(200).json({ success: true }),
+    );
+
+    const sharedOfficeIp = "198.51.103.50";
+    for (let i = 0; i < 25; i += 1) {
+      const res = await requestHttp(app)
+        .post("/login")
+        .set("X-Forwarded-For", sharedOfficeIp)
+        .send({ username: `office-user-${i}` });
+      expect(res.status).toBe(200);
+    }
+  });
 });
