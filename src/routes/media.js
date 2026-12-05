@@ -249,12 +249,12 @@ router.get("/job/:jobId/file", requireAuth, async (req, res) => {
      */
     const filePath = path.resolve(stored.path);
     const relative = path.relative(config.uploadsDir, filePath);
-    if (
-      !relative ||
-      relative.startsWith("..") ||
-      path.isAbsolute(relative) ||
-      !fs.existsSync(filePath)
-    ) {
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      return res.status(404).end();
+    }
+    try {
+      await fs.promises.access(filePath);
+    } catch {
       return res.status(404).end();
     }
 

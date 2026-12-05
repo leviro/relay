@@ -179,7 +179,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
 
   return (
     <aside
-      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-64 flex-col border-e border-base-200 bg-base-100 transition-[width] duration-200 lg:fixed lg:top-0 lg:start-0 lg:z-30 lg:h-screen ${collapsed ? "lg:w-20" : "lg:w-64"}`}
+      className={`flex h-[100dvh] max-h-[100dvh] min-h-full w-64 flex-col border-e border-base-200 bg-base-100 transition-[width] duration-200 lg:fixed lg:top-0 lg:start-0 lg:z-30 lg:h-dvh ${collapsed ? "lg:w-20" : "lg:w-64"}`}
     >
       <div
         className={`flex h-16 shrink-0 items-center border-b border-base-200 px-4 ${collapsed ? "lg:justify-center lg:px-2" : ""}`}

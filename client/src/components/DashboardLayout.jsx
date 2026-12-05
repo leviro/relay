@@ -79,7 +79,7 @@ function DashboardShell({ children }) {
       "text-base-content",
       "font-sans",
       "antialiased",
-      "overflow-x-hidden",
+      "overflow-x-clip",
     ];
     document.body.classList.add(...bodyClasses);
     return () => {
@@ -124,6 +124,12 @@ function DashboardShell({ children }) {
 
   return (
     <DashboardShellContext value>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-content focus:shadow-lg"
+      >
+        {t("nav.skipToContent")}
+      </a>
       <PageLoader />
       <div className="drawer min-w-0 lg:drawer-open">
         <input
@@ -221,7 +227,10 @@ function DashboardShell({ children }) {
               </button>
             </div>
           </header>
-          <main className="fade-in mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-24 sm:px-4 md:px-6 lg:px-8 lg:pb-8">
+          <main
+            id="main-content"
+            className="fade-in mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-24 sm:px-4 md:px-6 lg:px-8 lg:pb-8"
+          >
             {/* Keyed on the route so navigating away from a broken page
                 clears the error rather than pinning the boundary open. */}
             <LocalizedErrorBoundary key={pathname}>

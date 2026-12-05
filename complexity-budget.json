@@ -12,11 +12,11 @@
     "branches": 38
   },
   "client/src/locales/ar.js": {
-    "lines": 2212,
+    "lines": 2213,
     "branches": 0
   },
   "client/src/locales/en.js": {
-    "lines": 2002,
+    "lines": 2003,
     "branches": 0
   },
   "client/src/pages/ApiAccess.jsx": {
@@ -136,8 +136,8 @@
     "branches": 75
   },
   "src/services/queue.js": {
-    "lines": 693,
-    "branches": 110
+    "lines": 691,
+    "branches": 109
   },
   "src/services/storage/s3Client.js": {
     "lines": 403,
@@ -145,7 +145,7 @@
   },
   "src/services/telegramMessages.js": {
     "lines": 356,
-    "branches": 66
+    "branches": 65
   },
   "src/services/telegramUserClient.js": {
     "lines": 437,
@@ -160,7 +160,7 @@
     "branches": 51
   },
   "src/workers/runtime.js": {
-    "lines": 455,
-    "branches": 55
+    "lines": 446,
+    "branches": 43
   }
 }

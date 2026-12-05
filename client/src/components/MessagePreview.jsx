@@ -318,7 +318,7 @@ export function PreviewFrame({
   const [overlay, setOverlay] = useState(null);
 
   return (
-    <PreviewOverlayContext.Provider value={overlay}>
+    <PreviewOverlayContext value={overlay}>
       <div
         className={`relative flex h-full flex-col overflow-hidden rounded-lg border ${
           isTelegram ? "border-[#5288c1]/40" : "border-[#128c7e]/40"
@@ -356,7 +356,7 @@ export function PreviewFrame({
           className="pointer-events-none absolute inset-0 z-20"
         />
       </div>
-    </PreviewOverlayContext.Provider>
+    </PreviewOverlayContext>
   );
 }
 

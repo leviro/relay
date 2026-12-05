@@ -134,6 +134,7 @@ export default {
     syncingDirectory: "جارٍ مزامنة البيانات…",
     loadingPage: "جارٍ تحميل الصفحة",
     toggleDrawer: "إظهار أو إخفاء قائمة التنقل",
+    skipToContent: "تخطي إلى المحتوى الرئيسي",
   },
 
   theme: {

@@ -60,7 +60,7 @@ jobs:
       - run: npm ci
 
       - name: Lint
-        run: npm run lint
+        run: npm run lint:ci
 
       - name: Complexity budget
         # A ratchet, not a target: the files the audit called out may improve

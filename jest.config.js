@@ -103,10 +103,8 @@ export default {
       setupFilesAfterEnv: ["<rootDir>/tests/integration/setup.js"],
       // A real database and a real Redis are slower than a stand-in, and a
       // mongod that has to be downloaded on a cold CI runner is slower still.
+      // Serial execution (`--runInBand`) is enforced by the npm scripts and CI.
       testTimeout: 60_000,
-      // One database per worker; running them in parallel would have suites
-      // dropping collections underneath each other.
-      maxWorkers: 1,
     },
     {
       displayName: "client",

@@ -762,11 +762,11 @@ consequences that are easy to get wrong:
 
 ### Security middleware order matters
 
-In [src/index.js](src/index.js): helmet → cors → body parsers → cookie-parser → `sanitizeBody()` → CSRF (skipped only for `/api/v1/*`) → audit logging → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
+In [src/app.js](src/app.js): `httpLoggerMiddleware` (correlation ID + structured Pino logging) → helmet → Permissions-Policy → cors → body parsers → cookie-parser → `sanitizeBody()` + `sanitizeQuery()` → CSRF (skipped only for `/api/v1/*`) → audit logging → `Cache-Control: private, no-store` on `/api` (mounted after `/api/media` so immutable gallery/avatar previews keep caching) → routes. The `/api/v1/*` surface authenticates with `X-API-Key` (see [src/middleware/apiAuth.js](src/middleware/apiAuth.js)) and bypasses CSRF by design.
 
 ### Guardrails skill
 
-`.Codex/skills/web-stack-guardrails/` holds the correctness/security reference
+`.agents/skills/web-stack-guardrails/` holds the correctness/security reference
 for this stack (Node/Express, Mongoose, BullMQ, React, bots, deployment). Read
 `SKILL.md` — it is a router — then the one or two files under `references/`
 matching the layer being changed. `security.md` and `ui-a11y-rtl.md` are
@@ -794,6 +794,30 @@ Things the last audit against it established, so they don't get re-litigated:
 - **Inbound message deduplication is not implemented, and doesn't need to be**:
   `messages.upsert` only logs, and mirroring is triggered from the send paths.
   Adding an inbound handler would make dedup a requirement.
+- **Worker delivery semantics are atomic-lease at-least-once**
+  ([src/services/deliveryLease.js](src/services/deliveryLease.js)). Each send
+  acquires an atomic `claimAttemptId`/`claimLeaseUntil` lease and persists
+  `deliveredAt`/`status: "completed"` immediately after provider ACK (preventing
+  concurrent-worker races, cancelled-job sends, and crash-after-delivery replays).
+  Because neither WhatsApp (Baileys) nor Telegram supports client-supplied
+  server-side idempotency keys, a crash *after* provider acceptance and *before*
+  the MongoDB write remains at-least-once by protocol design.
+- **Documented self-hosted exceptions**:
+  - `MONGO_AUTO_INDEX` defaults to `true` (opt out via `MONGO_AUTO_INDEX=false`)
+    because self-hosted installs have no separate index-migration runner.
+  - The session cookie stays `auth_token` (not `__Host-auth_token`) so plain-HTTP
+    localhost/LAN self-hosted setups and Playwright E2E continue to work.
+  - JWT verification enforces `algorithms: ["HS256"]`, `issuer: "leviro-relay"`,
+    and `sessionVersion` without adding a breaking mandatory `aud` check that
+    would immediately invalidate existing operator sessions.
+  - `@dr.pogodin/csurf` is retained as a maintained fork paired with
+    `httpOnly`/`sameSite: "strict"` cookies and the `internalOnly` header gate.
+  - `exceljs@4.4.0` transitively pulls `glob@7.2.3` (moderate advisory only, no
+    user-controlled glob patterns); upgrading `glob` breaks `archiver` and
+    `npm audit --omit=dev --audit-level=high` remains clean.
+  - `Dockerfile` `HEALTHCHECK` targets `/health/ready` for Docker Compose;
+    Kubernetes deployments should split `livenessProbe: /health/live` and
+    `readinessProbe: /health/ready`.
 
 ### Tests
 
