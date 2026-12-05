@@ -5,22 +5,28 @@ Notable changes, newest first. The format follows
 [SemVer](https://semver.org) — see [docs/RELEASING.md](docs/RELEASING.md) for
 how a version is chosen and what a release publishes.
 
-> **1.0.0 is the planned first tagged release of this project.** No `v*`
-> tag has been cut, no artefact has been published, and no GitHub Release
-> object exists; cutting the release is pending owner approval. No `v*` tag
-> existed before it, so there is no earlier release history to record above
-> it. The section below starts from the day this file was added rather than
-> attempting to reconstruct what came before it; the git history is the
-> authority for anything earlier. This is the open-source sunset release:
-> commercial development is discontinued and the project is released under
-> the MIT licence with no active maintenance.
+The first tagged release, [v1.0.0](https://github.com/leviro/relay/releases/tag/v1.0.0),
+marked the end of commercial development and published Relay under the MIT
+license.
 
 Add an entry in the same pull request as the change.
 
 ## [Unreleased]
 
+## [1.0.1]
+
+### Changed
+
+- CSV and XLSX imports for contacts and bulk templates now use `csv-parse`
+  and `read-excel-file`, respectively. CSV phone numbers remain text, and XLSX
+  imports read the first worksheet and use saved formula results.
+
 ### Fixed
 
+- Improved delivery lease handling and post-delivery finalization for WhatsApp,
+  Telegram, and campaigns. Telegram rate-limit retries honor `retry_after`.
+- Improved upload handling, media caching, and sign-in throttling. Added request
+  correlation IDs to logs and queue jobs.
 - WhatsApp closed every connection with 405. The socket announced the version
   `fetchLatestBaileysVersion` reads from Baileys' GitHub repository, which is
   the bundled `2.3000.1043857760` that WhatsApp has retired. The version is now
