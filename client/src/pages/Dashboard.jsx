@@ -176,7 +176,7 @@ export default function Dashboard() {
               key: "pending",
               value: stats.pending || 0,
               icon: "fa-clock-rotate-left",
-              tone: "text-primary",
+              tone: "text-status-active",
               to: "/queue?status=pending",
             },
             {

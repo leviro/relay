@@ -1,28 +1,19 @@
 @import "tailwindcss";
+@import "../images/brand/tokens.css";
 @plugin "daisyui" {
   themes:
     emerald --default,
     night;
 }
 
-/* ===== Modern Emerald Theme Enhancements ===== */
 :root {
-  --emerald-50: #ecfdf5;
-  --emerald-100: #d1fae5;
-  --emerald-200: #a7f3d0;
-  --emerald-300: #6ee7b7;
-  --emerald-400: #34d399;
-  --emerald-500: #10b981;
-  --emerald-600: #059669;
-  --emerald-700: #047857;
-  --emerald-800: #065f46;
-  --emerald-900: #064e3b;
   --gradient-primary: linear-gradient(
     135deg,
-    var(--emerald-500),
-    var(--emerald-700)
+    var(--relay-blue-ink),
+    var(--relay-cyan-ink)
   );
-  --shadow-emerald: 0 4px 14px rgba(16, 185, 129, 0.25);
+  --shadow-brand: 0 4px 14px
+    color-mix(in srgb, var(--relay-electric) 25%, transparent);
 }
 
 html,
@@ -95,30 +86,48 @@ label,
   --breakpoint-xs: 480px;
 }
 
+/* Keep the installed theme identifiers and DaisyUI semantic colors. */
 [data-theme="emerald"] {
   color-scheme: light;
-  --menu-active-bg: color-mix(in oklab, var(--emerald-600) 85%, black);
-  --menu-active-fg: var(--emerald-50);
+  --color-primary: var(--relay-blue-ink);
+  --color-primary-content: var(--relay-white);
+  --color-secondary: var(--relay-cyan-ink);
+  --color-secondary-content: var(--relay-white);
+  --color-accent: var(--relay-cyan-ink);
+  --color-accent-content: var(--relay-white);
+  --status-active: oklch(76.662% 0.135 153.45);
+  --status-active-content: oklch(33.387% 0.04 162.24);
+  --status-active-text: #047857;
+  --menu-active-bg: var(--relay-blue-ink);
+  --menu-active-fg: var(--relay-white);
 }
 
 [data-theme="night"] {
   color-scheme: dark;
-  /* DaisyUI's stock night theme packs base-100/200/300 within ~1.4% lightness
-     of each other (20.77/19.31/17.86%) — border-base-200/300 are effectively
-     invisible against a base-100 card. Widen the steps so borders read. */
-  --color-base-200: oklch(16% 0.03 265.754);
-  --color-base-300: oklch(11% 0.028 265.754);
-  /* DaisyUI's stock night theme is blue. Keep the product identity emerald in
-     both modes so primary controls do not change meaning with the theme. */
-  --color-primary: oklch(72% 0.17 162);
-  --color-primary-content: oklch(18% 0.035 164);
-  --color-secondary: oklch(66% 0.145 158);
-  --color-secondary-content: oklch(17% 0.03 160);
-  --color-accent: oklch(78% 0.14 174);
-  --color-accent-content: oklch(20% 0.035 170);
-  --gradient-primary: linear-gradient(135deg, #10b981, #047857);
-  --menu-active-bg: color-mix(in oklab, var(--color-primary) 70%, black);
-  --menu-active-fg: var(--color-primary-content);
+  --color-base-100: var(--relay-navy-surface);
+  --color-base-200: var(--relay-navy);
+  --color-base-300: var(--relay-navy-recessed);
+  --color-primary: var(--relay-blue-light);
+  --color-primary-content: var(--relay-navy);
+  --color-secondary: var(--relay-cyan-light);
+  --color-secondary-content: var(--relay-navy);
+  --color-accent: var(--relay-cyan);
+  --color-accent-content: var(--relay-navy);
+  --status-active: oklch(72% 0.17 162);
+  --status-active-content: oklch(18% 0.035 164);
+  --status-active-text: var(--status-active);
+  --menu-active-bg: var(--relay-blue-ink);
+  --menu-active-fg: var(--relay-white);
+}
+
+/* These pre-delivery states previously used the green primary palette. */
+.badge-status-active {
+  --badge-color: var(--status-active);
+  --badge-fg: var(--status-active-content);
+}
+
+.text-status-active {
+  color: var(--status-active-text);
 }
 
 /* ===== Custom Utility Classes ===== */
@@ -337,7 +346,7 @@ label,
 }
 
 .hover-glow:hover {
-  box-shadow: var(--shadow-emerald);
+  box-shadow: var(--shadow-brand);
 }
 
 /* ===== Toast stack =====
@@ -772,10 +781,6 @@ label,
 }
 
 /* ===== Gradient Backgrounds ===== */
-.bg-gradient-emerald {
-  background: var(--gradient-primary);
-}
-
 .bg-gradient-subtle {
   background: linear-gradient(
     135deg,
@@ -826,18 +831,18 @@ label,
 
 .menu li > a.menu-active {
   background: var(--gradient-primary);
-  color: var(--menu-active-fg);
+  color: var(--relay-white);
   font-weight: 600;
 }
 
 .menu li > a.menu-active:active {
   background: var(--gradient-primary);
-  color: var(--menu-active-fg);
+  color: var(--relay-white);
 }
 
 .menu li > div.menu-active {
   background: var(--gradient-primary);
-  color: var(--menu-active-fg);
+  color: var(--relay-white);
   font-weight: 600;
 }
 

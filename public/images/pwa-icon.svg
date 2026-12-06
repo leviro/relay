@@ -1,22 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
-  <title id="title">Leviro Relay</title>
-  <desc id="description">A message bubble with a scheduled calendar check mark</desc>
-  <defs>
-    <linearGradient id="background" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#10b981" />
-      <stop offset="1" stop-color="#047857" />
-    </linearGradient>
-    <filter id="shadow" x="94" y="84" width="324" height="344" filterUnits="userSpaceOnUse">
-      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#064e3b" flood-opacity=".28" />
-    </filter>
-  </defs>
-  <rect width="512" height="512" fill="url(#background)" />
-  <circle cx="72" cy="82" r="104" fill="#fff" opacity=".08" />
-  <circle cx="470" cy="448" r="148" fill="#022c22" opacity=".12" />
-  <g filter="url(#shadow)">
-    <path fill="#fff" d="M130 112h252a34 34 0 0 1 34 34v190a34 34 0 0 1-34 34h-94l-57 50c-12 10-30 2-30-14v-36h-71a34 34 0 0 1-34-34V146a34 34 0 0 1 34-34Z" />
-    <rect x="154" y="165" width="204" height="154" rx="24" fill="#ecfdf5" />
-    <path fill="#059669" d="M178 150a12 12 0 0 1 12 12v17h132v-17a12 12 0 1 1 24 0v22a19 19 0 0 1-19 19H185a19 19 0 0 1-19-19v-22a12 12 0 0 1 12-12Z" />
-    <path fill="none" stroke="#059669" stroke-linecap="round" stroke-linejoin="round" stroke-width="22" d="m207 258 31 31 67-71" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Leviro Relay">
+<title>Leviro Relay</title>
+<rect width="128" height="128" rx="26" fill="#0B1530"/><g transform="translate(5 5) scale(0.921875)"><defs><linearGradient id="ribbon" x1="0" x2="1" y1=".6" y2="0"><stop stop-color="#1755ED"/><stop offset="1" stop-color="#09DBF5"/></linearGradient><linearGradient id="fold" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#1338A6"/><stop offset="1" stop-color="#1755ED"/></linearGradient><linearGradient id="bubble" x1=".18" x2=".85" y1="1" y2="0"><stop stop-color="#1755ED"/><stop offset="1" stop-color="#09DBF5"/></linearGradient><linearGradient id="arrow" x1=".15" x2=".8" y1="1" y2=".1"><stop stop-color="#0CABC9"/><stop offset="1" stop-color="#09DBF5"/></linearGradient></defs><path fill="url(#ribbon)" d="M43 11H64C92 11 110 24 112 43C114 56 106 65 94 68L78 53C88 53 94 49 94 44C94 38 88 33 79 33H49Z"/><path fill="url(#fold)" d="M56 25H74C93 25 106 33 106 45C106 55 100 61 90 63L78 53C88 53 94 49 94 44C94 38 88 33 79 33H54Z"/><path fill="url(#ribbon)" d="M62 50C42 47 24 60 19 77C13 95 28 109 45 109H61Q66 109 62 105L51 96C42 89 41 83 46 77C51 70 59 68 70 69L80 72C75 62 68 54 62 50Z"/><path fill="url(#fold)" d="M20 90C19 77 32 65 48 62C55 60 63 60 70 61L80 72L70 69C59 68 51 70 46 77C41 83 42 89 51 96L62 105Q66 109 61 109H45C32 109 21 102 20 90Z"/><path fill="url(#bubble)" d="M29 11H47C58 11 66 19 66 30V33C66 44 58 51 47 51H34Q29 51 25 54L20 58Q17 60 17 56V47C12 44 9 39 9 33V30C9 19 18 11 29 11Z"/><path fill="url(#bubble)" d="M80 74H98C110 74 118 82 118 93C118 101 114 106 110 109L111 117Q111 120 108 118L100 111Q97 110 93 110H80C68 110 60 103 60 92C60 82 69 74 80 74Z"/><path fill="url(#arrow)" d="M43 52C59 44 73 51 85 60L91 65L95 61Q97 59 98 63L100 81Q101 85 97 84L79 79Q75 78 79 75L83 73C69 60 57 50 43 52Z" stroke="#68F0FA" stroke-opacity=".62" stroke-width="1.2" stroke-linejoin="round"/><g fill="#F8FAFF"><circle cx="24" cy="32" r="4"/><circle cx="37" cy="32" r="4"/><circle cx="50" cy="32" r="4"/><circle cx="76" cy="93" r="4"/><circle cx="89" cy="93" r="4"/><circle cx="102" cy="93" r="4"/></g></g>
 </svg>

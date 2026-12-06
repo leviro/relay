@@ -2,10 +2,9 @@
 
 ## Project status
 
-**Leviro Relay is deprecated and no longer under active development or
-commercial maintenance.** It is available under the MIT License for
-self-hosting, educational use, modification, and community-driven
-development.
+**Leviro Relay is community-driven and MIT licensed.** Leviro has ended
+active commercial development. Community contributors may review fixes as
+time allows.
 
 Security patches and response times are **not guaranteed**. Compatibility
 with future WhatsApp or Telegram changes is not guaranteed. Use this

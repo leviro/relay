@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup and troubleshooting
+    url: https://relay.leviro.net/en/reference/faq/
+    about: Start here for installation and usage questions. Individual setup support is outside the project's scope.
+  - name: Report a security vulnerability privately
+    url: https://github.com/leviro/relay/security
+    about: Use the private reporting channel for vulnerabilities and keep sensitive details out of public issues.

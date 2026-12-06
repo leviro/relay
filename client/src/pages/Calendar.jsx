@@ -7,7 +7,6 @@ import breezyThemePlugin from "fullcalendar/themes/breezy";
 import timeGridPlugin from "fullcalendar/timegrid";
 import "fullcalendar/skeleton.css";
 import "fullcalendar/themes/breezy/theme.css";
-import "fullcalendar/themes/breezy/palettes/emerald.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 

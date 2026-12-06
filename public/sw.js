@@ -1,10 +1,6 @@
 const CACHE_PREFIX = "leviro-relay";
-/**
- * Bumped with the rename, so the shell cached under the old name is replaced
- * rather than served alongside the new one — an old shell sends the old
- * `X-Requested-With` value and looks like a broken app.
- */
-const CACHE_VERSION = "v5";
+// Refresh installed shells and cached icon URLs along with the brand assets.
+const CACHE_VERSION = "v6";
 
 /**
  * The prefix these caches used before the rename.
@@ -21,9 +17,11 @@ const APP_SHELL = "/app/index.html";
 const PRECACHE_URLS = [
   APP_SHELL,
   "/manifest.webmanifest",
+  "/favicon.svg",
   "/images/pwa-icon.svg",
   "/images/pwa-icon-192.png",
   "/images/pwa-icon-512.png",
+  "/images/pwa-icon-maskable-512.png",
   "/apple-touch-icon.png",
 ];
 
