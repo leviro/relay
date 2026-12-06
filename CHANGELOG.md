@@ -54,7 +54,7 @@ Add an entry in the same pull request as the change.
   glob/minimatch chain (development only); npm's only offer is a downgrade to
   jest 30.4.2.
 
-## [1.0.0] - 2026-11-29
+## [1.0.0] - 2026-11-30
 
 ### Added
 

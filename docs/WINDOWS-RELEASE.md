@@ -22,7 +22,7 @@ persistence.
 | [Microsoft Garnet][garnet] | Native Windows build with Lua and Pub/Sub, but its compatibility table lists `XADD` and `XREAD` as unsupported. BullMQ requires both. |
 | [Valkey][valkey] | Upstream has no supported native Windows build. Its Windows development instructions use WSL. |
 | [tporadowski/redis][tporadowski] | Recent Redis 8.10 native-port source is available, but the latest tagged Windows release distributes Redis 5.0.14.1 from 2022. The newer port still needs release provenance, security maintenance and a Windows qualification run. |
-| [zkteco-home/redis-windows][zkteco] | The 8.12.0 tag has source archives and no attached Windows binaries. A reproducible build, licenses for the complete distribution, security maintenance, and Windows qualification are unverified. |
+| [zkteco-home/redis-windows][zkteco] | The 8.12.0 tree contains Windows executables, a config file, and notices. It lacks the server source and build inputs needed to reproduce those executables. Redistribution terms for the complete payload and Windows compatibility are unverified. |
 | [redis-windows/redis-windows][redis-win] | Publishes current Cygwin/MSYS2 builds and directs production deployments to Linux. The wrapper's Apache license only covers the wrapper project. |
 
 Run the compatibility check on a disposable candidate configured to listen on
