@@ -142,10 +142,8 @@ jobs:
             echo "latest=false" >> "$GITHUB_OUTPUT"
           fi
 
-          # A warning, not a failure. The tag is what the release *is*; a
-          # `package.json` that disagrees is a bookkeeping slip, and failing
-          # the release for it would mean a correct artefact does not ship
-          # because a field nothing reads is stale.
+          # The package version is the source-build default. Tagged builds
+          # use the tag in both the image tags and the About panel.
           declared="$(node -p 'require("./package.json").version')"
           if [[ "${declared}" != "${version}" ]]; then
             echo "::warning::package.json says ${declared}, the tag says ${version}. The tag wins. See docs/RELEASING.md."
@@ -161,6 +159,7 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.plan.outputs.image }}:ci
+          build-args: RELAY_BUILD_VERSION=${{ steps.plan.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

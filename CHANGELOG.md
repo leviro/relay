@@ -21,6 +21,8 @@ Add an entry in the same pull request as the change.
 
 ### Fixed
 
+- Settings shows the release or source build version and the installed versions
+  of Baileys and Express automatically.
 - Manual release runs always dry-run, including runs dispatched against a tag.
 
 ## [1.0.1] - 2026-12-05

@@ -26,6 +26,7 @@ COPY public ./public
 COPY src ./src
 COPY vite.config.js ./vite.config.js
 
+ARG RELAY_BUILD_VERSION
 RUN npm run build \
     && npm prune --omit=dev \
     && npm cache clean --force

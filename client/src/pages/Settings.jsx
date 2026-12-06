@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import AboutRelay from "../components/AboutRelay.jsx";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import ModalBackdrop from "../components/ModalBackdrop.jsx";
 import WhatsAppAvatar from "../components/WhatsAppAvatar.jsx";
@@ -79,64 +80,6 @@ function Status({ icon, label, value, mono }) {
         {value}
       </span>
     </div>
-  );
-}
-
-const ABOUT_FACTS = [
-  {
-    key: "settings.aboutVersion",
-    icon: "fa-solid fa-code-branch text-primary",
-    value: "1.0.0",
-  },
-  {
-    // "Baileys" is the library's name, not a word — it stays as it is, and so
-    // do the values below it (Express, MongoDB, v7.x).
-    key: "settings.aboutBaileys",
-    icon: "fa-brands fa-whatsapp text-success",
-    value: "v7.x",
-  },
-  {
-    key: "settings.aboutFramework",
-    icon: "fa-brands fa-node-js text-lime-500",
-    value: "Express",
-  },
-  {
-    key: "settings.aboutDatabase",
-    icon: "fa-solid fa-database text-info",
-    value: "MongoDB",
-  },
-];
-
-function About() {
-  const { t } = useTranslation();
-
-  return (
-    <section className="card bg-base-100 shadow-xl card-hover animate-fade-in-up">
-      <div className="card-body">
-        <h2 className="card-title gap-2">
-          <i className="fa-solid fa-circle-info text-primary" />
-          {t("settings.aboutTitle")}
-        </h2>
-        <p className="text-base-content/70 mt-4">{t("settings.aboutBody")}</p>
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-          {ABOUT_FACTS.map((fact) => (
-            <div
-              key={fact.key}
-              className="stat rounded-lg bg-base-200/50 p-3 sm:p-4"
-            >
-              <div className="stat-title text-xs">{t(fact.key)}</div>
-              <div className="stat-value text-lg flex items-center gap-2">
-                <i className={fact.icon} />
-                {fact.value}
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="text-sm text-base-content/60 mt-4 text-center">
-          🔒 {t("settings.aboutSelfHosted")}
-        </p>
-      </div>
-    </section>
   );
 }
 
@@ -446,7 +389,7 @@ export default function Settings() {
             </div>
           </section>
 
-          <About />
+          <AboutRelay />
         </div>
 
         <dialog

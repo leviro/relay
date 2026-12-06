@@ -60,12 +60,11 @@ conservatively — see the tag table below.
 **The git tag is the source of truth.** `v1.4.3` *is* the release; the workflow
 reads the version from `GITHUB_REF` and from nowhere else.
 
-`package.json`'s `version` field is **not** read by the release pipeline. It is
-npm metadata and is not published to npm — this repository is an application,
-not a package. Keeping it in step with the latest tag is a good convention and
-the workflow prints a warning when it drifts, but a mismatch does not fail a
-release: the artefact is correct either way, and refusing to ship over a stale
-field nothing reads would be the wrong trade.
+The release workflow passes the tag version to the frontend build as
+`RELAY_BUILD_VERSION`, which appears in Settings under **About Leviro Relay**.
+Source builds and dry runs use the version in `package.json` by default.
+The About panel reads the exact installed Baileys and Express versions at
+build time. The workflow warns when the package version and release tag differ.
 
 If you want them in step, bump `package.json` in the commit you are about to
 tag:
