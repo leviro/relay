@@ -159,6 +159,9 @@ npm run dev
 
 ## Install as an app
 
+For a local Windows installation, see the [Windows launcher preview](windows/README.md).
+If Relay is already running, open its dashboard in your browser.
+
 Leviro Relay includes a web app manifest, maskable icons, and a service worker.
 On Chromium browsers, use the footer's **Install app** action or the browser's
 install control. On iPhone or iPad, open the site in Safari, choose **Share**,
