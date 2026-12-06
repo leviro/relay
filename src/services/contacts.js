@@ -5,7 +5,6 @@
  * as opposed to the WhatsApp directory mirrored into WaContact/WaGroup.
  */
 
-import fs from "node:fs";
 import {
   CONTACT_PROJECTION,
   toContactDto,
@@ -77,8 +76,14 @@ async function getContactRecord(id) {
 }
 
 export async function createContact({ name, phone_number, notes = "" }) {
-  if (!name || !phone_number)
+  if (
+    typeof name !== "string" ||
+    typeof phone_number !== "string" ||
+    !name ||
+    !phone_number
+  ) {
     throw new Error("Name and phone number are required");
+  }
   const existing = await Contact.exists({ phoneNumber: phone_number });
   if (existing)
     throw new Error("Contact with this phone number already exists");
@@ -87,9 +92,14 @@ export async function createContact({ name, phone_number, notes = "" }) {
 }
 
 export async function updateContact(id, { name, phone_number, notes }) {
+  if (typeof id !== "string" || !id) throw new Error("Contact not found");
   const contact = await getContactRecord(id);
   if (!contact) throw new Error("Contact not found");
-  if (phone_number && phone_number !== contact.phoneNumber) {
+  if (
+    typeof phone_number === "string" &&
+    phone_number &&
+    phone_number !== contact.phoneNumber
+  ) {
     const taken = await Contact.exists({
       phoneNumber: phone_number,
       _id: { $ne: id },
@@ -100,9 +110,12 @@ export async function updateContact(id, { name, phone_number, notes }) {
   await Contact.updateOne(
     { _id: id },
     {
-      name: name || contact.name,
-      phoneNumber: phone_number || contact.phoneNumber,
-      notes: notes !== undefined ? notes : contact.notes,
+      name: typeof name === "string" && name ? name : contact.name,
+      phoneNumber:
+        typeof phone_number === "string" && phone_number
+          ? phone_number
+          : contact.phoneNumber,
+      notes: typeof notes === "string" ? notes : contact.notes,
     },
   );
   return getContact(id);
@@ -283,11 +296,7 @@ export async function importContactsFromFile(filePath) {
     deleteFile(filePath);
     return result;
   } catch (error) {
-    try {
-      fs.unlinkSync(filePath);
-    } catch {
-      /* ignore */
-    }
+    deleteFile(filePath);
     throw error;
   }
 }

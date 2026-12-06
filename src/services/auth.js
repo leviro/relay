@@ -127,6 +127,7 @@ export async function ensureAdminExists() {
  */
 export async function authenticateAdmin(username, password, ipAddress = null) {
   await initializeAuth();
+  if (typeof username !== "string" || typeof password !== "string") return null;
   const user = await AdminUser.findOne(
     { username },
     { username: 1, passwordHash: 1, sessionVersion: 1 },
@@ -188,6 +189,10 @@ export async function getSecurityStatus(userId) {
 }
 
 export async function changeUsername(userId, currentPassword, newUsername) {
+  if (typeof userId !== "string" || !userId) throw new Error("User not found");
+  if (typeof newUsername !== "string" || !newUsername.trim()) {
+    throw new Error("Invalid username");
+  }
   const user = await AdminUser.findById(userId, { passwordHash: 1 }).lean();
   if (!user) throw new Error("User not found");
 

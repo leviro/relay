@@ -3,6 +3,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { parse } from "csv-parse";
 import { readSheet, SheetNotFoundError } from "read-excel-file/node";
+import { config } from "../lib/config.js";
 
 const MAX_ROWS = 10_000;
 const MAX_COLUMNS = 200;
@@ -14,6 +15,19 @@ function enforceRowLimit(rowCount, maxRows) {
 }
 
 async function readCsvRows(filePath, maxRows) {
+  if (typeof filePath !== "string" || filePath.includes("\0")) {
+    throw new Error("Invalid file path");
+  }
+  const absolutePath = path.resolve(filePath);
+  const relative = path.relative(config.uploadsDir, absolutePath);
+  if (
+    relative === "" ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error("Invalid file path");
+  }
+
   const rows = [];
   // Keep phone numbers as text and accept rows with missing or extra fields.
   const parser = parse({
@@ -21,7 +35,7 @@ async function readCsvRows(filePath, maxRows) {
     relax_column_count: true,
     relax_quotes: true,
   });
-  await pipeline(createReadStream(filePath), parser, async (records) => {
+  await pipeline(createReadStream(absolutePath), parser, async (records) => {
     for await (const record of records) {
       enforceRowLimit(rows.length + 1, maxRows);
       rows.push(record);
@@ -31,8 +45,21 @@ async function readCsvRows(filePath, maxRows) {
 }
 
 async function readXlsxRows(filePath) {
+  if (typeof filePath !== "string" || filePath.includes("\0")) {
+    throw new Error("Invalid file path");
+  }
+  const absolutePath = path.resolve(filePath);
+  const relative = path.relative(config.uploadsDir, absolutePath);
+  if (
+    relative === "" ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error("Invalid file path");
+  }
+
   try {
-    return await readSheet(filePath, 1, { trim: false });
+    return await readSheet(absolutePath, 1, { trim: false });
   } catch (error) {
     if (error instanceof SheetNotFoundError) {
       throw new Error("No sheets found in file", { cause: error });
@@ -54,15 +81,28 @@ export async function readSpreadsheetRows(
   filePath,
   { maxRows = MAX_ROWS, maxColumns = MAX_COLUMNS } = {},
 ) {
-  const extension = path.extname(filePath).toLowerCase();
+  if (typeof filePath !== "string" || filePath.includes("\0")) {
+    throw new Error("Invalid file path");
+  }
+  const absolutePath = path.resolve(filePath);
+  const relative = path.relative(config.uploadsDir, absolutePath);
+  if (
+    relative === "" ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error("Invalid file path");
+  }
+
+  const extension = path.extname(absolutePath).toLowerCase();
   if (![".csv", ".xlsx"].includes(extension)) {
     throw new Error("Only CSV and XLSX files are supported");
   }
 
   const records =
     extension === ".csv"
-      ? await readCsvRows(filePath, maxRows)
-      : await readXlsxRows(filePath);
+      ? await readCsvRows(absolutePath, maxRows)
+      : await readXlsxRows(absolutePath);
   enforceRowLimit(records.length, maxRows);
 
   const [headerRow = [], ...dataRows] = records;

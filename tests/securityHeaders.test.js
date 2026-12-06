@@ -83,6 +83,20 @@ describe("security headers, caching, upload serving, and query sanitization", ()
     }
   });
 
+  test("reflects a loopback origin and not an arbitrary one", async () => {
+    const evil = await request(app)
+      .get("/health/live")
+      .set("Origin", "https://evil.example");
+    expect(evil.headers["access-control-allow-origin"]).toBeUndefined();
+
+    const local = await request(app)
+      .get("/health/live")
+      .set("Origin", "http://localhost:5173");
+    expect(local.headers["access-control-allow-origin"]).toBe(
+      "http://localhost:5173",
+    );
+  });
+
   test("sets Permissions-Policy and hardened CSP directives", async () => {
     const res = await request(app).get("/health/live");
 

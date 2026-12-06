@@ -7,6 +7,7 @@
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { redisConnection } from "../config/redis.js";
 import { AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS } from "../lib/authCookie.js";
+import { config } from "../lib/config.js";
 import { createLogger } from "../lib/logger.js";
 import { setRequestUser } from "../lib/requestContext.js";
 import { verifyToken } from "../services/auth.js";
@@ -267,12 +268,21 @@ export const loginRateLimiter = rateLimit({
 });
 
 /**
- * API rate limiter - 100 requests per minute
+ * Dashboard-wide ceiling, one thousand requests a minute per client.
+ *
+ * Login keeps the stricter limiters above. This one is what every other
+ * route shares: media, docs, uploads and the SPA fallback included. A gallery
+ * and the end-to-end suite both burst past a hundred, and a thousand is still
+ * about sixteen a second.
+ *
+ * The Jest suite shares one address in one process, so the limiter steps
+ * aside when NODE_ENV is test. That skip is not a production path.
  */
 export const apiRateLimiter = rateLimit({
   store: createRateLimitStore("api"),
   windowMs: 60 * 1000, // 1 minute
-  max: 100, // 100 requests per minute
+  max: 1000,
+  skip: () => config.nodeEnv === "test",
   message: {
     success: false,
     error: "Too many requests. Please slow down.",

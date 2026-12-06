@@ -122,22 +122,62 @@ export async function requireSocketAuth(socket, next) {
   return next();
 }
 
+function isLoopbackOrPrivateHost(hostname) {
+  const host = String(hostname || "")
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase();
+  if (host === "localhost" || host === "::1") return true;
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return false;
+  const parts = match.slice(1).map(Number);
+  if (parts.some((part) => part > 255)) return false;
+  const [a, b] = parts;
+  if (a === 127 || a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+/**
+ * Whether a browser `Origin` may read a credentialed response.
+ *
+ * Production compares the whole origin string to the configured allowlist.
+ * An empty allowlist is development: a Vite server on any port, on this
+ * machine or the LAN, has to connect. Reflecting every origin there would
+ * let any site read the dashboard while the operator is signed in.
+ *
+ * A missing origin is a non-browser client. The same-origin policy never
+ * applied to it, and it still has to pass authentication.
+ *
+ * @param {string|undefined} origin
+ * @param {string[]} [allowedOrigins]
+ * @returns {boolean}
+ */
+export function isPermittedOrigin(origin, allowedOrigins) {
+  if (!origin) return true;
+  const allowed = (allowedOrigins || []).filter(Boolean);
+  if (allowed.includes(origin)) return true;
+  if (allowed.length > 0) return false;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    return isLoopbackOrPrivateHost(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `allowRequest` handler that enforces the origin allowlist for **both**
  * transports, since `cors` only covers polling.
- *
- * A request with no `Origin` header is allowed: that is a non-browser client,
- * which the same-origin policy was never protecting anything from, and which
- * still has to pass {@link requireSocketAuth}.
  *
  * @param {string[]} allowedOrigins exact origin strings
  * @returns {(req: import("node:http").IncomingMessage, callback: (err: string|null, success: boolean) => void) => void}
  */
 export function originGuard(allowedOrigins) {
-  const allowed = new Set(allowedOrigins.filter(Boolean));
   return (req, callback) => {
     const origin = req.headers.origin;
-    if (!origin || allowed.size === 0 || allowed.has(origin)) {
+    if (isPermittedOrigin(origin, allowedOrigins)) {
       return callback(null, true);
     }
     logger.warn(
@@ -148,4 +188,4 @@ export function originGuard(allowedOrigins) {
   };
 }
 
-export default { requireSocketAuth, originGuard };
+export default { requireSocketAuth, originGuard, isPermittedOrigin };

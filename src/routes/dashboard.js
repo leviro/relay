@@ -156,7 +156,7 @@ router.get("/audit.json", requireAuth, getAuditLogs);
 router.get("/compose/label-chats", requireAuth, async (req, res) => {
   try {
     const { labelId } = req.query;
-    if (!labelId)
+    if (typeof labelId !== "string" || !labelId)
       return res.json({ success: false, message: "labelId required" });
     const { Label } = await import("../models/Label.js");
     const label = await Label.findOne({ waId: labelId }).lean();

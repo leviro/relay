@@ -336,7 +336,7 @@ export async function testCredentials({ provider, credentials, id } = {}) {
   let stored = {};
   let resolvedProvider = provider;
 
-  if (id) {
+  if (typeof id === "string" && id) {
     const existing = await BackupDestination.findById(id)
       .select("+credentials")
       .lean();
@@ -366,7 +366,8 @@ export async function testCredentials({ provider, credentials, id } = {}) {
  * @returns {Promise<{runs: object[], total: number}>}
  */
 export async function listRuns({ destinationId, limit = 50 } = {}) {
-  const filter = destinationId ? { destinationId } : {};
+  const filter =
+    typeof destinationId === "string" && destinationId ? { destinationId } : {};
   const [docs, total] = await Promise.all([
     BackupRun.find(filter).sort({ startedAt: -1 }).limit(limit).lean(),
     BackupRun.countDocuments(filter),

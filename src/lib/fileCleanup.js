@@ -5,6 +5,8 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
+import { config } from "./config.js";
 import { createLogger } from "./logger.js";
 
 const logger = createLogger("file-cleanup");
@@ -15,17 +17,31 @@ const logger = createLogger("file-cleanup");
  * @returns {boolean} - True if deleted successfully, false otherwise
  */
 export function cleanupFile(filePath) {
-  if (!filePath) return false;
+  if (typeof filePath !== "string" || !filePath || filePath.includes("\0")) {
+    return false;
+  }
+  const absolutePath = path.resolve(filePath);
+  const relative = path.relative(config.uploadsDir, absolutePath);
+  if (
+    relative === "" ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
+    return false;
+  }
 
   try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-      logger.debug({ filePath }, "File cleaned up successfully");
+    if (fs.existsSync(absolutePath)) {
+      fs.unlinkSync(absolutePath);
+      logger.debug({ filePath: absolutePath }, "File cleaned up successfully");
       return true;
     }
     return false;
   } catch (error) {
-    logger.warn({ err: error, filePath }, "Failed to cleanup file");
+    logger.warn(
+      { err: error, filePath: absolutePath },
+      "Failed to cleanup file",
+    );
     return false;
   }
 }

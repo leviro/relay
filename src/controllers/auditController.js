@@ -46,10 +46,12 @@ export async function showAuditLog(req, res) {
     const skip = (parseInt(page, 10) - 1) * limit;
 
     const filter = {};
-    if (category) filter.category = category;
-    if (result) filter.result = result;
-    if (user) filter.user = { $regex: escapeRegex(user), $options: "i" };
-    if (q) {
+    if (typeof category === "string" && category) filter.category = category;
+    if (typeof result === "string" && result) filter.result = result;
+    if (typeof user === "string" && user) {
+      filter.user = { $regex: escapeRegex(user), $options: "i" };
+    }
+    if (typeof q === "string" && q) {
       const term = escapeRegex(q);
       filter.$or = [
         { action: { $regex: term, $options: "i" } },
@@ -91,9 +93,11 @@ export async function getAuditLogs(req, res) {
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 200);
     const safePage = Math.max(parseInt(page, 10) || 1, 1);
     const filter = {};
-    if (category) filter.category = category;
-    if (result) filter.result = result;
-    if (user) filter.user = new RegExp(escapeRegex(user), "i");
+    if (typeof category === "string" && category) filter.category = category;
+    if (typeof result === "string" && result) filter.result = result;
+    if (typeof user === "string" && user) {
+      filter.user = new RegExp(escapeRegex(user), "i");
+    }
 
     const [logs, total] = await Promise.all([
       AuditLog.find(filter, AUDIT_PROJECTION)

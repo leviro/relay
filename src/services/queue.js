@@ -235,7 +235,7 @@ export async function getJobRecord(jobId) {
  * @returns {Promise<{jobs: object[], total: number}>}
  */
 export async function getJobs({ status = null, limit = 100, offset = 0 } = {}) {
-  const filter = status ? { status } : {};
+  const filter = typeof status === "string" && status ? { status } : {};
   const [docs, total] = await Promise.all([
     MessageQueue.find(filter, JOB_PROJECTION)
       .sort({ createdAt: -1 })
@@ -286,7 +286,7 @@ function campaignFilter(status, platform) {
   const filter = {};
   if (platform === "whatsapp") filter.platform = { $ne: "telegram" };
   if (platform === "telegram") filter.platform = "telegram";
-  if (!status) return filter;
+  if (typeof status !== "string" || !status) return filter;
 
   const states = CAMPAIGN_STATES_BY_JOB_STATUS[status];
   if (!states) return null;
@@ -340,7 +340,7 @@ export async function getUnifiedJobs({
   limit = 100,
   offset = 0,
 } = {}) {
-  const filter = status ? { status } : {};
+  const filter = typeof status === "string" && status ? { status } : {};
 
   // A single-platform filter can use exact DB-level pagination — only the
   // "all" case needs the merge-then-slice approach below.

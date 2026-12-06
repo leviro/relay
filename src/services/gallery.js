@@ -220,9 +220,11 @@ export async function listGalleryItems({
   offset = 0,
 } = {}) {
   const filter = {};
-  if (mediaType && mediaType !== "all") filter.mediaType = mediaType;
-  if (search) {
-    const term = String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (typeof mediaType === "string" && mediaType && mediaType !== "all") {
+    filter.mediaType = mediaType;
+  }
+  if (typeof search === "string" && search) {
+    const term = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     filter.$or = [
       { title: { $regex: term, $options: "i" } },
       { originalName: { $regex: term, $options: "i" } },

@@ -182,7 +182,9 @@ describe("socket origin guard", () => {
     await expect(allow(["https://app.example.com"], null)).resolves.toBe(true);
   });
 
-  test("an empty allowlist means development, where any origin is fine", async () => {
+  test("an empty allowlist allows loopback and private hosts only", async () => {
     await expect(allow([], "http://localhost:5173")).resolves.toBe(true);
+    await expect(allow([], "http://192.168.1.20:5173")).resolves.toBe(true);
+    await expect(allow([], "https://evil.example")).resolves.toBe(false);
   });
 });

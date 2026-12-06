@@ -178,6 +178,7 @@ export async function getTemplateVersion(templateId, version) {
  * @returns {Promise<object|null>} a content snapshot, or `null` if unknown
  */
 export async function resolveTemplateContent(templateId, version) {
+  if (typeof templateId !== "string" || !templateId) return null;
   if (version) {
     const pinned = await TemplateVersion.findOne(
       { templateId, version: Number(version) },

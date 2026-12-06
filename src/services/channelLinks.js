@@ -27,8 +27,10 @@ export async function listLinks({
   enabledOnly = false,
 } = {}) {
   const filter = {};
-  if (waJid) filter.waJid = waJid;
-  if (telegramChatId) filter.telegramChatId = String(telegramChatId);
+  if (typeof waJid === "string" && waJid) filter.waJid = waJid;
+  if (typeof telegramChatId === "string" && telegramChatId) {
+    filter.telegramChatId = telegramChatId;
+  }
   if (enabledOnly) filter.enabled = true;
 
   const docs = await ChannelLink.find(filter, CHANNEL_LINK_PROJECTION)

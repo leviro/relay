@@ -107,7 +107,10 @@ export async function uploadToGallery(req, res) {
           filePath: file.path,
           originalName: file.originalname,
           mimeType: file.mimetype,
-          title: req.files.length === 1 ? req.body.title || "" : "",
+          title:
+            req.files.length === 1 && typeof req.body.title === "string"
+              ? req.body.title
+              : "",
           tags,
           uploadedBy: actorOf(req),
         });

@@ -167,13 +167,17 @@ async function accessToken(credentials) {
  * @param {string} rootId
  * @returns {Promise<string>} the deepest folder's id
  */
+function driveQueryLiteral(value) {
+  return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
 async function ensureFolderPath(token, folderPath, rootId) {
   let parentId = rootId || "root";
   for (const segment of folderPath.split("/").filter(Boolean)) {
     const query = [
-      `name = '${segment.replace(/'/g, "\\'")}'`,
+      `name = '${driveQueryLiteral(segment)}'`,
       `mimeType = '${FOLDER_MIME}'`,
-      `'${parentId}' in parents`,
+      `'${driveQueryLiteral(parentId)}' in parents`,
       "trashed = false",
     ].join(" and ");
 

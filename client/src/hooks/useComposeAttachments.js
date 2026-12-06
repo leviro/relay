@@ -95,9 +95,7 @@ export function useComposeAttachments({ messageType, onClearCaption }) {
       const additions = Array.from(files).map((file) => ({
         // Stable identity so React keys survive removal and reordering — the
         // list is keyed on this, while `removeMedia` still works by index.
-        uid: `${file.name}-${file.size}-${file.lastModified}-${Math.random()
-          .toString(36)
-          .slice(2, 8)}`,
+        uid: `${file.name}-${file.size}-${file.lastModified}-${globalThis.crypto.randomUUID()}`,
         file,
         // Only the kinds that can actually be shown get an object URL; a
         // document preview would allocate one nothing ever reads.

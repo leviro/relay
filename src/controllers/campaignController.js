@@ -242,7 +242,7 @@ export async function handleCreateCampaign(req, res) {
     // template afterwards therefore cannot change what this campaign sends.
     let templateContent = null;
     let pinnedVersion = null;
-    if (templateId) {
+    if (typeof templateId === "string" && templateId) {
       const { Template } = await import("../models/Template.js");
       const { resolveTemplateContent } = await import(
         "../services/templateVersions.js"

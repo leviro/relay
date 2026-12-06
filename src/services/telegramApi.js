@@ -17,6 +17,8 @@ const logger = createLogger("telegram-api");
 
 const API_BASE = "https://api.telegram.org";
 const REQUEST_TIMEOUT_MS = 20_000;
+const METHOD_NAME = /^[A-Za-z][A-Za-z0-9]{0,64}$/;
+const BOT_TOKEN = /^\d+:[A-Za-z0-9_-]+$/;
 
 /**
  * An error carrying Telegram's own description, safe to show to an operator.
@@ -58,8 +60,16 @@ export function tokenHintOf(token) {
  * @throws {TelegramApiError} on a network failure or an `ok: false` response
  */
 export async function callApi(token, method, params = {}, options = {}) {
-  if (!token)
+  if (typeof token !== "string" || !BOT_TOKEN.test(token)) {
     throw new TelegramApiError("Telegram bot token is not configured");
+  }
+  if (!METHOD_NAME.test(method)) {
+    throw new TelegramApiError("Unknown Telegram method", { method });
+  }
+  const url = new URL(`/bot${token}/${method}`, API_BASE);
+  if (url.origin !== API_BASE) {
+    throw new TelegramApiError("Refusing a non-Telegram URL");
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(
@@ -69,7 +79,7 @@ export async function callApi(token, method, params = {}, options = {}) {
 
   try {
     // The URL is built inline so no variable ever holds the token.
-    const response = await fetch(`${API_BASE}/bot${token}/${method}`, {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
@@ -117,8 +127,16 @@ export async function callApiWithFile(
   filePath,
   fields = {},
 ) {
-  if (!token)
+  if (typeof token !== "string" || !BOT_TOKEN.test(token)) {
     throw new TelegramApiError("Telegram bot token is not configured");
+  }
+  if (!METHOD_NAME.test(method)) {
+    throw new TelegramApiError("Unknown Telegram method", { method });
+  }
+  const url = new URL(`/bot${token}/${method}`, API_BASE);
+  if (url.origin !== API_BASE) {
+    throw new TelegramApiError("Refusing a non-Telegram URL");
+  }
 
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) {
@@ -132,7 +150,7 @@ export async function callApiWithFile(
   const timeout = setTimeout(() => controller.abort(), 120_000);
 
   try {
-    const response = await fetch(`${API_BASE}/bot${token}/${method}`, {
+    const response = await fetch(url, {
       method: "POST",
       body: form,
       signal: controller.signal,
@@ -323,15 +341,26 @@ async function downloadFile(token, fileId) {
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const file = await callApi(token, "getFile", { file_id: fileId });
-    if (!file?.file_path) return null;
+    const filePath = file?.file_path;
+    if (typeof filePath !== "string") return null;
     if (Number(file.file_size) > PROFILE_IMAGE_MAX_BYTES) return null;
+    if (
+      filePath.length > 512 ||
+      filePath.startsWith("/") ||
+      filePath.includes("..") ||
+      filePath.includes("\\") ||
+      filePath.includes("://") ||
+      !/^[A-Za-z0-9._/-]+$/.test(filePath)
+    ) {
+      return null;
+    }
 
     // The file endpoint is /file/bot<token>/<path>, a different prefix from
-    // the method endpoint. Built inline so no variable holds the token.
-    const response = await fetch(
-      `${API_BASE}/file/bot${token}/${file.file_path}`,
-      { signal: controller.signal },
-    );
+    // the method endpoint. The origin check is what keeps a file_path from
+    // choosing a different host. Built inline so no variable holds the token.
+    const url = new URL(`/file/bot${token}/${filePath}`, API_BASE);
+    if (url.origin !== API_BASE) return null;
+    const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) return null;
 
     const contentType =

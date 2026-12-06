@@ -26,11 +26,12 @@ import helmet from "helmet";
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
 import { auditMiddleware } from "./middleware/audit.js";
-import { requireAuth } from "./middleware/auth.js";
+import { apiRateLimiter, requireAuth } from "./middleware/auth.js";
 import { httpLoggerMiddleware } from "./middleware/httpLogger.js";
 import { internalOnly } from "./middleware/internalOnly.js";
 import { responseEnvelope } from "./middleware/responseEnvelope.js";
 import { sanitizeBody, sanitizeQuery } from "./middleware/sanitize.js";
+import { isPermittedOrigin } from "./middleware/socketAuth.js";
 import apiRoutes, { tokenRoutes } from "./routes/api.js";
 import authRoutes from "./routes/auth.js";
 import backupsRoutes, {
@@ -63,9 +64,9 @@ const __dirname = path.dirname(__filename);
  * only ever fail closed. `appBaseUrl` is the real externally reachable origin
  * and is already configured for the Google OAuth redirect.
  *
- * In development the list is empty, which both `cors` and the socket origin
- * guard read as "allow any" — a Vite dev server on an arbitrary port has to
- * be able to connect.
+ * In development the list is empty. CORS and the socket guard then allow
+ * only loopback and private-LAN origins, so a Vite server on any port can
+ * connect without reflecting an arbitrary public Origin.
  *
  * Exported because Socket.IO enforces the same list, from `index.js`.
  */
@@ -140,7 +141,9 @@ export function createApp() {
 
   app.use(
     cors({
-      origin: socketOrigins.length ? socketOrigins : true,
+      origin(origin, callback) {
+        callback(null, isPermittedOrigin(origin, socketOrigins));
+      },
       credentials: true,
     }),
   );
@@ -240,6 +243,12 @@ export function createApp() {
     next();
   });
 
+  // One ceiling in front of every route that otherwise has none. Health
+  // probes stay outside it: a liveness check that answers 429 restarts a
+  // healthy process. The limiter is skipped when NODE_ENV is test.
+  app.use("/api", apiRateLimiter);
+  app.use("/docs", apiRateLimiter);
+
   // Static files. `../public` is the *code* — the built SPA and its assets —
   // and is correctly derived from this file's location.
   app.use(express.static(path.join(__dirname, "../public")));
@@ -254,6 +263,7 @@ export function createApp() {
    */
   app.use(
     "/uploads",
+    apiRateLimiter,
     requireAuth,
     express.static(config.uploadsDir, {
       dotfiles: "deny",
@@ -329,7 +339,7 @@ export function createApp() {
   });
 
   // Express 5 requires named wildcards. This SPA fallback also matches `/`.
-  app.get("/{*splat}", (_req, res) => {
+  app.get("/{*splat}", apiRateLimiter, (_req, res) => {
     res.sendFile(path.join(__dirname, "../public/app/index.html"));
   });
 

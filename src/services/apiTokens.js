@@ -193,12 +193,29 @@ export async function updateToken(
   id,
   { name, maxRequests, rateLimit, allowedIps, isActive },
 ) {
+  if (typeof id !== "string" || !id) return false;
   const update = {};
-  if (name !== undefined) update.name = name;
-  if (maxRequests !== undefined) update.maxRequests = maxRequests;
-  if (rateLimit !== undefined) update.rateLimit = rateLimit;
-  if (isActive !== undefined) update.isActive = isActive;
-  if (allowedIps !== undefined) update.allowedIps = allowedIps || [];
+  if (typeof name === "string") update.name = name;
+  if (maxRequests === null) {
+    update.maxRequests = null;
+  } else if (typeof maxRequests === "number" && Number.isFinite(maxRequests)) {
+    update.maxRequests = maxRequests;
+  }
+  if (rateLimit === null) {
+    update.rateLimit = null;
+  } else if (typeof rateLimit === "number" && Number.isFinite(rateLimit)) {
+    update.rateLimit = rateLimit;
+  }
+  if (typeof isActive === "boolean") update.isActive = isActive;
+  if (allowedIps !== undefined) {
+    const ips = [];
+    if (Array.isArray(allowedIps)) {
+      for (const ip of allowedIps) {
+        if (typeof ip === "string") ips.push(ip);
+      }
+    }
+    update.allowedIps = ips;
+  }
   if (Object.keys(update).length === 0) return false;
   const result = await ApiKey.updateOne({ _id: id }, update);
   return result.modifiedCount > 0;

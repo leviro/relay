@@ -13,7 +13,11 @@ import { CHANNELS } from "./events/channels.js";
 import { config } from "./lib/config.js";
 import { logger } from "./lib/logger.js";
 import { ensureStateDirectories } from "./lib/stateDirs.js";
-import { originGuard, requireSocketAuth } from "./middleware/socketAuth.js";
+import {
+  isPermittedOrigin,
+  originGuard,
+  requireSocketAuth,
+} from "./middleware/socketAuth.js";
 import { WaSession } from "./models/WaSession.js";
 import { closeBackupQueue } from "./queues/backupQueue.js";
 import { closeCommandQueue } from "./queues/commandQueue.js";
@@ -88,7 +92,9 @@ async function start() {
     // the origin is actually enforced.
     io = new SocketIO(server, {
       cors: {
-        origin: socketOrigins.length ? socketOrigins : true,
+        origin(origin, callback) {
+          callback(null, isPermittedOrigin(origin, socketOrigins));
+        },
         credentials: true,
       },
       allowRequest: originGuard(socketOrigins),
@@ -103,7 +109,9 @@ async function start() {
       );
     });
     logger.info(
-      { origins: socketOrigins.length ? socketOrigins : "any" },
+      {
+        origins: socketOrigins.length ? socketOrigins : "loopback-and-private",
+      },
       "Socket.io initialized with handshake authentication",
     );
 

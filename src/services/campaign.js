@@ -315,7 +315,7 @@ export async function queueCampaign(
  * Get all campaigns with pagination
  */
 export async function getCampaigns({ page = 1, limit = 20, status } = {}) {
-  const query = status ? { status } : {};
+  const query = typeof status === "string" && status ? { status } : {};
   // The recipients array is excluded by projection rather than by `-recipients`
   // so MongoDB never has to load it — a campaign can hold tens of thousands of
   // sub-documents.
@@ -434,7 +434,9 @@ export async function updateRecipientStatus(
  * Auto-create and queue a campaign from a label send
  */
 export async function createCampaignFromLabel(labelId, messageData, options) {
-  const label = await Label.findOne({ waId: labelId });
+  const label = await Label.findOne({
+    waId: typeof labelId === "string" ? labelId : "",
+  });
   if (!label) throw new Error("Label not found");
   if (!label.associatedJids?.length)
     throw new Error("Label has no associated chats");

@@ -154,9 +154,9 @@ export async function addChatManually(token, identifier) {
 export async function listChats({ search, type, activeOnly = false } = {}) {
   const filter = {};
   if (activeOnly) filter.isActive = true;
-  if (type && type !== "all") filter.type = type;
-  if (search) {
-    const term = String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (typeof type === "string" && type && type !== "all") filter.type = type;
+  if (typeof search === "string" && search) {
+    const term = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     filter.$or = [
       { title: { $regex: term, $options: "i" } },
       { username: { $regex: term, $options: "i" } },

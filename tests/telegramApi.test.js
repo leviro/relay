@@ -33,6 +33,7 @@ jest.unstable_mockModule("../src/models/TelegramAccount.js", () => ({
 const {
   callApi,
   callApiWithFile,
+  fetchChatProfile,
   getChatMemberCount,
   getUpdates,
   TelegramApiError,
@@ -93,6 +94,49 @@ describe("the request", () => {
     // answers 404 and which reads as "the method does not exist".
     await expect(callApi("", "getMe")).rejects.toThrow(/not configured/i);
     expect(calls).toHaveLength(0);
+  });
+
+  test("refuses a token or method that would leave api.telegram.org", async () => {
+    await expect(callApi("1:abc@evil.example/getMe", "getMe")).rejects.toThrow(
+      /not configured/i,
+    );
+    await expect(callApi(TOKEN, "../evil")).rejects.toThrow(
+      /unknown telegram method/i,
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  test("does not download a chat photo whose path leaves Telegram", async () => {
+    respond = (url) => {
+      if (String(url).endsWith("/getChat")) {
+        return {
+          ok: true,
+          result: {
+            type: "private",
+            first_name: "Ada",
+            photo: { small_file_id: "file-1", small_file_unique_id: "uniq" },
+          },
+        };
+      }
+      if (String(url).endsWith("/getFile")) {
+        return {
+          ok: true,
+          result: { file_path: "https://evil.example/x", file_size: 10 },
+        };
+      }
+      return { ok: true, result: {} };
+    };
+
+    const profile = await fetchChatProfile(TOKEN, 1);
+    expect(profile.image).toBeNull();
+    expect(calls.some((call) => String(call.url).includes("/file/bot"))).toBe(
+      false,
+    );
+    expect(
+      calls.every((call) =>
+        String(call.url).startsWith("https://api.telegram.org/"),
+      ),
+    ).toBe(true);
   });
 
   test("every call is bounded, and the timer does not outlive it", async () => {

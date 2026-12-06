@@ -101,7 +101,7 @@
   },
   "src/controllers/campaignController.js": {
     "lines": 429,
-    "branches": 77
+    "branches": 78
   },
   "src/controllers/dashboardController.js": {
     "lines": 1080,
@@ -124,8 +124,8 @@
     "branches": 73
   },
   "src/services/backups.js": {
-    "lines": 430,
-    "branches": 53
+    "lines": 431,
+    "branches": 55
   },
   "src/services/campaign.js": {
     "lines": 394,

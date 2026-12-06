@@ -173,8 +173,10 @@ export async function listTelegramMessages({
   offset = 0,
 } = {}) {
   const filter = {};
-  if (status && status !== "all") filter.status = status;
-  if (chatId) filter.chatId = String(chatId);
+  if (typeof status === "string" && status && status !== "all") {
+    filter.status = status;
+  }
+  if (typeof chatId === "string" && chatId) filter.chatId = chatId;
 
   const [docs, total] = await Promise.all([
     TelegramMessage.find(filter, TELEGRAM_MESSAGE_PROJECTION)

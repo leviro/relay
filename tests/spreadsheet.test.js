@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "@jest/globals";
+import { config } from "../src/lib/config.js";
 import { validateFilePath } from "../src/services/fileParser.js";
 import { readSpreadsheetRows } from "../src/services/spreadsheet.js";
 
@@ -10,7 +10,8 @@ const xlsxFixture = new URL("./fixtures/contact-import.xlsx", import.meta.url);
 const temporaryDirectories = [];
 
 function temporaryDirectory() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "wa-sheet-test-"));
+  fs.mkdirSync(config.uploadsDir, { recursive: true });
+  const directory = fs.mkdtempSync(path.join(config.uploadsDir, "sheet-test-"));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -73,5 +74,14 @@ describe("bounded spreadsheet parsing", () => {
 
   test("rejects sibling paths that only share the uploads prefix", () => {
     expect(validateFilePath("uploads-archive/contacts.csv")).toBe(false);
+  });
+
+  test("refuses to read a spreadsheet from outside the uploads directory", async () => {
+    await expect(readSpreadsheetRows("../etc/passwd")).rejects.toThrow(
+      "Invalid file path",
+    );
+    await expect(
+      readSpreadsheetRows(path.join(config.uploadsDir, "..", "passwd.csv")),
+    ).rejects.toThrow("Invalid file path");
   });
 });

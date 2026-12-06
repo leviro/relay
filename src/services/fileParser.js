@@ -60,22 +60,38 @@ export function isSupportedFile(filename) {
  */
 export function validateFilePath(filePath) {
   try {
-    const absolutePath = path.resolve(filePath);
-
-    // Check if path is within uploads directory
-    const relative = path.relative(UPLOADS_DIR, absolutePath);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
-      logger.error(
-        `Path traversal attempt detected: ${filePath} resolves to ${absolutePath}`,
-      );
-      return false;
-    }
-
-    return true;
+    return resolveUploadPath(filePath) !== null;
   } catch (error) {
     logger.error({ err: error }, `Error validating file path ${filePath}`);
     return false;
   }
+}
+
+/**
+ * Absolute path of a file inside the uploads directory, or null.
+ *
+ * The `path.relative` / `startsWith("..")` check has to sit in the function
+ * that then opens the file. A boolean from this helper does not make the
+ * caller's original string safe to pass to `fs`.
+ *
+ * @param {string} filePath
+ * @returns {string|null}
+ */
+function resolveUploadPath(filePath) {
+  if (typeof filePath !== "string" || filePath.includes("\0")) return null;
+  const absolutePath = path.resolve(filePath);
+  const relative = path.relative(UPLOADS_DIR, absolutePath);
+  if (
+    relative === "" ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
+    logger.error(
+      `Path traversal attempt detected: ${filePath} resolves to ${absolutePath}`,
+    );
+    return null;
+  }
+  return absolutePath;
 }
 
 /**
@@ -85,8 +101,19 @@ export function validateFilePath(filePath) {
  */
 export async function validateMimeType(filePath) {
   try {
-    const ext = path.extname(filePath).toLowerCase();
-    const fileType = await fileTypeFromFile(filePath);
+    if (typeof filePath !== "string" || filePath.includes("\0")) return false;
+    const absolutePath = path.resolve(filePath);
+    const relative = path.relative(UPLOADS_DIR, absolutePath);
+    if (
+      relative === "" ||
+      relative.startsWith("..") ||
+      path.isAbsolute(relative)
+    ) {
+      return false;
+    }
+
+    const ext = path.extname(absolutePath).toLowerCase();
+    const fileType = await fileTypeFromFile(absolutePath);
 
     // If file-type can't detect it (common with CSV and old Excel files)
     if (!fileType) {
@@ -94,7 +121,7 @@ export async function validateMimeType(filePath) {
       if (ext === ".csv") {
         let file;
         try {
-          file = await fs.promises.open(filePath, "r");
+          file = await fs.promises.open(absolutePath, "r");
           const buffer = Buffer.alloc(2000);
           const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
           const sample = buffer.toString("utf8", 0, bytesRead);
@@ -115,7 +142,7 @@ export async function validateMimeType(filePath) {
 
       if (ext === ".xlsx") {
         try {
-          await readSpreadsheetRows(filePath);
+          await readSpreadsheetRows(absolutePath);
           logger.info(`File validated as Excel: ${path.basename(filePath)}`);
           return true;
         } catch (e) {
@@ -160,23 +187,31 @@ export async function validateMimeType(filePath) {
  * @returns {Object[]} Array of row objects
  */
 export async function parseFile(filePath) {
-  if (!fs.existsSync(filePath)) {
-    throw new Error(`File not found: ${filePath}`);
+  if (typeof filePath !== "string" || filePath.includes("\0")) {
+    throw new Error("Invalid file path");
   }
-
-  // Validate path to prevent traversal attacks
-  if (!validateFilePath(filePath)) {
+  const absolutePath = path.resolve(filePath);
+  const relative = path.relative(UPLOADS_DIR, absolutePath);
+  if (
+    relative === "" ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
     throw new Error("Invalid file path");
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  if (!fs.existsSync(absolutePath)) {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  const ext = path.extname(absolutePath).toLowerCase();
 
   if (!SUPPORTED_EXTENSIONS.includes(ext)) {
     throw new Error(`Unsupported file type: ${ext}`);
   }
 
   // Validate MIME type before parsing
-  const isValidMime = await validateMimeType(filePath);
+  const isValidMime = await validateMimeType(absolutePath);
   if (!isValidMime) {
     throw new Error(
       "Invalid file type. File does not match expected format for CSV/Excel files.",
@@ -184,7 +219,7 @@ export async function parseFile(filePath) {
   }
 
   try {
-    const rows = await readSpreadsheetRows(filePath);
+    const rows = await readSpreadsheetRows(absolutePath);
 
     logger.info(`Parsed ${rows.length} rows from ${path.basename(filePath)}`);
     return rows;
@@ -323,9 +358,19 @@ export async function parseContactsFile(filePath, defaultRegion = "EG") {
  */
 export function deleteFile(filePath) {
   try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-      logger.info(`Deleted file: ${path.basename(filePath)}`);
+    if (typeof filePath !== "string" || filePath.includes("\0")) return;
+    const absolutePath = path.resolve(filePath);
+    const relative = path.relative(UPLOADS_DIR, absolutePath);
+    if (
+      relative === "" ||
+      relative.startsWith("..") ||
+      path.isAbsolute(relative)
+    ) {
+      return;
+    }
+    if (fs.existsSync(absolutePath)) {
+      fs.unlinkSync(absolutePath);
+      logger.info(`Deleted file: ${path.basename(absolutePath)}`);
     }
   } catch (error) {
     logger.warn(`Failed to delete file ${filePath}:`, error.message);

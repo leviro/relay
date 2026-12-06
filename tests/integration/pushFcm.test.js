@@ -39,9 +39,23 @@ const { privateKey } = generateKeyPairSync("rsa", {
   publicKeyEncoding: { type: "spki", format: "pem" },
 });
 
+function googleUrl(url) {
+  try {
+    return new URL(String(url));
+  } catch {
+    return null;
+  }
+}
+
 const IS = {
-  token: (url) => url.includes("oauth2.googleapis.com/token"),
-  send: (url) => url.includes("fcm.googleapis.com"),
+  token: (url) => {
+    const parsed = googleUrl(url);
+    return (
+      parsed?.hostname === "oauth2.googleapis.com" &&
+      parsed.pathname === "/token"
+    );
+  },
+  send: (url) => googleUrl(url)?.hostname === "fcm.googleapis.com",
 };
 
 const reply = (body, status = 200) => ({
