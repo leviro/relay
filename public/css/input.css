@@ -93,8 +93,8 @@ label,
   --color-primary-content: var(--relay-white);
   --color-secondary: var(--relay-cyan-ink);
   --color-secondary-content: var(--relay-white);
-  --color-accent: var(--relay-cyan-light);
-  --color-accent-content: var(--relay-navy);
+  --color-accent: var(--relay-cyan-ink);
+  --color-accent-content: var(--relay-white);
   --menu-active-fg: var(--relay-white);
 }
 
@@ -763,10 +763,6 @@ label,
 }
 
 /* ===== Gradient Backgrounds ===== */
-.bg-gradient-brand {
-  background: var(--gradient-primary);
-}
-
 .bg-gradient-subtle {
   background: linear-gradient(
     135deg,

@@ -160,7 +160,7 @@ def write_assets():
 
     with tempfile.TemporaryDirectory() as temp:
         temporary = Path(temp) / "icon.svg"
-        temporary.write_text(tile(18, 0))
+        temporary.write_text(tile(20, 0))
         render_png(temporary, PUBLISHED / "images/pwa-icon-maskable-512.png", 512)
         render_png(temporary, PUBLISHED / "apple-touch-icon.png", 180)
         favicon = Path(temp) / "favicon.png"
