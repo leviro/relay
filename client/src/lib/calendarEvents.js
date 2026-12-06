@@ -19,7 +19,7 @@ export const CHAT_KIND_ICONS = {
 
 /** The badge and icon each job status wears, everywhere it appears. */
 export const STATUS_META = {
-  scheduled: { badge: "badge-primary", icon: "fa-clock" },
+  scheduled: { badge: "badge-status-active", icon: "fa-clock" },
   pending: { badge: "badge-info", icon: "fa-hourglass-half" },
   processing: { badge: "badge-warning", icon: "fa-spinner" },
   completed: { badge: "badge-success", icon: "fa-circle-check" },

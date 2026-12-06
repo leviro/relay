@@ -95,6 +95,9 @@ label,
   --color-secondary-content: var(--relay-white);
   --color-accent: var(--relay-cyan-ink);
   --color-accent-content: var(--relay-white);
+  --status-active: oklch(76.662% 0.135 153.45);
+  --status-active-content: oklch(33.387% 0.04 162.24);
+  --status-active-text: #047857;
   --menu-active-bg: var(--relay-blue-ink);
   --menu-active-fg: var(--relay-white);
 }
@@ -110,8 +113,21 @@ label,
   --color-secondary-content: var(--relay-navy);
   --color-accent: var(--relay-cyan);
   --color-accent-content: var(--relay-navy);
+  --status-active: oklch(72% 0.17 162);
+  --status-active-content: oklch(18% 0.035 164);
+  --status-active-text: var(--status-active);
   --menu-active-bg: var(--relay-blue-ink);
   --menu-active-fg: var(--relay-white);
+}
+
+/* These pre-delivery states previously used the green primary palette. */
+.badge-status-active {
+  --badge-color: var(--status-active);
+  --badge-fg: var(--status-active-content);
+}
+
+.text-status-active {
+  color: var(--status-active-text);
 }
 
 /* ===== Custom Utility Classes ===== */
