@@ -95,6 +95,7 @@ label,
   --color-secondary-content: var(--relay-white);
   --color-accent: var(--relay-cyan-ink);
   --color-accent-content: var(--relay-white);
+  --menu-active-bg: var(--relay-blue-ink);
   --menu-active-fg: var(--relay-white);
 }
 
@@ -109,6 +110,7 @@ label,
   --color-secondary-content: var(--relay-navy);
   --color-accent: var(--relay-cyan);
   --color-accent-content: var(--relay-navy);
+  --menu-active-bg: var(--relay-blue-ink);
   --menu-active-fg: var(--relay-white);
 }
 
@@ -813,18 +815,18 @@ label,
 
 .menu li > a.menu-active {
   background: var(--gradient-primary);
-  color: var(--menu-active-fg);
+  color: var(--relay-white);
   font-weight: 600;
 }
 
 .menu li > a.menu-active:active {
   background: var(--gradient-primary);
-  color: var(--menu-active-fg);
+  color: var(--relay-white);
 }
 
 .menu li > div.menu-active {
   background: var(--gradient-primary);
-  color: var(--menu-active-fg);
+  color: var(--relay-white);
   font-weight: 600;
 }
 
