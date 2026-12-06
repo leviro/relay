@@ -1,4 +1,7 @@
+import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
+
+const require = createRequire(import.meta.url);
 
 /**
  * The dashboard, with no WhatsApp connected.
@@ -77,6 +80,42 @@ test.describe("navigation", () => {
     await page.goto("/definitely-not-a-route");
     await expect(page.locator("body")).toBeVisible();
   });
+});
+
+test("the About panel shows the built versions in both languages", async ({
+  page,
+}) => {
+  const version =
+    process.env.RELAY_BUILD_VERSION || require("../package.json").version;
+  const baileys = require("baileys/package.json").version;
+  const express = require("express/package.json").version;
+  await page.setViewportSize({ width: 320, height: 780 });
+
+  for (const [locale, dir] of [
+    ["en", "ltr"],
+    ["ar", "rtl"],
+  ]) {
+    await page.evaluate(
+      (value) => localStorage.setItem("leviro-relay-locale", value),
+      locale,
+    );
+    await page.goto("/settings");
+    const about = page.getByRole("region", { name: /Leviro Relay/ });
+    await expect(page.locator("html")).toHaveAttribute("dir", dir);
+    for (const value of [
+      version,
+      `v${baileys}`,
+      `Express ${express}`,
+      "MongoDB",
+    ]) {
+      await expect(about.getByText(value, { exact: true })).toBeVisible();
+    }
+    expect(
+      await about.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
+  }
 });
 
 test.describe("the API surface is not casually reachable", () => {

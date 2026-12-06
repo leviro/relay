@@ -1,10 +1,11 @@
-# Run Relay on Windows
+# Run Relay on Windows with Docker Desktop
 
-This preview starts Relay v1.0.1 on your PC. It requires an x86-64 Windows
-PC that can run [Docker Desktop in Linux containers mode][docker].
+The launcher starts the [published Relay v1.0.1 container image][release].
+It requires an x64 PC that can run [Docker Desktop in Linux containers mode][docker].
+For standalone installer status, see [native Windows release readiness](../docs/WINDOWS-RELEASE.md).
 
 1. Install Docker Desktop, open it, and wait for its engine to start.
-2. Extract the Relay source ZIP to a regular folder. Keep the `windows`
+2. Download and extract the [launcher source ZIP][launcher] to a regular folder. Keep the `windows`
    folder alongside the main `compose.yaml` file.
 3. Double-click **Start Relay.cmd** in the `windows` folder. The first start
    downloads the images. Relay opens [the local dashboard][dashboard] when
@@ -28,5 +29,17 @@ The original credentials and encryption keys are in
 `%LOCALAPPDATA%\Leviro\Relay\.env`. Keep a private backup of that file.
 If you change the dashboard password, use your new password for sign-in.
 
+To update, back up that file and the Docker volumes, then run the newer
+launcher from the same Windows account. To remove Relay, remove the stack in
+Docker Desktop and delete the extracted launcher files. Keep the volumes and
+`.env` if you plan to use them again. For permanent data removal, explicitly
+delete the Relay volumes and `%LOCALAPPDATA%\Leviro\Relay`.
+
+If another application occupies port `3210`, release that port and start
+Relay again. See the [Windows guide](https://relay.leviro.net/en/getting-started/windows/)
+for troubleshooting and data locations.
+
 [docker]: https://docs.docker.com/desktop/setup/install/windows-install/
 [dashboard]: http://localhost:3210
+[release]: https://github.com/leviro/relay/releases/tag/v1.0.1
+[launcher]: https://github.com/leviro/relay/archive/9a03243772bb43ab661506d125c1fdb3155757cc.zip

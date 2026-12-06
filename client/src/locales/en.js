@@ -1238,7 +1238,7 @@ export default {
     aboutFramework: "Framework",
     aboutDatabase: "Database",
     aboutSelfHosted:
-      "This system is self-hosted. Your WhatsApp session and data never leave your server.",
+      "You control where Relay stores its data. Connected services and backup destinations receive data when you use them.",
   },
 
   telegramChatType: {

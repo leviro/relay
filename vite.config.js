@@ -1,5 +1,8 @@
+import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
+
+const require = createRequire(import.meta.url);
 
 /**
  * In production there is only one port: Express serves the built SPA out of
@@ -22,6 +25,14 @@ export default defineConfig(({ mode }) => {
     base: "/app/",
     envDir: process.cwd(),
     plugins: [react()],
+    define: {
+      "import.meta.env.RELAY_BUILD_INFO": JSON.stringify({
+        version:
+          process.env.RELAY_BUILD_VERSION || require("./package.json").version,
+        baileys: require("baileys/package.json").version,
+        express: require("express/package.json").version,
+      }),
+    },
     server: {
       port: clientPort,
       proxy: {

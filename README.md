@@ -13,6 +13,8 @@
 
 Leviro Relay is a self-hosted messaging automation platform for WhatsApp and Telegram. It provides a React dashboard for composing messages, managing contacts and campaigns, and exposing a controlled REST API. WhatsApp connectivity uses Baileys, jobs are durable through BullMQ, and application and session data live in MongoDB with Redis for queues and real-time events.
 
+[Official documentation](https://relay.leviro.net/) · [GitHub Releases](https://github.com/leviro/relay/releases) · [Windows Docker launcher](windows/README.md)
+
 > [!IMPORTANT]
 > This is an unofficial project and is not affiliated with Meta, WhatsApp, or Telegram. WhatsApp connectivity relies on an unofficial library (Baileys) and may stop working following upstream protocol changes. Use it only with recipients who have consented to receive messages, and follow all applicable laws and platform terms.
 
@@ -164,7 +166,7 @@ npm run dev
 
 ## Install as an app
 
-For a local Windows installation, see the [Windows launcher preview](windows/README.md).
+On Windows, see the [Docker Desktop launcher](windows/README.md).
 If Relay is already running, open its dashboard in your browser.
 
 Leviro Relay includes a web app manifest, maskable icons, and a service worker.
@@ -277,9 +279,8 @@ E2E layers (`mongod` is downloaded and cached by `mongodb-memory-server`), and
 every pull request as four jobs — quality, tests (a matrix over the three Jest
 projects), coverage, and build — plus an end-to-end job. It has
 `permissions: contents: read` at the top level, uses `pull_request` rather
-than `pull_request_target`, and references no secrets at all. That migration
-from the `[self-hosted, scaleway-ci]` runners is as implemented in this branch
-and pending merge: `main` still runs on `[self-hosted, scaleway-ci]`.
+than `pull_request_target`, and references no secrets. Windows CI also builds
+the frontend and verifies the pruned x64 runtime, Argon2id, and the Baileys patch.
 
 ### Releases
 
@@ -289,8 +290,11 @@ publishes **that same image** to `ghcr.io` — one build, tagged and pushed, nev
 rebuilt at publish time. A `workflow_dispatch` run is the dry run: it builds and
 verifies and publishes nothing.
 
-No release has been published yet: no `v*` tag, no image on GHCR, no GitHub
-Release object; cutting `v1.0.0` is pending owner approval.
+[Relay v1.1.0](https://github.com/leviro/relay/releases/tag/v1.1.0) is the current
+stable release. Pull its image with `docker pull ghcr.io/leviro/relay:1.1.0`.
+The [Windows launcher](windows/README.md) still starts the published v1.0.1
+image through Docker Desktop.
+See [native Windows release readiness](docs/WINDOWS-RELEASE.md) for the standalone installer status.
 
 [docs/RELEASING.md](docs/RELEASING.md) covers choosing a version, the dry run,
 which tags appear, and how to identify the exact image a container is running.

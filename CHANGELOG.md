@@ -13,6 +13,18 @@ Add an entry in the same pull request as the change.
 
 ## [Unreleased]
 
+### Added
+
+- Windows x64 checks for the production frontend, Argon2id, and the Baileys
+  patch, plus a Redis candidate check for durable BullMQ jobs.
+
+### Fixed
+
+- Settings shows the release or source build version and the installed versions
+  of Baileys and Express.
+- A manual release workflow run stays a dry run, including a run dispatched
+  against a tag.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added
@@ -77,7 +89,7 @@ Add an entry in the same pull request as the change.
   glob/minimatch chain (development only); npm's only offer is a downgrade to
   jest 30.4.2.
 
-## [1.0.0] - 2026-11-29
+## [1.0.0] - 2026-11-30
 
 ### Added
 
@@ -127,9 +139,7 @@ Add an entry in the same pull request as the change.
   the container that runs the backups.
 - The release workflow builds **once** and publishes the image it verified.
   It previously rebuilt at publish time, so the artefact that shipped was not
-  the artefact that passed the smoke test. No image has been published yet:
-  the workflow is implemented in this branch and pending merge, and cutting
-  `v1.0.0` needs owner approval.
+  the artefact that passed the smoke test.
 - Licensed under the MIT License (Copyright (c) 2026 Leviro). The previous
   `LICENSE` placeholder granted no rights of any kind and `package.json`
   declared `license: UNLICENSED`.
@@ -137,8 +147,7 @@ Add an entry in the same pull request as the change.
   24 runtime CI and the container image already used.
 - CI and release workflows now run on `ubuntu-latest` GitHub-hosted runners
   instead of the `[self-hosted, scaleway-ci]` runners, which a public
-  repository cannot use. The migration is implemented in this branch and
-  pending merge; `main` still runs on `[self-hosted, scaleway-ci]`. The
+  repository cannot use. The
   release workflow now sets up Node 24 explicitly
   with `actions/setup-node` before running any `node` command.
 - `LICENSE`, `THIRD_PARTY_NOTICES.txt` and `LICENSES/` are now copied into
