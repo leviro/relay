@@ -1,0 +1,19 @@
+name: Feature proposal
+description: Discuss an improvement a volunteer could implement in a pull request.
+body:
+  - type: markdown
+    attributes:
+      value: Feature proposals are for discussion. Implementation depends on a community contributor submitting a pull request.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the task or workflow you want to improve.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Proposed change
+    validations:
+      required: true

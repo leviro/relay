@@ -1,53 +1,39 @@
-# Leviro Relay brand assets
+# Leviro Relay identity
 
-**These files do not exist yet.** The final artwork is supplied by the
-designer and is the last piece of the rebrand; nothing in this directory is
-referenced by the application until it arrives.
+The Leviro Relay mark pairs two chat bubbles with a ribbon that ends in a
+forward arrow. The icon and outlined, two-line wordmark are based on the
+official reference artwork. The logo has no live font or raster dependency.
+The UI keeps its existing system sans-serif and Arabic font fallbacks.
 
-Deliberately **no placeholders**. A generated stand-in that looks finished is
-worse than an empty directory: it ships, nobody notices, and the product goes
-out wearing artwork nobody approved. The application currently keeps using the
-existing functional icons in `public/images/` — see "Current state" below.
+| Color | Hex | Use |
+| --- | --- | --- |
+| Electric Blue | `#1755ED` | Mark and wordmark |
+| Cyan | `#09DBF5` | Mark highlights and accents |
+| Dark Navy | `#0B1530` | Wordmark on light backgrounds and dark surfaces |
+| Blue Ink | `#1746C4` | Light-theme links and primary controls |
+| Cyan Ink | `#08697F` | Light-theme secondary controls and dark gradient endpoint |
+| Light Blue | `#93B9FF` | Dark-theme links and primary controls |
+| Light Cyan | `#7CE7F6` | Dark-theme accents and wordmark gradient |
 
-## Required files
+Use the color lockup for general use. File suffixes identify the **background**
+they are designed for. Keep the lockup at least 120 px wide on screen. Below
+that, use the square mark. Keep its original aspect ratio and allow clear space
+around it, at least the diameter of a dot from the mark.
 
-| File | Use |
-|---|---|
-| `leviro-relay-logo.svg` | Horizontal lockup, wide layouts |
-| `leviro-relay-logo-dark.svg` | Horizontal lockup for **light** backgrounds |
-| `leviro-relay-logo-light.svg` | Horizontal lockup for **dark** backgrounds |
-| `leviro-relay-mark.svg` | Square mark, compact and mobile areas |
-| `leviro-relay-mark-dark.svg` | Mark for **light** backgrounds |
-| `leviro-relay-mark-light.svg` | Mark for **dark** backgrounds |
-| `favicon-32.png` | Browser tab |
-| `pwa-icon-192.png` | PWA install, `purpose: any` |
-| `pwa-icon-512.png` | PWA splash, `purpose: any maskable` |
-| `pwa-icon-maskable-512.png` | Android adaptive icon, safe-zone padded |
+| Assets | Usage |
+| --- | --- |
+| `logo-light`, `logo-dark` | Full-color lockup for matching surfaces |
+| `logo-mono-light`, `logo-mono-dark` | One-color reproduction |
+| `mark`, `mark-mono-light`, `mark-mono-dark` | Standalone mark for compact UI and icons |
+| `public/favicon.svg`, `public/favicon.ico` | Vector tab icon and 16, 32, 48 px fallback |
+| `public/images/pwa-icon*`, `public/apple-touch-icon.png` | Installed app icons, including a separate padded maskable icon |
+| `social-card.svg`, `public/og.png` | Source and export for the 1200 × 630 social image |
 
-All of them transparent-background.
+All lockup and standalone mark variants come in SVG, transparent PNG, and
+lossless transparent WebP. Installed app tiles have a navy backing. Green
+success indicators and platform badges retain their semantic colors.
 
-## Usage rules
-
-- Horizontal lockup in wide layouts; the mark in compact and mobile areas.
-- The simplified mark for the favicon and the small PWA sizes — a horizontal
-  lockup at 32px is illegible.
-- Light artwork on dark backgrounds, dark artwork on light. The app has both
-  themes (`emerald` / `night`), so both are needed, not one plus an opacity.
-- Never stretch. Preserve the aspect ratio, and keep it modest — the logo is
-  an identifier in a dense operator UI, not a banner.
-- **The WhatsApp and Telegram logos are not the product identity.** They stay
-  in the UI to mean *those platforms* — a channel's badge, a connection card,
-  a platform filter — and nowhere else.
-
-## Current state
-
-Until the files land, the application keeps its existing functional icons:
-
-- `public/images/pwa-icon.svg` — favicon and PWA icon source
-- `public/images/pwa-icon-192.png`, `pwa-icon-512.png`, `pwa-icon-maskable-512.png`
-- `public/apple-touch-icon.png`
-
-They carry no legacy product name (the SVG's `<title>` now reads "Leviro
-Relay"), so they are not wrong — only provisional. Replacing them is a matter
-of dropping the files above into this directory and repointing
-`client/index.html` and `public/manifest.webmanifest` at them.
+The product repository is the source for the outline geometry and palette.
+Run `python3 scripts/generate-brand-assets.py` with Inkscape and Pillow
+installed to regenerate the artwork, raster exports, and palette files.
+The docs website carries copies of the assets it uses.

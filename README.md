@@ -1,8 +1,13 @@
 # Leviro Relay
 
-> **Project Status: Deprecated**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/images/brand/logo-dark.svg">
+  <img src="public/images/brand/logo-light.svg" alt="Leviro Relay" width="300">
+</picture>
+
+> **Community-driven · PRs Welcome · MIT Licensed**
 >
-> Leviro Relay is no longer under active development or commercial maintenance. The project is available under the MIT License for self-hosting, educational use, modification, and community-driven development.
+> Leviro has ended active commercial development. Support comes from the community. Relay remains available under the MIT License for self-hosting, learning, and forking. Bug fixes, documentation improvements, and focused features from the community are welcome. Pull requests are reviewed as time allows, with no maintenance guarantee or committed roadmap. See [Contributing](CONTRIBUTING.md).
 >
 > Compatibility with future WhatsApp or Telegram changes is not guaranteed. Use this software at your own risk.
 
@@ -378,8 +383,8 @@ just cannot send anything.
 - WhatsApp connectivity relies on the unofficial Baileys library and may stop
   working after upstream WhatsApp protocol changes. Compatibility with future
   WhatsApp or Telegram changes is not guaranteed.
-- The project is deprecated: there is no active maintenance, and security
-  patches and response times are not guaranteed. See [SECURITY.md](SECURITY.md).
+- Active maintenance has ended. Security patches and response times are
+  best effort. See [SECURITY.md](SECURITY.md).
 - Telegram personal-account (MTProto) features depend on the operator's own
   Telegram API credentials.
 - Push notifications require the operator's own Firebase project.
@@ -417,8 +422,5 @@ compose.yaml            API, worker, MongoDB, and Redis stack
 
 Released under the [MIT License](LICENSE) — Copyright (c) 2026 Leviro.
 
-Leviro Relay is deprecated and no longer under active development or
-commercial maintenance. It is available for self-hosting, educational use,
-modification, and community-driven development. Contributions are welcome on
-a best-effort basis; see [CONTRIBUTING.md](CONTRIBUTING.md). Forks are
-permitted under the MIT License.
+See [Contributing](CONTRIBUTING.md) for pull requests, feature proposals,
+and bug reports.

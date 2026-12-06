@@ -1,3 +1,5 @@
+import { syncBrowserThemeColor } from "./src/lib/theme.js";
+
 (function initializeColorTheme() {
   try {
     // The legacy key is read as a fallback so the rename does not flash an
@@ -16,11 +18,7 @@
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme =
       theme === "night" ? "dark" : "light";
-    const themeColor = document.querySelector('meta[name="theme-color"]');
-    themeColor?.setAttribute(
-      "content",
-      theme === "night" ? "#111827" : "#059669",
-    );
+    syncBrowserThemeColor(theme);
   } catch {
     document.documentElement.dataset.theme = "emerald";
   }
