@@ -1,3 +1,5 @@
+import brand from "../../../public/images/brand/colors.json";
+
 export const LIGHT_THEME = "emerald";
 export const DARK_THEME = "night";
 export const THEME_STORAGE_KEY = "leviro-relay-theme";
@@ -42,14 +44,21 @@ export function currentTheme() {
   return [LIGHT_THEME, DARK_THEME].includes(active) ? active : preferredTheme();
 }
 
+export function syncBrowserThemeColor(theme) {
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute(
+      "content",
+      theme === DARK_THEME ? brand.themeColorDark : brand.themeColorLight,
+    );
+}
+
 export function applyTheme(theme, { persist = true } = {}) {
   const nextTheme = theme === DARK_THEME ? DARK_THEME : LIGHT_THEME;
   document.documentElement.dataset.theme = nextTheme;
   document.documentElement.style.colorScheme =
     nextTheme === DARK_THEME ? "dark" : "light";
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", nextTheme === DARK_THEME ? "#111827" : "#059669");
+  syncBrowserThemeColor(nextTheme);
 
   if (persist) {
     try {

@@ -1,8 +1,13 @@
 # Leviro Relay
 
-> **Community-driven · PRs welcome**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/images/brand/logo-dark.svg">
+  <img src="public/images/brand/logo-light.svg" alt="Leviro Relay" width="300">
+</picture>
+
+> **Community-driven · PRs Welcome · MIT Licensed**
 >
-> Leviro has ended active development and commercial maintenance. Relay remains available under the MIT License for self-hosting, learning, and forking. Bug fixes, documentation improvements, and focused features from the community are welcome. Pull requests are reviewed as time allows. See [Contributing](CONTRIBUTING.md).
+> Leviro has ended active commercial development. Support comes from the community. Relay remains available under the MIT License for self-hosting, learning, and forking. Bug fixes, documentation improvements, and focused features from the community are welcome. Pull requests are reviewed as time allows, with no maintenance guarantee or committed roadmap. See [Contributing](CONTRIBUTING.md).
 >
 > Compatibility with future WhatsApp or Telegram changes is not guaranteed. Use this software at your own risk.
 
@@ -158,6 +163,9 @@ npm run dev
 ```
 
 ## Install as an app
+
+For a local Windows installation, see the [Windows launcher preview](windows/README.md).
+If Relay is already running, open its dashboard in your browser.
 
 Leviro Relay includes a web app manifest, maskable icons, and a service worker.
 On Chromium browsers, use the footer's **Install app** action or the browser's

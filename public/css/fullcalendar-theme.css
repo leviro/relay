@@ -255,6 +255,11 @@
   font-weight: 600;
 }
 
+.scheduler-calendar .scheduler-event--scheduled {
+  --fc-event-color: var(--status-active);
+  --fc-event-contrast-color: var(--status-active-content);
+}
+
 .scheduler-calendar .scheduler-event--pending {
   --fc-event-color: var(--color-info);
   --fc-event-contrast-color: var(--color-info-content);

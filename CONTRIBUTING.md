@@ -2,10 +2,12 @@
 
 ## Project status
 
-Leviro Relay is community-driven. Leviro has ended active development
-and commercial maintenance. Bug fixes, documentation improvements, and
-focused feature pull requests are welcome. Reviews happen as time allows.
-Forks are welcome under the MIT License.
+**Community-driven · PRs Welcome · MIT Licensed**
+
+Leviro has ended active commercial development. Support comes from the
+community. Bug fixes, documentation improvements, and focused feature pull
+requests are welcome. Reviews happen as time allows, with no guaranteed
+maintenance or committed roadmap. Forks are welcome under the MIT License.
 
 ## Issues and support
 

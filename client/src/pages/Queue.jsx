@@ -52,7 +52,7 @@ const TYPE_ICONS = {
 const STATUS_CLASSES = {
   completed: "badge-success",
   failed: "badge-error",
-  pending: "badge-primary",
+  pending: "badge-status-active",
   scheduled: "badge-warning",
   processing: "badge-info",
   cancelled: "badge-neutral",
@@ -62,7 +62,7 @@ const STATS = [
   {
     key: "pending",
     icon: "fa-clock-rotate-left",
-    color: "text-primary",
+    color: "text-status-active",
   },
   {
     key: "processing",

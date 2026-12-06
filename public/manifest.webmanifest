@@ -11,7 +11,7 @@
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#f3f4f6",
-  "theme_color": "#059669",
+  "theme_color": "#1746C4",
   "categories": ["productivity", "business", "utilities"],
   "prefer_related_applications": false,
   "icons": [
@@ -25,7 +25,13 @@
       "src": "/images/pwa-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/images/pwa-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/images/pwa-icon.svg",

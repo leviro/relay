@@ -13,7 +13,7 @@ import MediaLightbox from "./MediaLightbox.jsx";
 const STATUS_CLASSES = {
   completed: "badge-success",
   failed: "badge-error",
-  pending: "badge-primary",
+  pending: "badge-status-active",
   scheduled: "badge-warning",
   processing: "badge-info",
   cancelled: "badge-neutral",

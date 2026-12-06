@@ -1,0 +1,10 @@
+# This override uses the published Linux amd64 release image for both Relay services.
+x-release: &release
+  build: !reset null
+  image: ghcr.io/leviro/relay:1.0.1@sha256:f1f374c6a0fd0a7cf9220eb80559ac410263f2a0476595f7d9f1006d8e11a2b3
+
+services:
+  api:
+    <<: *release
+  worker:
+    <<: *release

@@ -101,7 +101,7 @@ const CHAT_TYPE_ICONS = {
 const STATUS_CLASSES = {
   pending: "badge-warning",
   scheduled: "badge-info",
-  processing: "badge-primary",
+  processing: "badge-status-active",
   completed: "badge-success",
   failed: "badge-error",
   cancelled: "badge-ghost",
