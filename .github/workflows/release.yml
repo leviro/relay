@@ -83,9 +83,8 @@ jobs:
 
       - name: Decide what this run is
         id: plan
-        # Two modes and no third. A `v*` tag publishes; anything else — which
-        # today means `workflow_dispatch` — is a dry run. The version is taken
-        # from the *tag*, which is the source of truth for a release; see
+        # Only a tag push publishes. A dispatch is a dry run even if started
+        # against a tag. The tag supplies the release version. See
         # docs/RELEASING.md for why, and for what `package.json`'s `version`
         # field is and is not.
         run: |
@@ -93,7 +92,7 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}"   # a registry rejects uppercase
           echo "image=${image}" >> "$GITHUB_OUTPUT"
 
-          if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" != push || "${GITHUB_REF}" != refs/tags/v* ]]; then
             echo "release=false" >> "$GITHUB_OUTPUT"
             echo "### Dry run — nothing will be published" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -268,11 +267,15 @@ jobs:
               echo '```'
               echo "docker pull ${{ steps.publish.outputs.digest }}"
               echo '```'
-            else
+            elif [ '${{ steps.plan.outputs.release }}' = 'false' ] && [ '${{ job.status }}' = 'success' ]; then
               echo "Dry run. The image was built and verified; **nothing was published**,"
               echo "no tag was created and nothing was deployed."
               echo
               echo "Verified image ID: \`${{ steps.built.outputs.id }}\`"
+            elif [ '${{ steps.plan.outputs.release }}' = 'false' ]; then
+              echo "Dry run did not finish verification. No image was published."
+            else
+              echo "Release preparation did not finish."
             fi
             echo
             echo "No deployment is performed by this workflow. See docs/DEPLOYMENT.md."

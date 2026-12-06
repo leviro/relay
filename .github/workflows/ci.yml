@@ -258,6 +258,28 @@ jobs:
             public/css/output.css
           retention-days: 7
 
+  windows-runtime:
+    name: Windows x64 production runtime
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Relay اختبار
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: Relay اختبار
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          architecture: x64
+          cache: npm
+          cache-dependency-path: Relay اختبار/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm prune --omit=dev
+      - run: node scripts/check-production-runtime.mjs
+
   e2e:
     name: End-to-end
     runs-on: ubuntu-latest

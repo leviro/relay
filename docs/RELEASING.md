@@ -1,9 +1,12 @@
 # Releasing
 
-This repository publishes one artefact: a container image at
-`ghcr.io/<owner>/<repo>`. Cutting a release means pushing a `v*` git tag, and
-that is the whole trigger — nothing releases on a merge, on a schedule, or on
-any other push.
+The Release workflow publishes a container image at `ghcr.io/<owner>/<repo>`
+when a push creates a `v*` tag. The [official v1.0.1 release][current-release]
+and the matching `ghcr.io/leviro/relay:1.0.1` image are available.
+
+The next release that adds the standalone Windows installer is planned as
+`v1.1.0`. [Windows release readiness](WINDOWS-RELEASE.md) records the dependency
+and validation blockers for that milestone.
 
 **No deployment happens.** `.github/workflows/release.yml` builds, verifies and
 publishes an image. It does not put it on a machine, and there is no host, no
@@ -82,7 +85,8 @@ It builds the image and runs the full verification, and then stops. Nothing is
 published, no tag is created, no release is created and nothing is deployed —
 the registry login step is skipped entirely, so the runner has no credential
 with which to publish even by accident. The job summary states plainly that it
-was a dry run and gives the verified image ID.
+was a dry run and gives the verified image ID on success. A manual dispatch
+against a tag also stays a dry run.
 
 The same verification can be run locally, and is worth doing when changing the
 Dockerfile or anything about the state layout:
@@ -127,8 +131,8 @@ published is a stable version and no higher stable tag exists — so publishing 
 for everyone who has not pinned. A prerelease never becomes `latest`, and never
 becomes `1.4` either.
 
-Nothing else is published. No GitHub Release object is created, no npm package,
-no artefact bundle.
+Existing [GitHub Releases](https://github.com/leviro/relay/releases) have been
+created separately from the image-publishing job.
 
 ## Identifying the exact image
 
@@ -179,6 +183,6 @@ release, because every report about it afterwards is ambiguous.
 
 [CHANGELOG.md](../CHANGELOG.md) has an `Unreleased` section. Add a line to it
 in the same pull request as the change, and move the section under a version
-heading when you tag. It starts empty of history on purpose — there are no
-previous releases, and inventing a set would make the file worse than not
-having one.
+heading when you tag.
+
+[current-release]: https://github.com/leviro/relay/releases/tag/v1.0.1
