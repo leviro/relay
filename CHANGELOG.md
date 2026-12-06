@@ -13,6 +13,8 @@ Add an entry in the same pull request as the change.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-07
+
 ### Added
 
 - Windows x64 checks for the production frontend, Argon2id, and the Baileys

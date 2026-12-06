@@ -290,8 +290,8 @@ publishes **that same image** to `ghcr.io` — one build, tagged and pushed, nev
 rebuilt at publish time. A `workflow_dispatch` run is the dry run: it builds and
 verifies and publishes nothing.
 
-[Relay v1.1.0](https://github.com/leviro/relay/releases/tag/v1.1.0) is the current
-stable release. Pull its image with `docker pull ghcr.io/leviro/relay:1.1.0`.
+[Relay v1.1.1](https://github.com/leviro/relay/releases/tag/v1.1.1) is the current
+stable release. Pull its image with `docker pull ghcr.io/leviro/relay:1.1.1`.
 The [Windows launcher](windows/README.md) still starts the published v1.0.1
 image through Docker Desktop.
 See [native Windows release readiness](docs/WINDOWS-RELEASE.md) for the standalone installer status.

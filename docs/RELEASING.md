@@ -1,8 +1,8 @@
 # Releasing
 
 The Release workflow publishes a container image at `ghcr.io/<owner>/<repo>`
-when a push creates a `v*` tag. The [official v1.1.0 release][current-release]
-and the matching `ghcr.io/leviro/relay:1.1.0` image are available.
+when a push creates a `v*` tag. The [official v1.1.1 release][current-release]
+and the matching `ghcr.io/leviro/relay:1.1.1` image are available.
 
 The standalone native Windows installer is still blocked.
 [Windows release readiness](WINDOWS-RELEASE.md) records the dependency and
@@ -185,4 +185,4 @@ release, because every report about it afterwards is ambiguous.
 in the same pull request as the change, and move the section under a version
 heading when you tag.
 
-[current-release]: https://github.com/leviro/relay/releases/tag/v1.1.0
+[current-release]: https://github.com/leviro/relay/releases/tag/v1.1.1
