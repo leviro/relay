@@ -57,7 +57,7 @@
     "@dr.pogodin/csurf": "^1.17.1",
     "@fortawesome/fontawesome-free": "^7.3.1",
     "argon2": "^0.45.2",
-    "baileys": "7.0.2",
+    "baileys": "7.1.0",
     "big-integer": "^1.6.52",
     "bullmq": "^6.0.9",
     "compression": "^1.8.2",
@@ -135,7 +135,7 @@
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
     "argon2@0.45.1": true,
-    "baileys@7.0.2": true,
+    "baileys@7.1.0": true,
     "msgpackr-extract@3.0.4": true,
     "protobufjs@7.6.5": true,
     "unrs-resolver@1.12.2": true

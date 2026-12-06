@@ -18,6 +18,11 @@ Add an entry in the same pull request as the change.
 - Windows x64 checks for the production frontend, Argon2id, and the Baileys
   patch, plus a Redis candidate check for durable BullMQ jobs.
 
+### Changed
+
+- Baileys 7.1.0. The newsletter plaintext download patch still applies, and
+  the socket still opens on its own. `autoConnect: false` is not used.
+
 ### Fixed
 
 - Settings shows the release or source build version and the installed versions

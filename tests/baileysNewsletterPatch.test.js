@@ -31,7 +31,7 @@ async function readStream(stream) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-describe("Baileys 7.0.2 newsletter media patch", () => {
+describe("Baileys 7.1.0 newsletter media patch", () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -40,7 +40,7 @@ describe("Baileys 7.0.2 newsletter media patch", () => {
     expect(typeof downloadPlaintextContent).toBe("function");
   });
 
-  test("preserves Baileys 7.0.2 trusted media host SSRF check when mediaKey is absent", async () => {
+  test("preserves the trusted media host SSRF check when mediaKey is absent", async () => {
     await expect(
       downloadContentFromMessage(
         { url: "https://evil.example.com/secret" },
