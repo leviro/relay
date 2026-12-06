@@ -13,7 +13,42 @@ Add an entry in the same pull request as the change.
 
 ## [Unreleased]
 
-## [1.0.1]
+## [1.1.0] - 2026-12-07
+
+### Added
+
+- The official Leviro Relay brand: one vector master for the mark, the stacked
+  wordmark, monochrome lockups, favicons, PWA tiles, and social artwork, with
+  shared Electric Blue, Cyan, and Dark Navy tokens. Status colors, saved
+  themes, and existing layouts stay.
+- A Windows launcher, `windows/Start Relay.cmd`, that starts the published
+  image under Docker Desktop. In this tag the launcher is still pinned to the
+  v1.0.1 image digest. The digest of 1.1.0 does not exist until this release
+  is built.
+
+### Changed
+
+- Express 5.3.0, concurrently 10.1.0, file-type 22.3.0, and the
+  runtime-patches dependency group.
+
+### Security
+
+- Upload, spreadsheet, and cleanup reads stay inside the uploads directory.
+- Telegram API calls are sent only when the URL origin is
+  `https://api.telegram.org`.
+- MongoDB filters take a string before it is used as a query value. A gallery
+  title has to be a string. Google Drive query literals escape backslashes and
+  then quotes.
+- An empty CORS allowlist allows loopback and private-LAN origins only. The
+  dashboard shares a ceiling of 1,000 requests a minute. The test suite skips
+  that ceiling.
+- `glob` and `minimatch` are overridden to patched releases. That closes the
+  development-only advisories left open in 1.0.1.
+- Login passwords stay argon2id. An API key is still looked up by SHA-256 of
+  the high-entropy token, and a worker command is still HMAC-SHA256. Those
+  two are not stored password hashes.
+
+## [1.0.1] - 2026-12-05
 
 ### Changed
 
