@@ -11,6 +11,28 @@ import { createLogger } from "./logger.js";
 const logger = createLogger("audio-converter");
 
 /**
+ * Build an output path next to `inputPath`, with its extension replaced by
+ * `suffix` (e.g. "_trimmed.opus").
+ *
+ * Parsed rather than regex-replaced so it can never return the input path
+ * itself (no extension, or a dot only in a directory name) - ffmpeg refuses
+ * to write to the file it is reading.
+ * @param {string} inputPath
+ * @param {string} suffix inserted before the extension when `keepExtension`
+ *   is set, otherwise replaces the extension
+ * @param {{keepExtension?: boolean}} [options]
+ * @returns {string}
+ */
+export function siblingOutputPath(
+  inputPath,
+  suffix,
+  { keepExtension = false } = {},
+) {
+  const { dir, name, ext } = path.parse(inputPath);
+  return path.join(dir, `${name}${suffix}${keepExtension ? ext : ""}`);
+}
+
+/**
  * Convert audio file to OGG Opus format for WhatsApp compatibility
  * @param {string} inputPath - Path to input audio file
  * @returns {Promise<string>} - Path to converted file (or original if already opus)
@@ -25,7 +47,7 @@ export async function convertToOpus(inputPath) {
   const _ext = path.extname(inputPath).toLowerCase();
 
   // Create output path with .opus extension (WhatsApp prefers .opus over .ogg)
-  const outputPath = inputPath.replace(/\.[^.]+$/, "_converted.opus");
+  const outputPath = siblingOutputPath(inputPath, "_converted.opus");
 
   return new Promise((resolve, reject) => {
     // FFmpeg command to convert to Opus format for WhatsApp
@@ -181,7 +203,7 @@ export async function trimAudioForStatus(inputPath, maxSeconds = 60) {
   }
 
   // Create output path
-  const outputPath = inputPath.replace(/\\.[^.]+$/, "_trimmed.opus");
+  const outputPath = siblingOutputPath(inputPath, "_trimmed.opus");
 
   return new Promise((resolve, reject) => {
     // FFmpeg command to trim audio

@@ -94,7 +94,7 @@ module.exports = {
       // Long enough for the active send to finish and every queue to close;
       // shutdown waits for the in-flight job before exiting.
       kill_timeout: 60000,
-      max_memory_restart: "512M",
+      max_memory_restart: "1G",
       env: sharedEnv,
     },
   ],
