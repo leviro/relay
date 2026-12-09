@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { siblingOutputPath } from "./audioConverter.js";
 import { createLogger } from "./logger.js";
 
 const logger = createLogger("video-processor");
@@ -61,6 +62,78 @@ export async function getVideoDuration(videoPath) {
 }
 
 /**
+ * Pick a muxer (`-f`) for an output path that has no extension.
+ *
+ * ffmpeg chooses the output container from the file extension; without one it
+ * fails with "Unable to choose an output format". Map the input's probed
+ * container (ffprobe `format=format_name`) to a muxer that can hold the same
+ * streams, since the trim copies them.
+ * @param {string} formatName ffprobe format_name, e.g. "mov,mp4,m4a,3gp,3g2,mj2"
+ * @param {string[]} [videoCodecs]
+ * @returns {string|null}
+ */
+export function muxerForFormatName(formatName, videoCodecs = []) {
+  const names = String(formatName || "")
+    .split(",")
+    .map((n) => n.trim());
+  if (names.includes("webm")) {
+    // ffprobe reports "matroska,webm" for both; only VP8/VP9/AV1 fit in WebM.
+    const webmCodecs = new Set(["vp8", "vp9", "av1"]);
+    return videoCodecs.length > 0 && videoCodecs.every((c) => webmCodecs.has(c))
+      ? "webm"
+      : "matroska";
+  }
+  if (names.includes("mp4")) return "mp4";
+  const byName = {
+    matroska: "matroska",
+    avi: "avi",
+    mpegts: "mpegts",
+    "3gp": "3gp",
+    mov: "mov",
+  };
+  for (const n of names) {
+    if (byName[n]) return byName[n];
+  }
+  return null;
+}
+
+/**
+ * Probe the container format (and video codecs) of a file.
+ * @param {string} filePath
+ * @returns {Promise<string|null>} muxer name, or null if unknown
+ */
+function probeOutputMuxer(filePath) {
+  return new Promise((resolve) => {
+    const ffprobe = spawn("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=format_name:stream=codec_type,codec_name",
+      "-of",
+      "json",
+      filePath,
+    ]);
+    let stdout = "";
+    ffprobe.stdout.on("data", (data) => {
+      stdout += data.toString();
+    });
+    const done = () => {
+      try {
+        const info = JSON.parse(stdout);
+        const videoCodecs = (info.streams || [])
+          .filter((st) => st.codec_type === "video")
+          .map((st) => st.codec_name);
+        resolve(muxerForFormatName(info.format?.format_name, videoCodecs));
+      } catch {
+        resolve(null);
+      }
+    };
+    ffprobe.on("close", done);
+    ffprobe.on("error", () => resolve(null));
+  });
+}
+
+/**
  * Trim video to specified duration for WhatsApp status
  * @param {string} inputPath - Path to input video file
  * @param {number} maxDuration - Maximum duration in seconds (default: 90)
@@ -86,11 +159,20 @@ export async function trimVideoForStatus(
     return inputPath;
   }
 
-  // Create output path
-  const ext = path.extname(inputPath);
-  const outputPath = inputPath.replace(ext, `_trimmed${ext}`);
+  // Create output path next to the input, keeping its extension (the streams
+  // are copied). String.replace(ext, ...) used to prepend "_trimmed" when the
+  // file had no extension, and replaced the first matching text anywhere in
+  // the path (e.g. a directory named "mp4.x") when it appeared earlier.
+  const outputPath = siblingOutputPath(inputPath, "_trimmed", {
+    keepExtension: true,
+  });
 
   logger.info(`Trimming video from ${duration}s to ${maxDuration}s`);
+
+  // An output without an extension needs an explicit muxer.
+  const outputMuxer = path.extname(outputPath)
+    ? null
+    : await probeOutputMuxer(inputPath);
 
   return new Promise((resolve, _reject) => {
     // FFmpeg command to trim video
@@ -107,6 +189,7 @@ export async function trimVideoForStatus(
       "copy", // Copy without re-encoding
       "-avoid_negative_ts",
       "make_zero", // Fix timestamps
+      ...(outputMuxer ? ["-f", outputMuxer] : []),
       outputPath,
     ]);
 

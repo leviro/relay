@@ -18,12 +18,18 @@ const logger = createLogger("audio-converter");
  * itself (no extension, or a dot only in a directory name) - ffmpeg refuses
  * to write to the file it is reading.
  * @param {string} inputPath
- * @param {string} suffix
+ * @param {string} suffix inserted before the extension when `keepExtension`
+ *   is set, otherwise replaces the extension
+ * @param {{keepExtension?: boolean}} [options]
  * @returns {string}
  */
-export function siblingOutputPath(inputPath, suffix) {
-  const { dir, name } = path.parse(inputPath);
-  return path.join(dir, `${name}${suffix}`);
+export function siblingOutputPath(
+  inputPath,
+  suffix,
+  { keepExtension = false } = {},
+) {
+  const { dir, name, ext } = path.parse(inputPath);
+  return path.join(dir, `${name}${suffix}${keepExtension ? ext : ""}`);
 }
 
 /**
