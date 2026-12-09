@@ -223,6 +223,7 @@ describe("APP_BASE_URL must be a bare origin", () => {
     ["https://relay.example.com/", "https://relay.example.com"],
     ["http://localhost:3000", "http://localhost:3000"],
     ["https://relay.example.com:8443/", "https://relay.example.com:8443"],
+    ["  https://relay.example.com/  ", "https://relay.example.com"],
   ])("%s is accepted as %s", async (value, expected) => {
     setEnv({ APP_BASE_URL: value });
 
@@ -272,6 +273,40 @@ describe("EXTRA_ALLOWED_ORIGIN must be a bare origin", () => {
 });
 
 describe("HOST backward compatibility", () => {
+  test.each([
+    ["  localhost  ", "localhost", "http://localhost:3000"],
+    ["::1", "::1", "http://[::1]:3000"],
+    ["[::1]", "::1", "http://[::1]:3000"],
+  ])(
+    "%s is normalized for binding and the origin",
+    async (value, host, origin) => {
+      setEnv({ HOST: value });
+
+      const { config } = await loadConfig();
+
+      expect(config.host).toBe(host);
+      expect(config.bindAddress).toBe(host);
+      expect(config.appBaseUrl).toBe(origin);
+      expect(new URL(config.appBaseUrl).origin).toBe(origin);
+    },
+  );
+
+  test.each([
+    "",
+    "   ",
+    "https://relay.example.com",
+    "localhost:3000",
+    "127.0.0.1/24",
+    "256.0.0.1",
+    "-bad-host-",
+  ])("%s is rejected before the server starts", async (value) => {
+    setEnv({ HOST: value });
+
+    await expect(loadConfig()).rejects.toThrow();
+    expect(refusalMessages()).toContain("HOST");
+    expect(refusalMessages()).toContain("APP_BASE_URL");
+  });
+
   test("the APP_BASE_URL fallback still uses HOST, not APP_BIND_ADDRESS", async () => {
     setEnv({
       HOST: "relay.internal",
