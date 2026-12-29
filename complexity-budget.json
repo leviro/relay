@@ -108,7 +108,7 @@
     "branches": 159
   },
   "src/controllers/telegramController.js": {
-    "lines": 550,
+    "lines": 551,
     "branches": 79
   },
   "src/controllers/templatesMgController.js": {

@@ -87,6 +87,8 @@ export async function createToken({
  */
 export async function validateToken(token, clientIp = null) {
   if (!token?.startsWith(TOKEN_PREFIX)) return null;
+  // SHA-256 on purpose: the token is 32 random bytes, so there is nothing to
+  // guess, and a slow password hash would be paid on every API request.
   const hash = crypto.createHash("sha256").update(token).digest("hex");
   const key = await ApiKey.findOne({ keyHash: hash, isActive: true }).lean();
   if (!key) return null;
