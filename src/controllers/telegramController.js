@@ -13,7 +13,7 @@ import {
   toTelegramAccountDto,
   toTelegramUserChatDtoList,
 } from "../dto/index.js";
-import { COMMANDS } from "../events/channels.js";
+import { COMMANDS, TELEGRAM_2FA_PURPOSE } from "../events/channels.js";
 import { config } from "../lib/config.js";
 import {
   MALFORMED_INTERACTIVE,
@@ -29,6 +29,7 @@ import {
   sendValidationError,
 } from "../lib/responseHelpers.js";
 import { renderPreview } from "../lib/richText.js";
+import { encryptSecret } from "../lib/secretCrypto.js";
 import { mimeTypeFilter } from "../lib/uploadErrors.js";
 import { writeAudit } from "../models/AuditLog.js";
 import {
@@ -629,8 +630,8 @@ export async function submitUserLoginPassword(req, res) {
       return sendValidationError(res, ["The password is required"]);
 
     const result = await runWorkerCommand(
-      COMMANDS.TELEGRAM_USER_SUBMIT_PASSWORD,
-      { password },
+      COMMANDS.TELEGRAM_USER_SUBMIT_2FA,
+      { encryptedPassword: encryptSecret(password, TELEGRAM_2FA_PURPOSE) },
       30_000,
     );
     await writeAudit({

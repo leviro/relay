@@ -13,6 +13,26 @@ Add an entry in the same pull request as the change.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-29
+
+### Security
+
+- The Telegram two-factor password is encrypted before it goes into the worker
+  command queue. It used to stay in Redis as plain text with the finished job.
+- `/docs` applies its rate limiter on the router mount, and the gallery upload
+  checks that the uploaded files are an array.
+
+### Changed
+
+- Dependency updates, including pino, mongodb, BullMQ, cron-parser and
+  protobufjs. Bind-address and origin helpers moved to `serverAddress.js`.
+- The PM2 worker restarts at 1 GB of memory.
+
+### Fixed
+
+- Trimming status audio no longer overwrites its own input, and a trimmed
+  status video gets a proper output path when the file has no extension.
+
 ## [1.1.1] - 2026-12-07
 
 ### Added

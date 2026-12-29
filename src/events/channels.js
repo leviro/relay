@@ -75,7 +75,7 @@ export const COMMANDS = {
   // Telegram personal-account (MTProto) login and use
   TELEGRAM_USER_START_LOGIN: "tgu:cmd:start-login",
   TELEGRAM_USER_SUBMIT_CODE: "tgu:cmd:submit-code",
-  TELEGRAM_USER_SUBMIT_PASSWORD: "tgu:cmd:submit-password",
+  TELEGRAM_USER_SUBMIT_2FA: "tgu:cmd:submit-password",
   TELEGRAM_USER_LOGOUT: "tgu:cmd:logout",
   TELEGRAM_USER_STATUS: "tgu:cmd:status",
   TELEGRAM_USER_SYNC_DIALOGS: "tgu:cmd:sync-dialogs",
@@ -84,3 +84,9 @@ export const COMMANDS = {
 
 export const COMMAND_QUEUE_NAME = "worker-commands";
 export const CONTACT_VALIDATION_QUEUE_NAME = "worker-contact-validation";
+
+/**
+ * `lib/secretCrypto.js` purpose for the Telegram 2FA value inside a command.
+ * The value is encrypted because finished commands stay in Redis.
+ */
+export const TELEGRAM_2FA_PURPOSE = "telegram-2fa-command";

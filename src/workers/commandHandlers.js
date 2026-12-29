@@ -20,7 +20,11 @@
  * acting on them.
  */
 
-import { CHANNELS, COMMANDS } from "../events/channels.js";
+import {
+  CHANNELS,
+  COMMANDS,
+  TELEGRAM_2FA_PURPOSE,
+} from "../events/channels.js";
 
 /**
  * @typedef {object} CommandContext
@@ -152,11 +156,14 @@ export const commandHandlers = {
     return submitCode(data?.code);
   },
 
-  async [COMMANDS.TELEGRAM_USER_SUBMIT_PASSWORD]({ data }) {
+  async [COMMANDS.TELEGRAM_USER_SUBMIT_2FA]({ data }) {
     const { submitPassword } = await import(
       "../services/telegramUserClient.js"
     );
-    return submitPassword(data?.password);
+    const { decryptSecret } = await import("../lib/secretCrypto.js");
+    return submitPassword(
+      decryptSecret(data?.encryptedPassword, TELEGRAM_2FA_PURPOSE),
+    );
   },
 
   async [COMMANDS.TELEGRAM_USER_LOGOUT]() {

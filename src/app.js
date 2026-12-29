@@ -247,7 +247,6 @@ export function createApp() {
   // probes stay outside it: a liveness check that answers 429 restarts a
   // healthy process. The limiter is skipped when NODE_ENV is test.
   app.use("/api", apiRateLimiter);
-  app.use("/docs", apiRateLimiter);
 
   // Static files. `../public` is the *code* — the built SPA and its assets —
   // and is correctly derived from this file's location.
@@ -289,7 +288,7 @@ export function createApp() {
   // The public API reference. Outside /api entirely, so it sits ahead of the
   // audit log, the response envelope and the internalOnly gate — it is a page a
   // third-party developer opens in a browser, not an app endpoint.
-  app.use("/docs", docsRoutes);
+  app.use("/docs", apiRateLimiter, docsRoutes);
 
   // Liveness/readiness, for the container runtime. Ahead of the audit log
   // because a probe every ten seconds would otherwise be most of what the

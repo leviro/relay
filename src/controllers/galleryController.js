@@ -88,7 +88,8 @@ export async function listGallery(req, res) {
  * the quota, the files that fitted are kept and the rest are listed as errors.
  */
 export async function uploadToGallery(req, res) {
-  const uploaded = (req.files || []).map((file) => file.path);
+  const files = Array.isArray(req.files) ? req.files : [];
+  const uploaded = files.map((file) => file.path);
   try {
     if (uploaded.length === 0) {
       return sendValidationError(res, ["No files uploaded"]);
@@ -101,14 +102,14 @@ export async function uploadToGallery(req, res) {
 
     const items = [];
     const errors = [];
-    for (const file of req.files) {
+    for (const file of files) {
       try {
         const { item, deduplicated } = await addToGallery({
           filePath: file.path,
           originalName: file.originalname,
           mimeType: file.mimetype,
           title:
-            req.files.length === 1 && typeof req.body.title === "string"
+            files.length === 1 && typeof req.body.title === "string"
               ? req.body.title
               : "",
           tags,
