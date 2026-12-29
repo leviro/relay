@@ -100,7 +100,7 @@
   },
   "devDependencies": {
     "@babel/core": "^8.1.9",
-    "@babel/preset-react": "^7.29.7",
+    "@babel/preset-react": "^8.1.5",
     "@biomejs/biome": "^2.6.12",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/cli": "^4.3.5",
