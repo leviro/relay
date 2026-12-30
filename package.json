@@ -130,7 +130,7 @@
     "ws": "^8.23.1",
     "websocket-driver": "^0.8.3",
     "glob": "^14.0.7",
-    "minimatch": "^11.0.10"
+    "minimatch": "^11.0.31"
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
